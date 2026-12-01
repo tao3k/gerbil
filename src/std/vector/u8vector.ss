@@ -592,48 +592,49 @@
 
 ;;; FFI
 (C-ffi-macrology)
-(C-include "<stdint.h>")
+(C-include "<stdint.h>"
+           "<string.h>")
 
 (def-C-lambda native-little-endian? () bool
   "const uint16_t word = 1; ___return(*(const unsigned char*)&word == 1);")
 (def native-endianness (if (native-little-endian?) 'little 'big))
 
 (def-C-lambda &u8vector-u16-ref/native (scheme-object int) unsigned-int16
-  "uint16_t res = *(uint16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "uint16_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-u16-set!/native (scheme-object int unsigned-int16) void
-  "*(uint16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "uint16_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 (def-C-lambda &u8vector-s16-ref/native (scheme-object int) int16
-  "int16_t res = *(int16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "int16_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-s16-set!/native (scheme-object int int16) void
-  "*(int16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "int16_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 
 (def-C-lambda &u8vector-u32-ref/native (scheme-object int) unsigned-int32
-  "uint32_t res = *(uint32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "uint32_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-u32-set!/native (scheme-object int unsigned-int32) void
-  "*(uint32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "uint32_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 (def-C-lambda &u8vector-s32-ref/native (scheme-object int) int32
-  "int32_t res = *(int32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "int32_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-s32-set!/native (scheme-object int int32) void
-  "*(int32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "int32_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 
 (def-C-lambda &u8vector-u64-ref/native (scheme-object int) unsigned-int64
-  "uint64_t res = *(uint64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "uint64_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-u64-set!/native (scheme-object int unsigned-int64) void
-  "*(uint64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "uint64_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 (def-C-lambda &u8vector-s64-ref/native (scheme-object int) int64
-  "int64_t res = *(int64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "int64_t res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-s64-set!/native (scheme-object int int64) void
-  "*(int64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "int64_t val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 
 (def-C-lambda &u8vector-float-ref/native (scheme-object int) float
-  "float res = *(float*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "float res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-float-set!/native (scheme-object int float) void
-  "*(float*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "float val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 
 (def-C-lambda &u8vector-double-ref/native (scheme-object int) double
-  "double res = *(double*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+  "double res; memcpy(&res, U8_DATA(___arg1) + ___arg2, sizeof(res)); ___return(res);")
 (def-C-lambda &u8vector-double-set!/native (scheme-object int double) void
-  "*(double*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+  "double val = ___arg3; memcpy(U8_DATA(___arg1) + ___arg2, &val, sizeof(val)); ___return;")
 
 (def (u8vector-every pred bytes)
   (declare (fixnum))

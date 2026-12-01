@@ -152,4 +152,15 @@
                  (barrier-wait! bar)
                  (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)
                  (DB-close d))
-               (loop (fx+ round 1))))))))))
+               (loop (fx+ round 1))))))
+
+         (test-case "empty and non-empty BLOB round-trip safety"
+           (let ((d (new-db (sqlite-open ":memory:"))))
+             (unwind-protect
+               (begin
+                 (DB-exec! d "CREATE TABLE blobs (id INTEGER, data BLOB)" [])
+                 (DB-exec! d "INSERT INTO blobs VALUES (1, ?)" [#u8()])
+                 (DB-exec! d "INSERT INTO blobs VALUES (2, ?)" [#u8(1 2 3 4)])
+                 (check (DB-query d "SELECT data FROM blobs WHERE id = 1" []) => '(#u8()))
+                 (check (DB-query d "SELECT data FROM blobs WHERE id = 2" []) => '(#u8(1 2 3 4))))
+               (DB-close d))))))))

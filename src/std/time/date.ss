@@ -96,9 +96,9 @@
 (def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : char-string) (tm : scheme-object)) => long
   "___result = strftime((char*)(U8_DATA(___arg1)), ___arg2, ___arg3, ((struct tm*)(U8_DATA(___arg4))));")
 
-;; strptime(char* str, char* fmt, struct tm*) -> bytes consumed, or -1 on failure
-(def-C-lambda (___strptime (str : scheme-object) (fmt : char-string) (tm : scheme-object)) => long
-  "char *begin = (char*)(U8_DATA(___arg1)); char *end = strptime(begin, ___arg2, ((struct tm*)(U8_DATA(___arg3)))); ___result = end ? (long)(end - begin) : -1;")
+;; strptime(const char* str, const char* fmt, struct tm*) -> bytes consumed, or -1 on failure
+(def-C-lambda (___strptime (str : UTF-8-string) (fmt : UTF-8-string) (tm : scheme-object)) => long
+  "const char *begin = ___arg1; const char *end = strptime(begin, ___arg2, ((struct tm*)(U8_DATA(___arg3)))); ___result = end ? (long)(end - begin) : -1;")
 
 ;; timegm(struct tm*) -> time_t
 (def-C-lambda (___timegm (tm : scheme-object)) => long
@@ -114,19 +114,31 @@
 
 (def (date->string (d : Date) (fmt : :string := "%Y-%m-%d %H:%M:%S"))
   => :string
-  (let* ((buf (make-u8vector 256 0))
-         (len (___strftime buf 256 fmt d.body)))
-    (utf8->string buf 0 len)))
+  (if (fx= (string-length fmt) 0)
+    ""
+    ;; Prepend a 1-byte sentinel space so strftime returning 0 unambiguously
+    ;; indicates buffer overflow rather than a legitimately empty expansion.
+    (let ((prefixed (string-append " " fmt)))
+      (let loop ((size 256 :- :fixnum))
+        (let* ((buf (make-u8vector size 0))
+               (len (___strftime buf size prefixed d.body)))
+          (cond
+           ((fx> len 0)
+            (utf8->string buf 1 len))
+           ((fx< size 65536)
+            (loop (fx* size 2)))
+           (else
+            (raise-bad-argument date->string "formatted date exceeds buffer limit" fmt))))))))
 
 (def (string->date (str : :string) (fmt : :string := "%Y-%m-%d %H:%M:%S"))
   => Date
   (using (date (tm) : Date)
-    (let* ((input (string->utf8 str))
-           (consumed (___strptime input fmt date.body)))
+    (let* ((byte-len (u8vector-length (string->utf8 str)))
+           (consumed (___strptime str fmt date.body)))
       (cond
        ((negative? consumed)
         (raise-bad-argument string->date "date string does not match format" str fmt))
-       ((= consumed (u8vector-length input))
+       ((= consumed byte-len)
         date)
        (else
         (raise-bad-argument string->date "unparsed input at end of date string" str fmt))))))

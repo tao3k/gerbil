@@ -57,7 +57,15 @@ static int ffi_sqlite3_bind_text (sqlite3_stmt* stmt, int col, const char *str)
 static void ffi_sqlite3_column_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ bytes)
 {
  const void *blob = sqlite3_column_blob (stmt, col);
- memcpy (U8_DATA (bytes), blob, U8_LEN (bytes));
+ int blen = sqlite3_column_bytes (stmt, col);
+ size_t dst = (size_t)U8_LEN (bytes);
+ size_t n = (blob && blen > 0) ? ((size_t)blen < dst ? (size_t)blen : dst) : 0;
+ if (n > 0) {
+  memcpy (U8_DATA (bytes), blob, n);
+ }
+ if (dst > n) {
+  memset (U8_DATA (bytes) + n, 0, dst - n);
+ }
 }
 END-C
 )

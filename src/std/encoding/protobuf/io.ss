@@ -298,25 +298,38 @@
       (buf.write bytes))))
 
 (C-ffi-macrology)
+(C-include "<string.h>")
 (C-declare #<<END-C
 static float ffi_pbio_read_float_bytes (___SCMOBJ bytes)
 {
- return *(float*)(U8_DATA (bytes));
+ float val = 0.0f;
+ if ((size_t)U8_LEN (bytes) >= sizeof (val)) {
+  memcpy (&val, U8_DATA (bytes), sizeof (val));
+ }
+ return val;
 }
 
 static void ffi_pbio_write_float_bytes (float val, ___SCMOBJ bytes)
 {
- *(float*)(U8_DATA (bytes)) = val;
+ if ((size_t)U8_LEN (bytes) >= sizeof (val)) {
+  memcpy (U8_DATA (bytes), &val, sizeof (val));
+ }
 }
 
 static double ffi_pbio_read_double_bytes (___SCMOBJ bytes)
 {
- return *(double*)(U8_DATA (bytes));
+ double val = 0.0;
+ if ((size_t)U8_LEN (bytes) >= sizeof (val)) {
+  memcpy (&val, U8_DATA (bytes), sizeof (val));
+ }
+ return val;
 }
 
 static void ffi_pbio_write_double_bytes (double val, ___SCMOBJ bytes)
 {
- *(double*)(U8_DATA (bytes)) = val;
+ if ((size_t)U8_LEN (bytes) >= sizeof (val)) {
+  memcpy (U8_DATA (bytes), &val, sizeof (val));
+ }
 }
 END-C
 )

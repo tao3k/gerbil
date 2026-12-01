@@ -60,12 +60,20 @@
 (def-C (sockaddr_in-addr (sa : sockaddr_in)
                          (addr : :u8vector))
   => :void
-  "memcpy(___arg2, &___arg1->sin_addr, 4)")
+  "size_t max = sizeof(___arg1->sin_addr);
+   size_t dst = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = dst < max ? dst : max;
+   if (n > 0) memcpy(___arg2, &___arg1->sin_addr, n);
+   if (dst > n) memset(___arg2 + n, 0, dst - n);")
 
 (def-C (sockaddr_in-addr-set! (sa : sockaddr_in)
                               (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->sin_addr, ___arg2, 4)")
+  "size_t max = sizeof(___arg1->sin_addr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->sin_addr, 0, max);
+   if (n > 0) memcpy(&___arg1->sin_addr, ___arg2, n);")
 
 (def-C (sockaddr_in6-port (sa : sockaddr_in6))
   => :fixnum
@@ -79,12 +87,20 @@
 (def-C (sockaddr_in6-addr (sa : sockaddr_in6)
                           (addr : :u8vector))
   => :void
-  "memcpy(___arg2, &___arg1->sin6_addr, 16)")
+  "size_t max = sizeof(___arg1->sin6_addr);
+   size_t dst = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = dst < max ? dst : max;
+   if (n > 0) memcpy(___arg2, &___arg1->sin6_addr, n);
+   if (dst > n) memset(___arg2 + n, 0, dst - n);")
 
 (def-C (sockaddr_in6-addr-set! (sa : sockaddr_in6)
                                (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->sin6_addr, ___arg2, 16)")
+  "size_t max = sizeof(___arg1->sin6_addr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->sin6_addr, 0, max);
+   if (n > 0) memcpy(&___arg1->sin6_addr, ___arg2, n);")
 
 (def-C (sockaddr_un-path-max)
   => :fixnum

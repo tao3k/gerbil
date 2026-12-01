@@ -290,7 +290,7 @@ static char *ffi_X509_get_common_name(X509 *cert)
 
 static char *ffi_X509_get_san_uris(X509 *cert)
 {
- int cursor = 0;
+ size_t cursor = 0;
 
  STACK_OF(GENERAL_NAME) *san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
  if (san_names == NULL) {
@@ -304,18 +304,23 @@ static char *ffi_X509_get_san_uris(X509 *cert)
   const GENERAL_NAME *name = ffi_sk_GENERAL_NAME_value(san_names, i);
   if (name->type == GEN_URI) {
    int len = ASN1_STRING_length(name->d.uniformResourceIdentifier);
-   if (cursor + len < sizeof(openssl_x509_name_buf) - 2) {
-    const char *uri = ASN1_STRING_get0_data(name->d.uniformResourceIdentifier);
-    memcpy(openssl_x509_name_buf + cursor, uri, len);
-    cursor += len;
+   if (len >= 0 && (size_t)len < sizeof(openssl_x509_name_buf) - 2 - cursor) {
+    const unsigned char *uri = ASN1_STRING_get0_data(name->d.uniformResourceIdentifier);
+    if (uri && len > 0) {
+     memcpy(openssl_x509_name_buf + cursor, uri, (size_t)len);
+     cursor += (size_t)len;
+    }
     openssl_x509_name_buf[cursor] = ',';
     cursor++;
    } else {
     openssl_x509_name_buf[cursor] = 0;
-    return  openssl_x509_name_buf;
+    GENERAL_NAMES_free(san_names);
+    return openssl_x509_name_buf;
    }
   }
  }
+
+ GENERAL_NAMES_free(san_names);
 
  if (!cursor) {
   return NULL;
@@ -335,6 +340,7 @@ static X509 *ffi_X509_read(const char *path)
  int r = BIO_read_filename(bp, path);
  if (r <= 0) {
   ERR_print_errors_fp(stderr);
+  BIO_free(bp);
   return NULL;
  }
 

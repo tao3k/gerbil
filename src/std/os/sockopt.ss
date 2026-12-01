@@ -225,11 +225,11 @@
 
 (def-C-lambda (sockopt::int::get (val : scheme-object))
   => int
-  "___result = *___U8VECTOR_AS(int*,___ARG1);")
+  "int out = 0; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(out)) memcpy(&out, U8_DATA(___ARG1), sizeof(out)); ___result = out;")
 
 (def-C-lambda (sockopt::int::set (val : scheme-object) (arg : int))
   => void
-  "*___U8VECTOR_AS(int*,___ARG1) = ___arg2;")
+  "int v = ___arg2; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(v)) memcpy(U8_DATA(___ARG1), &v, sizeof(v));")
 
 ;; TODO accessors/mutators
 (def-C-struct linger)
@@ -277,12 +277,20 @@
 (def-C (ip_mreq-imr_multiaddr-set! (mreq : ip_mreq)
                                    (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->imr_multiaddr, ___arg2, 4)")
+  "size_t max = sizeof(___arg1->imr_multiaddr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->imr_multiaddr, 0, max);
+   if (n > 0) memcpy(&___arg1->imr_multiaddr, ___arg2, n);")
 
 (def-C (ip_mreq-imr_interface-set! (mreq : ip_mreq)
                                    (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->imr_interface, ___arg2, 4)")
+  "size_t max = sizeof(___arg1->imr_interface);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->imr_interface, 0, max);
+   if (n > 0) memcpy(&___arg1->imr_interface, ___arg2, n);")
 
 (def sockopt::ip_mreq_source::size
   ip_mreq_source::size)
@@ -301,7 +309,11 @@
 (def-C (ipv6_mreq-ipv6mr_multiaddr-set! (mreq : ipv6_mreq)
                                         (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->ipv6mr_multiaddr, ___arg2, 16)")
+  "size_t max = sizeof(___arg1->ipv6mr_multiaddr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->ipv6mr_multiaddr, 0, max);
+   if (n > 0) memcpy(&___arg1->ipv6mr_multiaddr, ___arg2, n);")
 
 (def-C (ipv6_mreq-ipv6mr_interface-set! (mreq  : ipv6_mreq)
                                         (iface : :fixnum))
