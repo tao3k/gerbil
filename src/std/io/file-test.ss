@@ -3,9 +3,13 @@
 ;;; file io test
 (import :std/error
         :std/os/device
+        :std/os/error
         :std/os/fcntl
         :std/os/file
         :std/os/flock
+        :std/os/pipe
+        :std/sync/barrier
+        :std/time/timeout
         :std/test
         ./interface
         ./bio/api
@@ -217,4 +221,56 @@
               (check (try-file-lock tmp LOCK_SH) => #f)
               (error "expected test error")))
            true)
-          (check (try-file-lock tmp LOCK_EX) => 0))))))
+          (check (try-file-lock tmp LOCK_EX) => 0))))
+
+    (test-case "SMP concurrent FileIO read/write vs close and OS fd recycling"
+      (let ((nworkers 8))
+        (let round-loop ((round 0))
+          (when (fx< round 16)
+            (let-values (((in-dev out-dev) (pipe)))
+              (let* ((reader (Reader (InputFileIO dev: in-dev)))
+                     (writer (Writer (OutputFileIO dev: out-dev)))
+                     (bar (make-barrier (fx+ nworkers 1)))
+                     (workers
+                      (map (lambda (i)
+                             (spawn/name `(smp-file-io ,round ,i)
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (with-catch
+                                  (lambda (e)
+                                    (unless (or (io-closed-error? e)
+                                                (io-error? e)
+                                                (os-error? e))
+                                      (raise e)))
+                                  (lambda ()
+                                    (case (fxmodulo i 4)
+                                      ((0)
+                                       (let ((buf (make-u8vector 16 0)))
+                                         (Reader-read reader buf 0 16 0)))
+                                      ((1)
+                                       (Writer-write writer #u8(1 2 3 4)))
+                                      ((2)
+                                       (Reader-close reader)
+                                       (Writer-close writer))
+                                      (else
+                                       ;; Open and close a fresh pipe concurrently to stress OS fd reuse
+                                       (let-values (((r2 w2) (pipe)))
+                                         (unwind-protect
+                                           (begin
+                                             (device-write w2 #u8(42) 0 1)
+                                             (let ((b (make-u8vector 1 0)))
+                                               (device-wait-input! r2 (timeout->deadline 1))
+                                               (check (device-read r2 b 0 1) => 1)
+                                               (check (u8vector-ref b 0) => 42)))
+                                           (begin
+                                             (device-close r2)
+                                             (device-close w2))))))))
+                                 'ok)))
+                           (iota nworkers))))
+                (barrier-post! bar)
+                (barrier-wait! bar)
+                (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)
+                (ignore-errors (Reader-close reader))
+                (ignore-errors (Writer-close writer))))
+            (round-loop (fx+ round 1))))))))

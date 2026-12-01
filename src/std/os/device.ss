@@ -79,23 +79,29 @@
 (defrule (do-check-device-output where dev expr rest ...)
   (do-check-device-direction where dev DIRECTION-OUT expr rest ...))
 
-;; TODO safer output range interface
+(defrule (check-device-buffer-range! where buf start end)
+  (let ((__len (u8vector-length buf)))
+    (unless (and (fx>= start 0) (fx<= start end) (fx<= end __len))
+      (raise-bad-argument where "valid u8vector slice range"
+                          buffer-length: __len start: start end: end))))
+
 (def (device-read (dev          : OSDevice)
                   (output       : :u8vector)
                   (output-start : :fixnum)
                   (output-end   : :fixnum))
   => :fixnum
+  (check-device-buffer-range! device-read output output-start output-end)
   (do-check-device-input device-read dev
     (do-syscall
       (__read dev.fd output output-start (fx- output-end output-start))
       EAGAIN EWOULDBLOCK)))
 
-;; TODO safer input range interface
 (def (device-write (dev         : OSDevice)
                    (input       : :u8vector)
                    (input-start : :fixnum)
                    (input-end   : :fixnum))
   => :fixnum
+  (check-device-buffer-range! device-write input input-start input-end)
   (do-check-device-output device-write dev
     (do-syscall
      (__write dev.fd input input-start (fx- input-end input-start))

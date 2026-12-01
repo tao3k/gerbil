@@ -2,8 +2,10 @@
 ;;; © vyzo
 ;;; tests for std/os/pipe
 (import :std/test
+        :std/error
         :std/time/timeout
         ./device
+        ./error
         ./fcntl
         ./file
         ./pipe)
@@ -97,4 +99,39 @@
           (close-pipe-end output-fd)))))
 
     (test-case "invalid direction is rejected"
-      (check-exception (pipe 'sideways) true))))
+      (check-exception (pipe 'sideways) true))
+
+    (test-case "device-read and device-write enforce u8vector slice bounds"
+      (let-values (((input output) (pipe)))
+        (try
+         (def buf (make-u8vector 4 0))
+         (check-exception (device-write output buf -1 2) ContractViolation?)
+         (check-exception (device-write output buf 3 2) ContractViolation?)
+         (check-exception (device-write output buf 0 5) ContractViolation?)
+         (check-exception (device-read input buf -1 2) ContractViolation?)
+         (check-exception (device-read input buf 3 2) ContractViolation?)
+         (check-exception (device-read input buf 0 5) ContractViolation?)
+         (check (device-write output buf 2 2) => 0)
+         (finally
+          (device-close input)
+          (device-close output)))))
+
+    (test-case "thread-safe strerror under concurrent SMP calls"
+      (let* ((errnos [ENOENT EACCES EINVAL EAGAIN EBADF 99991 99992 99993])
+             (expected (map strerror errnos))
+             (workers
+              (map (lambda (wid)
+                     (spawn
+                      (lambda ()
+                        (let loop ((i 0))
+                          (when (fx< i 200)
+                            (let* ((idx (fxmodulo (fx+ wid i) (length errnos)))
+                                   (code (list-ref errnos idx))
+                                   (want (list-ref expected idx))
+                                   (got (strerror code)))
+                              (unless (string=? got want)
+                                (error "strerror race mismatch" code want got)))
+                            (loop (fx+ i 1))))
+                        'ok)))
+                   (iota 12))))
+        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers)))))

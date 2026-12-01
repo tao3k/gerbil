@@ -122,6 +122,18 @@
           (check (UnixAddress? rt) => #t)
           (check (UnixAddress-path rt) => max-ok))
         (check-exception (address->sockaddr (UnixAddress too-long)) ContractViolation?)))
+    (test-case "socket-device-send and recv enforce u8vector slice bounds"
+      (let* ((srv (open-server-socket-device AF_INET SOCK_STREAM))
+             (buf (make-u8vector 4 0)))
+        (unwind-protect
+          (begin
+            (check-exception (socket-device-recv srv buf -1 2 0) ContractViolation?)
+            (check-exception (socket-device-recv srv buf 3 2 0) ContractViolation?)
+            (check-exception (socket-device-recv srv buf 0 5 0) ContractViolation?)
+            (check-exception (socket-device-send srv buf -1 2 0) ContractViolation?)
+            (check-exception (socket-device-send srv buf 3 2 0) ContractViolation?)
+            (check-exception (socket-device-send srv buf 0 5 0) ContractViolation?))
+          (device-close srv))))
     (test-case "tcp echo"
       (let* ((input "the quick brown fox jumped over the fence")
              (srv (tcp-listen echo-server-address))
