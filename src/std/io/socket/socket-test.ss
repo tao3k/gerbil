@@ -10,11 +10,13 @@
         :std/os/error
         :std/os/pipe
         :std/os/socket
+        :std/os/sockaddr
         :std/os/sockopt
         :std/sync/barrier
         ../interface
         ../util
         ../tempfile
+        ./sockaddr
         ./api)
 (export stream-socket-test
         datagram-socket-test)
@@ -110,6 +112,16 @@
 
 (def stream-socket-test
   (test-suite "stream sockets"
+    (test-case "unix sockaddr sun_path bounds safety"
+      (let* ((limit (sockaddr_un-path-max))
+             (max-ok (make-string (fx- limit 1) #\a))
+             (too-long (make-string limit #\b)))
+        (check (fx> limit 64) => #t)
+        (let* ((sa (address->sockaddr (UnixAddress max-ok)))
+               (rt (sockaddr->address sa)))
+          (check (UnixAddress? rt) => #t)
+          (check (UnixAddress-path rt) => max-ok))
+        (check-exception (address->sockaddr (UnixAddress too-long)) ContractViolation?)))
     (test-case "tcp echo"
       (let* ((input "the quick brown fox jumped over the fence")
              (srv (tcp-listen echo-server-address))
