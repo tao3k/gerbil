@@ -4,6 +4,7 @@
 
 (import :std/error
         :std/sync/atomic
+        :std/sync/mutex-guard
         :gerbil/runtime/gambit
         :gerbil/runtime/control
         ./state)
@@ -40,15 +41,18 @@
         (loop (fx+ i 1))))
     v))
 
-;; Raw mutex lock/unlock avoids re-entering `call-with-continuation-barrier`
-;; and `##with-exception-handler` on every registry lookup/insert.
+;; Owned uninterruptible mutex guard avoids re-entering
+;; `call-with-continuation-barrier` and `##with-exception-handler` on the
+;; uncontended fast path while remaining 100% async-abort and abandoned-mutex
+;; safe under Gambit SMP (`##table-set!`/`##table-ref` on `eq?` weak tables are
+;; `(not interrupts-enabled)` with zero user callbacks).
 (def (%register-cont-meta! proc meta)
   (let* ((slot (fxand (eq?-hash proc) (fx- %ONE-SHOT-SHARDS 1)))
          (mtx (vector-ref %one-shot-mutexes slot))
          (tbl (vector-ref %cont-meta-tables slot)))
-    (mutex-lock! mtx)
-    (table-set! tbl proc meta)
-    (mutex-unlock! mtx)
+    (with-internal-mutex-uninterruptible! mtx
+      (##table-set! tbl proc meta)
+      (%mx-unlock-owned! mtx))
     proc))
 
 (def (%lookup-cont-meta proc)
@@ -56,10 +60,10 @@
     (let* ((slot (fxand (eq?-hash proc) (fx- %ONE-SHOT-SHARDS 1)))
            (mtx (vector-ref %one-shot-mutexes slot))
            (tbl (vector-ref %cont-meta-tables slot)))
-      (mutex-lock! mtx)
-      (let ((res (table-ref tbl proc #f)))
-        (mutex-unlock! mtx)
-        res))
+      (with-internal-mutex-uninterruptible! mtx
+        (let ((res (##table-ref tbl proc #f)))
+          (%mx-unlock-owned! mtx)
+          res)))
     #f))
 
 (def (continuation? obj)

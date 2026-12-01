@@ -5,6 +5,7 @@
         :std/interface
         :std/io/interface
         :std/io/bio/cache
+        :std/sync/mutex-guard
         :std/time/time
         :std/time/timeout
         ./config
@@ -321,9 +322,9 @@
   => :void
   (when service?
     (set! self.service? #t)
-    (condition-variable-broadcast! self.service-cv))
+    (%cv-broadcast! self.service-cv))
   (set! self.output? #t)
-  (condition-variable-broadcast! self.output-cv))
+  (%cv-broadcast! self.output-cv))
 
 ;; Publish one coalesced notification under the leaf lock; never retry a failure.
 (def (stream-wake-signal! (self     :? StreamWake)
@@ -344,11 +345,10 @@
   (with-stream-io-lock self.mx
     (let loop ()
       (when (and wait? (not (if service? self.service? self.output?)))
-        (let (ready? (mutex-unlock! self.mx
-                                    (if service? self.service-cv self.output-cv)
-                                    deadline))
-          (mutex-lock! self.mx)
-          (when ready? (loop)))))
+        (when (%cv-wait-relock! self.mx
+                                (if service? self.service-cv self.output-cv)
+                                deadline)
+          (loop))))
     (if service? (set! self.service? #f) (set! self.output? #f))
     (void)))
 
@@ -450,22 +450,15 @@
   (unless self.state.aborted?
     (set! self.error error)
     (stream-abort! self.state)
-    (condition-variable-broadcast! self.input-cv)
-    (condition-variable-broadcast! self.output-cv)
+    (%cv-broadcast! self.input-cv)
+    (%cv-broadcast! self.output-cv)
     (stream-wake-signal! self.wake)))
 
-;; A timed CV wait can raise after releasing the mutex, while another thread owns
-;; it. Only unlock our own acquisition, including in nested input/output locks.
-;; Keep dynamic unwinding here: parent callers have inner finally clauses that
-;; must finish scheduler bookkeeping before this lock is released.
+;; Owned-mutex guard with dynamic unwinding (`with-unwind-protect`), safe under
+;; async cancellation, CV wait release/relock, and nested input/output locks.
+;; Inner finally clauses finish scheduler bookkeeping before this lock releases.
 (defrule (with-stream-io-lock mutex body ...)
-  (let (mx mutex)
-    (try
-      (mutex-lock! mx)
-      body ...
-      (finally
-        (when (eq? (mutex-state mx) (current-thread))
-          (mutex-unlock! mx))))))
+  (with-owned-mutex-wait mutex body ...))
 
 ;; Include the initial close's deadline at transport commits, not just in the
 ;; closer thread: a busy scheduler must not keep draining after that budget ends.
@@ -511,12 +504,11 @@
                       (cv       : :condvar)
                       (deadline : :t))
   => :void
-  (mutex-unlock! mx cv
-                 (seconds->time
-                  (if (eq? deadline absent-obj)
-                    self.expire
-                    (min self.expire (time->seconds deadline)))))
-  (mutex-lock! mx)
+  (%cv-wait-relock! mx cv
+                    (seconds->time
+                     (if (eq? deadline absent-obj)
+                       self.expire
+                       (min self.expire (time->seconds deadline)))))
   (void))
 
 (def (stream-io-abort! (self  : StreamIO)
@@ -557,8 +549,8 @@
         (raise-bad-argument stream-io-install-lease-locked!
                             "strictly forward authorization expiration" expire self.expire))
       (set! self.expire expire)
-      (condition-variable-broadcast! self.input-cv)
-      (condition-variable-broadcast! self.output-cv)
+      (%cv-broadcast! self.input-cv)
+      (%cv-broadcast! self.output-cv)
       (stream-wake-signal! self.wake)
       #t)))
 
@@ -637,7 +629,7 @@
             (stream-io-check! self deadline)
             (let (count (stream-consume! self.state output offset end))
               (when (fx> count 0)
-                (condition-variable-broadcast! self.input-cv)
+                (%cv-broadcast! self.input-cv)
                 (stream-wake-signal! self.wake))
               (let* ((offset (fx+ offset count))
                      (total (fx- offset start)))
@@ -678,7 +670,7 @@
               (raise expected))
             (let (count (stream-produce! self.state input offset end))
               (when (fx> count 0)
-                (condition-variable-broadcast! self.output-cv)
+                (%cv-broadcast! self.output-cv)
                 (stream-wake-signal! self.wake))
               (let (next (fx+ offset count))
                 (if (fx= next end)
@@ -701,7 +693,7 @@
           (when (eq? self.state.output-state 'open)
             (set! self.drain-deadline deadline)
             (stream-end-output! self.state)
-            (condition-variable-broadcast! self.output-cv)
+            (%cv-broadcast! self.output-cv)
             (stream-wake-signal! self.wake))
           (let loop ()
             (stream-io-check! self)
@@ -825,21 +817,21 @@
   => :void
   (with-stream-transition self self.input-mx absent-obj
     (stream-receive! self.state input)
-    (condition-variable-broadcast! self.input-cv)))
+    (%cv-broadcast! self.input-cv)))
 
 (def (stream-io-credit-receive! (self   : StreamIO)
                                 (credit : :integer))
   => :void
   (with-stream-transition self self.output-mx self.drain-deadline
     (stream-credit-receive! self.state credit)
-    (condition-variable-broadcast! self.output-cv)
+    (%cv-broadcast! self.output-cv)
     (stream-wake-signal! self.wake)))
 
 (def (stream-io-fin-receive! (self : StreamIO))
   => :void
   (with-stream-transition self self.input-mx absent-obj
     (stream-fin-receive! self.state)
-    (condition-variable-broadcast! self.input-cv)
+    (%cv-broadcast! self.input-cv)
     (stream-wake-signal! self.wake)))
 
 (def (stream-io-credit-commit! (self : StreamIO))
@@ -911,7 +903,7 @@
                   (set! released? #t)
                   (when (eq? self.state.output-state 'finished)
                     (set! self.drain-deadline absent-obj))
-                  (condition-variable-broadcast! self.output-cv)
+                  (%cv-broadcast! self.output-cv)
                   ;; Parent release supplies the leaf wake after returning from here.
                   (unless connection-expire
                     (set! notified? #t)
@@ -921,7 +913,7 @@
             (with-stream-io-lock self.output-mx
               (release! self.state)
               (set! released? #t)
-              (condition-variable-broadcast! self.output-cv)
+              (%cv-broadcast! self.output-cv)
               (unless connection-expire
                 (set! notified? #t)
                 (stream-wake-signal! self.wake)))))
@@ -933,7 +925,7 @@
               (finally
                 (with-stream-io-lock self.output-mx
                   (unless released? (release! self.state))
-                  (condition-variable-broadcast! self.output-cv)
+                  (%cv-broadcast! self.output-cv)
                   (unless notified? (stream-wake-signal! self.wake))))))
           (raise e)))
       (if deferred? #f (void)))))

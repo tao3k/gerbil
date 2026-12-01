@@ -1020,4 +1020,46 @@
           (check
            (parameterize ((p-outer 'resume-eff-outer))
              (resume saved-ek 'ok))
-           => '(ok resume-eff-outer cap-eff-inner))))))))
+           => '(ok resume-eff-outer cap-eff-inner)))))
+
+    (test-case "SMP sharded continuation registry survives async thread-terminate! without shard abandonment"
+      (let* ((pt (make-continuation-prompt-tag 'abort-shard-pt))
+             (victims
+              (map (lambda (id)
+                     (spawn/name `(ctrl-victim ,id)
+                       (lambda ()
+                         (let loop ((i 0))
+                           (when (fx< i 2000)
+                             (call-with-continuation-prompt
+                              (lambda ()
+                                (call-with-one-shot-composable-continuation
+                                 (lambda (k)
+                                   (continuation? k)
+                                   (one-shot-continuation? k)
+                                   (k i))
+                                 pt))
+                              pt)
+                             (loop (fx+ i 1)))))))
+                   (iota 12))))
+        ;; Terminate half the workers asynchronously mid-registration/lookup
+        (thread-sleep! 0.01)
+        (for-each (lambda (th)
+                    (with-catch void (lambda () (thread-terminate! th))))
+                  (take victims 6))
+        (for-each (lambda (th)
+                    (with-catch void (lambda () (thread-join! th 5))))
+                  victims)
+        ;; Verify all 64 shards remain un-abandoned and healthy for survivors
+        (let loop ((i 0) (acc 0))
+          (if (fx< i 256)
+            (let ((v (call-with-continuation-prompt
+                      (lambda ()
+                        (let ((r (call-with-one-shot-composable-continuation
+                                  (lambda (k)
+                                    (check (one-shot-composable-continuation? k) => #t)
+                                    (k 1))
+                                  pt)))
+                          (fx+ r 1)))
+                      pt)))
+              (loop (fx+ i 1) (fx+ acc v)))
+            (check acc => 512))))))))

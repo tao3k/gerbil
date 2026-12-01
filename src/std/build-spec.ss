@@ -36,6 +36,7 @@
 
     "cache"
     "sync/atomic"
+    (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
     "sync/concurrent"
     "control/state"
     "control/prompt"
@@ -44,7 +45,6 @@
     "control/generator"
     "control/api"
     "control"
-    (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
     (gxc: "sync/rwlock" ,@(include-gambit-sharp))
     "sync/spinlock"
     "sync/threads"

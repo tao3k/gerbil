@@ -8,6 +8,7 @@
         :std/net/address
         :std/number/misc
         :std/struct/queue
+        :std/sync/mutex-guard
         :std/time/time
         :std/time/timeout
         :std/vector/u8vector
@@ -923,11 +924,8 @@
                      (seconds->time (+ (##current-time-point) timeout))
                      timeout))
          (workers
-          (unwind-protect!
-            (and (mutex-lock! self.mx deadline)
-                 [self.worker self.reader-worker self.writer-worker])
-            (when (eq? (mutex-state self.mx) (current-thread))
-              (mutex-unlock! self.mx))))
+          (with-owned-mutex-timed self.mx deadline
+            [self.worker self.reader-worker self.writer-worker]))
          (marker (box #f)) (failed? #f) (failure #f))
     (if (not workers)
       (if (eq? timeout-value absent-obj)
@@ -1095,8 +1093,8 @@
                               io (Closed "Peer reset stream" where: 'connection-parent-dispatch! irritants: [id reason]))))
                           (else
                            (raise-io-error connection-parent-dispatch! "Unexpected accepted-stream frame" type id)))
-                        (condition-variable-broadcast! io.input-cv)
-                        (condition-variable-broadcast! io.output-cv)
+                        (%cv-broadcast! io.input-cv)
+                        (%cv-broadcast! io.output-cv)
                         (stream-wake-signal! self.wake)))))
                   ;; The raw reset wrapper acquires stream locks itself. Drop those
                   ;; before cancelling managed work; retain parent serialization.
@@ -1401,9 +1399,8 @@
               ;; Successful admission has installed the public stream view.
               (:- entry.stream Stream)
               (begin
-                (mutex-unlock! self.parent.mx entry.cv
-                               (seconds->time (min deadline (connection-opening-expiration entry) self.parent.expire)))
-                (mutex-lock! self.parent.mx)
+                (%cv-wait-relock! self.parent.mx entry.cv
+                                  (seconds->time (min deadline (connection-opening-expiration entry) self.parent.expire)))
                 (loop)))))
         (catch (failure)
           (if (with-stream-io-lock self.parent.mx (or self.parent.closed? self.parent.scheduler.closed?))
@@ -1492,7 +1489,7 @@
       (unless entry.cancel-send?
         (when entry.terminal (connection-control-cancel! entry.terminal)))
       (finally
-        (condition-variable-broadcast! entry.cv)
+        (%cv-broadcast! entry.cv)
         (stream-wake-signal! p.wake)))))
 
 ;; Only this owner attaches a newly accepted IO; no public raw registration after
@@ -1569,7 +1566,7 @@
   (using (entry work.opening :- ConnectionOpening)
     (when (and (fx= work.type frame-open-accept) (not entry.cancelled?))
       (set! entry.accepted? #t))
-    (condition-variable-broadcast! entry.cv)))
+    (%cv-broadcast! entry.cv)))
 
 ;; True means handled by pending/opening lifecycle; false falls through to atomic
 ;; accepted-IO dispatch. Peer OPEN high-water advances BEFORE admission/verification.
@@ -1658,7 +1655,7 @@
                              (begin
                                (set! entry.phase 'accepted)
                                (set! entry.accepted? #t)
-                               (condition-variable-broadcast! entry.cv))
+                               (%cv-broadcast! entry.cv))
                              (connection-opening-cancel! entry
                                                          (Timeout "Stream admission expired before acceptance"
                                                                   where: 'connection-dispatch-opening!)
@@ -1683,8 +1680,7 @@
             (let (deadline (min p.expire
                                 (if entry.pending? entry.deadline entry.io.expire)
                                 (connection-opening-expiration entry)))
-              (mutex-unlock! p.mx entry.cv (seconds->time deadline))
-              (mutex-lock! p.mx)
+              (%cv-wait-relock! p.mx entry.cv (seconds->time deadline))
               (loop))))))))
 
 ;; Account the whole available encoding allowance before producing any wire blobs.
@@ -1823,7 +1819,7 @@
         (set! entry.tokens #())
         (when entry.renewal (set! entry.renewal.desired p.expire))
         (set! entry.auth #f)
-        (condition-variable-broadcast! entry.cv)
+        (%cv-broadcast! entry.cv)
         (stream-wake-signal! p.wake))
       (connection-opening-await! entry #t)
       (catch (failure)
@@ -1848,7 +1844,7 @@
             (try
               (with-stream-io-lock p.mx
                 (set! entry.done? #t)
-                (condition-variable-broadcast! entry.cv))
+                (%cv-broadcast! entry.cv))
               (finally (stream-wake-signal! p.wake)))))))))
 
 ;; Service is the sole reap owner. Local callers may also reap before reservation;
@@ -1894,7 +1890,7 @@
           (when (and entry.pending? (not entry.cancelled?)
                      (or (not next) (< entry.deadline (time->seconds next))))
             (set! next (seconds->time entry.deadline))))
-        (condition-variable-broadcast! entry.cv))
+        (%cv-broadcast! entry.cv))
       self.openings)
     next))
 
@@ -2030,9 +2026,8 @@
                  (set! request.error (Timeout "Renewal request timed out" where: 'connection-request-renewal!
                                               irritants: [required]))
                  (raise request.error))
-               (mutex-unlock! self.parent.mx self.renewal-cv
-                              (seconds->time (min deadline self.parent.expire)))
-               (mutex-lock! self.parent.mx)
+               (%cv-wait-relock! self.parent.mx self.renewal-cv
+                                 (seconds->time (min deadline self.parent.expire)))
                (loop))))))
       (catch (failure)
         (when (with-stream-io-lock self.parent.mx self.parent.closed?)
@@ -2191,8 +2186,8 @@
         (and round.coordinator? (not round.committed?) round.peer-failure?
              (or (fx= reason reason-auth-failed) (fx= reason reason-lifetime))))
       (set! round.operation.finished? (not round.operation.retry?)))
-    (condition-variable-broadcast! round.cv)
-    (condition-variable-broadcast! self.renewal-cv)
+    (%cv-broadcast! round.cv)
+    (%cv-broadcast! self.renewal-cv)
     (stream-wake-signal! self.parent.wake)))
 
 (def (connection-renewal-live? (self  : NetworkConnection)
@@ -2237,7 +2232,7 @@
              (for-each
                (lambda ((entry :- ConnectionOpening))
                  (when entry.renewal (set! entry.renewal.desired round.expire))
-                 (condition-variable-broadcast! entry.cv))
+                 (%cv-broadcast! entry.cv))
                self.openings)
              #t)
            (let (entry (connection-renewal-entry self round.scope))
@@ -2258,8 +2253,8 @@
   (set! round.phase 'complete)
   (when (eq? round.scope.active round) (set! round.scope.active #f))
   (when round.operation (set! round.operation.finished? #t))
-  (condition-variable-broadcast! round.cv)
-  (condition-variable-broadcast! self.renewal-cv)
+  (%cv-broadcast! round.cv)
+  (%cv-broadcast! self.renewal-cv)
   (stream-wake-signal! self.parent.wake))
 
 (def (connection-renewal-select! (work : ConnectionWork))
@@ -2521,7 +2516,7 @@
                       (set! round.selected (##vector-ref round.tokens index)))
                     (set! round.peer-fields fields)
                     (set! round.phase 'auth-received)
-                    (condition-variable-broadcast! round.cv))
+                    (%cv-broadcast! round.cv))
                    ((or (fx= type frame-renew-commit) (fx= type frame-stream-renew-commit))
                     (unless (and (not round.coordinator?) (eq? round.phase 'auth-sent))
                       (raise-io-error connection-renewal-dispatch! "Unexpected renewal COMMIT"))
@@ -2554,7 +2549,7 @@
                     (raise-io-error connection-renewal-dispatch! "Unexpected renewal frame" type))))))
              ((> id scope.last-id)
               (raise-io-error connection-renewal-dispatch! "Response for future renewal round" id)))))))
-      (condition-variable-broadcast! self.renewal-cv)
+      (%cv-broadcast! self.renewal-cv)
       (stream-wake-signal! p.wake))))
 
 ;; Preparation is the only credential/encoding worker for its charged scope. It
@@ -2634,10 +2629,9 @@
        (else
         (connection-renewal-check! self round)
         (unless (eq? round.phase phase)
-          (mutex-unlock! self.parent.mx round.cv
-                         (seconds->time (min round.deadline self.parent.expire
-                                             (connection-renewal-expire self round.scope #t))))
-          (mutex-lock! self.parent.mx)
+          (%cv-wait-relock! self.parent.mx round.cv
+                            (seconds->time (min round.deadline self.parent.expire
+                                                (connection-renewal-expire self round.scope #t))))
           (loop)))))))
 
 (def (connection-renewal-thread (self  : NetworkConnection)
@@ -2729,7 +2723,7 @@
         (when (and round.staging-work (eq? (ConnectionWork-state round.staging-work) 'staging))
           (connection-control-cancel! round.staging-work))
         (set! round.worker-done? #t)
-        (condition-variable-broadcast! self.renewal-cv)
+        (%cv-broadcast! self.renewal-cv)
         (stream-wake-signal! self.parent.wake)))))
 
 ;; Select the next round only after old preparation/output ownership has retired.
@@ -2862,7 +2856,7 @@
               (connection-renewal-result! self scope.remote-request reason-ok))
              (exhausted?
               (connection-renewal-result! self scope.remote-request reason-limit))))))
-      (condition-variable-broadcast! self.renewal-cv))))
+      (%cv-broadcast! self.renewal-cv))))
 
 ;; A positive inter-generation spacing prevents immediate successful-renewal loops
 ;; on short configured root windows. Capacity waiting does not consume an attempt.
@@ -3054,8 +3048,8 @@
             (set! round.failed? #t)
             (set! round.error failure)
             (set! round.phase 'failed))
-          (condition-variable-broadcast! round.cv))
+          (%cv-broadcast! round.cv))
         scope.owned)
       (set! scope.active #f))
     (connection-renewal-scopes self))
-  (condition-variable-broadcast! self.renewal-cv))
+  (%cv-broadcast! self.renewal-cv))
