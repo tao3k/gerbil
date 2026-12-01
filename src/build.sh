@@ -71,6 +71,14 @@ if [ "x${GERBIL_BUILD_FLAGS:-}" != "x" ]; then
     fi
 fi
 
+if [ -z "${GERBIL_BUILD_AOT_TOOLS:-}" ]; then
+  case "$(uname -s)" in
+    Darwin) GERBIL_BUILD_AOT_TOOLS=yes ;;
+    *) GERBIL_BUILD_AOT_TOOLS=no ;;
+  esac
+fi
+export GERBIL_BUILD_AOT_TOOLS
+
 if [ "x${GERBIL_BUILD_CORES:-}" != "x" ]; then
     echo "--- using ${GERBIL_BUILD_CORES} cores for the build"
 fi
@@ -99,6 +107,7 @@ target_setup() {
   local target="${1}"
   rm -rf "${target:?}/bin"  # warning: `:?` necessary for safety
   rm -rf "${target:?}/lib"  # warning: `:?` necessary for safety
+  rm -rf "${target:?}/.bundle-obj"
   mkdir -p "${target}/bin"
   mkdir -p "${target}/lib"
   mkdir -p "${target}/include"
@@ -165,7 +174,25 @@ finalize_stage1 () {
   (cd "${target_bin}" && ln -sf gerbil gxc)
 }
 
+enable_gcc_fast_macro_flags() {
+  case " ${CORCXXFLAGS_GAMBUILD:-} " in
+    *" -ftrack-macro-expansion=0 "*) return 0 ;;
+  esac
+  local gambuild="${GERBIL_BUILD_PREFIX}/bin/gambuild-C"
+  if [ -x "$gambuild" ]; then
+    # GCC otherwise retains expansion history for Gambit's C macros, spiking RSS.
+    if native_cc="$("$gambuild" C_COMPILER)" &&
+       [ -n "$native_cc" ] &&
+       (set -f; $native_cc -Werror -ftrack-macro-expansion=0 -x c -fsyntax-only /dev/null) >/dev/null 2>&1 &&
+       native_flags="$("$gambuild" CORCXXFLAGS_GAMBUILD)"; then
+      CORCXXFLAGS_GAMBUILD="-ftrack-macro-expansion=0 $native_flags"
+      export CORCXXFLAGS_GAMBUILD
+    fi
+  fi
+}
+
 build_stage0 () {
+  enable_gcc_fast_macro_flags
   local target_bin="${GERBIL_STAGE0}/bin"
   local target_lib="${GERBIL_STAGE0}/lib"
 
@@ -189,6 +216,7 @@ build_stage0 () {
 }
 
 build_stage1 () {
+  enable_gcc_fast_macro_flags
   ## constants
   local target_bin="${GERBIL_BUILD_PREFIX}/bin"
   local target_lib="${GERBIL_BUILD_PREFIX}/lib"
@@ -222,9 +250,16 @@ build_stage1 () {
   ## finalize build
   feedback_mid "finalizing build ${final:+${final_string}}"
   finalize_stage1 "${target_lib}" "${target_bin}"
+
+  feedback_mid "compiling gerbil core native modules"
+  "${target_bin}/gxi" -e '(parameterize ((__scheme-source #t)) (load "./build/build1-native.scm"))' || die
+
+  feedback_mid "building gerbil core bundle"
+  "${target_bin}/gxi" ./build/build-bundle.ss || die
 }
 
 build_stage1_bach () {
+  enable_gcc_fast_macro_flags
   ## constants
   local target_bin="${GERBIL_BUILD_PREFIX}/bin"
   local target_lib="${GERBIL_BUILD_PREFIX}/lib"
@@ -235,7 +270,12 @@ build_stage1_bach () {
   export GERBIL_HOME
 
   feedback_mid "compiling gerbil bach"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  if [ -x "${target_bin}/gxi" ]; then
+    unset GERBIL_HOME
+    "${target_bin}/gxi" ./build/build-bach.ss || die
+  else
+    "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  fi
 
   ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
   unset GERBIL_HOME
@@ -266,7 +306,20 @@ debug_stage1_bach() {
 ## commands
 build_stdlib () {
   feedback_low "Building stdlib"
-  (cd std && gxi ./build.ss) || die
+  (
+    cd std
+    if [ "${GERBIL_BUILD_TARGET:-C}" = C ]; then
+      enable_gcc_fast_macro_flags
+      # Exit the expander frontend before starting native gsc/C compilation.
+      plan_dir="$(mktemp -d "${TMPDIR:-/tmp}/gerbil-stdlib.XXXXXXXX")" || exit 1
+      trap 'rm -rf -- "$plan_dir"' EXIT
+      gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" &&
+        gxi ./build.ss --compile-native "$plan_dir/output" &&
+        (cd .. && gxi ./build/build-bundle.ss)
+    else
+      gxi ./build.ss
+    fi
+  ) || die
 }
 
 debug_stdlib () {
@@ -275,34 +328,39 @@ debug_stdlib () {
 
 build_libgerbil () {
   feedback_low "Building libgerbil"
+  enable_gcc_fast_macro_flags
   gxi ./build/build-libgerbil.ss || die
 }
 
 build_lang () {
   feedback_low "Building languages"
+  enable_gcc_fast_macro_flags
   (cd lang && gxi ./build.ss) || die
-}
-
-build_r7rs_large() {
-  feedback_low "Building R7RS large"
-  (cd r7rs-large && gxi ./build.ss) || die
-}
-
-build_srfi() {
-    feedback_low "Building SRFI shims"
-    (cd srfi && gxi ./build.ss) || die
 }
 
 build_tools () {
   feedback_low "Building gerbil tools"
+  enable_gcc_fast_macro_flags
   (cd tools && gxi ./build.ss) || die
   ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
   mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
+  if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
+    (cd tools && gxi ./build-aot.ss) || die
+  fi
+  gxi ./build/build-bundle.ss || die
   for tool in tools/gx*.ss; do
       # Test modules are run by gxtest, not installed as commands.
       case "${tool}" in *-test.ss) continue ;; esac
       toolname=$(basename "${tool}" .ss)
-      (cd "${GERBIL_BUILD_PREFIX}/bin" && ln -sf gerbil "${toolname}")
+      case "${GERBIL_BUILD_AOT_TOOLS:-no}:$toolname" in
+        yes:gxpkg|yes:gxtags|yes:gxtest)
+          test -x "${GERBIL_BUILD_PREFIX}/bin/$toolname" || die
+          test ! -L "${GERBIL_BUILD_PREFIX}/bin/$toolname" || die
+          ;;
+        *)
+          (cd "${GERBIL_BUILD_PREFIX}/bin" && ln -sf gerbil "${toolname}") || die
+          ;;
+      esac
   done
 }
 
@@ -402,7 +460,7 @@ else
       *)
          feedback_err "Unknown command."
          feedback_err \
-           "Correct usage: ./build.sh [prepare|gambit|boot-gxi|stage0|stage1|stdlib|libgerbil|lang|r7rs-large|srfi|tools|tags]"
+           "Correct usage: ./build.sh [prepare|gambit|boot-gxi|stage0|stage1|stdlib|libgerbil|lang|tools|tags]"
          die
          ;;
   esac
