@@ -1750,5 +1750,135 @@
                           (check (Server-active-connections server) => 0))
                         (begin
                           (when server (ignore-errors (Server-stop! server)))
-                          (ignore-errors (delete-file fpath))))))))))))
+                          (ignore-errors (delete-file fpath))))))))
+
+              ;; F. M17 static-mux file:/dir: trailing-rules fix, O(1) exact dispatch & precedence
+              (call-with-temporary-file-name "httpd-m17-mux-file"
+                (lambda (fpath)
+                  (let* ((h1 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h1")))))
+                         (h2 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h2")))))
+                         (h3 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h3")))))
+                         (h4 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h4")))))
+                         (mk-req (lambda (p)
+                                   (Request (URL (string-append "http://localhost" p))
+                                            "HTTP/1.1" "GET" []
+                                            (open-memory-buffered-reader '#u8() #f)
+                                            #f #f))))
+                    (call-with-output-file fpath (lambda (p) (display "mux-file-body" p)))
+                    (unwind-protect
+                      (begin
+                        ;; Regression: file: and dir: followed by additional rules must NOT hang or fail
+                        (let ((m (new-static-mux
+                                  file: "/single" fpath
+                                  path: "/after-file" h1
+                                  dir: "/assets" (path-directory fpath)
+                                  path: "/after-dir" h2)))
+                          (check (eq? (ServerMux-request-handler m (mk-req "/after-file")) h1) => #t)
+                          (check (eq? (ServerMux-request-handler m (mk-req "/after-dir")) h2) => #t)
+                          (check (RequestHandler? (ServerMux-request-handler m (mk-req "/single"))) => #t)
+                          (check (RequestHandler? (ServerMux-request-handler m (mk-req "/assets/foo"))) => #t))
+                        ;; Precedence: duplicate exact path keeps first-wins; rest: shadows trailing exact path
+                        (let ((m2 (new-static-mux
+                                   path: "/dup" h1
+                                   path: "/dup" h2
+                                   rest: "/pref" h3
+                                   path: "/pref/child" h4)))
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/dup")) h1) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/pref/child")) h3) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/missing")) Not-Found-handler) => #t)))
+                      (ignore-errors (delete-file fpath))))))
+
+              ;; G. M17 directory-handler canonical root-prefix security confinement (path traversal & symlink escape)
+              (call-with-temporary-file-name "httpd-m17-dir"
+                (lambda (base)
+                  (let* ((root-dir (string-append base "-root"))
+                         (sibling-dir (string-append base "-root-secret"))
+                         (sub-dir (path-expand "sub" root-dir))
+                         (badidx-dir (path-expand "badidx" root-dir))
+                         (outside-file (path-expand "secret.txt" sibling-dir))
+                         (hello-file (path-expand "hello.txt" root-dir))
+                         (nested-file (path-expand "nested.txt" sub-dir))
+                         (index-file (path-expand "index.html" root-dir))
+                         (escape-link (path-expand "escape-link" root-dir))
+                         (badidx-link (path-expand "index.html" badidx-dir))
+                         (sibling-name (path-strip-directory sibling-dir))
+                         (server #f))
+                    (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/m17-dir-sec")))
+                      (unwind-protect
+                        (begin
+                          (create-directory* sub-dir)
+                          (create-directory* badidx-dir)
+                          (create-directory* sibling-dir)
+                          (call-with-output-file outside-file (lambda (p) (display "TOP-SECRET" p)))
+                          (call-with-output-file hello-file (lambda (p) (display "HELLO-M17" p)))
+                          (call-with-output-file nested-file (lambda (p) (display "NESTED-M17" p)))
+                          (call-with-output-file index-file (lambda (p) (display "INDEX-M17" p)))
+                          (create-symbolic-link outside-file escape-link)
+                          (create-symbolic-link outside-file badidx-link)
+                          (set! server
+                            (new-http-server
+                             (ServerConfig
+                              mux: (new-static-mux dir: "/files" root-dir)
+                              log: log
+                              listen: [smp-listen])))
+                          (Server-start! server)
+                          (let ((fetch
+                                 (lambda (req-path)
+                                   (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                     (unwind-protect
+                                       (let ((w (StreamSocket-writer c))
+                                             (r (StreamSocket-reader c))
+                                             (buf (make-u8vector 2048)))
+                                         (Writer-write w
+                                           (string->utf8
+                                            (string-append "GET " req-path " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")))
+                                         (let ((n (let rd ((off 0))
+                                                    (if (< off 2048)
+                                                      (let ((got (Reader-read r buf off 2048 0)))
+                                                        (if (> got 0) (rd (+ off got)) off))
+                                                      off))))
+                                           (utf8->string (subu8vector buf 0 n))))
+                                       (ignore-errors (Socket-close c)))))))
+                            ;; Legitimate files & index.html inside root succeed with 200 OK
+                            (let ((r1 (fetch "/files/hello.txt"))
+                                  (r2 (fetch "/files/sub/nested.txt"))
+                                  (r3 (fetch "/files/"))
+                                  (r4 (fetch "/files")))
+                              (check (string-prefix? "HTTP/1.1 200" r1) => #t)
+                              (check (string-contains r1 "HELLO-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r2) => #t)
+                              (check (string-contains r2 "NESTED-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r3) => #t)
+                              (check (string-contains r3 "INDEX-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r4) => #t)
+                              (check (string-contains r4 "INDEX-M17") ? number?))
+                            ;; Traversal, sibling-prefix, double-slash, and symlink escapes MUST return 403 Forbidden
+                            (for-each
+                              (lambda (attack-path)
+                                (let ((resp (fetch attack-path)))
+                                  (check (string-prefix? "HTTP/1.1 403" resp) => #t)
+                                  (check (string-contains resp "TOP-SECRET") => #f)))
+                              (list "/files/../../etc/hosts"
+                                    "/files/.."
+                                    "/files//etc/hosts"
+                                    (string-append "/files/../" sibling-name "/secret.txt")
+                                    "/files/escape-link"
+                                    "/files/badidx"
+                                    "/files/badidx/"))
+                            ;; Missing legitimate file inside root returns 404 Not Found
+                            (check (string-prefix? "HTTP/1.1 404" (fetch "/files/no-such-m17-file.txt")) => #t))
+                          (Server-stop! server)
+                          (check (Server-active-connections server) => 0))
+                        (begin
+                          (when server (ignore-errors (Server-stop! server)))
+                          (ignore-errors (delete-file escape-link))
+                          (ignore-errors (delete-file badidx-link))
+                          (ignore-errors (delete-file hello-file))
+                          (ignore-errors (delete-file nested-file))
+                          (ignore-errors (delete-file index-file))
+                          (ignore-errors (delete-file outside-file))
+                          (ignore-errors (delete-directory sub-dir))
+                          (ignore-errors (delete-directory badidx-dir))
+                          (ignore-errors (delete-directory root-dir))
+                          (ignore-errors (delete-directory sibling-dir))))))))))))
        (else (error "invalid GERBIL_HTTP_SERVER_TEST_ONLY" selector))))))

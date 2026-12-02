@@ -12,7 +12,8 @@
         ../status
         ./empty)
 (export new-file-handler
-        new-caching-file-handler)
+        new-caching-file-handler
+        http-resolve-realpath)
 
 (def cache-threshold 32768)
 
@@ -53,13 +54,51 @@ static int ffi_http_file_stat(const char *path, ___SCMOBJ out_s64) {
   memcpy(___BODY_AS(out_s64, ___tS64VECTOR), fields, sizeof(fields));
   return 0;
 }
+
+static int ffi_http_realpath(const char *path, ___SCMOBJ out) {
+  char *resolved = realpath(path, NULL);
+  if (!resolved) {
+    int err = errno;
+    if (err == ENOENT || err == ENOTDIR) {
+      return 0;
+    }
+    return -1;
+  }
+  size_t len = strlen(resolved);
+  size_t cap = (size_t)U8_LEN(out);
+  if (len <= cap) {
+    memcpy(U8_DATA(out), resolved, len);
+  }
+  free(resolved);
+  return (int)len;
+}
 END-C
    )
    (def-C-lambda (__ffi-http-file-stat (path : UTF-8-string) (out : scheme-object))
      => int
-     "ffi_http_file_stat"))
+     "ffi_http_file_stat")
+   (def-C-lambda (__ffi-http-realpath (path : UTF-8-string) (out : scheme-object))
+     => int
+     "ffi_http_realpath"))
   (else
    (syntax-error "unsupported target")))
+
+;; Resolve all symlinks (intermediate and final) via POSIX realpath(3).
+;; Returns: canonical UTF-8 path string, #f on ENOENT/ENOTDIR, or 'error on EACCES/ELOOP/etc.
+(def (http-resolve-realpath (path : :string))
+  (let* ((buf (make-u8vector 4096))
+         (rc (__ffi-http-realpath path buf)))
+    (cond
+     ((fx= rc 0) #f)
+     ((fx< rc 0) 'error)
+     ((fx<= rc 4096) (utf8->string buf 0 rc))
+     (else
+      (let* ((buf2 (make-u8vector rc))
+             (rc2 (__ffi-http-realpath path buf2)))
+        (cond
+         ((fx= rc2 0) #f)
+         ((or (fx< rc2 0) (fx> rc2 rc)) 'error)
+         (else (utf8->string buf2 0 rc2))))))))
 
 ;; Immutable cached file snapshot published atomically on `caching-file-handler.entry`.
 ;; Pairing bytes with full filesystem identity (mtime-sec, mtime-nsec, size, ino, dev)
