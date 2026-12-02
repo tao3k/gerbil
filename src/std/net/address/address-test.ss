@@ -1,6 +1,7 @@
 (import :std/test
         :std/error
         :std/string/stringer
+        :std/text/pregexp
         ./types
         ./parser
         ./stringer
@@ -118,4 +119,20 @@
       (test-address<->string "unix:/tmp/a/b/c"))
     (test-case "dns"
       (test-address<->string "dns:localhost:8080")
-      (test-address<->string "dns:www.google.com:80"))))
+      (test-address<->string "dns:www.google.com:80"))
+    (test-case "zero-regex IPv4/DNS parity and IPv6 fail! irritant regression"
+      (for-each
+        (lambda (s)
+          (check (ip4-address-dotted-quad? s) => (and (pregexp-match ip4-address-rx s) #t)))
+        '("" "0.0.0.0" "127.0.0.1" "255.255.255.255" "999.999.999.999"
+          "1.2.3" "1.2.3.4.5" "1..2.3" "1234.1.1.1" "1.2.3." ".1.2.3" "a.b.c.d"))
+      (for-each
+        (lambda (s)
+          (check (dns-host-string? s) => (and (pregexp-match dns-host-rx s) #t)))
+        '("" "a" "localhost" "www.example.com" "a-1.b-2.c3"
+          "-bad" "bad-" "a.-b" "a-.b" "a..b" ".a" "a." "bad_host" "host:80"))
+      ;; Verify IPv6 parse failure records the input string irritant (not #<procedure string>)
+      (let ((err (with-catch values (lambda () (string->ip6-address "randomjunk:DB8::1")))))
+        (check (ContractViolation? err) => #t)
+        (check (and (member "randomjunk:DB8::1" (Error-irritants err)) #t) => #t)
+        (check (and (memq string (Error-irritants err)) #t) => #f)))))

@@ -1,5 +1,7 @@
 (import :std/test
         :std/error
+        :std/net/address
+        :std/sync/barrier
         :std/text/pregexp
         ./url)
 
@@ -57,7 +59,88 @@
                             ""
                             "tcp://www.example.com/api/v1/users?id=42#section2" ; invalid protocol name
                             "http:/www.example.com" "https//www.example.com" "http:www.example.com" ; malformed protocol separator
-                            "/api/v1/users"  "../index.html")))) ; relative path
+                            "/api/v1/users"  "../index.html")) ; relative path
+
+    (test-case "Differential parity against url-rx / url-path-rx and SMP storm"
+      (let ((samples
+             '("http://example.com"
+               "https://example.com/"
+               "example.com"
+               "example.com:8080"
+               "http://example.com:8080/a/b//c?x=1&y=2?3#frag"
+               "http://example.com?q=1"
+               "http://example.com#frag"
+               "http://127.0.0.1:8080/test"
+               "ws://localhost:9000/ws?token=abc"
+               "wss://sub.domain-1.example.org/p#f"
+               "http://example.com?"
+               "http://example.com?#frag"
+               "http://example.com//double"
+               "http://example.com:"
+               "http://example.com:abc"
+               "http://example.com:80:90"
+               "HTTP://example.com/path"
+               "http://example.com#bad\nfrag"
+               "http://999.999.999.999/badip")))
+        (for-each
+          (lambda (s)
+            (let ((rx (pregexp-match url-rx s)))
+              (if rx
+                (match rx
+                  ([_ proto host path query]
+                   ;; Note: url-host->address may still reject invalid IPv4 octets like 999.999.999.999
+                   (if (string=? host "999.999.999.999")
+                     (check-exception (URL s) ContractViolation?)
+                     (let ((u (URL s)))
+                       (check (URL-proto u) => (or proto "https"))
+                       (check (URL-host u) => host)
+                       (check (URL-path u) => (or path "/"))
+                       (check (URL-query u) => query)))))
+                (check-exception (URL s) ContractViolation?))))
+          samples))
+      ;; Differential parity for URL-from-components / split-url-path vs url-path-rx
+      (let ((addr (string->address "inet4:127.0.0.1:80"))
+            (targets '("" "/" "/a/b/c" "/a?x=1" "/a?" "/a?x=1?2#frag" "/a#frag" "/a#frag?notq")))
+        (for-each
+          (lambda (t)
+            (let ((u (URL-from-components "http" "example.com" t addr)))
+              (match (pregexp-match url-path-rx t)
+                ([_ p q]
+                 (check (URL-path u) => p)
+                 (check (URL-query u) => q)))))
+          targets)
+        ;; 2x-core SMP stress on URL & URL-from-components
+        (let* ((vm-cores (##current-vm-processor-count))
+               (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                              (let ((v (and s (string->number s))))
+                                (if (and (fixnum? v) (fx> v 0)) v 0))))
+               (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+               (nworkers (fx* 2 cores))
+               (bar (make-barrier (fx+ nworkers 1)))
+               (workers
+                (let mk ((i 0) (acc '()))
+                  (if (fx< i nworkers)
+                    (mk (fx+ i 1)
+                        (cons (spawn
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (let lp ((k 0))
+                                   (when (fx< k 250)
+                                     (let ((u1 (URL "https://www.example.com:8443/api/v1?id=42#s"))
+                                           (u2 (URL-from-components "http" "api.example.com" "/v1/items?n=10" addr)))
+                                       (unless (and (string=? (URL-path u1) "/api/v1")
+                                                    (string=? (URL-query u1) "id=42")
+                                                    (string=? (URL-path u2) "/v1/items")
+                                                    (string=? (URL-query u2) "n=10"))
+                                         (error "SMP URL parse mismatch")))
+                                     (lp (fx+ k 1))))
+                                 'ok))
+                              acc))
+                    acc))))
+          (barrier-post! bar)
+          (barrier-wait! bar)
+          (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))))))
 
 (def url-relative-test
   (test-suite "URL-relative"

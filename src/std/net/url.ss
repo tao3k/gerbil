@@ -31,24 +31,140 @@
 (def url-path-rx
   (pregexp "^([^?#]*)(?:[?]([^#]*))?(?:#.*)?$"))
 
+(def (url-alnum-code? (c :- :fixnum))
+  => :boolean
+  (or (and (fx>= c 97) (fx<= c 122))
+      (and (fx>= c 65) (fx<= c 90))
+      (and (fx>= c 48) (fx<= c 57))))
+
+;; Zero-regex LL(1) scanner matching `url-rx` with exact group & rejection parity.
+;; Returns (values ok? proto host path query).
+(def (parse-url-string (str : :string))
+  => :values
+  (let ((len (string-length str)))
+    (if (fx= len 0)
+      (values #f #f #f #f #f)
+      ;; 1. Optional proto: ^([a-z]+)://
+      (let-values (((proto pos)
+                    (let ploop ((i 0 :- :fixnum))
+                      (if (fx< i len)
+                        (let ((c (##char->integer (##string-ref str i))))
+                          (if (and (fx>= c 97) (fx<= c 122))
+                            (ploop (fx+ i 1))
+                            (if (and (fx> i 0)
+                                     (fx<= (fx+ i 3) len)
+                                     (fx= c 58) ; #\:
+                                     (eq? (##string-ref str (fx+ i 1)) #\/)
+                                     (eq? (##string-ref str (fx+ i 2)) #\/))
+                              (values (substring str 0 i) (fx+ i 3))
+                              (values #f 0))))
+                        (values #f 0)))))
+        ;; 2. Required host: [a-zA-Z0-9][^/?#:]*(?::[0-9]+)?
+        (if (or (fx>= pos len)
+                (not (url-alnum-code? (##char->integer (##string-ref str pos)))))
+          (values #f #f #f #f #f)
+          (let ((hstart pos))
+            (let hloop ((i (fx+ pos 1) :- :fixnum))
+              (if (fx< i len)
+                (let ((c (##string-ref str i)))
+                  (cond
+                   ((or (eq? c #\/) (eq? c #\?) (eq? c #\#))
+                    (parse-url-tail str len proto (substring str hstart i) i))
+                   ((eq? c #\:)
+                    ;; Optional :[0-9]+ must have >= 1 ASCII digit
+                    (let ((dstart (fx+ i 1)))
+                      (if (fx< dstart len)
+                        (let ((dc (##char->integer (##string-ref str dstart))))
+                          (if (and (fx>= dc 48) (fx<= dc 57))
+                            (let dloop ((j (fx+ dstart 1) :- :fixnum))
+                              (if (fx< j len)
+                                (let ((c2 (##char->integer (##string-ref str j))))
+                                  (if (and (fx>= c2 48) (fx<= c2 57))
+                                    (dloop (fx+ j 1))
+                                    (parse-url-tail str len proto (substring str hstart j) j)))
+                                (values #t proto (if (fx= hstart 0) str (substring str hstart len)) #f #f)))
+                            (values #f #f #f #f #f)))
+                        (values #f #f #f #f #f))))
+                   (else
+                    (hloop (fx+ i 1)))))
+                (values #t proto (if (fx= hstart 0) str (substring str hstart len)) #f #f)))))))))
+
+(def (parse-url-tail (str : :string) (len : :fixnum) proto (host : :string) (pos : :fixnum))
+  => :values
+  ;; 3. Optional path: (/(?:[^/?#][^?#]*)?)?
+  (let-values (((path-ok? path pos)
+                (if (and (fx< pos len) (eq? (##string-ref str pos) #\/))
+                  (let ((pstart pos)
+                        (next (fx+ pos 1)))
+                    (if (fx< next len)
+                      (let ((c1 (##string-ref str next)))
+                        (cond
+                         ((eq? c1 #\/)
+                          ;; `[^/?#]` forbids immediate `//` after host
+                          (values #f #f pos))
+                         ((or (eq? c1 #\?) (eq? c1 #\#))
+                          (values #t "/" next))
+                         (else
+                          (let ploop ((i (fx+ next 1) :- :fixnum))
+                            (if (fx< i len)
+                              (let ((c (##string-ref str i)))
+                                (if (or (eq? c #\?) (eq? c #\#))
+                                  (values #t (substring str pstart i) i)
+                                  (ploop (fx+ i 1))))
+                              (values #t (substring str pstart len) len))))))
+                      (values #t "/" next)))
+                  (values #t #f pos))))
+    (if (not path-ok?)
+      (values #f #f #f #f #f)
+      ;; 4. Optional query: (?:[?]([^#]+))?
+      (let-values (((query-ok? query pos)
+                    (if (and (fx< pos len) (eq? (##string-ref str pos) #\?))
+                      (let ((qstart (fx+ pos 1)))
+                        (let qloop ((i qstart :- :fixnum))
+                          (if (fx< i len)
+                            (if (eq? (##string-ref str i) #\#)
+                              (if (fx> i qstart)
+                                (values #t (substring str qstart i) i)
+                                (values #f #f pos))
+                              (qloop (fx+ i 1)))
+                            (if (fx> len qstart)
+                              (values #t (substring str qstart len) len)
+                              (values #f #f pos)))))
+                      (values #t #f pos))))
+        (if (not query-ok?)
+          (values #f #f #f #f #f)
+          ;; 5. Optional fragment: (?:#.*)?$  (`.` in pregexp excludes #\newline)
+          (cond
+           ((fx= pos len)
+            (values #t proto host path query))
+           ((eq? (##string-ref str pos) #\#)
+            (let floop ((i (fx+ pos 1) :- :fixnum))
+              (if (fx< i len)
+                (if (eq? (##string-ref str i) #\newline)
+                  (values #f #f #f #f #f)
+                  (floop (fx+ i 1)))
+                (values #t proto host path query))))
+           (else
+            (values #f #f #f #f #f))))))))
+
 (defmethod {:init! URL}
   (lambda (self (str : :string))
-    (match (pregexp-match url-rx str)
-      ([_ proto host path query]
-       (set! self.proto (or proto "https"))
-       (set! self.host host)
-       (let (address (url-host->address host self.proto))
-         (set! self.address address))
-       ;; TODO validation would be nice but maybe expensive
-       (set! self.path (or path "/"))
-       (set! self.query query)
-       (set! self.string
-         (if query
-           (string-append self.proto "://" self.host self.path
-                          "?" query)
-           (string-append self.proto "://" self.host self.path))))
-      (else
-       (raise-bad-argument URL "malformed url" str)))))
+    (let-values (((ok? proto host path query) (parse-url-string str)))
+      (if ok?
+        (begin
+          (set! self.proto (or proto "https"))
+          (set! self.host host)
+          (let (address (url-host->address host self.proto))
+            (set! self.address address))
+          ;; TODO validation would be nice but maybe expensive
+          (set! self.path (or path "/"))
+          (set! self.query query)
+          (set! self.string
+            (if query
+              (string-append self.proto "://" self.host self.path
+                             "?" query)
+              (string-append self.proto "://" self.host self.path))))
+        (raise-bad-argument URL "malformed url" str)))))
 
 (def (URL-relative (str : :string) (rel : URL))
   => URL
@@ -91,14 +207,13 @@
         (catch (e)
           (try-parse-address . rest)))))
 
-
 (def (url-host->address (host : :string) (proto : :string))
   => Address
   (cond
-   ((pregexp-match ip4-address-rx host)
+   ((ip4-address-dotted-quad? host)
     (InetAddress (string->ip4-address host)
                  (default-protocol-port proto)))
-   ((pregexp-match dns-host-rx host)
+   ((dns-host-string? host)
     (DNSAddress host (default-protocol-port proto)))
    (else
     (try-parse-address
@@ -113,24 +228,46 @@
 
 (def (default-protocol-port proto)
   (cond
+   ((string=? proto "https") 443)
+   ((string=? proto "http")  80)
+   ((string=? proto "wss")   443)
+   ((string=? proto "ws")    80)
    ((hash-get __default-ports proto))
    (else
     (raise-bad-argument default-protocol-port "no default port for proto" proto))))
 
 (def __default-ports
   ;; TODO more from IANA, as needed
-  (hash ("http"  80)
-        ("https" 443)
-        ("ws"    80)
-        ("wss"   443)))
+  (let ((ht (make-hash-table-string)))
+    (hash-put! ht "http"  80)
+    (hash-put! ht "https" 443)
+    (hash-put! ht "ws"    80)
+    (hash-put! ht "wss"   443)
+    ht))
 
+;; Zero-regex single-pass path/query/fragment splitter matching `url-path-rx`.
+;; Allocates zero substrings when `str` has neither `?` nor `#`.
 (def (split-url-path (str : :string))
   => :values
-  (match (pregexp-match url-path-rx str)
-    ([_ path query]
-     (values path query))
-    (else
-     (raise-bad-argument split-url-path "bad url path" str))))
+  (let ((len (string-length str)))
+    (let loop ((i 0 :- :fixnum))
+      (if (fx< i len)
+        (let ((c (##string-ref str i)))
+          (cond
+           ((eq? c #\?)
+            (let ((path (substring str 0 i))
+                  (qstart (fx+ i 1)))
+              (let qloop ((j qstart :- :fixnum))
+                (if (fx< j len)
+                  (if (eq? (##string-ref str j) #\#)
+                    (values path (substring str qstart j))
+                    (qloop (fx+ j 1)))
+                  (values path (substring str qstart len))))))
+           ((eq? c #\#)
+            (values (substring str 0 i) #f))
+           (else
+            (loop (fx+ i 1)))))
+        (values str #f)))))
 
 (def (URL-with-query (url : URL) (params : :list))
   => URL

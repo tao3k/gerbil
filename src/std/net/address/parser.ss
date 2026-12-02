@@ -11,20 +11,104 @@
 (def dns-host-rx
   (pregexp "^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$"))
 
+(def (ascii-alnum-code? (c :- :fixnum))
+  => :boolean
+  (or (and (fx>= c 97) (fx<= c 122))   ; a-z
+      (and (fx>= c 65) (fx<= c 90))    ; A-Z
+      (and (fx>= c 48) (fx<= c 57))))  ; 0-9
+
+;; Exact zero-regex predicate matching `ip4-address-rx`: 4 dot-separated 1..3-digit ASCII numbers.
+(def (ip4-address-dotted-quad? (str : :string))
+  => :boolean
+  (let ((len (string-length str)))
+    (and (fx>= len 7)
+         (fx<= len 15)
+         (let loop ((i 0 :- :fixnum) (dots 0 :- :fixnum) (digits 0 :- :fixnum))
+           (if (fx< i len)
+             (let ((c (##char->integer (##string-ref str i))))
+               (cond
+                ((and (fx>= c 48) (fx<= c 57))
+                 (let ((d (fx+ digits 1)))
+                   (and (fx<= d 3)
+                        (loop (fx+ i 1) dots d))))
+                ((fx= c 46) ; #\.
+                 (and (fx> digits 0)
+                      (fx< dots 3)
+                      (loop (fx+ i 1) (fx+ dots 1) 0)))
+                (else #f)))
+             (and (fx= dots 3) (fx> digits 0)))))))
+
+;; Exact zero-regex predicate matching `dns-host-rx`.
+(def (dns-host-string? (str : :string))
+  => :boolean
+  (let ((len (string-length str)))
+    (and (fx> len 0)
+         (let label ((i 0 :- :fixnum))
+           (and (fx< i len)
+                (ascii-alnum-code? (##char->integer (##string-ref str i)))
+                (let inner ((j (fx+ i 1) :- :fixnum) (last-hyphen? #f :- :boolean))
+                  (if (fx< j len)
+                    (let ((c (##char->integer (##string-ref str j))))
+                      (cond
+                       ((ascii-alnum-code? c)
+                        (inner (fx+ j 1) #f))
+                       ((fx= c 45) ; #\-
+                        (inner (fx+ j 1) #t))
+                       ((fx= c 46) ; #\.
+                        (and (not last-hyphen?)
+                             (label (fx+ j 1))))
+                       (else #f)))
+                    (not last-hyphen?))))))))
+
+(def (parse-port-substring (str : :string) (start : :fixnum) (end : :fixnum))
+  (let ((n (fx- end start)))
+    (if (and (fx> n 0) (fx<= n 5))
+      (let loop ((i start :- :fixnum) (acc 0 :- :fixnum))
+        (if (fx< i end)
+          (let ((d (fx- (##char->integer (##string-ref str i)) 48)))
+            (if (and (fx>= d 0) (fx<= d 9))
+              (loop (fx+ i 1) (fx+ (fx* acc 10) d))
+              (string->number (substring str start end))))
+          acc))
+      (string->number (substring str start end)))))
+
 (def (string->ip4-address (addr : :string))
   => IP4Address
   (IP4Address (parse-ip4-address addr)))
 
 (def (parse-ip4-address (str : :string))
   => :u8vector
-  (match (pregexp-match ip4-address-rx str)
-    ([_ . octets]
-     (let (octets (map string->number octets))
-       (unless (andmap (cut fx< <> 256) octets)
-         (raise-bad-argument string->ip4-address "not an 4 octet string" str))
-       (apply u8vector octets)))
-    (else
-     (raise-bad-argument string->ip4-address "ip4 address string" str))))
+  (let ((len (string-length str)))
+    (unless (and (fx>= len 7) (fx<= len 15))
+      (raise-bad-argument string->ip4-address "ip4 address string" str))
+    (let ((out (make-u8vector 4)))
+      (let loop ((i 0 :- :fixnum) (octet 0 :- :fixnum) (val 0 :- :fixnum) (digits 0 :- :fixnum) (overflow? #f :- :boolean))
+        (if (fx< i len)
+          (let ((c (##char->integer (##string-ref str i))))
+            (cond
+             ((and (fx>= c 48) (fx<= c 57))
+              (let ((d (fx+ digits 1)))
+                (if (fx<= d 3)
+                  (loop (fx+ i 1) octet (fx+ (fx* val 10) (fx- c 48)) d overflow?)
+                  (raise-bad-argument string->ip4-address "ip4 address string" str))))
+             ((fx= c 46) ; #\.
+              (if (and (fx> digits 0) (fx< octet 3))
+                (if (fx< val 256)
+                  (begin
+                    (##u8vector-set! out octet val)
+                    (loop (fx+ i 1) (fx+ octet 1) 0 0 overflow?))
+                  (loop (fx+ i 1) (fx+ octet 1) 0 0 #t))
+                (raise-bad-argument string->ip4-address "ip4 address string" str)))
+             (else
+              (raise-bad-argument string->ip4-address "ip4 address string" str))))
+          (cond
+           ((not (and (fx= octet 3) (fx> digits 0)))
+            (raise-bad-argument string->ip4-address "ip4 address string" str))
+           ((or overflow? (fx>= val 256))
+            (raise-bad-argument string->ip4-address "not an 4 octet string" str))
+           (else
+            (##u8vector-set! out 3 val)
+            out)))))))
 
 (def (string->ip6-address (addr : :string))
   => IP6Address
@@ -36,7 +120,7 @@
   (def result (make-u8vector 16 0))
 
   (defrule (fail! ctx what irritant ...)
-    (raise-bad-argument ctx (string-append "ip6 address string: " what) string irritant ...))
+    (raise-bad-argument ctx (string-append "ip6 address string: " what) str irritant ...))
 
   (def (parse-trailing rest leading)
     (let loop ((rest rest) (byte 0) (octets 0) (bytes []) (have-colon? #t))
@@ -188,8 +272,7 @@
    ((string-rindex addr #\:)
     => (lambda (x)
          (let* ((host (substring addr 0 x))
-                (port (substring addr (fx1+ x) (string-length addr)))
-                (port (string->number port)))
+                (port (parse-port-substring addr (fx1+ x) (string-length addr))))
            (cond
             ((not (inet-port? port))
              (raise-bad-argument string->inet-address "bad port" addr port))
@@ -205,8 +288,7 @@
    ((string-rindex addr #\:)
     => (lambda (x)
          (let* ((host (substring addr 0 x))
-                (port (substring addr (fx1+ x)(string-length addr)))
-                (port (string->number port)))
+                (port (parse-port-substring addr (fx1+ x) (string-length addr))))
            (cond
             ((not (inet-port? port))
              (raise-bad-argument string->inet-address "bad port" addr port))
@@ -222,12 +304,11 @@
    ((string-rindex addr #\:)
     => (lambda (x)
          (let* ((host (substring addr 0 x))
-                (port (substring addr (fx1+ x) (string-length addr)))
-                (port (string->number port)))
+                (port (parse-port-substring addr (fx1+ x) (string-length addr))))
            (cond
             ((not (inet-port? port))
              (raise-bad-argument string->inet-address "bad port" addr port))
-            ((pregexp-match dns-host-rx host)
+            ((dns-host-string? host)
              (DNSAddress host port))
             (else
              (raise-bad-argument string->inet-address "bad host" addr host))))))
@@ -237,13 +318,14 @@
 ;; canonical address format:
 ;; domain:<address-string>
 (def domain-table
-  (hash
-   ("ip4"   __string->ip4-address)
-   ("ip6"   __string->ip6-address)
-   ("inet4" __string->inet4-address)
-   ("inet6" __string->inet6-address)
-   ("dns"   __string->dns-address)
-   ("unix"  make-UnixAddress)))
+  (let ((ht (make-hash-table-string)))
+    (hash-put! ht "ip4"   __string->ip4-address)
+    (hash-put! ht "ip6"   __string->ip6-address)
+    (hash-put! ht "inet4" __string->inet4-address)
+    (hash-put! ht "inet6" __string->inet6-address)
+    (hash-put! ht "dns"   __string->dns-address)
+    (hash-put! ht "unix"  make-UnixAddress)
+    ht))
 
 (def (string->address (addr : :string))
   => Address

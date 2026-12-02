@@ -35,7 +35,24 @@
       (check-exception (uri-decode "bad%") ContractViolation?)
       (check-exception (uri-decode "bad%ZZ") ContractViolation?)
       (check-exception (uri-decode "bad%1G") ContractViolation?)
-      (check-exception (form-url-decode "key=val%ZZ") ContractViolation?))
+      (check-exception (form-url-decode "key=val%ZZ") ContractViolation?)
+      (check-exception (uri-encode "abc" (make-vector 10 #f)) ContractViolation?)
+      (check-exception (uri-decode "abc" (make-vector 10 #f)) ContractViolation?))
+
+    (test-case "ASCII fast-path, UTF-8 form-url-encode, and fresh string copy"
+      (check (uri-encode "") => "")
+      (check (uri-encode "abcXYZ019-._~") => "abcXYZ019-._~")
+      (check (form-url-encode '()) => "")
+      (check (form-url-encode '(("flag" . #f) ("caf\x00e9;" . "100% pure")))
+             => "flag&caf%C3%A9=100%25+pure")
+      (check (form-url-encode '(("flag" . #f) ("caf\x00e9;" . "100% pure")) #f)
+             => "flag&caf%C3%A9=100%25%20pure")
+      ;; ASCII passthrough uri-decode must return a fresh string independent of input
+      (let* ((orig (string-copy "plain-unencoded"))
+             (dec  (uri-decode orig)))
+        (check dec => "plain-unencoded")
+        (string-set! dec 0 #\X)
+        (check orig => "plain-unencoded")))
 
     (test-case "SMP concurrent uri-decode / form-url-decode percent-hex stress"
       (let* ((vm-cores (##current-vm-processor-count))

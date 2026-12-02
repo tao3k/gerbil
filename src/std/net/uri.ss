@@ -17,6 +17,8 @@
 (def uri-subdelim-chars
   "!$&'()*+,;=")
 
+(def +uri-hex-upper+ "0123456789ABCDEF")
+
 (def (make-uri-encoding-table (self-chars : :string)
                               (sub-chars [] : :list)) ; AList char char
   => :vector
@@ -40,53 +42,138 @@
 (def uri-space-encoding
   (make-uri-encoding-table uri-unreserved-chars '((#\space . #\+))))
 
-;; uri-encode a string
+(def (check-uri-table! where (vt : :vector))
+  (unless (fx>= (vector-length vt) 256)
+    (raise-bad-argument where "256-element URI encoding table" vt)))
+
+;; Measure encoded length for pure-ASCII strings without allocating UTF-8 bytes.
+;; Returns exact encoded length, or #f if `str` contains a non-ASCII char.
+(def (uri-encoded-ascii-length (str : :string) (vt : :vector))
+  (let ((len (string-length str)))
+    (let loop ((i 0 :- :fixnum) (out 0 :- :fixnum))
+      (if (fx< i len)
+        (let ((code (##char->integer (##string-ref str i))))
+          (if (fx< code 128)
+            (loop (fx+ i 1)
+                  (if (##vector-ref vt code) (fx+ out 1) (fx+ out 3)))
+            #f))
+        out))))
+
+(def (uri-encoded-u8-length (utf8 : :u8vector) (vt : :vector))
+  => :fixnum
+  (let ((len (u8vector-length utf8)))
+    (let loop ((i 0 :- :fixnum) (out 0 :- :fixnum))
+      (if (fx< i len)
+        (let ((byte (##u8vector-ref utf8 i)))
+          (loop (fx+ i 1)
+                (if (##vector-ref vt byte) (fx+ out 1) (fx+ out 3))))
+        out))))
+
+(def (uri-write-ascii! (out : :string) (pos : :fixnum) (str : :string) (vt : :vector))
+  => :fixnum
+  (let ((len (string-length str))
+        (hex +uri-hex-upper+))
+    (let loop ((i 0 :- :fixnum) (j pos :- :fixnum))
+      (if (fx< i len)
+        (let* ((code (##char->integer (##string-ref str i)))
+               (mapped (##vector-ref vt code)))
+          (if mapped
+            (begin
+              (##string-set! out j mapped)
+              (loop (fx+ i 1) (fx+ j 1)))
+            (begin
+              (##string-set! out j #\%)
+              (##string-set! out (fx+ j 1) (##string-ref hex (fxarithmetic-shift-right code 4)))
+              (##string-set! out (fx+ j 2) (##string-ref hex (fxand code #x0f)))
+              (loop (fx+ i 1) (fx+ j 3)))))
+        j))))
+
+(def (uri-write-u8! (out : :string) (pos : :fixnum) (utf8 : :u8vector) (vt : :vector))
+  => :fixnum
+  (let ((len (u8vector-length utf8))
+        (hex +uri-hex-upper+))
+    (let loop ((i 0 :- :fixnum) (j pos :- :fixnum))
+      (if (fx< i len)
+        (let* ((byte (##u8vector-ref utf8 i))
+               (mapped (##vector-ref vt byte)))
+          (if mapped
+            (begin
+              (##string-set! out j mapped)
+              (loop (fx+ i 1) (fx+ j 1)))
+            (begin
+              (##string-set! out j #\%)
+              (##string-set! out (fx+ j 1) (##string-ref hex (fxarithmetic-shift-right byte 4)))
+              (##string-set! out (fx+ j 2) (##string-ref hex (fxand byte #x0f)))
+              (loop (fx+ i 1) (fx+ j 3)))))
+        j))))
+
+;; uri-encode a string into a single exact-length output string (zero character ports)
 (def (uri-encode (str : :string) (vt uri-encoding : :vector))
   => :string
-  (with-output-to-string []
-    (lambda () (write-uri-encoded str vt))))
+  (check-uri-table! uri-encode vt)
+  (let ((alen (uri-encoded-ascii-length str vt)))
+    (if alen
+      (let ((out (make-string alen)))
+        (uri-write-ascii! out 0 str vt)
+        out)
+      (let* ((utf8 (string->utf8 str))
+             (ulen (uri-encoded-u8-length utf8 vt))
+             (out  (make-string ulen)))
+        (uri-write-u8! out 0 utf8 vt)
+        out))))
 
 ;; form-url-encode: [[string . string/#f] ...] => string
 ;; if +space? is #t, #\space is encoded as #\+ (otherwise %20)
 (def (form-url-encode (fields : :list) (+space? #t))
   => :string
-  (def encoding
-    (if +space? uri-space-encoding uri-encoding))
-
-  (def (encode-field field)
-    (match field
-      ([key . val]
-       (write-uri-encoded key encoding)
-       (when val
-         (write-char #\=)
-         (write-uri-encoded val encoding)))))
-
-  (match fields
-    ([first . rest]
-     (with-output-to-string []
-       (lambda ()
-         (encode-field first)
-         (for (field (in-list rest))
-           (write-char #\&)
-           (encode-field field)))))
-    ([] "")))
-
-(def (write-uri-encoded (str : :string) (encoding : :vector))
-  (def (write-hex n)
-    (write-char (##string-ref "0123456789ABCDEF" n)))
-
-  (let* ((utf8 (string->utf8 str))
-         (len  (u8vector-length utf8)))
-    (let loop ((i 0 :- :fixnum))
-      (when (fx< i len)
-        (let (byte (##u8vector-ref utf8 i))
-          (cond
-           ((vector-ref encoding byte) => write-char)
-           (else
-            (write-char #\%)
-            (write-hex (fxand (fxarithmetic-shift byte -4) #xf))
-            (write-hex (fxand byte #xf))))
-          (loop (fx+ i 1)))))))
+  (if (null? fields)
+    ""
+    (let ((encoding (if +space? uri-space-encoding uri-encoding)))
+      ;; Pass 1: measure total length and convert non-ASCII strings once.
+      (let measure ((rest fields :- :list)
+                    (first? #t :- :boolean)
+                    (total 0 :- :fixnum)
+                    (plan '() :- :list))
+        (match rest
+          ([[key . val] . tail]
+           (let* ((sep-len (if first? 0 1))
+                  (kalen (uri-encoded-ascii-length key encoding))
+                  (ksrc  (if kalen key (string->utf8 key)))
+                  (klen  (or kalen (uri-encoded-u8-length ksrc encoding))))
+             (if val
+               (let* ((valen (uri-encoded-ascii-length val encoding))
+                      (vsrc  (if valen val (string->utf8 val)))
+                      (vlen  (or valen (uri-encoded-u8-length vsrc encoding))))
+                 (measure tail #f
+                          (fx+ total sep-len klen 1 vlen)
+                          (cons (cons ksrc vsrc) plan)))
+               (measure tail #f
+                        (fx+ total sep-len klen)
+                        (cons (cons ksrc #f) plan)))))
+          ([]
+           (let ((out (make-string total)))
+             (let emit ((items (reverse plan) :- :list)
+                        (pos 0 :- :fixnum)
+                        (first? #t :- :boolean))
+               (match items
+                 ([[ksrc . vsrc] . tail]
+                  (let ((pos (if first?
+                               pos
+                               (begin
+                                 (##string-set! out pos #\&)
+                                 (fx+ pos 1)))))
+                    (let ((pos (if (string? ksrc)
+                                 (uri-write-ascii! out pos ksrc encoding)
+                                 (uri-write-u8! out pos ksrc encoding))))
+                      (if vsrc
+                        (begin
+                          (##string-set! out pos #\=)
+                          (let ((pos (if (string? vsrc)
+                                       (uri-write-ascii! out (fx+ pos 1) vsrc encoding)
+                                       (uri-write-u8! out (fx+ pos 1) vsrc encoding))))
+                            (emit tail pos #f)))
+                        (emit tail pos #f)))))
+                 ([] out))))))))))
 
 ;; uri-decoding (flat 256-slot ASCII nibble lookup vector: O(1) wait-free, zero gc-table)
 (def hex-bytes
@@ -97,43 +184,60 @@
         (vector-set! v (char->integer (char-downcase char)) i)))
     v))
 
+(def (uri-decode-ascii-passthrough? (str : :string) (encoding :? :vector))
+  => :boolean
+  (let ((len (string-length str)))
+    (let loop ((i 0 :- :fixnum))
+      (if (fx< i len)
+        (let ((code (##char->integer (##string-ref str i))))
+          (if (and (fx< code 128)
+                   (not (fx= code 37)) ; #\%
+                   (or (not encoding) (not (##vector-ref encoding code))))
+            (loop (fx+ i 1))
+            #f))
+        #t))))
+
 (def (uri-decode (str : :string) (encoding #f :? :vector))
   => :string
-  (def (hex-byte (byte :- :fixnum))
-    => :fixnum
-    (let ((val (:- (##vector-ref hex-bytes byte) :fixnum)))
-      (if (fx>= val 0)
-        val
-        (raise-bad-argument uri-decode "uri encoded string: unexpected character"
-                            str (integer->char byte)))))
+  (when encoding
+    (check-uri-table! uri-decode encoding))
+  (if (uri-decode-ascii-passthrough? str encoding)
+    (string-copy str)
+    (let ()
+      (def (hex-byte (byte :- :fixnum))
+        => :fixnum
+        (let ((val (:- (##vector-ref hex-bytes byte) :fixnum)))
+          (if (fx>= val 0)
+            val
+            (raise-bad-argument uri-decode "uri encoded string: unexpected character"
+                                str (integer->char byte)))))
 
-  (let* ((utf8 (string->utf8 str))
-         (len  (u8vector-length utf8))
-         (pct  (char->integer #\%))
-         (u8-buffer  (make-u8vector len)))
-    (let loop ((i 0 :- :fixnum)
-               (j 0 :- :fixnum))
-      (if (fx< i len)
-        (let (next (##u8vector-ref utf8 i))
-          (cond
-           ((and encoding (vector-ref encoding next))
-            => (lambda (char)
-                 (##u8vector-set! u8-buffer j (##char->integer char))
-                 (loop (fx+ i 1) (fx+ j 1))))
-           ((eq? next pct)
-            (let (i (fx+ i 1))
-              (if (fx< (fx+ i 1) len)
-                (let ((hi (##u8vector-ref utf8 i))
-                      (lo (##u8vector-ref utf8 (fx+ i 1))))
-                  (##u8vector-set! u8-buffer j (fxior (fxarithmetic-shift (hex-byte hi) 4)
-                                                      (hex-byte lo)))
-                  (loop (fx+ i 2) (fx+ j 1)))
-                (raise-bad-argument uri-decode "uri encoded string: malformed component" str i))))
-           (else
-            (##u8vector-set! u8-buffer j next)
-            (loop (fx+ i 1) (fx+ j 1)))))
+      (let* ((utf8 (string->utf8 str))
+             (len  (u8vector-length utf8))
+             (u8-buffer (make-u8vector len)))
+        (let loop ((i 0 :- :fixnum)
+                   (j 0 :- :fixnum))
+          (if (fx< i len)
+            (let (next (##u8vector-ref utf8 i))
+              (cond
+               ((and encoding (##vector-ref encoding next))
+                => (lambda (char)
+                     (##u8vector-set! u8-buffer j (##char->integer char))
+                     (loop (fx+ i 1) (fx+ j 1))))
+               ((fx= next 37) ; #\%
+                (let (i (fx+ i 1))
+                  (if (fx< (fx+ i 1) len)
+                    (let ((hi (##u8vector-ref utf8 i))
+                          (lo (##u8vector-ref utf8 (fx+ i 1))))
+                      (##u8vector-set! u8-buffer j (fxior (fxarithmetic-shift-left (hex-byte hi) 4)
+                                                          (hex-byte lo)))
+                      (loop (fx+ i 2) (fx+ j 1)))
+                    (raise-bad-argument uri-decode "uri encoded string: malformed component" str i))))
+               (else
+                (##u8vector-set! u8-buffer j next)
+                (loop (fx+ i 1) (fx+ j 1)))))
 
-        (utf8->string u8-buffer 0 j)))))
+            (utf8->string u8-buffer 0 j)))))))
 
 (def uri-space-decoding
   (make-uri-encoding-table "" '((#\+ . #\space))))
