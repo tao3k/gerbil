@@ -112,6 +112,9 @@
                       (output-end   : :fixnum)
                       (flags-ignore : :fixnum))
   => :fixnum
+  (unless (and (fx<= 0 output-start) (fx<= output-start output-end) (fx<= output-end (u8vector-length output)))
+    (raise-bad-argument ssl-socket-recv "0 <= start <= end <= u8vector-length"
+                        output-start output-end (u8vector-length output)))
   (do-with-read-lock self.lock
     (let loop ()
       (let (result
@@ -139,6 +142,9 @@
                       (input-end    : :fixnum)
                       (flags-ignore : :fixnum))
   => :fixnum
+  (unless (and (fx<= 0 input-start) (fx<= input-start input-end) (fx<= input-end (u8vector-length input)))
+    (raise-bad-argument ssl-socket-send "0 <= start <= end <= u8vector-length"
+                        input-start input-end (u8vector-length input)))
   (do-with-read-lock self.lock
     (let loop ()
       (let (result

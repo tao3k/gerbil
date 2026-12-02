@@ -28,6 +28,23 @@
                           (cons data r)))))
            (check (uncompress (compress data)) => data)
            (check (uncompress (compress-gz data)) => data)))
+       (test-case "slice bounds validation on zlib-read / zlib-write"
+         (let* ((sample (string->utf8 "hello zlib bounds"))
+                (comp (compress sample))
+                (zr (open-inflate-reader (open-buffered-reader comp)))
+                (zw (open-deflate-writer (open-buffered-writer #f)))
+                (buf (make-u8vector 8)))
+           (unwind-protect
+             (begin
+               (check-exception (Reader-read zr buf -1 4) ContractViolation?)
+               (check-exception (Reader-read zr buf 5 4) ContractViolation?)
+               (check-exception (Reader-read zr buf 0 9) ContractViolation?)
+               (check-exception (Writer-write zw buf -1 4) ContractViolation?)
+               (check-exception (Writer-write zw buf 5 4) ContractViolation?)
+               (check-exception (Writer-write zw buf 0 9) ContractViolation?))
+             (begin
+               (ignore-errors (Closer-close zr))
+               (ignore-errors (Closer-close zw))))))
        (test-case "SMP concurrent zlib read/write/close/detach storm (zero double-put/UAF)"
          (let* ((vm-cores (##current-vm-processor-count))
                 (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))

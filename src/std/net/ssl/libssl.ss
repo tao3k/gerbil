@@ -17,7 +17,8 @@
 
 
 (C-ffi-macrology)
-(C-include "<openssl/ssl.h>"
+(C-include "<pthread.h>"
+           "<openssl/ssl.h>"
            "<openssl/conf.h>"
            "<openssl/err.h>"
            "<openssl/bio.h>"
@@ -45,7 +46,52 @@ static GENERAL_NAME *ffi_sk_GENERAL_NAME_value(const STACK_OF(GENERAL_NAME) *sk,
   return (GENERAL_NAME *)OPENSSL_sk_value((const OPENSSL_STACK *)sk, idx);
 }
 
-static int ffi_ssl_gerbil_data_index;
+static pthread_once_t ffi_libssl_init_once = PTHREAD_ONCE_INIT;
+/* OpenSSL 3 SSL_CTX_new_ex() calls ssl_load_ciphers() -> evp_generic_fetch()
+ * for legacy/absent algorithms on every call, entering ossl_provider_doall_activated()
+ * -> algorithm_do_this() -> CRYPTO_THREAD_write_lock() which deadlocks under
+ * concurrent multi-core SSL_CTX_new() calls on Darwin pthread_rwlock_t.
+ * Serializing only SSL_CTX_new() (pure C, ~20us, zero Scheme/GC interaction)
+ * eliminates the deadlock while keeping SSL_new/read/write/handshake 100% parallel. */
+static pthread_mutex_t ffi_ssl_ctx_new_mx = PTHREAD_MUTEX_INITIALIZER;
+static int ffi_ssl_gerbil_data_index = -1;
+static int ffi_ssl_ctx_catrust_index = -1;
+
+static void ffi_ssl_ctx_free_catrust(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                                     int idx, long argl, void *argp)
+{
+ (void)parent;
+ (void)ad;
+ (void)idx;
+ (void)argl;
+ (void)argp;
+ if (ptr) {
+  sk_X509_pop_free((STACK_OF(X509) *)ptr, X509_free);
+ }
+}
+
+static void ffi_libssl_init_impl(void)
+{
+ OPENSSL_init_ssl(0, NULL);
+ ffi_ssl_gerbil_data_index = SSL_get_ex_new_index(0, "gerbil data", NULL, NULL, NULL);
+ ffi_ssl_ctx_catrust_index = SSL_CTX_get_ex_new_index(0, "gerbil catrust", NULL, NULL,
+                                                      ffi_ssl_ctx_free_catrust);
+}
+
+static void ffi_libssl_ensure_init(void)
+{
+ pthread_once(&ffi_libssl_init_once, ffi_libssl_init_impl);
+}
+
+static SSL_CTX *ffi_ssl_ctx_new_serialized(const SSL_METHOD *method)
+{
+ ffi_libssl_ensure_init();
+ ERR_clear_error();
+ pthread_mutex_lock(&ffi_ssl_ctx_new_mx);
+ SSL_CTX *ctx = SSL_CTX_new(method);
+ pthread_mutex_unlock(&ffi_ssl_ctx_new_mx);
+ return ctx;
+}
 
 static ___SCMOBJ ffi_release_SSL_CTX (void *ptr)
 {
@@ -91,14 +137,21 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
 
 static SSL* ffi_ssl_new(SSL_CTX *ctx)
 {
+ ffi_libssl_ensure_init();
+ ERR_clear_error();
  SSL *ssl = SSL_new(ctx);
  if (!ssl) {
   return NULL;
  }
 
- void *ctxdata = SSL_CTX_get_app_data(ctx);
- if (ctxdata) {
-   SSL_set_ex_data(ssl, ffi_ssl_gerbil_data_index, ctxdata);
+ if (ffi_ssl_ctx_catrust_index >= 0 && ffi_ssl_gerbil_data_index >= 0) {
+  void *ctxdata = SSL_CTX_get_ex_data(ctx, ffi_ssl_ctx_catrust_index);
+  if (ctxdata) {
+   if (SSL_set_ex_data(ssl, ffi_ssl_gerbil_data_index, ctxdata) <= 0) {
+    SSL_free(ssl);
+    return NULL;
+   }
+  }
  }
 
  return ssl;
@@ -130,6 +183,14 @@ static ___SCMOBJ ffi_ssl_accept(SSL *ssl)
 
 static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
 {
+ ___SCMOBJ ___temp;
+ if (!___U8VECTORP(buf)) {
+  return ___FAL;
+ }
+ size_t len = (size_t)U8_LEN(buf);
+ if (start < 0 || end < start || (size_t)end > len) {
+  return ___FAL;
+ }
  ERR_clear_error();
  int r = SSL_read(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -141,6 +202,14 @@ static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
 
 static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end)
 {
+ ___SCMOBJ ___temp;
+ if (!___U8VECTORP(buf)) {
+  return ___FAL;
+ }
+ size_t len = (size_t)U8_LEN(buf);
+ if (start < 0 || end < start || (size_t)end > len) {
+  return ___FAL;
+ }
  ERR_clear_error();
  int r = SSL_write(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -163,6 +232,7 @@ static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl)
 
 static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
 {
+ ERR_clear_error();
  int r = SSL_set1_host(ssl, hostname);
  if (r <= 0) {
   return ffi_ssl_error(ssl, r);
@@ -178,6 +248,7 @@ static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
 
 static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd)
 {
+ ERR_clear_error();
  int r = SSL_set_fd(ssl, fd);
  if (r > 0) {
   return ___FIX(r);
@@ -188,7 +259,7 @@ static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd)
 
 static SSL_CTX *ffi_client_ssl_ctx(int min_protocol_version)
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_client_method());
  if (!ctx) {
   return NULL;
  }
@@ -212,7 +283,7 @@ static int ffi_ssl_verify_insecure(int preverify, X509_STORE_CTX *ctx)
 
 static SSL_CTX *ffi_insecure_ssl_ctx()
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
@@ -223,7 +294,7 @@ static SSL_CTX *ffi_insecure_ssl_ctx()
 
 static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path, int min_protocol_version)
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_server_method());
  if (!ctx) {
   return NULL;
  }
@@ -261,7 +332,13 @@ static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
  }
 
  // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
+ if (ffi_ssl_gerbil_data_index < 0) {
+  return 0;
+ }
  SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+ if (!ssl) {
+  return 0;
+ }
  STACK_OF(X509) *catrust = SSL_get_ex_data(ssl, ffi_ssl_gerbil_data_index);
  if (!catrust) {
   return 0;
@@ -332,6 +409,7 @@ static char *ffi_X509_get_san_uris(X509 *cert)
 
 static X509 *ffi_X509_read(const char *path)
 {
+ ERR_clear_error();
  BIO *bp = BIO_new(BIO_s_file());
  if (!bp) {
   return NULL;
@@ -358,34 +436,47 @@ static X509 *ffi_X509_read(const char *path)
 static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const char *ca_path, const char *cert_chain_path, const char *privk_path)
 {
  int r;
-
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
 
+ r = SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
+ if (r <= 0) {
+  ERR_print_errors_fp(stderr);
+  SSL_CTX_free(ctx);
+  return NULL;
+ }
+
  // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
+ // Ownership of catrust (and caroot_cert) transfers to ctx via ffi_ssl_ctx_catrust_index,
+ // whose CRYPTO_EX_free destructor releases it once OpenSSL's internal SSL_CTX refcount hits 0.
  X509 *caroot_cert = ffi_X509_read(caroot);
  if (caroot_cert) {
   STACK_OF(X509) *catrust = sk_X509_new_null();
-  sk_X509_push(catrust, caroot_cert);
-
-  r = SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
-  if (r <= 0) {
+  if (!catrust) {
+   X509_free(caroot_cert);
    ERR_print_errors_fp(stderr);
    SSL_CTX_free(ctx);
    return NULL;
- }
-
-  r = SSL_CTX_set_app_data(ctx, catrust);
-  if (r <= 0) {
+  }
+  if (!sk_X509_push(catrust, caroot_cert)) {
+   X509_free(caroot_cert);
+   sk_X509_free(catrust);
+   ERR_print_errors_fp(stderr);
+   SSL_CTX_free(ctx);
+   return NULL;
+  }
+  if (ffi_ssl_ctx_catrust_index < 0 ||
+      SSL_CTX_set_ex_data(ctx, ffi_ssl_ctx_catrust_index, catrust) <= 0) {
+   sk_X509_pop_free(catrust, X509_free);
    ERR_print_errors_fp(stderr);
    SSL_CTX_free(ctx);
    return NULL;
   }
  }
 
- r = SSL_CTX_set_session_id_context(ctx, "gerbil", 6);
+ r = SSL_CTX_set_session_id_context(ctx, (const unsigned char *)"gerbil", 6);
  if (r <= 0) {
   ERR_print_errors_fp(stderr);
   SSL_CTX_free(ctx);
@@ -420,7 +511,13 @@ static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const
   return NULL;
  }
 
- SSL_CTX_set_client_CA_list(ctx, SSL_load_client_CA_file(ca_file));
+ STACK_OF(X509_NAME) *ca_list = SSL_load_client_CA_file(ca_file);
+ if (!ca_list) {
+  ERR_print_errors_fp(stderr);
+  SSL_CTX_free(ctx);
+  return NULL;
+ }
+ SSL_CTX_set_client_CA_list(ctx, ca_list);
  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT|0, ffi_ssl_verify_actor);
  return ctx;
 }
@@ -451,7 +548,7 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
  X509 *x509 = NULL;
  X509_NAME * name;
 
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
@@ -525,7 +622,7 @@ END-C
 )
 
 (C-initialize #<<END-C
-ffi_ssl_gerbil_data_index = SSL_get_ex_new_index(0, "gerbil data", NULL, NULL, NULL);
+ffi_libssl_ensure_init();
 END-C
 )
 

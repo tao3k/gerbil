@@ -5,7 +5,8 @@
 (export #t)
 
 (C-ffi-macrology)
-(C-include "<pthread.h>"
+(C-include "<limits.h>"
+           "<pthread.h>"
            "<openssl/crypto.h>"
            "<openssl/kdf.h>"
            "<openssl/evp.h>"
@@ -489,12 +490,20 @@ static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
 /* randomness */
 static int ffi_RAND_bytes (___SCMOBJ bytes)
 {
-  return RAND_bytes (U8_DATA (bytes), U8_LEN(bytes));
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (bytes) || (size_t)U8_LEN (bytes) > (size_t)INT_MAX) {
+    return 0;
+  }
+  return RAND_bytes (U8_DATA (bytes), (int)U8_LEN (bytes));
 }
 
 static int ffi_RAND_priv_bytes (___SCMOBJ bytes, unsigned strength)
 {
-  return RAND_priv_bytes_ex (NULL, U8_DATA (bytes), U8_LEN(bytes), strength);
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (bytes)) {
+    return 0;
+  }
+  return RAND_priv_bytes_ex (NULL, U8_DATA (bytes), (size_t)U8_LEN (bytes), strength);
 }
 
 

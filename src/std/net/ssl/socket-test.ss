@@ -10,10 +10,16 @@
         :std/net/ssl/error-test-support
         (only-in :std/net/ssl/libssl
                  make-self-signed-tls-context
+                 make-client-ssl-context
+                 make-insecure-client-ssl-context
+                 make-actor-tls-context
+                 SSL_new
                  SSL_read
                  SSL_write
                  SSL_ERROR_WANT_READ)
         (only-in :std/net/ssl/socket ssl-socket-ssl)
+        :std/misc/ports
+        :std/misc/process
         :std/test
         :std/os/error
         :std/os/socket
@@ -294,4 +300,158 @@
                   (ignore-errors (plain-srv.close))
                   (when peer
                     (ignore-errors (thread-join! peer 5.0))))))))))
+    (test-case "C FFI and socket slice bounds validation on SSL_read / SSL_write"
+      (call-with-reader-tls-context "bounds-server.test"
+        (lambda (server-ctx)
+          (call-with-reader-tls-context "bounds-client.test"
+            (lambda (client-ctx)
+              (using (listener (ssl-listen (string->address "inet4:127.0.0.1:0") server-ctx)
+                               :- ServerSocket)
+                (let ((client #f) (server #f) (worker #f))
+                  (unwind-protect
+                    (begin
+                      (set! worker
+                        (spawn-thread
+                         (lambda () (set! server (listener.accept)))
+                         'ssl-bounds-peer))
+                      (set! client
+                        (ssl-connect (listener.address)
+                                     timeout: (timeout->deadline 5)
+                                     context: client-ctx
+                                     host: "bounds-server.test"))
+                      (thread-join! worker 10)
+                      (let ((client-ssl (ssl-socket-ssl (interface-instance-object client)))
+                            (buf (make-u8vector 4 0)))
+                        ;; Direct C FFI bounds guards must reject OOB slices without crashing
+                        (check (SSL_read client-ssl buf -1 2) => #f)
+                        (check (SSL_read client-ssl buf 3 2) => #f)
+                        (check (SSL_read client-ssl buf 0 5) => #f)
+                        (check (SSL_read client-ssl "not-u8" 0 1) => #f)
+                        (check (SSL_write client-ssl buf -1 2) => #f)
+                        (check (SSL_write client-ssl buf 3 2) => #f)
+                        (check (SSL_write client-ssl buf 0 5) => #f)
+                        (check (SSL_write client-ssl "not-u8" 0 1) => #f)
+                        ;; Scheme StreamSocket boundary raises ContractViolation
+                        (check-exception (StreamSocket-recv client buf -1 2) ContractViolation?)
+                        (check-exception (StreamSocket-recv client buf 3 2) ContractViolation?)
+                        (check-exception (StreamSocket-recv client buf 0 5) ContractViolation?)
+                        (check-exception (StreamSocket-send client buf -1 2) ContractViolation?)
+                        (check-exception (StreamSocket-send client buf 3 2) ContractViolation?)
+                        (check-exception (StreamSocket-send client buf 0 5) ContractViolation?)))
+                    (begin
+                      (when client (ignore-errors (Closer-close client)))
+                      (ignore-errors (listener.close))
+                      (when worker
+                        (unwind-protect
+                          (ignore-errors (thread-join! worker 5))
+                          (when server (ignore-errors (Closer-close server))))))))))))))
+    (test-case "SMP cold-start SSL_CTX / SSL_new pthread_once & refcount-safe actor ex_data lifetime"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (nworkers (fx* 2 cores))
+             (bar (make-barrier (fx+ nworkers 1)))
+             (workers
+              (let mk ((i 0) (acc []))
+                (if (fx< i nworkers)
+                  (mk (fx+ i 1)
+                      (cons
+                       (spawn/name `(smp-ssl-init ,i)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (let lp ((k 0))
+                             (when (fx< k 16)
+                               (let ((ctx (check-pointer smp-ssl-init (make-insecure-client-ssl-context))))
+                                 (unwind-protect
+                                   (let ((ssl (check-pointer smp-ssl-init (SSL_new ctx))))
+                                     (foreign-release! ssl))
+                                   (foreign-release! ctx)))
+                               (lp (fx+ k 1))))
+                           'ok))
+                       acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
+      ;; Verify Model 33 exact scenario: actor TLS context attaches catrust via
+      ;; SSL_CTX_get_ex_new_index(..., ffi_ssl_ctx_free_catrust), handles early error
+      ;; teardown without leak, and survives SSL_CTX release while child SSL* still
+      ;; verifies peer certificates in ffi_ssl_verify_actor!
+      (let* ((tmpdir (make-temporary-file-name "actor-tls-test"))
+             (ca-key (path-expand "ca.key" tmpdir))
+             (ca-crt (path-expand "ca.crt" tmpdir))
+             (leaf-key (path-expand "leaf.key" tmpdir))
+             (leaf-csr (path-expand "leaf.csr" tmpdir))
+             (leaf-crt (path-expand "leaf.crt" tmpdir)))
+        (unwind-protect
+          (begin
+            (create-directory* tmpdir)
+            (invoke "openssl" ["req" "-x509" "-newkey" "rsa:2048" "-nodes" "-days" "1"
+                               "-subj" "/CN=gerbil-actor-ca"
+                               "-addext" "basicConstraints=critical,CA:TRUE"
+                               "-addext" "keyUsage=critical,keyCertSign,cRLSign"
+                               "-keyout" ca-key "-out" ca-crt])
+            (invoke "openssl" ["req" "-newkey" "rsa:2048" "-nodes"
+                               "-subj" "/CN=gerbil-actor-peer"
+                               "-keyout" leaf-key "-out" leaf-csr])
+            (call-with-output-file (path-expand "leaf.ext" tmpdir)
+              (lambda (p)
+                (display "basicConstraints=CA:FALSE\nsubjectAltName=DNS:gerbil-actor-peer\n" p)))
+            (invoke "openssl" ["x509" "-req" "-in" leaf-csr "-CA" ca-crt "-CAkey" ca-key
+                               "-CAcreateserial" "-extfile" (path-expand "leaf.ext" tmpdir)
+                               "-out" leaf-crt "-days" "1"])
+            (let ((chain-crt (path-expand "chain.crt" tmpdir)))
+              (call-with-output-file chain-crt
+                (lambda (p)
+                  (display (read-file-string leaf-crt) p)
+                  (display (read-file-string ca-crt) p)))
+              ;; Early error path after caroot loaded must cleanly release catrust & return #f
+              (check (make-actor-tls-context ca-crt ca-crt tmpdir
+                                             (path-expand "missing.crt" tmpdir) leaf-key)
+                     => #f)
+              ;; Live actor mutual-TLS handshake where client SSL_CTX* is released
+              ;; while child SSL* is still alive and verified via catrust!
+              (let ((srv-ctx (check-pointer actor-tls-test
+                                            (make-actor-tls-context ca-crt ca-crt tmpdir chain-crt leaf-key)))
+                    (cli-ctx (check-pointer actor-tls-test
+                                            (make-actor-tls-context ca-crt ca-crt tmpdir chain-crt leaf-key))))
+                (unwind-protect
+                  (using (listener (ssl-listen (string->address "inet4:127.0.0.1:0") srv-ctx)
+                                   :- ServerSocket)
+                    (let ((srv #f) (cli #f) (acc #f) (orphan-ssl #f))
+                      (unwind-protect
+                        (begin
+                          ;; Spawn an orphan child SSL*, release cli-ctx FIRST, then still
+                          ;; verify normal handshake on another ctx and release orphan-ssl last.
+                          (set! orphan-ssl (check-pointer actor-tls-test (SSL_new cli-ctx)))
+                          (set! acc
+                            (spawn-thread
+                             (lambda () (set! srv (listener.accept)))
+                             'actor-tls-acc))
+                          (set! cli
+                            (ssl-connect (listener.address)
+                                         timeout: (timeout->deadline 5)
+                                         context: cli-ctx
+                                         host: "gerbil-actor-peer"))
+                          ;; Drop Scheme's handle to cli-ctx while cli and orphan-ssl still hold OpenSSL refs
+                          (foreign-release! cli-ctx)
+                          (set! cli-ctx #f)
+                          (thread-join! acc 5.0)
+                          (StreamSocket-send cli #u8(7 8 9))
+                          (let ((buf (make-u8vector 3 0)))
+                            (check (StreamSocket-recv srv buf) => 3)
+                            (check buf => #u8(7 8 9))))
+                        (begin
+                          (when cli (ignore-errors (Closer-close cli)))
+                          (when srv (ignore-errors (Closer-close srv)))
+                          (when orphan-ssl (ignore-errors (foreign-release! orphan-ssl)))
+                          (ignore-errors (listener.close))))))
+                  (begin
+                    (when cli-ctx (ignore-errors (foreign-release! cli-ctx)))
+                    (ignore-errors (foreign-release! srv-ctx)))))))
+          (when (file-exists? tmpdir)
+            (ignore-errors (delete-file-or-directory tmpdir #t))))))
     ))
