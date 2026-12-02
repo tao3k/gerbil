@@ -465,4 +465,7 @@
     "text/markup/tal/compiler"
     "text/markup/tal/runtime"
     "text/markup/tal"
+
+    "make/vfs"
+    "make/memo"
     ))
