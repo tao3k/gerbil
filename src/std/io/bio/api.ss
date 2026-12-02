@@ -147,17 +147,26 @@
     (when mem.closed?
       (raise-io-closed get-memory-output-u8vector "no buffer"))
     (if done?
-      ;; Take ownership of the buffer directly rather than copying + caching.
       ;; Claim close atomically so concurrent mem-close-output cannot double-put.
       (if (%bio-try-claim-close! memory-output-buffer mem)
         (let ((buf (%bio-take-field! memory-output-buffer mem buf))
-              (whi mem.whi))
+              (whi mem.whi)
+              (cached? mem.cached?))
           (set! mem.cached? #f)
           (unless buf
             (raise-io-closed get-memory-output-u8vector "no buffer"))
-          (when (fx< whi (u8vector-length buf))
-            (u8vector-shrink! buf whi))
-          (:- buf :u8vector))
+          (if (and cached?
+                   (fx<= whi (fxarithmetic-shift-right (u8vector-length buf) 2)))
+            ;; Copy small output into a right-sized u8vector and recycle the
+            ;; large cached buffer back to the sharded buffer-cache.
+            (let ((out (unwind-protect
+                         (subu8vector buf 0 whi)
+                         (buffer-cache.put! buf))))
+              (:- out :u8vector))
+            (begin
+              (when (fx< whi (u8vector-length buf))
+                (u8vector-shrink! buf whi))
+              (:- buf :u8vector))))
         (raise-io-closed get-memory-output-u8vector "no buffer"))
       (subu8vector mem.buf 0 mem.whi))))
 

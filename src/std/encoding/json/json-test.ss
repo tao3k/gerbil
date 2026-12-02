@@ -5,7 +5,9 @@
         :std/error
         :std/hash/misc
         :std/list/walist
+        :std/io/interface
         :std/io/bio/api
+        :std/sync/barrier
         ./env
         ./api)
 (export json-test)
@@ -393,6 +395,101 @@ END
         (check (string->json str ropt) => obj :: equal-hash?)
         ;; u8vector
         (check (u8vector->json (json->u8vector obj ctx) ropt) => obj :: equal-hash?)))
+
+    (test-case "M17 direct-buffer JSON reader/writer chunked boundaries, escapes, numbers, and SMP storm"
+      (let* ((sample
+              (walist
+               [(cons "ascii" "hello world 0123456789")
+                (cons "escapes" "q:\" bs:\\ nl:\n cr:\r tab:\t ff:\x0c; bs:\x08; c0:\x01;\x1f; del:\x7f;")
+                (cons "unicode" "λάμδα-☃-😀")
+                (cons "zero" 0)
+                (cons "neg" -42)
+                (cons "big15" 999999999999999)
+                (cons "neg15" -999999999999999)
+                (cons "bignum" 123456789012345678901234567890)
+                (cons "flt" 3.14159)
+                (cons "bools" '(#t #f))
+                (cons "empty-arr" '())
+                (cons "nested" (walist [(cons "x" '(1 2 3)) (cons "y" (void))]))]))
+             (encoded (json->u8vector sample))
+             (encoded-str (utf8->string encoded)))
+        ;; 1. Chunked BufferedReader boundary invariance across 1/2/3/5/7/13/4096-byte buffers
+        (for-each
+          (lambda (chunk-sz)
+            (let* ((rd (open-buffered-reader (open-buffered-reader encoded) chunk-sz))
+                   (got (read-json rd)))
+              (check got => sample))
+            ;; Surrogate pairs & whitespace straddling tiny chunks
+            (let ((rd2 (open-buffered-reader
+                        (open-buffered-reader (string->utf8 "  \t\r\n \"\\uD83D\\uDE00\"  "))
+                        chunk-sz)))
+              (check (read-json rd2) => "😀"))
+            ;; Error classes preserved across tiny chunk boundaries
+            (for-each
+              (lambda (bad)
+                (let ((rd-bad (open-buffered-reader
+                               (open-buffered-reader (string->utf8 bad))
+                               chunk-sz)))
+                  (check-exception (read-json rd-bad) true)))
+              '("-" "123abc" "\"unterminated" "\"\\uD800\"" "{\"a\":1,\"a\":2}")))
+          '(1 2 3 5 7 13 4096))
+
+        ;; 2. Chunked BufferedWriter sink invariance (1/2/3/5/7/13/4096-byte buffers + binary/string ports)
+        (for-each
+          (lambda (bsize)
+            (let* ((mem (open-buffered-writer #f))
+                   (wr  (open-buffered-writer mem bsize)))
+              (write-json wr sample)
+              (BufferedWriter-flush wr)
+              (check (get-memory-output-string-utf8 mem) => encoded-str)))
+          '(1 2 3 5 7 13 4096))
+        (let* ((bport (open-output-u8vector))
+               (bwr (open-buffered-writer bport)))
+          (write-json bwr sample)
+          (BufferedWriter-flush bwr)
+          (check (utf8->string (get-output-u8vector bport)) => encoded-str))
+        (let ((sport (open-output-string)))
+          (write-json sport sample)
+          (check (get-output-string sport) => encoded-str))
+
+        ;; 3. Hash-table zero-list compact writer + specialized string/symbolic hash reader round-trip
+        (let* ((ropt-str (JSONReadOptions object-as-hash: #t))
+               (ropt-sym (JSONReadOptions object-as-hash: #t key-as-symbol: #t))
+               (h-str (u8vector->json encoded ropt-str))
+               (h-sym (u8vector->json encoded ropt-sym)))
+          (check (u8vector->json (json->u8vector h-str) ropt-str) => h-str :: equal-hash?)
+          (check (u8vector->json (json->u8vector h-sym) ropt-sym) => h-sym :: equal-hash?)
+          ;; 4. Oversubscribed SMP concurrent JSON read/write stress
+          (let* ((vm-cores (##current-vm-processor-count))
+                 (cores (max 4 vm-cores))
+                 (nworkers (fx* 2 cores))
+                 (bar (make-barrier (fx+ nworkers 1)))
+                 (workers
+                  (let mk ((i 0) (acc '()))
+                    (if (fx< i nworkers)
+                      (mk (fx+ i 1)
+                          (cons
+                           (spawn/name `(m17-json-w ,i)
+                             (lambda ()
+                               (barrier-post! bar)
+                               (barrier-wait! bar)
+                               (let lp ((k 0))
+                                 (when (fx< k 100)
+                                   (let* ((bs (json->u8vector h-str))
+                                          (rt (u8vector->json bs ropt-str)))
+                                     (unless (equal-hash? rt h-str)
+                                       (error "SMP JSON string-hash round-trip mismatch")))
+                                   (let* ((bs2 (json->u8vector h-sym))
+                                          (rt2 (u8vector->json bs2 ropt-sym)))
+                                     (unless (equal-hash? rt2 h-sym)
+                                       (error "SMP JSON sym-hash round-trip mismatch")))
+                                   (lp (fx+ k 1))))
+                               'ok))
+                           acc))
+                      acc))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (for-each (lambda (th) (check (thread-join! th 15.0 'hung) => 'ok)) workers)))))
 
     ;;; v0.19-TODO: trivial-struct->json / trivial-json->struct
     ;;; when struct reflection is available, port the trivial-struct test cases.
