@@ -20,7 +20,23 @@
        (test-case "small"
          (let (data (string->utf8 "the quick brown fox jumped over the fence"))
            (check (uncompress (compress data)) => data)
-           (check (uncompress (compress-gz data)) => data)))
+           (check (uncompress (compress-gz data)) => data)
+           ;; Empty input roundtrip
+           (check (uncompress (compress '#u8())) => '#u8())
+           (check (uncompress (compress-gz '#u8())) => '#u8())
+           ;; M20: chunked gzip input where first chunk contains only header bytes
+           ;; (inflate returns Z_OK with wrote=0) must NOT prematurely return 0/EOF!
+           (let* ((gz (compress-gz data))
+                  (pos 0)
+                  (chunked-src
+                   (open-buffered-reader gz 1))
+                  (zr (open-inflate-reader chunked-src 4)))
+             (unwind-protect
+               (let ((out (read-all-from-reader zr)))
+                 (check out => data)
+                 ;; Subsequent read after Z_STREAM_END must return 0 (EOF)
+                 (check (Reader-read zr (make-u8vector 8)) => 0))
+               (Closer-close zr)))))
        (test-case "large"
          (let* ((data (string->utf8 "the quick brown fox jumped over the fence"))
                 (data (append-u8vectors

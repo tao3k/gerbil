@@ -29,10 +29,29 @@
 
 (def (marshal (obj : :t) (ctx (marshal-context) : WriteContext))
   => :u8vector
-  (using (writer (open-buffered-writer #f small-buffer-size)
-                 : BufferedWriter)
-    (writer.serialize obj ctx)
-    (get-memory-output-u8vector writer)))
+  (let ((writer (open-buffered-writer #f small-buffer-size))
+        (done? #f))
+    (:- (unwind-protect
+          (using (writer writer : BufferedWriter)
+            (writer.serialize obj ctx)
+            (let ((out (get-memory-output-u8vector writer)))
+              (set! done? #t)
+              out))
+          (unless done?
+            (ignore-errors (Closer-close writer))))
+        :u8vector)))
+
+(implement BulkWriteTraits MarshalEnv
+  (write-u8vector
+   (lambda (self writer vec ctx)
+     (let ((len (u8vector-length vec)))
+       (do-write (wr 0)
+         (writer.write-u8 u8vector-tag)
+         (writer.write-varuint len)
+         (if (fx> len 0)
+           (writer.write vec 0 len)
+           0)
+         wr)))))
 
 (implement WriteTraits MarshalEnv
   (write-delimiter

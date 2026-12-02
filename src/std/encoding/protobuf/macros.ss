@@ -566,10 +566,10 @@
 
 (defscalar-type bool     VARINT  boolean)
 (defscalar-type int32    VARINT  varint*)
-(defscalar-type uint32   VARINT  varint*)
+(defscalar-type uint32   VARINT  varuint64)
 (defscalar-type sint32   VARINT  varint-zigzag*)
 (defscalar-type int64    VARINT  varint*)
-(defscalar-type uint64   VARINT  varint*)
+(defscalar-type uint64   VARINT  varuint64)
 (defscalar-type sint64   VARINT  varint-zigzag*)
 (defscalar-type fixed32  FIXED32 fixed32)
 (defscalar-type sfixed32 FIXED32 sfixed32)

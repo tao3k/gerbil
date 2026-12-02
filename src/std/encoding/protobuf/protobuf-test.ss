@@ -3,6 +3,8 @@
 ;;; :std/protobuf unit-tests
 
 (import :std/test
+        :std/error
+        :std/io
         :std/hash/misc
         ./io
         ./macros)
@@ -141,5 +143,30 @@
       (check (gx#import-module (path-expand "potpourri-test2.proto"
                                  (path-directory (this-source-file))))
              ? gx#module-context?))
+
+    (test-case "M20 uint64 >= 2^63, 10-byte varint cap, boolean varint, truncated float, delimited limits"
+      (defmessage U64Msg
+        optional: (u 1 uint64)
+        optional: (b 2 bool)
+        optional: (f 3 float)
+        optional: (d 4 double))
+      (let ((big-u64 (- (expt 2 64) 1)))
+        (check-marshal-unmarshal (U64Msg u: big-u64 b: #t f: 1.5 d: -2.25)
+                                 BufferedReader-read-U64Msg BufferedWriter-write-U64Msg))
+      ;; 11-byte overlong varint rejected cleanly
+      (check-exception
+       (unmarshal-protobuf '#u8(#x08 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x01)
+                           BufferedReader-read-U64Msg)
+       io-error?)
+      ;; Truncated float / double raises PrematureEndOfInput (no silent zero-padding)
+      (check-exception
+       (unmarshal-protobuf '#u8(#x1d #x01 #x02) BufferedReader-read-U64Msg)
+       PrematureEndOfInput?)
+      (check-exception
+       (unmarshal-protobuf '#u8(#x21 #x01 #x02 #x03 #x04) BufferedReader-read-U64Msg)
+       PrematureEndOfInput?)
+      ;; Multi-byte varint boolean (0x80 0x01 == 128 => #t)
+      (let ((m (unmarshal-protobuf '#u8(#x10 #x80 #x01) BufferedReader-read-U64Msg)))
+        (check (U64Msg-b m) => #t)))
 
     ))

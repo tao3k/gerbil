@@ -232,6 +232,7 @@ build_stage1 () {
 
   ## stage1 build
   feedback_mid "preparing core build"
+  rm -rf "${target_lib_gerbil}" "${target_lib_static}"/gerbil__*
   mkdir -p "${target_lib_gerbil}"
   cp -v gerbil/builtin.ssxi.ss gerbil/builtin-inline-rules.ssxi.ss "${target_lib_gerbil}"
   mkdir -p "${target_lib_static}"
@@ -246,7 +247,7 @@ build_stage1 () {
   "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
   feedback_mid "compiling gerbil bach"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
   ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
   unset GERBIL_HOME

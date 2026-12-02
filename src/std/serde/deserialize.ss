@@ -60,7 +60,17 @@
        (else
         (set! self.resolved? #t)
         (if (Anchor? self.object)
-          (set! self.object (Anchor-resolve! self.object ctx))
+          (begin
+            (when (eq? self.object self.this)
+              (runtime-contract-violation! Anchor::resolve!
+                                           (not (eq? self.object self.this))
+                                           self.index))
+            (let ((resolved (Anchor-resolve! self.object ctx)))
+              (when (Anchor? resolved)
+                (runtime-contract-violation! Anchor::resolve!
+                                             (not (Anchor? resolved))
+                                             self.index))
+              (set! self.object resolved)))
           (__object-resolve! self.object ctx))
         self.object)))))
   (TopAnchor
@@ -328,13 +338,22 @@
           (ht.set! hint val))))))
   (EqHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
   (EqvHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
   (GCHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!)))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (SymbolHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (StringHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (ImmediateHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!)))
 
 (defrule (do-vector-resolve vec ctx start
                             v-len v-ref v-set!)
@@ -368,9 +387,20 @@
   (HashTable
    (resolve!
     (lambda (self ctx)
-      (self.for-each
-       (lambda (k v)
-	 (self.set! (resolve! k ctx) (resolve! v ctx))))))
+      (let ((entries []))
+        (self.for-each
+         (lambda (k v)
+           (set! entries (cons (cons k v) entries))))
+        (for-each
+         (lambda (kv)
+           (let* ((k (car kv))
+                  (v (cdr kv))
+                  (rk (resolve! k ctx))
+                  (rv (resolve! v ctx)))
+             (unless (eq? k rk)
+               (self.delete! k))
+             (self.set! rk rv)))
+         entries))))
    (untaint!
     (lambda (self seen)
       (self.for-each

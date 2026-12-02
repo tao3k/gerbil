@@ -32,7 +32,8 @@
   ((writer :- BufferedWriter)))
 
 (defstruct (zlib-reader zlib-stream)
-  ((reader :- Reader)))
+  ((reader :- Reader)
+   (eof?   :- :boolean)))
 
 (deferror-class ZLibError () zlib-error?)
 (defraise/context (raise-zlib-error where message irritants ...)
@@ -68,7 +69,8 @@
     (Reader
      (zlib-reader zstream buffer 0 0 #f
                   (make-mutex 'zlib-reader)
-                  reader))))
+                  reader
+                  #f))))
 
 (def (open-deflate-writer (writer      : Writer)
                           (buffer-size : :fixnum := default-buffer-size)
@@ -130,7 +132,7 @@
                gzip:        (gzip? : :boolean := #f)
                compression: (compression : :fixnum := Z_DEFAULT_COMPRESSION))
   => :u8vector
-  (let ((output-buffer (open-buffered-writer #f (u8vector-length data)))
+  (let ((output-buffer (open-buffered-writer #f (fxmax 64 (u8vector-length data))))
         (detached? #f))
     (using (writer (open-deflate-writer output-buffer
                                         gzip: gzip?
@@ -191,55 +193,63 @@
                         start end (u8vector-length output)))
   (: (do-with-lock self.mx
        (check-closed! zlib-read self)
-       (let/cc return
-         (let loop ((start start :- :fixnum)
-                    (need  need  :- :fixnum)
-                    (count 0     :- :fixnum))
-           (unless (fx< start end)
-             (return count))
-           ;; fetch data if needed
-           (when (fx= self.lo self.hi)
-             (set! self.lo 0)
-             (set! self.hi 0)
-             (let (rd (self.reader.read self.buffer))
-               (if (fx= rd 0)
-                 (if (fx> need 0)
-                   (raise-premature-end-of-input zlib-read)
-                   (return count))
-                 (set! self.hi rd))))
-           ;; decode some
-           (let* ((want   (fx- end start))
-                  (have   (fx- self.hi self.lo))
-                  (icount (z_stream_total_in self.zstream))
-                  (ocount (z_stream_total_out self.zstream))
-                  (result (with-zlib-error
-                           (inflate self.zstream
-                                    output start want
-                                    self.buffer self.lo have
-                                    Z_SYNC_FLUSH)
-                           Z_OK Z_STREAM_END))
-                  (read   (fx- (z_stream_total_in self.zstream) icount))
-                  (wrote  (fx- (z_stream_total_out self.zstream) ocount))
-                  (remain (z_stream_avail_in self.zstream)))
-             (set! self.lo (fx+ self.lo read))
-             (cond
-              ((fx= result Z_OK)
+       (if self.eof?
+         (if (fx> need 0)
+           (raise-premature-end-of-input zlib-read)
+           0)
+         (let/cc return
+           (let loop ((start start :- :fixnum)
+                      (need  need  :- :fixnum)
+                      (count 0     :- :fixnum))
+             (unless (fx< start end)
+               (return count))
+             ;; fetch data if needed
+             (when (fx= self.lo self.hi)
+               (set! self.lo 0)
+               (set! self.hi 0)
+               (let (rd (self.reader.read self.buffer))
+                 (if (fx= rd 0)
+                   (if (fx> need 0)
+                     (raise-premature-end-of-input zlib-read)
+                     (return count))
+                   (set! self.hi rd))))
+             ;; decode some; derive consumed/emitted counts from avail_in/avail_out
+             ;; so 32-bit total_in/total_out counters never wrap after 4 GiB.
+             (let* ((want   (fx- end start))
+                    (have   (fx- self.hi self.lo))
+                    (result (with-zlib-error
+                             (inflate self.zstream
+                                      output start want
+                                      self.buffer self.lo have
+                                      Z_SYNC_FLUSH)
+                             Z_OK Z_STREAM_END))
+                    (remain (z_stream_avail_in self.zstream))
+                    (read   (fx- have remain))
+                    (wrote  (fx- want (z_stream_avail_out self.zstream))))
+               (set! self.lo (fx+ self.lo read))
                (cond
-                ((fx= remain 0)
-                 ;; all input was used
-                 (fx+ count wrote))
+                ((fx= result Z_OK)
+                 (let ((next-start (fx+ start wrote))
+                       (next-need  (fx- need wrote))
+                       (next-count (fx+ count wrote)))
+                   (cond
+                    ;; Never return 0 on Z_OK when inflate only consumed header/metadata
+                    ;; bytes without producing output yet, and never return short of need.
+                    ((or (fx= next-count 0) (fx> next-need 0))
+                     (loop next-start next-need next-count))
+                    ((fx= remain 0)
+                     next-count)
+                    (else
+                     (loop next-start 0 next-count)))))
+                ((fx= result Z_STREAM_END)
+                 (set! self.eof? #t)
+                 (let ((need  (fx- need wrote))
+                       (count (fx+ count wrote)))
+                   (if (fx> need 0)
+                     (raise-premature-end-of-input zlib-read)
+                     count)))
                 (else
-                 (loop (fx+ start wrote)
-                       (fx- need wrote)
-                       (fx+ count wrote)))))
-              ((fx= result Z_STREAM_END)
-               (let ((need  (fx- need wrote))
-                     (count (fx+ count wrote)))
-                 (if (fx> need 0)
-                   (raise-premature-end-of-input zlib-read)
-                   count)))
-              (else
-               (BUG "unexpected inflate result" result)))))))
+                 (BUG "unexpected inflate result" result))))))))
      :fixnum))
 
 (def (zlib-write (self  : zlib-writer)
@@ -256,47 +266,42 @@
                     (count 0     :- :fixnum))
            (unless (fx< start end)
              (return count))
-
-           ;; encode some
+           ;; encode some using avail_in/avail_out deltas
            (let* ((want   (fx- end start))
-                  (icount (z_stream_total_in self.zstream))
-                  (ocount (z_stream_total_out self.zstream))
                   (result (with-zlib-error
                            (deflate self.zstream
                              self.buffer 0 self.hi
                              input start want
                              self.flush)
                            Z_OK))
-                  (read   (fx- (z_stream_total_in self.zstream) icount))
-                  (wrote  (fx- (z_stream_total_out self.zstream) ocount))
-                  (remain (z_stream_avail_out self.zstream)))
+                  (read   (fx- want (z_stream_avail_in self.zstream)))
+                  (remain (z_stream_avail_out self.zstream))
+                  (wrote  (fx- self.hi remain)))
              (cond
               ((fx= result Z_OK)
                (when (fx> wrote 0)
                  (self.writer.write self.buffer 0 wrote))
-               (cond
-                ((fx= remain 0)
-                 ;; all output was used
-                 (loop (fx+ start read)
-                       (fx+ count read)))
-                (else
-                 (fx+ count read))))
+               (let ((next-start (fx+ start read))
+                     (next-count (fx+ count read)))
+                 (if (or (fx= remain 0) (fx< next-start end))
+                   (loop next-start next-count)
+                   next-count)))
               (else
                (BUG "unexpected deflate result" result)))))))
      :fixnum))
 
 (def (zlib-write-finish (self : zlib-writer))
   (let again ()
-    (let* ((ocount (z_stream_total_out self.zstream))
-           (result (with-zlib-error
+    (let* ((result (with-zlib-error
                     (deflate self.zstream
                       self.buffer 0 self.hi
                       '#u8() 0 0
                       Z_FINISH)
                     Z_OK Z_STREAM_END))
-           (wrote  (fx- (z_stream_total_out self.zstream) ocount)))
+           (wrote  (fx- self.hi (z_stream_avail_out self.zstream))))
       (when (fx> wrote 0)
-        (self.writer.write self.buffer 0 wrote)
+        (self.writer.write self.buffer 0 wrote))
+      (unless (fx= result Z_STREAM_END)
         (again))))
   (when self.buffered
     (self.buffered.flush)))

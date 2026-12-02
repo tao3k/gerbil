@@ -112,4 +112,45 @@
                          ContractViolation?)
         (let (b (marshal c))
           (check-exception (unmarshal b (unmarshal-environment dag: #t))
-                           ContractViolation?))))))
+                           ContractViolation?))))
+    (test-case "M20 UTF-8 strings/symbols/keywords, bulk u8vector, typed hashes, bignums, and bounds"
+      ;; Non-ASCII UTF-8 strings, symbols, keywords, and multi-value streams
+      (let ((payload (list "café \u4e2d\u6587 😀 résumé"
+                           (string->symbol "λ-\u4e2d\u6587")
+                           (string->keyword "ключ-😀")
+                           "trailing-ascii")))
+        (check-marshal-unmarshal payload))
+      ;; Bulk u8vector roundtrip (empty, small, large 8KB) + truncated u8vector raises PrematureEndOfInput
+      (check-marshal-unmarshal '#u8())
+      (let ((big (make-u8vector 8192)))
+        (let lp ((i 0))
+          (when (fx< i 8192)
+            (u8vector-set! big i (fxand (fx* i 31) #xff))
+            (lp (fx+ i 1))))
+        (check-marshal-unmarshal big))
+      (check-exception (unmarshal (subu8vector (marshal (make-u8vector 16 1)) 0 5)) PrematureEndOfInput?)
+      ;; >64-bit bignums respect UnmarshalEnv.max-integer-bits
+      (check-marshal-unmarshal (expt 2 200))
+      (check-marshal-unmarshal (- (expt 2 200)))
+      ;; All hash table variants deserialize cleanly (including repeated same-class hashes!)
+      (for-each
+       (lambda (ht)
+         (let ((res (unmarshal (marshal (list ht ht)))))
+           (check (length res) => 2)
+           (check (hash-length (car res)) => (hash-length ht))))
+       (list (hash-eq (a 1) (b 2))
+             (hash-eqv (1 'x) (2 'y))
+             (let ((h (make-hash-table-eq))) (hash-put! h 'k "v") h)
+             (let ((h (make-hash-table-string))) (hash-put! h "café" 42) h)
+             (let ((h (make-hash-table-symbolic))) (hash-put! h 'sym 99) h)
+             (let ((h (make-hash-table-immediate))) (hash-put! h 7 'ok) h)))
+      ;; Zero denominator ratnum rejected, max-depth & max-elements enforced on lists
+      (check-exception (unmarshal (u8vector 38 6 1 6 0)) ParseError?)
+      (let ((long-list (make-list 32 1)))
+        (check-exception
+         (unmarshal (marshal long-list) (unmarshal-environment max-element: 10))
+         ContractViolation?))
+      (let ((deep (let lp ((n 40) (acc 0)) (if (fx= n 0) acc (lp (fx- n 1) (box acc))))))
+        (check-exception
+         (unmarshal (marshal deep) (unmarshal-environment max-depth: 16))
+         ContractViolation?)))))
