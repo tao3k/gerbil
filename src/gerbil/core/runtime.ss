@@ -1428,6 +1428,7 @@ package: gerbil/core
 
     ;; :gerbil/runtime/util
     raise-contract-violation-error
+    gensym
     displayln
     display*
     file-newer?

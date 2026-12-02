@@ -391,6 +391,23 @@ namespace: #f
 
 ;;;
 
+;;; SMP-safe wait-free atomic gensym
+;; Gambit's ##gensym increments a non-atomic ##gensym-counter modulo 1,000,000,
+;; allowing concurrent SMP threads to emit uninterned symbols with identical
+;; printed names. Gerbil's compiler, expander, MOP, and database drivers intern
+;; gensyms via (make-symbol (gensym ...)) / (symbol->string (gensym ...)), which
+;; collides under multi-core compilation/execution. Materializing the string
+;; eagerly also avoids Gambit's non-atomic lazy fixnum->string mutation inside
+;; ##symbol->string. Cache-line padded 32-word vector (slot 16) avoids false sharing.
+(def __gensym-counter (make-vector 32 0))
+
+(def (gensym (p : :symbol := 'g))
+  => :symbol
+  (let ((n (__atomic-fx-fetch-add! __gensym-counter 16 1 (__memory-order-code relaxed))))
+    (##string->uninterned-symbol
+     (##string-append (##symbol->string p)
+                      (##number->string n 10)))))
+
 (def (displayln . args)
   => :void
   (for-each display args)
