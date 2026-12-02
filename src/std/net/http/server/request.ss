@@ -41,11 +41,12 @@
   (let loop ((rest headers :- :list) (seen? #f :- :boolean))
     => :void
     (if (pair? rest)
-      (if (equal? (caar rest) "Host")
-        (if seen?
-          (raise-malformed-host validate-request-host! "duplicate Host")
-          (loop (cdr rest) #t))
-        (loop (cdr rest) seen?))
+      (let ((k (caar rest)))
+        (if (and (string? k) (string=? k "Host"))
+          (if seen?
+            (raise-malformed-host validate-request-host! "duplicate Host")
+            (loop (cdr rest) #t))
+          (loop (cdr rest) seen?)))
       (when (and (string=? proto "HTTP/1.1") (not seen?))
         (raise-malformed-host validate-request-host! "missing Host")))))
 
@@ -60,23 +61,34 @@
     (let (end (string-length value))
       (when (fxzero? end)
         (raise-malformed-content-length request-content-length "empty Content-Length"))
-      (let loop ((index 0 :- :fixnum) (length 0 :- :integer))
-        => :integer
-        (if (fx= index end)
-          length
-          (let (digit (fx- (char->integer (string-ref value index)) 48))
-            (unless (fx<= 0 digit 9)
-              (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
-            (loop (fx1+ index) (+ (* length 10) digit)))))))
+      (if (fx<= end 15)
+        ;; Up to 15 decimal digits (<= 10^15 - 1 < 2^50) stays strictly within fixnum range.
+        (let loop ((index 0 :- :fixnum) (length 0 :- :fixnum))
+          => :fixnum
+          (if (fx= index end)
+            length
+            (let (digit (fx- (char->integer (string-ref value index)) 48))
+              (unless (fx<= 0 digit 9)
+                (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
+              (loop (fx1+ index) (fx+ (fx* length 10) digit)))))
+        (let loop ((index 0 :- :fixnum) (length 0 :- :integer))
+          => :integer
+          (if (fx= index end)
+            length
+            (let (digit (fx- (char->integer (string-ref value index)) 48))
+              (unless (fx<= 0 digit 9)
+                (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
+              (loop (fx1+ index) (+ (* length 10) digit))))))))
   (let loop ((rest headers :- :list) (length #f :? :integer))
     => (Maybe :integer)
     (if (pair? rest)
-      (if (equal? (caar rest) "Content-Length")
-        (let (next (parse-length (cdar rest)))
-          (when (and length (not (= length next)))
-            (raise-malformed-content-length request-content-length "inconsistent Content-Length"))
-          (loop (cdr rest) next))
-        (loop (cdr rest) length))
+      (let ((k (caar rest)))
+        (if (and (string? k) (string=? k "Content-Length"))
+          (let (next (parse-length (cdar rest)))
+            (when (and length (not (= length next)))
+              (raise-malformed-content-length request-content-length "inconsistent Content-Length"))
+            (loop (cdr rest) next))
+          (loop (cdr rest) length)))
       length)))
 
 ;; Only a single chunked coding is supported. Conservatively reject all other
@@ -90,13 +102,14 @@
   (let loop ((rest headers :- :list) (chunked? #f :- :boolean))
     => :boolean
     (if (pair? rest)
-      (if (equal? (caar rest) "Transfer-Encoding")
-        (begin
-          (when (or content-length chunked? (string=? proto "HTTP/1.0")
-                    (not (string-ci=? (cdar rest) "chunked")))
-            (raise-malformed-request-framing request-chunked? "conflicting or unsupported request framing"))
-          (loop (cdr rest) #t))
-        (loop (cdr rest) chunked?))
+      (let ((k (caar rest)))
+        (if (and (string? k) (string=? k "Transfer-Encoding"))
+          (begin
+            (when (or content-length chunked? (string=? proto "HTTP/1.0")
+                      (not (string-ci=? (cdar rest) "chunked")))
+              (raise-malformed-request-framing request-chunked? "conflicting or unsupported request framing"))
+            (loop (cdr rest) #t))
+          (loop (cdr rest) chunked?)))
       chunked?)))
 
 (def %empty-u8vector '#u8())
