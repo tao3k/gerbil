@@ -180,9 +180,25 @@ namespace: #f
        #f                               ; class-type-interface
        ))))
 
-;; locked hash table; wraps a HashTable instance to lock on primitive operations
-(defstruct locked-hash-table (table lock)
+;; locked hash table; wraps a HashTable instance to lock on primitive operations.
+;; Optional Locker::with-read-lock / Locker::with-write-lock scoped methods
+;; (implemented by RWLock, SpinLock, etc.) are resolved once at construction
+;; time so reads/writes bypass dynamic-wind and inherit async-interrupt-safe
+;; held-box unwinding.
+(defstruct locked-hash-table (table lock with-read with-write)
+  constructor: :init!
   final: #t)
+
+(defmethod {:init! locked-hash-table}
+  (lambda (self table lock)
+    (let* ((obj (&interface-instance-object lock))
+           (klass (class-of obj)))
+      (set! (&locked-hash-table-table self) table)
+      (set! (&locked-hash-table-lock self) lock)
+      (set! (&locked-hash-table-with-read self)
+        (find-method klass obj 'Locker::with-read-lock))
+      (set! (&locked-hash-table-with-write self)
+        (find-method klass obj 'Locker::with-write-lock)))))
 
 ;; checked hash table; wraps a HashTable and performs safety checks
 (defstruct checked-hash-table (table key-check)
@@ -258,81 +274,120 @@ namespace: #f
   is-HashTable?)
 
 ;; locked hash table methods
-;; Fast-path mutex-backed lockers through __with-dynamic-mutex-lock so async
-;; interrupts during contended handoff or before dynamic-wind frame install
-;; never leak the mutex; keep generic Locker dispatch non-interruptible across
-;; acquire/release boundaries.
+;; Fast-path scoped lockers (RWLock/SpinLock) via cached Locker::with-{read,write}-lock
+;; hooks and mutex-backed lockers via __with-dynamic-mutex-lock so async interrupts
+;; during contended handoff or before dynamic-wind frame install never leak the lock;
+;; guard generic Locker fallback with a held-box inside before/after thunks.
+(def (__with-locker-dynamic-fallback l begin-lock end-lock thunk)
+  (let ((held (##vector #f)))
+    (dynamic-wind
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (let ((eh (##current-exception-handler)))
+          (##vector-set! held 0 #f)
+          (##with-exception-handler
+           (lambda (e)
+             (declare (not interrupts-enabled))
+             (when (##vector-ref held 0)
+               (##vector-set! held 0 #f)
+               (end-lock l))
+             (eh e))
+           (lambda ()
+             (declare (not interrupts-enabled))
+             (begin-lock l)
+             (##vector-set! held 0 #t)))))
+      thunk
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (when (##vector-ref held 0)
+          (##vector-set! held 0 #f)
+          (end-lock l))))))
+
 (def (__with-locker-dynamic l begin-lock end-lock thunk)
   (let ((obj (&interface-instance-object l)))
     (if (mutex? obj)
       (__with-dynamic-mutex-lock obj thunk)
-      (dynamic-wind
-          (lambda ()
-            (declare (not interrupts-enabled))
-            (begin-lock l))
-          thunk
-          (lambda ()
-            (declare (not interrupts-enabled))
-            (end-lock l))))))
+      (__with-locker-dynamic-fallback l begin-lock end-lock thunk))))
 
 (defrules deflocked-hash-method ()
-  ((_ (method arg ...) begin-lock hash-method end-lock continue)
+  ((_ (method arg ...) scoped-slot begin-lock hash-method end-lock continue)
    (defmethod {method locked-hash-table}
      (lambda (self arg ...)
        (let ((h (&locked-hash-table-table self))
-             (l (&locked-hash-table-lock self)))
+             (l (&locked-hash-table-lock self))
+             (scoped (scoped-slot self)))
          (continue
-          (__with-locker-dynamic
-           l begin-lock end-lock
-           (cut hash-method h arg ...)))))
+          (cond
+           (scoped
+            (scoped (&interface-instance-object l)
+                    (lambda () (hash-method h arg ...))))
+           ((mutex? (&interface-instance-object l))
+            (__with-dynamic-mutex-lock (&interface-instance-object l)
+                                       (lambda () (hash-method h arg ...))))
+           (else
+            (__with-locker-dynamic-fallback l begin-lock end-lock
+                                            (lambda () (hash-method h arg ...))))))))
      interface: HashTable))
-  ((recur (method arg ...) begin-lock hash-method end-lock)
-   (recur (method arg ...) begin-lock hash-method end-lock identity)))
+  ((recur (method arg ...) scoped-slot begin-lock hash-method end-lock)
+   (recur (method arg ...) scoped-slot begin-lock hash-method end-lock identity)))
 
 (deflocked-hash-method (ref key default)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-ref
   &Locker-read-unlock!)
 
 (deflocked-hash-method (set! key value)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-set!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (update! key update default)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-update!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (delete! key)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-delete!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (for-each proc)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-for-each
   &Locker-read-unlock!
   void)
 
 (deflocked-hash-method (length)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-length
   &Locker-read-unlock!
   (cut : <> :fixnum))
 
 (deflocked-hash-method (copy)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-copy
   &Locker-read-unlock!
   HashTable)
 
-(deflocked-hash-method (new size-hint) &Locker-read-lock! &HashTable-new &Locker-read-unlock! HashTable)
+(deflocked-hash-method (new size-hint)
+  &locked-hash-table-with-read
+  &Locker-read-lock!
+  &HashTable-new
+  &Locker-read-unlock!
+  HashTable)
 
 (deflocked-hash-method (clear!)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-clear!
   &Locker-write-unlock!

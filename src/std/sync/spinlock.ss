@@ -3,10 +3,12 @@
 ;;; spin locks (TTAS acquire/release with CPU relax backoff & SRFI-226 barrier)
 (import :gerbil/runtime/util
         :gerbil/runtime/control
+        :std/interface
         ./atomic)
 (export SpinLock SpinLock?
         spin-lock!
         spin-unlock!
+        with-spin-lock
         %spin-trylock-into!
         %spin-lock-slow!
         %spin-lock-into!
@@ -141,3 +143,17 @@
         (let ((__res (__call-with-runtime-barrier (lambda () body rest ...))))
           (%spin-unlock-if-held! __lock __held-box)
           __res))))))
+
+(def (with-spin-lock (lock : SpinLock) (proc : :procedure))
+  (do-with-spin-lock lock (proc)))
+
+;; Methods for the Locker interface plus async-interrupt-safe scoped hooks
+;; used by locked-hash-table.
+(implement Locker SpinLock
+  (read-lock!    __spin-lock!)
+  (read-unlock!  __spin-unlock!)
+  (write-lock!   __spin-lock!)
+  (write-unlock! __spin-unlock!))
+
+(bind-method! SpinLock::t 'Locker::with-read-lock __with-spin-lock)
+(bind-method! SpinLock::t 'Locker::with-write-lock __with-spin-lock)

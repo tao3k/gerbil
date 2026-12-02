@@ -583,3 +583,8 @@
   (read-unlock!  __rwlock-read-unlock!)
   (write-lock!   __rwlock-write-lock!)
   (write-unlock! __rwlock-write-unlock!))
+
+;; Scoped async-interrupt-safe Locker hooks used by locked-hash-table to bypass
+;; dynamic-wind overhead and close contended-before-thunk lock leak windows.
+(bind-method! RWLock::t 'Locker::with-read-lock __with-read-lock)
+(bind-method! RWLock::t 'Locker::with-write-lock __with-write-lock)
