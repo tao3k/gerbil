@@ -39,7 +39,14 @@
               (check-exception (Statement-bind! first [1]) ContractViolation?)
               (let (reused (statement-cache-get cache sql))
                 (check (eq? reused second) => #t)
-                (statement-cache-put cache sql reused)))
+                (statement-cache-put cache sql reused)
+                ;; Double-put of an already-cached statement must remain idempotent and keep it open.
+                (statement-cache-put cache sql reused)
+                (let (still-live (statement-cache-get cache sql))
+                  (check (eq? still-live reused) => #t)
+                  (Statement-bind! still-live [7])
+                  (check (for/collect (value (Statement-query still-live)) value) => [7])
+                  (statement-cache-put cache sql still-live))))
             (begin
               (when first (Statement-close first))
               (when second (Statement-close second))

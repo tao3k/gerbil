@@ -11,7 +11,9 @@
         :std/net/address
         :std/net/address/types
         :std/text/pregexp
+        :std/sync/atomic
         :std/sync/channel
+        :std/sync/mutex-guard
         :std/time/timeout
         :std/time/date
         ./interface
@@ -23,6 +25,7 @@
                     postgresql-command
                     postgresql-statement
                     postgresql-query)
+        catalog-register!
         defcatalog
         defcatalog-default
         default-catalog
@@ -97,11 +100,12 @@
 
 (defrule (check-command! cmd-in where)
   (using (cmd cmd-in :- postgresql-command)
-    (cond
-     ((not cmd.conn)
-      (raise-io-closed where "command has been closed"))
-     ((not cmd.conn.driver)
-      (raise-io-closed where "connection has been closed")))))
+    (let ((conn cmd.conn))
+      (cond
+       ((not conn)
+        (raise-io-closed where "command has been closed"))
+       ((not (struct-atomic-ref postgresql-connection conn driver acquire))
+        (raise-io-closed where "connection has been closed"))))))
 
 ;;; prepared statements
 
@@ -145,27 +149,51 @@
     (set! self.stmt stmt)))
 
 ;;; catalog/pg_type.h
-(defstruct catalog (s d)
+;; Wait-free CoW catalog snapshot: readers acquire-load `%CatalogSnap` without
+;; locking; writers serialize under `catalog.mx`, clone tables, and release-publish.
+(defstruct %CatalogSnap ((s :- :t) (d :- :t))
+  final: #t)
+
+(defstruct catalog ((mx :- :mutex) (snap :- %CatalogSnap))
   constructor: :init!
   final: #t)
+
+(def (%catalog-snapshot (c :- catalog))
+  => %CatalogSnap
+  (:- (struct-atomic-ref catalog c snap acquire) %CatalogSnap))
 
 (defmethod {:init! catalog}
   (lambda (self . mixin)
     (let ((s (make-hash-table-eq))
           (d (make-hash-table-eq)))
       (for-each
-        (lambda (mixin)
-          (hash-merge! s (catalog-s mixin))
-          (hash-merge! d (catalog-d mixin)))
+        (lambda (m)
+          (let ((ms (%catalog-snapshot m)))
+            (hash-merge! s (&%CatalogSnap-s ms))
+            (hash-merge! d (&%CatalogSnap-d ms))))
         mixin)
-      (set! self.s s)
-      (set! self.d d))))
+      (set! self.mx (make-mutex 'pg-catalog))
+      (set! self.snap (%CatalogSnap s d)))))
 
-(def (catalog-serializer c oid)
-  (hash-get (catalog-s c) oid))
+(def (catalog-register! (c : catalog) (oids : :list) serialize deserialize)
+  => :void
+  (with-owned-mutex-wait c.mx
+    (let* ((cur (%catalog-snapshot c))
+           (s (hash-copy (&%CatalogSnap-s cur)))
+           (d (hash-copy (&%CatalogSnap-d cur))))
+      (for-each
+        (lambda (oid)
+          (hash-put! s oid serialize)
+          (hash-put! d oid deserialize))
+        oids)
+      (struct-atomic-set! catalog c snap (%CatalogSnap s d) release)))
+  (void))
 
-(def (catalog-deserializer c oid)
-  (hash-get (catalog-d c) oid))
+(def (catalog-serializer (c :- catalog) oid)
+  (hash-get (&%CatalogSnap-s (%catalog-snapshot c)) oid))
+
+(def (catalog-deserializer (c :- catalog) oid)
+  (hash-get (&%CatalogSnap-d (%catalog-snapshot c)) oid))
 
 (defrules defcatalog ()
   ((_ (name mixin ...) (oids serialize deserialize) ...)
@@ -178,9 +206,7 @@
 
 (defrules defcatalog-type ()
   ((_ name (oid ...) serialize deserialize)
-   (begin
-     (hash-put! (catalog-s name) oid serialize) ...
-     (hash-put! (catalog-d name) oid deserialize) ...)))
+   (catalog-register! name (list oid ...) serialize deserialize)))
 
 (defrules defcatalog-default ()
   ((_ clause ...)
@@ -300,6 +326,9 @@
           (set! self.row #f)
           #!eof)
          ((exception? next)
+          (set! self.token #f)
+          (set! self.input #f)
+          (set! self.row #f)
           (raise next))
          ((query-token? next)
           (postgresql-continue! self.conn.driver next)
@@ -314,32 +343,40 @@
 (implement Closer postgresql-connection
   (close
    (lambda (self)
-     (when self.driver
-       (postgresql-close! self.driver)
-       (thread-join! self.driver.thread)
-       (set! self.driver #f)))))
+     (let ((driver (struct-atomic-swap! postgresql-connection self driver #f acquire-release)))
+       (when driver
+         (using (driver :- LocalActor)
+           (unwind-protect
+             (ignore-errors (postgresql-close! driver))
+             (ignore-errors (thread-join! driver.thread)))))))))
 
 (implement Driver postgresql-connection
   (prepare
    (lambda (self sql)
-     (unless self.driver
-       (raise-io-closed postgresql-connection-prepare "connection has been closed"))
-     (let* ((name (symbol->string (gensym 'stmt)))
-            ((values params cols)
-             (postgresql-prepare-statement! self.driver name sql)))
-        (Statement (postgresql-statement self cols params: params name: name))))))
+     (let ((driver (struct-atomic-ref postgresql-connection self driver acquire)))
+       (unless driver
+         (raise-io-closed postgresql-connection-prepare "connection has been closed"))
+       (let* ((name (symbol->string (gensym 'stmt)))
+              ((values params cols)
+               (postgresql-prepare-statement! driver name sql)))
+         (Statement (postgresql-statement self cols params: params name: name)))))))
 
 (implement Closer postgresql-statement
   (close
    (lambda (self)
-     (when self.conn
-       (when self.conn.driver
-         (postgresql-command-reset! self)
+     (let ((conn self.conn))
+       (when conn
+         (set! self.conn #f)
          (set! self.row #f)
          (set! self.complete #f)
-         (when self.name
-           (postgresql-close-statement! self.conn.driver self.name))
-         (set! self.conn #f))))))
+         (let ((driver (struct-atomic-ref postgresql-connection conn driver acquire)))
+           (when driver
+             (alet (token self.token)
+               (set! self.token #f)
+               (set! self.input #f)
+               (ignore-errors (postgresql-reset! driver token)))
+             (when self.name
+               (ignore-errors (postgresql-close-statement! driver self.name))))))))))
 
 (implement Statement postgresql-statement
   (bind!
@@ -384,15 +421,19 @@
 (implement Closer postgresql-query
   (close
    (lambda (self)
-     (when self.conn
-       (when self.conn.driver
-         (if self.stmt
-           (postgresql-command-reset! self.stmt)
-           (alet (token self.token)
-             (postgresql-reset! self.conn.driver token)))
+     (let ((conn self.conn))
+       (when conn
+         (set! self.conn #f)
          (set! self.cmd #f)
          (set! self.input #f)
-         (set! self.conn #f))))))
+         (let ((token self.token))
+           (set! self.token #f)
+           (let ((driver (struct-atomic-ref postgresql-connection conn driver acquire)))
+             (when driver
+               (if self.stmt
+                 (ignore-errors (postgresql-command-reset! self.stmt))
+                 (when token
+                   (ignore-errors (postgresql-reset! driver token))))))))))))
 
 ;;; query iterator
 

@@ -10,7 +10,8 @@
            :std/sync/barrier
            ./interface
            ./db
-           ./sqlite)
+           ./sqlite
+           ./sqlite-driver)
    (export sqlite-test test-setup! test-cleanup!)
 
    (def (collect q)
@@ -163,4 +164,33 @@
                  (DB-exec! d "INSERT INTO blobs VALUES (2, ?)" [#u8(1 2 3 4)])
                  (check (DB-query d "SELECT data FROM blobs WHERE id = 1" []) => '(#u8()))
                  (check (DB-query d "SELECT data FROM blobs WHERE id = 2" []) => '(#u8(1 2 3 4))))
-               (DB-close d))))))))
+               (DB-close d))))
+
+         (test-case "empty SQL rejection, exec error reset recovery, and FFI NULL/type guards"
+           (let ((d (new-db (sqlite-open ":memory:"))))
+             (unwind-protect
+               (begin
+                 (check-exception (DB-prepare d "") ContractViolation?)
+                 (check-exception (DB-prepare d "  -- comment only") ContractViolation?)
+                 (DB-exec! d "CREATE TABLE uniq (id INTEGER PRIMARY KEY)" [])
+                 (using (stmt (DB-prepare d "INSERT INTO uniq VALUES (?)") : Statement)
+                   (unwind-protect
+                     (begin
+                       (stmt.bind! [1])
+                       (stmt.exec!)
+                       ;; Duplicate primary key fails step, but must reset statement for reuse.
+                       (stmt.bind! [1])
+                       (check-exception (stmt.exec!) SQLError?)
+                       (stmt.bind! [2])
+                       (check (stmt.exec!) => #!void)
+                       (check (DB-query d "SELECT id FROM uniq ORDER BY id" []) => '(1 2)))
+                     (stmt.close))))
+               (DB-close d)))
+           ;; Exported low-level C-FFI guards against NULL pointers and non-u8vector arguments
+           (check (sqlite3_open #f ":memory:" SQLITE_OPEN_READWRITE) => SQLITE_MISUSE)
+           (check (sqlite3_prepare #f #f "SELECT 1" 0) => SQLITE_MISUSE)
+           (check (sqlite3_bind_blob #f 1 "not-u8vector") => SQLITE_MISUSE)
+           (check (sqlite3_bind_text #f 1 #f) => SQLITE_MISUSE)
+           (check (sqlite3_ptr #f) => #f)
+           (check (sqlite3_stmt_ptr #f) => #f)
+           (check (sqlite3_column_blob #f 0 "not-u8vector") => #!void))))))

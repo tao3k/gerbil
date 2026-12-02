@@ -19,11 +19,17 @@
 (defstruct (sqlite-driver sqlite-pointer)
   ((rw :- RWLock)))
 (defstruct (sqlite-statement sqlite-pointer)
-  ((mx :- :mutex)))
+  ((mx     :- :mutex)
+   (driver :- sqlite-driver)))
 (defstruct sqlite-query
   ((stmt :- sqlite-statement)
    (this :- Query))
   transparent: #f)
+
+(def +sqlite-int32-min+ -2147483648)
+(def +sqlite-int32-max+  2147483647)
+(def +sqlite-int64-min+ -9223372036854775808)
+(def +sqlite-int64-max+  9223372036854775807)
 
 (defraise/context (raise-sqlite-error where err irritants ...)
   (SQLError (sqlite3_errstr err) irritants: [irritants ...]))
@@ -39,16 +45,33 @@
 (def (sqlite-open (file  : :string)
                   (flags : :fixnum
                          := (fxior SQLITE_OPEN_READWRITE
-                                   SQLITE_OPEN_CREATE)))
+                                   SQLITE_OPEN_CREATE
+                                   SQLITE_OPEN_FULLMUTEX)))
   => Driver
-  (let (ptr (check-pointer sqlite-open (make_sqlite3_ptr_ptr)))
+  ;; Ensure serialized thread-safety (SQLITE_OPEN_FULLMUTEX) unless the caller
+  ;; explicitly opted into SQLITE_OPEN_NOMUTEX; macOS libsqlite3 defaults to
+  ;; SQLITE_THREADSAFE=2 (multi-thread), which disables db->mutex without it.
+  (let* ((open-flags
+          (if (fx= (fxand flags (fxior SQLITE_OPEN_NOMUTEX SQLITE_OPEN_FULLMUTEX)) 0)
+            (fxior flags SQLITE_OPEN_FULLMUTEX)
+            flags))
+         (ptr (check-pointer sqlite-open (make_sqlite3_ptr_ptr)))
+         (db-ptr #f)
+         (owned? #f))
     (:- (unwind-protect
           (begin
-            (with-sqlite-error (sqlite3_open ptr file flags))
-            (let (driver (sqlite-driver (sqlite3_ptr ptr) (make-rwlock 'sqlite-driver)))
+            (with-sqlite-error (sqlite3_open ptr file open-flags))
+            (set! db-ptr (check-pointer sqlite-open (sqlite3_ptr ptr)))
+            (let (driver (sqlite-driver db-ptr (make-rwlock 'sqlite-driver)))
               (make-will driver __sqlite-driver-close)
+              (set! owned? #t)
               (Driver driver)))
-          (foreign-release! ptr))
+          (unwind-protect
+            (when (and db-ptr (not owned?))
+              (unwind-protect
+                (ignore-errors (sqlite3_close db-ptr))
+                (foreign-release! db-ptr)))
+            (foreign-release! ptr)))
         Driver)))
 
 (defrule (check! where self)
@@ -71,14 +94,26 @@
   (:- (do-with-read-lock self.rw
         (begin
           (check! sqlite-driver-prepare self)
-          (let (ptr (check-pointer sqlite-driver-prepare (make_sqlite3_stmt_ptr_ptr)))
+          (let ((ptr (check-pointer sqlite-driver-prepare (make_sqlite3_stmt_ptr_ptr)))
+                (stmt-ptr #f)
+                (owned? #f))
             (unwind-protect
               (begin
                 (with-sqlite-error (sqlite3_prepare ptr self.ptr sql 0))
-                (let (stmt (sqlite-statement (sqlite3_stmt_ptr ptr) (make-mutex 'sqlite-stmt)))
-                  (make-will stmt __sqlite-statement-close)
-                  (Statement stmt)))
-              (foreign-release! ptr)))))
+                (let ((raw (sqlite3_stmt_ptr ptr)))
+                  (unless raw
+                    (raise-bad-argument sqlite-driver-prepare "non-empty SQL statement" sql))
+                  (set! stmt-ptr raw)
+                  (let (stmt (sqlite-statement stmt-ptr (make-mutex 'sqlite-stmt) self))
+                    (make-will stmt __sqlite-statement-close)
+                    (set! owned? #t)
+                    (Statement stmt))))
+              (unwind-protect
+                (when (and stmt-ptr (not owned?))
+                  (unwind-protect
+                    (ignore-errors (sqlite3_finalize stmt-ptr))
+                    (foreign-release! stmt-ptr)))
+                (foreign-release! ptr))))))
       Statement))
 
 (def (sqlite-statement-close (self : sqlite-statement))
@@ -103,21 +138,25 @@
             (param (in-range-inclusive 1 params)))
         (cond
          ((not arg)
-          (sqlite3_bind_null self.ptr param))
+          (with-sqlite-error (sqlite3_bind_null self.ptr param)))
          ((number? arg)
           (cond
            ((exact-integer? arg)
-             (if (<= (- (expt 2 31)) arg (- (expt 2 31) 1))
-              (sqlite3_bind_int self.ptr param arg)
-              (sqlite3_bind_int64 self.ptr param arg)))
+            (cond
+             ((<= +sqlite-int32-min+ arg +sqlite-int32-max+)
+              (with-sqlite-error (sqlite3_bind_int self.ptr param arg)))
+             ((<= +sqlite-int64-min+ arg +sqlite-int64-max+)
+              (with-sqlite-error (sqlite3_bind_int64 self.ptr param arg)))
+             (else
+              (raise-bad-argument sqlite-bind! "integer out of 64-bit SQLite range" arg))))
            ((real? arg)
-            (sqlite3_bind_double self.ptr param (exact->inexact arg)))
+            (with-sqlite-error (sqlite3_bind_double self.ptr param (exact->inexact arg))))
            (else
             (raise-bad-argument sqlite-bind! "unknown number conversion" arg))))
          ((string? arg)
-          (sqlite3_bind_text self.ptr param arg))
+          (with-sqlite-error (sqlite3_bind_text self.ptr param arg)))
          ((u8vector? arg)
-          (sqlite3_bind_blob self.ptr param arg))
+          (with-sqlite-error (sqlite3_bind_blob self.ptr param arg)))
          (else
           (raise-bad-argument sqlite "unknown bind conversion" arg)))))))
 
@@ -125,11 +164,12 @@
   => :void
   (do-with-lock self.mx
     (check! sqlite-statement-exec! self)
-    (let (r (sqlite3_step self.ptr))
-      (unless (or (eq? r SQLITE_DONE)
-                  (eq? r SQLITE_ROW))
-        (raise-sqlite-error sqlite-statement-exec! r)))
-    (sqlite3_reset self.ptr)
+    (unwind-protect
+      (let (r (sqlite3_step self.ptr))
+        (unless (or (eq? r SQLITE_DONE)
+                    (eq? r SQLITE_ROW))
+          (raise-sqlite-error sqlite-statement-exec! r)))
+      (sqlite3_reset self.ptr))
     #!void))
 
 (def (sqlite-statement-reset! (self : sqlite-statement))
@@ -143,7 +183,7 @@
   => :void
   (do-with-lock self.mx
     (check! sqlite-statement-clear! self)
-    (sqlite3_clear_bindings self.ptr)
+    (with-sqlite-error (sqlite3_clear_bindings self.ptr))
     #!void))
 
 (def (sqlite-statement-query (self : sqlite-statement))
@@ -169,13 +209,16 @@
     (if stmt
       (using (stmt stmt :- sqlite-statement)
         (do-with-lock stmt.mx
-          (check! sqlite-query-fetch! stmt)
-          (let (r (sqlite3_step stmt.ptr))
-            (cond
-             ((eq? r SQLITE_ROW) #!void)
-             ((eq? r SQLITE_DONE) #!eof)
-             (else
-              (raise-sqlite-error sqlite-query-fetch r))))))
+          (if (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+            (begin
+              (check! sqlite-query-fetch! stmt)
+              (let (r (sqlite3_step stmt.ptr))
+                (cond
+                 ((eq? r SQLITE_ROW) #!void)
+                 ((eq? r SQLITE_DONE) #!eof)
+                 (else
+                  (raise-sqlite-error sqlite-query-fetch r)))))
+            #!eof)))
       #!eof)))
 
 (def (sqlite-query-row (self : sqlite-query))
@@ -202,6 +245,8 @@
     (if stmt
       (using (stmt stmt :- sqlite-statement)
         (do-with-lock stmt.mx
+          (unless (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+            (raise-contract-violation sqlite-query-row "query has been closed"))
           (check! sqlite-query-row stmt)
           (let* ((ptr stmt.ptr)
                  (count (sqlite3_column_count ptr)))
@@ -220,6 +265,8 @@
     (if stmt
       (using (stmt stmt :- sqlite-statement)
         (do-with-lock stmt.mx
+          (unless (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+            (raise-contract-violation sqlite-query-columns "query has been closed"))
           (check! sqlite-query-columns stmt)
           (let* ((ptr stmt.ptr)
                  (count (sqlite3_column_count ptr)))

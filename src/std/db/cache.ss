@@ -47,20 +47,23 @@
                           (sql  : :string)
                           (stmt : Statement))
   => :void
-  (let ((to-close #f))
-    (with-catch
-     (lambda (e)
-       (ignore-errors (stmt.close))
-       (raise e))
-     (lambda ()
-       (stmt.reset!)
-       (stmt.clear!)
-       (do-with-lock self.mx
-         (if self.closed?
-           (set! to-close stmt)
-           (begin
-             (set! to-close (self.table.ref sql #f))
-             (self.table.set! sql stmt))))))
+  (with-catch
+   (lambda (e)
+     (ignore-errors (stmt.close))
+     (raise e))
+   (lambda ()
+     (stmt.reset!)
+     (stmt.clear!)))
+  (let ((to-close
+         (do-with-lock self.mx
+           (if self.closed?
+             stmt
+             (let ((prev (self.table.ref sql #f)))
+               (if (eq? prev stmt)
+                 #f
+                 (begin
+                   (self.table.set! sql stmt)
+                   prev)))))))
     (when to-close
       (ignore-errors (Statement-close to-close))))
   #!void)

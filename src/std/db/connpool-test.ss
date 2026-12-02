@@ -385,4 +385,21 @@
             (check (length fresh) => cap)
             (for-each (lambda (c) (connection-pool-put pool c)) fresh))
           (connection-pool-close pool)
-          (for-each (lambda (c) (check (test-connection-closed? c) => #t)) created))))))
+          (for-each (lambda (c) (check (test-connection-closed? c) => #t)) created)))
+
+      (test-case "double-put idempotency preserves exclusivity and non-positive max rejected"
+        (check-exception (make-connection-pool (lambda () (error "unused")) 0) ContractViolation?)
+        (check-exception (make-connection-pool (lambda () (error "unused")) -3) ContractViolation?)
+        (let* ((factory (TestConnectionFactory 0))
+               (pool (make-connection-pool (lambda () (test-connection-connect factory)) 2))
+               (c1 (connection-pool-get pool)))
+          (connection-pool-put pool c1)
+          ;; Putting the same connection twice must NOT duplicate it in idle list!
+          (connection-pool-put pool c1)
+          (let* ((a (connection-pool-get pool))
+                 (b (connection-pool-get pool)))
+            (check (eq? a b) => #f)
+            (check (TestConnectionFactory-count factory) => 2)
+            (connection-pool-put pool a)
+            (connection-pool-put pool b))
+          (connection-pool-close pool))))))
