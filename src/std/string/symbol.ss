@@ -29,11 +29,11 @@
     (string-cmp (string-e x) (string-e y))))
 
 (defsymbolic symbol<? :symbol symbol->string string<?)
-(defsymbolic symbol<=? :symbol symbol->string string=?)
+(defsymbolic symbol<=? :symbol symbol->string string<=?)
 (defsymbolic symbol>? :symbol symbol->string string>?)
 (defsymbolic symbol>=? :symbol symbol->string string>=?)
 
 (defsymbolic keyword<? :keyword keyword->string string<?)
-(defsymbolic keyword<=? :keyword keyword->string string=?)
+(defsymbolic keyword<=? :keyword keyword->string string<=?)
 (defsymbolic keyword>? :keyword keyword->string string>?)
 (defsymbolic keyword>=? :keyword keyword->string string>=?)

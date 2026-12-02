@@ -13,6 +13,12 @@
         :std/sync/wg
         :std/sync/atomic
         :std/interface
+        :std/cache
+        :std/io/interface
+        :std/io/bio/api
+        :std/serde/interned
+        :std/format/ioutil
+        :std/string/symbol
         :std/net/mime/struct
         :std/net/mime/types
         :std/net/mime/file
@@ -1682,4 +1688,96 @@
                   (check (mime-file-type (string-append "foo." ext)) => name)
                   (check (mime-type-name (lookup-mime-type name)) => name)
                   (check (mime-type-name (hash-get mime-extensions ext)) => name))
-                (lp (fx+ k 1))))))))))
+                (lp (fx+ k 1)))))))
+
+      (test-case "M17 wait-free InternedReprCache SMP resize/flush/slot-fill storm (Model 32) and symbol<=?/keyword<=? ordering"
+        ;; 1. Verify symbol/keyword total-order comparisons (regression for <=? using string=?)
+        (check (symbol<? 'a 'b) => #t)
+        (check (symbol<? 'a 'a) => #f)
+        (check (symbol<=? 'a 'b) => #t)
+        (check (symbol<=? 'a 'a) => #t)
+        (check (symbol<=? 'b 'a) => #f)
+        (check (symbol>? 'b 'a) => #t)
+        (check (symbol>=? 'b 'a) => #t)
+        (check (symbol>=? 'a 'a) => #t)
+        (check (symbol>=? 'a 'b) => #f)
+        (check (keyword<? a: b:) => #t)
+        (check (keyword<? a: a:) => #f)
+        (check (keyword<=? a: b:) => #t)
+        (check (keyword<=? a: a:) => #t)
+        (check (keyword<=? b: a:) => #f)
+        (check (keyword>? b: a:) => #t)
+        (check (keyword>=? b: a:) => #t)
+        (check (keyword>=? a: a:) => #t)
+        (check (keyword>=? a: b:) => #f)
+
+        ;; 2. Oversubscribed concurrent InternedReprCache storm exercising wait-free hits,
+        ;;    multi-slot atomic CAS fill (format, format/quote, format/string), 2x geometric
+        ;;    CoW resizes (> 256 entries), and concurrent CacheOps::flush!
+        (let* ((cores (smp-core-count))
+               (nworkers (fx* 2 cores))
+               (nsyms 384)
+               (syms (let mk ((i 0) (acc '()))
+                       (if (fx< i nsyms)
+                         (mk (fx+ i 1)
+                             (cons (string->symbol (string-append "m17-sym-" (number->string i))) acc))
+                         (list->vector (reverse acc)))))
+               (kws  (let mk ((i 0) (acc '()))
+                       (if (fx< i nsyms)
+                         (mk (fx+ i 1)
+                             (cons (string->keyword (string-append "m17-kw-" (number->string i))) acc))
+                         (list->vector (reverse acc)))))
+               (bar (make-barrier (+ nworkers 2)))
+               (stop (make-atomic-fxbox 0))
+               (flusher
+                (spawn/name 'm17-interned-flusher
+                  (lambda ()
+                    (barrier-post! bar)
+                    (barrier-wait! bar)
+                    (let lp ((k 0))
+                      (when (and (= (atomic-fxbox-ref stop (memory-order acquire)) 0)
+                                 (fx< k 12))
+                        (__cache-flush! __interned-symbolic-repr)
+                        (thread-sleep! 0.002)
+                        (lp (fx+ k 1))))
+                    'ok)))
+               (workers
+                (let mk ((w 0) (acc '()))
+                  (if (fx< w nworkers)
+                    (mk (fx+ w 1)
+                        (cons
+                         (spawn/name `(m17-interned-w ,w)
+                           (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (let lp ((k 0))
+                               (when (fx< k 500)
+                                 (let* ((idx (fxmodulo (fx+ k (fx* w 31)) nsyms))
+                                        (sym (vector-ref syms idx))
+                                        (kw  (vector-ref kws idx))
+                                        (wr  (open-buffered-writer #f)))
+                                   (BufferedWriter-write-interned-symbol wr sym)
+                                   (BufferedWriter-write-u8 wr 32)
+                                   (BufferedWriter-write-interned-symbol/quote wr sym)
+                                   (BufferedWriter-write-u8 wr 32)
+                                   (BufferedWriter-write-interned-symbol/string wr sym)
+                                   (BufferedWriter-write-u8 wr 32)
+                                   (BufferedWriter-write-interned-keyword wr kw)
+                                   (BufferedWriter-write-u8 wr 32)
+                                   (BufferedWriter-write-interned-keyword/quote wr kw)
+                                   (let* ((got (get-memory-output-string-utf8 wr))
+                                          (s (symbol->string sym))
+                                          (ks (keyword->string kw))
+                                          (exp (string-append s " " s " " s " " ks " " ks ":")))
+                                     (unless (string=? got exp)
+                                       (error "corrupt InternedReprCache output" got exp))))
+                                 (lp (fx+ k 1))))
+                             'ok))
+                         acc))
+                    acc))))
+          (barrier-post! bar)
+          (barrier-wait! bar)
+          (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) workers)
+          (atomic-fxbox-set! stop 1 (memory-order release))
+          (check (thread-join! flusher 10.0 'hung) => 'ok)
+          (check (fx>= (__cache-size __interned-symbolic-repr) 0) => #t))))))
