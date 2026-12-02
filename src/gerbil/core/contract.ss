@@ -2484,6 +2484,38 @@ package: gerbil/core
                 (identifier? #'id)
                 (signature-contract? #'contract))
            #t)
+          (_ #f))))
+
+    (def (declare-not-interrupts-enabled? stx)
+      (syntax-case stx ()
+        ((head . clauses)
+         (and (identifier? #'head)
+              (eq? (stx-e #'head) 'declare)
+              (let loop ((rest #'clauses))
+                (syntax-case rest ()
+                  (((n ie) . more)
+                   (if (and (identifier? #'n)
+                            (eq? (stx-e #'n) 'not)
+                            (identifier? #'ie)
+                            (eq? (stx-e #'ie) 'interrupts-enabled))
+                     #t
+                     (loop #'more)))
+                  ((_ . more)
+                   (loop #'more))
+                  (_ #f)))))
+        (_ #f)))
+
+    (def (body-not-interrupts-enabled? body)
+      (let loop ((rest body))
+        (syntax-case rest ()
+          ((form . more)
+           (if (and (stx-pair? #'form)
+                    (let ((head (stx-car #'form)))
+                      (and (identifier? head)
+                           (eq? (stx-e head) 'declare))))
+             (or (declare-not-interrupts-enabled? #'form)
+                 (loop #'more))
+             #f))
           (_ #f)))))
 
   (defsyntax (def/c stx)
@@ -2507,7 +2539,7 @@ package: gerbil/core
                                       args return body))
                (defchecked-proc
                  (make-checked-proc id #'unchecked-proc #'checked-macro
-                                    args return)))
+                                    args return body)))
             #'(begin defchecked-macro defunchecked-proc defchecked-proc)))))
 
     (def (definition-body body)
@@ -2534,7 +2566,7 @@ package: gerbil/core
                       (with-procedure-unchecked-contract signature body ...)
                       return)))))))))
 
-    (def (make-checked-proc checked-proc unchecked-proc checked-macro signature return)
+    (def (make-checked-proc checked-proc unchecked-proc checked-macro signature return body)
       (with-syntax ((checked-proc   checked-proc)
                     (unchecked-proc unchecked-proc)
                     (checked-macro  checked-macro)
@@ -2543,23 +2575,28 @@ package: gerbil/core
                     (return-type    (resolve-return-type->type-descriptor stx return))
                     (in             (signature-arguments-in signature))
                     ((out ...)      (signature-arguments-out signature)))
-        (if (stx-list? #'in)
-          (syntax/loc stx
-            (define-values (checked-proc)
-              (lambda in
-                (with-procedure-signature (signature return unchecked-proc)
-                  (begin-annotation (@type return-type)
-                    (with-procedure-contract signature
-                      (unchecked-proc out ...)))))
-              macro: checked-macro))
-          (syntax/loc stx
-            (define-values (checked-proc)
-              (lambda in
-                (with-procedure-signature (signature return unchecked-proc)
-                  (begin-annotation (@type return-type)
-                    (with-procedure-contract signature
-                      (##apply unchecked-proc out ...)))))
-              macro: checked-macro)))))
+        (with-syntax ((wrapper-body
+                       (if (stx-list? #'in)
+                         #'(with-procedure-signature (signature return unchecked-proc)
+                             (begin-annotation (@type return-type)
+                               (with-procedure-contract signature
+                                 (unchecked-proc out ...))))
+                         #'(with-procedure-signature (signature return unchecked-proc)
+                             (begin-annotation (@type return-type)
+                               (with-procedure-contract signature
+                                 (##apply unchecked-proc out ...)))))))
+          (if (body-not-interrupts-enabled? body)
+            (syntax/loc stx
+              (define-values (checked-proc)
+                (lambda in
+                  (declare (not interrupts-enabled))
+                  wrapper-body)
+                macro: checked-macro))
+            (syntax/loc stx
+              (define-values (checked-proc)
+                (lambda in
+                  wrapper-body)
+                macro: checked-macro))))))
 
     (def (make-checked-macro checked-macro checked-proc unchecked-proc signature return)
       (with-syntax ((checked-macro  checked-macro)
@@ -2646,15 +2683,23 @@ package: gerbil/core
 
   (defsyntax (lambda/c stx)
     (def (make-lambda signature return body)
-      (with-syntax ((in (signature-arguments-in signature))
-                    (signature signature)
-                    (return return)
-                    ((body ...) body))
-        (syntax/loc stx
-          (lambda in
-            (with-procedure-signature (signature return #f)
-              (with-procedure-contract signature
-                body ...))))))
+      (let ((no-intr? (body-not-interrupts-enabled? body)))
+        (with-syntax ((in (signature-arguments-in signature))
+                      (signature signature)
+                      (return return)
+                      ((body ...) body))
+          (if no-intr?
+            (syntax/loc stx
+              (lambda in
+                (declare (not interrupts-enabled))
+                (with-procedure-signature (signature return #f)
+                  (with-procedure-contract signature
+                    body ...))))
+            (syntax/loc stx
+              (lambda in
+                (with-procedure-signature (signature return #f)
+                  (with-procedure-contract signature
+                    body ...))))))))
 
     (syntax-case stx (=>)
       ((_ args => return body ...)
