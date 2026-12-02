@@ -470,4 +470,5 @@
     "make/memo"
     "make/cas"
     "make/broker"
+    "make/compiler-graph"
     ))

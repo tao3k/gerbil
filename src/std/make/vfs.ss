@@ -41,6 +41,7 @@
   vfs-durability-last-changed
   vfs-advance-epoch!
   vfs-observe
+  vfs-canonicalize-path
   vfs-read-bytes
   vfs-save-db!
   vfs-stats)
