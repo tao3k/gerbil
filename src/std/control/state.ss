@@ -6,6 +6,8 @@
         :gerbil/runtime/gambit)
 (export #t)
 
+(extern namespace: #f ##continuation-return-no-winding)
+
 ;;;----------------------------------------------------------------------------
 ;;; Constants & Atomic One-Shot Continuation States
 
@@ -190,12 +192,62 @@
   (let ((eh (%make-escaping-cleanup-eh-ctor #f #f #f #f)))
     (and (##closure? eh) (##closure-code eh))))
 
+;; Non-inlinable constructor for prompt exception guards so nested
+;; barriers/marks recognize escaping prompt guards via `%mc-escaping-eh?`.
+(def %make-prompt-guard-eh-ctor #f)
+(set! %make-prompt-guard-eh-ctor
+  (lambda (tag captured-eh captured-dw)
+    (lambda (exc)
+      (let* ((cst (%tc-current))
+             (prev-mc (&%TCState-mc cst)))
+        (let-values (((_ pf rest) (%mc-split-at-tag prev-mc tag)))
+          (let* ((ek (and pf (&%MCFrame-escape-k pf)))
+                 (pf-denv (and ek (##continuation? ek) (##continuation-denv ek)))
+                 (eh-slot (and pf-denv (##vector-ref pf-denv 4)))
+                 (eff-eh (if (and (pair? eh-slot) (procedure? (##cdr eh-slot)))
+                           (##cdr eh-slot)
+                           captured-eh))
+                 (eff-dw (if pf-denv (##vector-ref pf-denv 1) captured-dw))
+                 (cur-dw (%current-dynwind))
+                 (do-dispatch
+                  (lambda ()
+                    (let* ((dcst (%tc-current))
+                           (dmc (&%TCState-mc dcst))
+                           (dmarks (&%TCState-marks dcst))
+                           (dbarriers (&%TCState-barriers dcst))
+                           (dhandlers (&%TCState-handlers dcst)))
+                      (let-values (((_ dpf drest) (%mc-split-at-tag dmc tag)))
+                        (when dpf
+                          (set! (&%TCState-mc dcst) drest)
+                          (set! (&%TCState-marks dcst) (&%MCFrame-marks dpf))
+                          (set! (&%TCState-barriers dcst) (&%MCFrame-barriers dpf))
+                          (set! (&%TCState-handlers dcst) (&%MCFrame-handlers dpf)))
+                        (let ((r (##with-exception-handler eff-eh (lambda () (eff-eh exc)))))
+                          (when dpf
+                            (let ((rst (%tc-current)))
+                              (set! (&%TCState-mc rst) dmc)
+                              (set! (&%TCState-marks rst) dmarks)
+                              (set! (&%TCState-barriers rst) dbarriers)
+                              (set! (&%TCState-handlers rst) dhandlers)))
+                          r))))))
+            (if (and (%mc-escaping-eh? eff-eh)
+                     cur-dw eff-dw
+                     (not (eq? cur-dw eff-dw))
+                     (fx> (%dw-level cur-dw) (%dw-level eff-dw)))
+              (%mc-unwind-dw-to! cur-dw eff-dw do-dispatch)
+              (do-dispatch))))))))
+
+(def %mc-prompt-guard-eh-code
+  (let ((eh (%make-prompt-guard-eh-ctor #f #f #f)))
+    (and (##closure? eh) (##closure-code eh))))
+
 (def (%mc-escaping-eh? eh)
   (and (##closure? eh)
        (let ((c (##closure-code eh)))
          (or (eq? c %gambit-catcher-eh-code)
              (eq? c %gerbil-catch-eh-code)
-             (eq? c %mc-escaping-cleanup-eh-code)))))
+             (eq? c %mc-escaping-cleanup-eh-code)
+             (eq? c %mc-prompt-guard-eh-code)))))
 
 (def (%mc-make-cleanup-eh cur-eh entry-dw cleanup! restore!)
   (if (%mc-escaping-eh? cur-eh)
@@ -306,20 +358,23 @@
    (else
     (##vector '() %ABSENT %ABSENT prefix-deltas))))
 
-(def (%mc-rebase-cont-denv sub-k denv-delta base-denv)
+(def (%mc-rebase-cont-denv sub-k denv-delta base-denv (rebase-dw? #f))
   (if (or (not base-denv) (not (##continuation? sub-k)))
     sub-k
     (let* ((sub-denv (##continuation-denv sub-k))
            (base-local (##vector-ref base-denv 0))
+           (base-dw (##vector-ref base-denv 1))
            (base-in (##vector-ref base-denv 5))
            (base-out (##vector-ref base-denv 6))
            (local-delta (if denv-delta (##vector-ref denv-delta 0) '()))
            (in-delta (if denv-delta (##vector-ref denv-delta 1) %ABSENT))
-           (out-delta (if denv-delta (##vector-ref denv-delta 2) %ABSENT)))
+           (out-delta (if denv-delta (##vector-ref denv-delta 2) %ABSENT))
+           (new-dw (if rebase-dw? base-dw (##vector-ref sub-denv 1))))
       (if (and (null? local-delta)
                (eq? in-delta %ABSENT)
                (eq? out-delta %ABSENT)
                (eq? (##vector-ref sub-denv 0) base-local)
+               (eq? (##vector-ref sub-denv 1) new-dw)
                (eq? (##vector-ref sub-denv 5) base-in)
                (eq? (##vector-ref sub-denv 6) base-out))
         sub-k
@@ -332,7 +387,7 @@
                (new-out (if (eq? out-delta %ABSENT) base-out out-delta))
                (new-denv
                 (##vector new-local
-                          (##vector-ref sub-denv 1)
+                          new-dw
                           (##vector-ref base-denv 2)
                           (##vector-ref base-denv 3)
                           (##vector-ref sub-denv 4)
@@ -375,8 +430,13 @@
            (pdenv (and pek (##continuation? pek) (##continuation-denv pek))))
       (if (not pdenv)
         sub-k
-        (let ((delta (%mc-denv-relativize (##continuation-denv sub-k) pdenv)))
-          (%mc-rebase-cont-denv sub-k delta base-denv))))))
+        (let* ((sub-denv (##continuation-denv sub-k))
+               (delta (%mc-denv-relativize sub-denv pdenv))
+               ;; When no dynamic-wind was installed inside the delimited prompt,
+               ;; rebase slot 1 (dynwind) to base-denv so cross-thread SMP resumption
+               ;; never unwinds/re-enters the capturing thread's outer unwind-protect!
+               (rebase-dw? (eq? (##vector-ref sub-denv 1) (##vector-ref pdenv 1))))
+          (%mc-rebase-cont-denv sub-k delta base-denv rebase-dw?))))))
 
 (def (%mc-clone-and-rebase-prefix-from-pframe prefix pframe base-denv)
   (if (or (null? prefix) (not pframe) (not base-denv))
@@ -404,7 +464,11 @@
         (set! (&%TCState-marks st) (&%MCFrame-marks top))
         (set! (&%TCState-barriers st) (&%MCFrame-barriers top))
         (set! (&%TCState-handlers st) (&%MCFrame-handlers top))
-        (##continuation-return (&%MCFrame-escape-k top) val)))))
+        ;; Prompt body already unwound all inner dynamic-wind frames before returning.
+        ;; Use ##continuation-return-no-winding so cross-thread SMP resumption never
+        ;; lets an intervening ##with-exception-handler's saved capturing-thread denv
+        ;; trigger spurious cross-thread ##continuation-unwind-wind!
+        (##continuation-return-no-winding (&%MCFrame-escape-k top) val)))))
 
 (def (%mc-return-vals (v1 %ABSENT) (v2 %ABSENT) (v3 %ABSENT) . more)
   (let* ((st (%tc-current))
@@ -424,11 +488,11 @@
         (set! (&%TCState-handlers st) (&%MCFrame-handlers top))
         (let ((k (&%MCFrame-escape-k top)))
           (cond
-           ((eq? v1 %ABSENT) (##continuation-return k))
-           ((eq? v2 %ABSENT) (##continuation-return k v1))
-           ((eq? v3 %ABSENT) (##continuation-return k v1 v2))
-           ((null? more) (##continuation-return k v1 v2 v3))
-           (else (##apply ##continuation-return k v1 v2 v3 more))))))))
+           ((eq? v1 %ABSENT) (##continuation-return-no-winding k))
+           ((eq? v2 %ABSENT) (##continuation-return-no-winding k v1))
+           ((eq? v3 %ABSENT) (##continuation-return-no-winding k v1 v2))
+           ((null? more) (##continuation-return-no-winding k v1 v2 v3))
+           (else (##apply ##continuation-return-no-winding k v1 v2 v3 more))))))))
 
 (def (%mc-split-at-tag mc tag)
   (if (and (pair? mc)
@@ -464,37 +528,10 @@
   (not (eq? current-barriers pframe-barriers)))
 
 (def (%call-with-prompt-exception-guard tag thunk)
-  (let ((outer-eh (##current-exception-handler))
-        (entry-dw (%current-dynwind)))
+  (let ((captured-eh (##current-exception-handler))
+        (captured-dw (%current-dynwind)))
     (##with-exception-handler
-     (%mc-make-cleanup-eh
-      outer-eh
-      entry-dw
-      (lambda ()
-        ;; Transactional prompt unwind: inner dynamic-wind after-thunks have
-        ;; already executed with the enclosing prompt/marks/barriers/handlers
-        ;; intact; now locate and pop up to `tag` on the CURRENT thread's %TCState.
-        (let* ((cst (%tc-current))
-               (prev-mc (&%TCState-mc cst))
-               (prev-marks (&%TCState-marks cst))
-               (prev-barriers (&%TCState-barriers cst))
-               (prev-handlers (&%TCState-handlers cst)))
-          (let-values (((_ pf rest) (%mc-split-at-tag prev-mc tag)))
-            (if pf
-              (begin
-                (set! (&%TCState-mc cst) rest)
-                (set! (&%TCState-marks cst) (&%MCFrame-marks pf))
-                (set! (&%TCState-barriers cst) (&%MCFrame-barriers pf))
-                (set! (&%TCState-handlers cst) (&%MCFrame-handlers pf))
-                (##vector prev-mc prev-marks prev-barriers prev-handlers))
-              #f))))
-      (lambda (saved)
-        (when saved
-          (let ((rst (%tc-current)))
-            (set! (&%TCState-mc rst) (##vector-ref saved 0))
-            (set! (&%TCState-marks rst) (##vector-ref saved 1))
-            (set! (&%TCState-barriers rst) (##vector-ref saved 2))
-            (set! (&%TCState-handlers rst) (##vector-ref saved 3))))))
+     (%make-prompt-guard-eh-ctor tag captured-eh captured-dw)
      thunk)))
 
 (def (capture-parallel-control-context)
