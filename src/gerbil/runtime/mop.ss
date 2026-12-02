@@ -1109,13 +1109,19 @@ namespace: #f
     (call-method klass 'direct-method-ref obj id))
 
   (def (metaclass-resolve-method!)
-    (let (method (metaclass-resolve-method))
+    (let* ((method (metaclass-resolve-method))
+           (tag (if method 'resolved 'unknown)))
+      ;; Copy-on-write snapshot publication: lock-free readers in
+      ;; direct-method-ref / ___specialize-class only ever see immutable,
+      ;; fully-populated symbolic-tables (zero torn reads or rehash races).
       (__do-inline-lock! __class-type-methods-lock
-        (let (ht (or (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))
-                     (let (tab (make-symbolic-table #f 0))
-                       (__atomic-struct-set! klass (+class-slot-methods+) tab (__memory-order-code release))
-                       tab)))
-          (symbolic-table-set! ht id (if method 'resolved 'unknown))))
+        (let ((old-ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))))
+          (unless (and old-ht (eq? (symbolic-table-ref old-ht id #f) tag))
+            (let ((new-ht (if old-ht
+                            (raw-table-copy old-ht)
+                            (make-symbolic-table #f 0))))
+              (symbolic-table-set! new-ht id tag)
+              (__atomic-struct-set! klass (+class-slot-methods+) new-ht (__memory-order-code release))))))
       method))
 
   (cond
@@ -1139,23 +1145,28 @@ namespace: #f
 (def (mixin-method-ref (klass : :class) obj (id : :symbol))
   (mixin-find-method (class-type-precedence-list klass) obj id))
 
+;; Strict acyclic MOP cache lock hierarchy (never acquire in reverse order):
+;;   __class-type-methods-lock -> __class-type-specializer-lock
+;;     -> __class-type-interface-lock -> prototable.lock
 (def __class-type-methods-lock (__make-inline-lock))
 (def __class-type-specializer-lock (__make-inline-lock))
+(def __class-type-interface-lock (__make-inline-lock))
+(def __mop-method-epoch-cell (vector 0))
+
+(def (__mop-method-epoch)
+  (:- (__atomic-fx-load __mop-method-epoch-cell 0 (__memory-order-code acquire)) :fixnum))
+
+(def (__mop-method-epoch-bump!)
+  (:- (__atomic-fx-fetch-add! __mop-method-epoch-cell 0 1 (__memory-order-code acquire-release)) :fixnum))
 
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
-  (def (flush-caches! klass)
+  (def (flush-specializers! klass)
     (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
       ;; Unseal flags atomically BEFORE clearing specializer so concurrent readers
       ;; drop out of the sealed dispatch path prior to invalidation.
       (when (class-type-sealed? klass)
         (__class-type-update-flags! klass class-type-flag-sealed #f))
       (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release)))
-    ;; NOTE: we don't drop interface tables to avoid clobbering
-    ;;       existing implements declarations, except when
-    ;;       rebinding (to support repl development)
-    (when (and rebind? (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire)))
-      (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
-
     ;; subclasses also need to be flushed
     (cond
      ((__class-type-properties-ref klass)
@@ -1164,27 +1175,50 @@ namespace: #f
             ((agetq subclasses: props)
              =>
              (lambda (subclasses)
-               (for-each flush-caches! subclasses))))))))
+               (for-each flush-specializers! subclasses))))))))
 
-  (def (bind! ht)
-    (if (and (not rebind?) (symbolic-table-ref ht id #f))
-      (error "method already bound" class: klass method: id)
+  (def (flush-interfaces! klass)
+    (when (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
+      (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
+    (cond
+     ((__class-type-properties-ref klass)
+      => (lambda (props)
+           (cond
+            ((agetq subclasses: props)
+             =>
+             (lambda (subclasses)
+               (for-each flush-interfaces! subclasses))))))))
+
+  (def (flush-caches! klass)
+    (__do-inline-lock! __class-type-specializer-lock
       (begin
-        (symbolic-table-set! ht id proc)
-	;; drop specializers tables and unseal
-	(flush-caches! klass)
+        (__do-inline-lock! __class-type-interface-lock
+          (begin
+            (__mop-method-epoch-bump!)
+            ;; NOTE: we don't drop interface tables to avoid clobbering
+            ;;       existing implements declarations, except when
+            ;;       rebinding (to support repl development)
+            (when rebind?
+              (flush-interfaces! klass))))
+        (flush-specializers! klass))))
+
+  (def (bind! old-ht)
+    (if (and old-ht (not rebind?) (symbolic-table-ref old-ht id #f))
+      (error "method already bound" class: klass method: id)
+      (let ((new-ht (if old-ht
+                      (raw-table-copy old-ht)
+                      (make-symbolic-table #f 0))))
+        ;; Populate private copy completely before release-publishing to
+        ;; lock-free readers, then bump epoch and drop stale derived caches.
+        (symbolic-table-set! new-ht id proc)
+        (__atomic-struct-set! klass (+class-slot-methods+) new-ht (__memory-order-code release))
+        (flush-caches! klass)
         (void))))
 
   (cond
    ((class-type? klass)
     (__do-inline-lock! __class-type-methods-lock
-      (let (ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire)))
-        (if ht
-          (bind! ht)
-          (let (ht (make-symbolic-table #f 0))
-            (bind! ht)
-            (__atomic-struct-set! klass (+class-slot-methods+) ht (__memory-order-code release))
-            (void))))))
+      (bind! (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire)))))
    ((##type? klass)
     (bind-method! (__shadow-class klass) id proc rebind?))
    (else
@@ -1220,17 +1254,22 @@ namespace: #f
 ;; returns symbolic table mapping method => specialized procedure
 ;; the result is cached in the class-type specializer slot
 (def (specialize-class (klass : :class))
-  ;; Acquire load pairs with single-winner release publication so concurrent
-  ;; SMP threads never observe a half-populated specialized method table.
-  (cond
-   ((__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire)))
-   (else
-    (let (candidate (___specialize-class klass))
-      (__do-inline-lock! __class-type-specializer-lock
-        (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
-            (begin
-              (__atomic-struct-set! klass (+class-slot-specializer+) candidate (__memory-order-code release))
-              candidate)))))))
+  ;; Epoch-guarded single-winner release publication: if bind-method! bumps
+  ;; __mop-method-epoch-cell while ___specialize-class is executing outside the
+  ;; lock, reject the stale candidate and recompute against the new snapshot.
+  (let loop ()
+    (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+        (let* ((epoch (__mop-method-epoch))
+               (candidate (___specialize-class klass))
+               (published
+                (__do-inline-lock! __class-type-specializer-lock
+                  (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+                      (if (##fx= epoch (__mop-method-epoch))
+                        (begin
+                          (__atomic-struct-set! klass (+class-slot-specializer+) candidate (__memory-order-code release))
+                          candidate)
+                        #f)))))
+          (or published (loop))))))
 
 (def (__specialize-method klass method-table method proc)
   (cond
@@ -1271,16 +1310,26 @@ namespace: #f
 
 ;;; class sealing
 (def (seal-class! (klass : :class))
-  (unless (class-type-sealed? klass)
-    (cond
-     ((class-type-metaclass? klass)
-      (call-method klass 'seal-class!)
-      (specialize-class klass))
-     ((find class-type-metaclass? (&class-type-precedence-list klass))
-      (error "cannot seal class that extends metaclass without a metaclass" klass))
-     (else
-      (specialize-class klass)))
-    (class-type-seal! klass)))
+  (let loop ()
+    (unless (class-type-sealed? klass)
+      (cond
+       ((class-type-metaclass? klass)
+        (call-method klass 'seal-class!)
+        (specialize-class klass))
+       ((find class-type-metaclass? (&class-type-precedence-list klass))
+        (error "cannot seal class that extends metaclass without a metaclass" klass))
+       (else
+        (specialize-class klass)))
+      ;; Set sealed flag only while specializer is still installed under
+      ;; __class-type-specializer-lock; retry if a concurrent bind-method!
+      ;; flushed specializer in between.
+      (unless (__do-inline-lock! __class-type-specializer-lock
+                (if (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+                  (begin
+                    (class-type-seal! klass)
+                    #t)
+                  #f))
+        (loop)))))
 
 ;; NB: 1. This implementation has quadratic complexity in the general case, but
 ;; 2. is somewhat simpler and slightly faster in the common case that has no

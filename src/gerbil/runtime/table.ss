@@ -214,21 +214,34 @@ namespace: #f
          (old-size (vector-length old-table))
          (new-size
           (if (fx< (&raw-table-count tab) (fxquotient old-size 4))
-            (vector-length old-table)
-            (fx* 2 (vector-length old-table))))
+            old-size
+            (fx* 2 old-size)))
          (new-table
-          (make-vector new-size (macro-unused-obj))))
-    (set! (&raw-table-table tab) new-table)
-    (set! (&raw-table-count tab) 0)
-    (set! (&raw-table-free tab) (fxquotient new-size 2))
+          (make-vector new-size (macro-unused-obj)))
+         (seed (&raw-table-seed tab))
+         (hash (&raw-table-hash tab))
+         (test (&raw-table-test tab))
+         (new-count 0)
+         (new-free (fxquotient new-size 2)))
+    ;; Populate new-table completely before swapping into tab so exceptions
+    ;; in a custom hash/test preserve tab intact and no observer can see an
+    ;; empty or half-rehashed backing vector.
     (let lp ((i 0))
       (when (fx< i old-size)
         (let (key (vector-ref old-table i))
           (when (and (not (eq? key (macro-unused-obj)))
                      (not (eq? key (macro-deleted-obj))))
             (let (value (vector-ref old-table (fx+ i 1)))
-              (__raw-table-set! tab key value))))
-        (lp (fx+ i 2))))))
+              (__table-set! new-table seed hash test key value
+                            (lambda ()
+                              (set! new-free (fx- new-free 1))
+                              (set! new-count (fx+ new-count 1)))
+                            (lambda ()
+                              (set! new-count (fx+ new-count 1)))))))
+        (lp (fx+ i 2))))
+    (set! (&raw-table-table tab) new-table)
+    (set! (&raw-table-count tab) new-count)
+    (set! (&raw-table-free tab) new-free)))
 
 ;;; specialized tables
 (def (eq-hash obj)
@@ -707,13 +720,13 @@ namespace: #f
   (def __object-eq-hash-shards 64)
   (def __object-eq-hash-caches
     (make-vector __object-eq-hash-shards #f))
-  ;; Pad each per-processor inline lock to 128 bytes (16 words on 64-bit) to
-  ;; eliminate false sharing across Apple Silicon / x86 cache lines.
+  ;; Pad each per-processor inline lock to 256 bytes (32 words on 64-bit,
+  ;; >1.6x Apple Silicon 128B L2 cache line) to eliminate inter-core false sharing.
   (def __object-eq-hash-cache-locks
     (let (v (make-vector __object-eq-hash-shards #f))
       (let lp ((i 0))
         (when (fx< i __object-eq-hash-shards)
-          (vector-set! v i (make-vector 16 #f))
+          (vector-set! v i (make-vector 32 #f))
           (lp (fx+ i 1))))
       v))
 
@@ -723,7 +736,7 @@ namespace: #f
            (lk (vector-ref __object-eq-hash-cache-locks pid))
            (hit
             (__do-inline-lock! lk
-              (let (cache (vector-ref __object-eq-hash-caches pid))
+              (let (cache (__atomic-slot-load __object-eq-hash-caches pid (__memory-order-code acquire)))
                 (if cache
                   (gc-table-ref cache obj #f)
                   #f)))))
@@ -732,10 +745,10 @@ namespace: #f
         (let (h (__object->eq-hash/global obj))
           (__do-inline-lock! lk
             (let (cache
-                  (or (vector-ref __object-eq-hash-caches pid)
+                  (or (__atomic-slot-load __object-eq-hash-caches pid (__memory-order-code acquire))
                       (let (c (make-gc-table 256 __gc-table::t
                                              (macro-gc-hash-table-flag-weak-keys)))
-                        (vector-set! __object-eq-hash-caches pid c)
+                        (__atomic-slot-exchange! __object-eq-hash-caches pid c (__memory-order-code release))
                         c)))
               (gc-table-set! cache obj h)))
           h)))))
