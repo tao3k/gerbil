@@ -125,10 +125,13 @@
    max-heap-bytes ; #f or positive int: post-GC heap high-watermark for graceful self-recycle
    recycle-box    ; atomic-fxbox (1=high-watermark exceeded; stop cleanly when quiescent)
    active-rpc-box ; atomic-fxbox count of in-flight RPC client handlers
+   fast-mx        ; tiny mutex protecting epoch-pinned O(1) warm no-op fast-path cache
+   fast-cache     ; #(build-entry test-entry bt-entry), each #f or (clean-epoch . result)
    ;; Telemetry counters
    builds-box
    tests-box
    spec-builds-box
+   fast-hits-box
    gc-reclaims-box
    memo-evictions-box
    events-box
@@ -521,12 +524,53 @@
               (list epoch: cur-ep dirty-count: 0 full-rescan?: #f stale-dropped: stale-dropped)))))))))
 
 (def (wd-advance-engines! (d :- WorkspaceDaemon) dirty-paths)
+  (with-lock (WorkspaceDaemon-fast-mx d)
+    (lambda ()
+      (let ((fc (WorkspaceDaemon-fast-cache d)))
+        (vector-set! fc 0 #f)
+        (vector-set! fc 1 #f)
+        (vector-set! fc 2 #f))))
   (let ((cg (WorkspaceDaemon-compiler-graph d))
         (te (WorkspaceDaemon-test-engine d)))
     (cond
      (te (hermetic-test-advance-epoch! te dirty-paths))
      (cg (compiler-graph-advance-epoch! cg dirty-paths))
      (else (vfs-advance-epoch! (WorkspaceDaemon-vfs d) dirty-paths)))))
+
+;; Model 40 (`inv_DaemonFastPathSoundAfterEdit`) + Model 37 (`inv_FailedTestNeverCached`):
+;; O(1) warm no-op fast-path for clean epoch build/test/build-and-test calls.
+;; ALWAYS polls kernel watch FIRST so any pending FS edit advances epoch & invalidates!
+(def (wd-all-tests-passed? results)
+  (and (list? results)
+       (andmap (lambda (r) (and (TestRunResult? r) (eq? (TestRunResult-verdict r) 'pass)))
+               results)))
+
+(def (wd-try-fast-hit (d :- WorkspaceDaemon) slot)
+  (if (not (wd-accepting? d))
+    (values #f #f)
+    (begin
+      (workspace-daemon-poll-watch! d)
+      (let ((cur-ep (workspace-daemon-epoch d)))
+        (with-lock (WorkspaceDaemon-fast-mx d)
+          (lambda ()
+            (let ((entry (vector-ref (WorkspaceDaemon-fast-cache d) slot)))
+              (if (and entry
+                       (fx= (car entry) cur-ep)
+                       (not (unbox (WorkspaceDaemon-active-th-box d)))
+                       (fx= (atomic-fxbox-ref (WorkspaceDaemon-cancel-box d) (memory-order acquire)) 0))
+                (begin
+                  (wd-touch-activity! d)
+                  (atomic-fxbox-fetch-add! (WorkspaceDaemon-fast-hits-box d) 1 (memory-order relaxed))
+                  (values #t (cdr entry)))
+                (values #f #f)))))))))
+
+(def (wd-record-fast-hit! (d :- WorkspaceDaemon) slot start-ep res)
+  (when (and (not (eq? res 'cancelled))
+             (fx= start-ep (workspace-daemon-epoch d)))
+    (with-lock (WorkspaceDaemon-fast-mx d)
+      (lambda ()
+        (when (fx= start-ep (workspace-daemon-epoch d))
+          (vector-set! (WorkspaceDaemon-fast-cache d) slot (cons start-ep res)))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Serialized Epoch Execution Barrier (inv_OldEpochDrainedBeforeNewPublish)
@@ -587,38 +631,68 @@
 (def (workspace-daemon-build! (d :- WorkspaceDaemon) (target-ids #f))
   (let ((cg (or (WorkspaceDaemon-compiler-graph d)
                 (error "workspace daemon has no compiler-graph configured"))))
-    (wd-run-serialized-epoch!
-     d 'build
-     (lambda ()
-       (let ((res (compiler-graph-build! cg target-ids)))
-         (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
-         res)))))
+    (let-values (((hit? cached) (if (not target-ids) (wd-try-fast-hit d 0) (values #f #f))))
+      (if hit?
+        cached
+        (let* ((start-ep-box (box 0))
+               (res (wd-run-serialized-epoch!
+                     d 'build
+                     (lambda ()
+                       (set-box! start-ep-box (workspace-daemon-epoch d))
+                       (let ((r (compiler-graph-build! cg target-ids)))
+                         (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
+                         r)))))
+          (when (not target-ids)
+            (wd-record-fast-hit! d 0 (unbox start-ep-box) res))
+          res)))))
 
 (def (workspace-daemon-test! (d :- WorkspaceDaemon) (target-ids #f))
   (let ((te (or (WorkspaceDaemon-test-engine d)
                 (error "workspace daemon has no test-engine configured"))))
-    (wd-run-serialized-epoch!
-     d 'test
-     (lambda ()
-       (let ((res (hermetic-test-run! te target-ids)))
-         (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
-         res)))))
+    (let-values (((hit? cached) (if (not target-ids) (wd-try-fast-hit d 1) (values #f #f))))
+      (if hit?
+        cached
+        (let* ((start-ep-box (box 0))
+               (res (wd-run-serialized-epoch!
+                     d 'test
+                     (lambda ()
+                       (set-box! start-ep-box (workspace-daemon-epoch d))
+                       (let ((r (hermetic-test-run! te target-ids)))
+                         (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
+                         r)))))
+          ;; Model 37 inv_FailedTestNeverCached: only pin fast-path when ALL tests passed!
+          (when (and (not target-ids) (wd-all-tests-passed? res))
+            (wd-record-fast-hit! d 1 (unbox start-ep-box) res))
+          res)))))
 
 (def (workspace-daemon-build-and-test! (d :- WorkspaceDaemon)
                                        build-targets: (build-targets #f)
                                        test-targets: (test-targets #f))
-  (wd-run-serialized-epoch!
-   d 'build-and-test
-   (lambda ()
-     (let ((cg (WorkspaceDaemon-compiler-graph d))
-           (te (WorkspaceDaemon-test-engine d)))
-       (let ((bres (and cg (begin
-                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
-                             (compiler-graph-build! cg build-targets))))
-             (tres (and te (begin
-                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
-                             (hermetic-test-run! te test-targets)))))
-         (list build: bres test: tres))))))
+  (let-values (((hit? cached) (if (and (not build-targets) (not test-targets))
+                                (wd-try-fast-hit d 2)
+                                (values #f #f))))
+    (if hit?
+      cached
+      (let* ((start-ep-box (box 0))
+             (res (wd-run-serialized-epoch!
+                   d 'build-and-test
+                   (lambda ()
+                     (set-box! start-ep-box (workspace-daemon-epoch d))
+                     (let ((cg (WorkspaceDaemon-compiler-graph d))
+                           (te (WorkspaceDaemon-test-engine d)))
+                       (let ((bres (and cg (begin
+                                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
+                                             (compiler-graph-build! cg build-targets))))
+                             (tres (and te (begin
+                                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
+                                             (hermetic-test-run! te test-targets)))))
+                         (list build: bres test: tres)))))))
+        (when (and (not build-targets) (not test-targets)
+                   (pair? res)
+                   (let ((tres (pgetq test: res)))
+                     (or (not tres) (wd-all-tests-passed? tres))))
+          (wd-record-fast-hit! d 2 (unbox start-ep-box) res))
+        res))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Local Loopback S-Expression RPC Server (Auto-Cancel on Client Disconnect!)
@@ -654,53 +728,73 @@
     (let ((req (with-catch (lambda (_) #!eof) (lambda () (read conn)))))
       (unless (eof-object? req)
         (atomic-fxbox-fetch-add! (WorkspaceDaemon-rpc-reqs-box d) 1 (memory-order relaxed))
-        ;; Monitor client socket for abrupt disconnect -> cancel active epoch & reap children!
-        (let* ((done-box (make-atomic-fxbox 0))
-               (mon (thread-start!
-                     (make-thread
-                      (lambda ()
-                        (with-catch
-                         void
-                         (lambda ()
-                           (let loop ()
-                             (when (fx= (atomic-fxbox-ref done-box (memory-order acquire)) 0)
-                               (let ((next (read-char conn)))
-                                 (if (eof-object? next)
-                                   (when (fx= (atomic-fxbox-ref done-box (memory-order acquire)) 0)
-                                     (workspace-daemon-cancel-active! d))
-                                   (loop))))))))
-                      'wd-rpc-disconnect-monitor)))
-               (reply
-                (with-catch
-                 (lambda (e)
-                   (list 'error (call-with-output-string (lambda (p) (display-exception e p)))))
-                 (lambda ()
-                   (match req
-                     (['ping] (list 'pong (workspace-daemon-epoch d)))
-                     (['stats] (list 'ok (workspace-daemon-stats d)))
-                     (['poll] (list 'ok (workspace-daemon-poll-watch! d)))
-                     (['reclaim] (list 'ok (workspace-daemon-reclaim-memory! d)))
-                     (['build . tids]
-                      (wd-summarize-results (workspace-daemon-build! d (if (null? tids) #f tids))))
-                     (['test . tids]
-                      (wd-summarize-results (workspace-daemon-test! d (if (null? tids) #f tids))))
-                     (['build-and-test]
-                      (wd-summarize-results (workspace-daemon-build-and-test! d)))
-                     (['stop]
-                      (thread-start!
-                       (make-thread (lambda ()
-                                      (thread-sleep! 0.02)
-                                      (workspace-daemon-stop! d))
-                                    'wd-rpc-stop))
-                      '(ok stopping))
-                     (_ (list 'error "unknown daemon rpc command" req)))))))
-          (atomic-fxbox-set! done-box 1 (memory-order release))
-          (with-catch void (lambda () (thread-terminate! mon)))
-          (with-catch void
-            (lambda ()
-              (write reply conn)
-              (newline conn)
-              (force-output conn))))))
+        ;; O(1) zero-thread-spawn fast-path for clean warm RPC requests (Model 40)!
+        (let-values (((fast? fast-reply)
+                      (match req
+                        (['ping] (values #t (list 'pong (workspace-daemon-epoch d))))
+                        (['build]
+                         (let-values (((h? r) (wd-try-fast-hit d 0)))
+                           (if h? (values #t (wd-summarize-results r)) (values #f #f))))
+                        (['test]
+                         (let-values (((h? r) (wd-try-fast-hit d 1)))
+                           (if h? (values #t (wd-summarize-results r)) (values #f #f))))
+                        (['build-and-test]
+                         (let-values (((h? r) (wd-try-fast-hit d 2)))
+                           (if h? (values #t (wd-summarize-results r)) (values #f #f))))
+                        (_ (values #f #f)))))
+          (if fast?
+            (with-catch void
+              (lambda ()
+                (write fast-reply conn)
+                (newline conn)
+                (force-output conn)))
+            ;; Slow path: monitor client socket for abrupt disconnect -> cancel active epoch & reap!
+            (let* ((done-box (make-atomic-fxbox 0))
+                   (mon (thread-start!
+                         (make-thread
+                          (lambda ()
+                            (with-catch
+                             void
+                             (lambda ()
+                               (let loop ()
+                                 (when (fx= (atomic-fxbox-ref done-box (memory-order acquire)) 0)
+                                   (let ((next (read-char conn)))
+                                     (if (eof-object? next)
+                                       (when (fx= (atomic-fxbox-ref done-box (memory-order acquire)) 0)
+                                         (workspace-daemon-cancel-active! d))
+                                       (loop))))))))
+                          'wd-rpc-disconnect-monitor)))
+                   (reply
+                    (with-catch
+                     (lambda (e)
+                       (list 'error (call-with-output-string (lambda (p) (display-exception e p)))))
+                     (lambda ()
+                       (match req
+                         (['ping] (list 'pong (workspace-daemon-epoch d)))
+                         (['stats] (list 'ok (workspace-daemon-stats d)))
+                         (['poll] (list 'ok (workspace-daemon-poll-watch! d)))
+                         (['reclaim] (list 'ok (workspace-daemon-reclaim-memory! d)))
+                         (['build . tids]
+                          (wd-summarize-results (workspace-daemon-build! d (if (null? tids) #f tids))))
+                         (['test . tids]
+                          (wd-summarize-results (workspace-daemon-test! d (if (null? tids) #f tids))))
+                         (['build-and-test]
+                          (wd-summarize-results (workspace-daemon-build-and-test! d)))
+                         (['stop]
+                          (thread-start!
+                           (make-thread (lambda ()
+                                          (thread-sleep! 0.02)
+                                          (workspace-daemon-stop! d))
+                                        'wd-rpc-stop))
+                          '(ok stopping))
+                         (_ (list 'error "unknown daemon rpc command" req)))))))
+              (atomic-fxbox-set! done-box 1 (memory-order release))
+              (with-catch void (lambda () (thread-terminate! mon)))
+              (with-catch void
+                (lambda ()
+                  (write reply conn)
+                  (newline conn)
+                  (force-output conn))))))))
     (begin
       (with-catch void (lambda () (close-port conn)))
       (atomic-fxbox-fetch-add! (WorkspaceDaemon-active-rpc-box d) -1 (memory-order acquire-release))
@@ -886,6 +980,9 @@
                     max-heap-bytes
                     (make-atomic-fxbox 0)
                     (make-atomic-fxbox 0)
+                    (make-mutex 'wd-fast)
+                    (vector #f #f #f)
+                    (make-atomic-fxbox 0)
                     (make-atomic-fxbox 0)
                     (make-atomic-fxbox 0)
                     (make-atomic-fxbox 0)
@@ -952,6 +1049,7 @@
           builds: (atomic-fxbox-ref (WorkspaceDaemon-builds-box d) (memory-order acquire))
           tests: (atomic-fxbox-ref (WorkspaceDaemon-tests-box d) (memory-order acquire))
           speculative-builds: (atomic-fxbox-ref (WorkspaceDaemon-spec-builds-box d) (memory-order acquire))
+          fast-path-hits: (atomic-fxbox-ref (WorkspaceDaemon-fast-hits-box d) (memory-order acquire))
           gc-reclaims: (atomic-fxbox-ref (WorkspaceDaemon-gc-reclaims-box d) (memory-order acquire))
           memo-evictions: (atomic-fxbox-ref (WorkspaceDaemon-memo-evictions-box d) (memory-order acquire))
           heap-bytes: heap-bytes

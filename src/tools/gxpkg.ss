@@ -27,9 +27,11 @@
         :std/format
         :std/hash/misc
         :std/iter
+        :std/make/broker
         :std/misc/process
         (only-in :gerbil/expander current-expander-context make-top-context eval-syntax)
         :std/string/misc
+        :std/sync/nursery
         :std/text/pregexp
         :std/text/template
         ./env)
@@ -39,7 +41,7 @@
         pkg-install pkg-uninstall pkg-update
         pkg-link pkg-unlink
         with-pkg-build-env pkg-build pkg-clean
-        pkg-list
+        pkg-list pkg-topo-layers
         pkg-retag
         pkg-plist pkg-dependents pkg-dependents*)
 
@@ -82,6 +84,7 @@
       (flag 'build-release "-R" "--release" help: "build released (static) executables")
       (flag 'build-optimized "-O" "--optimized" help: "build full program optimized executables")
       (flag 'build-debug "--debug" help: "build with debug symbols")
+      (flag 'build-cas "--cas" help: "build packages using content-addressed incremental CAS")
       (rest-arguments 'pkg help: "package to build; all for all packages, omit to build in current directory")))
   (def clean-cmd
     (command 'clean help: "clean compilation artefacts from one or more packages"
@@ -166,8 +169,9 @@
       ((new)
        (pkg-new .?package .?name .?link))
       ((build)
-       (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                   .?build-optimized .?build-debug .?global))
+       (parameterize ((pkg-build-cas? (and .?build-cas #t)))
+         (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
+                     .?build-optimized .?build-debug .?global)))
       ((clean)
        (clean-pkgs .pkg .?global))
       ((deps)
@@ -238,10 +242,14 @@
 ;; and make sure they return the same (like vestasys)? or in presence of explicit declaration, enforce them (like bazel)?
 ;; TODO: add completions for each stage for the build???
 (def pkg-build-env (make-parameter #f))
+(def pkg-build-env-mx (make-mutex 'pkg-build-env))
+(def pkg-build-cas? (make-parameter #f))
 (def (pkg-build-env-status pkg)
-  (hash-get (pkg-build-env) pkg))
-(def (pkg-build-env-status-set! pkg val) ;; TODO: with-lock
-  (hash-put! (pkg-build-env) pkg val))
+  (with-lock pkg-build-env-mx
+    (lambda () (hash-get (pkg-build-env) pkg))))
+(def (pkg-build-env-status-set! pkg val)
+  (with-lock pkg-build-env-mx
+    (lambda () (hash-put! (pkg-build-env) pkg val))))
 (def (call-with-pkg-build-env thunk)
   (if (pkg-build-env)
     (thunk)
@@ -597,9 +605,55 @@
       (pkg-clean pkg)
       (delete-file dest))))
 
+;; Compute Kahn's parallel topological layers for a list of packages.
+;; `deps-of` maps pkg -> list of in-set upstream dependencies.
+;; Rejects cyclic package graphs deterministically (Model 40 inv_CycleDetectedNoDeadlock).
+(def (pkg-topo-layers pkgs deps-of)
+  (let ((in-set (make-hash-table))
+        (indeg (make-hash-table))
+        (rdeps (make-hash-table)))
+    (for-each
+     (lambda (p)
+       (hash-put! in-set p #t)
+       (hash-put! indeg p 0)
+       (hash-put! rdeps p '()))
+     pkgs)
+    (for-each
+     (lambda (p)
+       (for-each
+        (lambda (d)
+          (when (and (hash-get in-set d) (not (equal? d p)))
+            (hash-put! indeg p (fx+ (hash-get indeg p) 1))
+            (hash-put! rdeps d (cons p (hash-get rdeps d)))))
+        (deps-of p)))
+     pkgs)
+    (let loop ((ready (filter (lambda (p) (fx= (hash-get indeg p) 0)) pkgs))
+               (visited 0)
+               (layers '()))
+      (if (null? ready)
+        (if (fx< visited (length pkgs))
+          (error "Circular dependency building packages"
+                 (filter (lambda (p) (fx> (hash-get indeg p) 0)) pkgs))
+          (reverse layers))
+        (let ((next-ready '()))
+          (for-each
+           (lambda (u)
+             (for-each
+              (lambda (v)
+                (let ((d (fx- (hash-get indeg v) 1)))
+                  (hash-put! indeg v d)
+                  (when (fx= d 0)
+                    (set! next-ready (cons v next-ready)))))
+              (hash-get rdeps u)))
+           ready)
+          (loop (reverse next-ready) (fx+ visited (length ready)) (cons ready layers)))))))
+
 (def (pkg-build pkg (dependencies? #f) (dependents? #f))
   (def build-options
     (let* ((options [])
+           (options (if (pkg-build-cas?)
+                      (cons "--cas" options)
+                      options))
            (options (if (getenv "GERBIL_BUILD_RELEASE" #f)
                       (cons "--release" options)
                       options))
@@ -614,10 +668,26 @@
    (cond
     ((equal? pkg "all")
      (let* ((pkgs (pkg-list))
-            (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-            (pkgs+deps (map cons pkgs deps))
-            (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-       (for-each (cut pkg-build <> #f) (map car sorted))))
+            (layers (pkg-topo-layers
+                     pkgs
+                     (lambda (p)
+                       (map (lambda (d) (let-values (((dn _) (pkg+tag d))) dn))
+                            (pgetq depend: (pkg-plist p) [])))))
+            (broker (make-resource-broker)))
+       (for-each
+        (lambda (layer)
+          (if (or (null? layer) (null? (cdr layer)))
+            (for-each (cut pkg-build <> #f) layer)
+            (with-nursery
+             (lambda (nur)
+               (for-each
+                (lambda (p)
+                  (nursery-spawn/name nur 'gxpkg-build
+                    (lambda ()
+                      (broker-with-credit broker (lambda () (pkg-build p #f)) tier: 'native))))
+                layer))
+             name: 'gxpkg-build-layer)))
+        layers)))
     ((equal? pkg ".")
      (displayln "... build in current directory")
      (pkg-manifest! pkg)

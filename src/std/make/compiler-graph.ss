@@ -46,9 +46,16 @@
   ModuleBuildResult-source-path
   ModuleBuildResult-cas-hit?
   ModuleBuildResult-outputs
+  ExeBuildResult ExeBuildResult?
+  ExeBuildResult-mod-name
+  ExeBuildResult-bin-path
+  ExeBuildResult-action-key
+  ExeBuildResult-cas-hit?
   CompilerGraph CompilerGraph?
   make-compiler-graph
   compiler-graph-build!
+  compiler-graph-build-exes!
+  compiler-graph-pkg-digests
   compiler-graph-advance-epoch!
   compiler-graph-stats
   compiler-graph-vfs
@@ -711,6 +718,15 @@
         (set-box! cg-box cg)
         cg))))
 
+(def +cg-dir-mx+ (make-mutex 'cg-dir))
+
+(def (cg-ensure-dir! dir)
+  (unless (file-exists? dir)
+    (with-lock +cg-dir-mx+
+      (lambda ()
+        (unless (file-exists? dir)
+          (create-directory* dir))))))
+
 ;; Build all modules (or a subset of `target-ids`) in a Two-Phase Pipelined wave over B1-B4!
 (def (compiler-graph-build! (cg :- CompilerGraph) (target-ids #f))
   (gerbil-load-expander!)
@@ -719,22 +735,24 @@
          (ids (or target-ids (CompilerGraph-spec-ids cg)))
          (compile-keys (map (lambda (id) (cons 'compile id)) ids))
          (saved-lp (load-path)))
-    (create-directory* libdir)
-    (create-directory* (path-expand "static" libdir))
-    (unwind-protect
-      (begin
-        ;; Place libdir FIRST on load-path so materialized/compiled .ssi are resolved directly.
-        (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp)))
-        (cas-with-lease
-         (CompilerGraph-cas cg)
-         (lambda (lease)
-           (set-box! (CompilerGraph-lease-box cg) lease)
-           (unwind-protect
-             (parameterize ((current-directory srcdir)
-                            (current-expander-compiling? #t))
-               (memo-eval-batch (CompilerGraph-memo cg) compile-keys))
-             (set-box! (CompilerGraph-lease-box cg) #f)))))
-      (set-load-path! saved-lp))))
+    (cg-ensure-dir! libdir)
+    (cg-ensure-dir! (path-expand "static" libdir))
+    (let ((need-lp? (not (and (pair? saved-lp) (equal? (car saved-lp) libdir)))))
+      (unwind-protect
+        (begin
+          (when need-lp?
+            (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp))))
+          (cas-with-lease
+           (CompilerGraph-cas cg)
+           (lambda (lease)
+             (set-box! (CompilerGraph-lease-box cg) lease)
+             (unwind-protect
+               (parameterize ((current-directory srcdir)
+                              (current-expander-compiling? #t))
+                 (memo-eval-batch (CompilerGraph-memo cg) compile-keys))
+               (set-box! (CompilerGraph-lease-box cg) #f)))))
+        (when need-lp?
+          (set-load-path! saved-lp))))))
 
 ;; Advance the build epoch for dirty paths and invalidate Gerbil's in-process expander cache.
 (def (compiler-graph-advance-epoch! (cg :- CompilerGraph) (dirty-paths #f))
@@ -767,6 +785,184 @@
           materialized-files: (atomic-fxbox-ref (CompilerGraph-mat-files-box cg) (memory-order acquire))
           broker: (broker-stats (CompilerGraph-broker cg))
           cas: (cas-stats (CompilerGraph-cas cg)))))
+
+(defstruct ExeBuildResult
+  (mod-name       ; string (e.g. "hello")
+   bin-path       ; canonical output binary path
+   action-key     ; hex SHA-256 Model-40 executable action key
+   cas-hit?)      ; boolean (#t if zero-copy clonefile materialized from B3 CAS!)
+  final: #t)
+
+(def (cg-parse-exe-spec spec)
+  (match spec
+    ([(and mode (or exe: optimized-exe: static-exe: optimized-static-exe:)) mod . opts]
+     (let lp ((rest opts) (bin-name #f))
+       (match rest
+         ([bin: b . more] (lp more b))
+         ([(? keyword?) _ . more] (lp more bin-name))
+         (else
+          (values mode mod (or bin-name (path-strip-directory mod)) rest)))))
+    (_ (error "invalid executable build spec" spec))))
+
+;; Compute deterministic aggregate (values pkg-iface-digest pkg-runtime-digest)
+;; across all built modules in `cg` (Model 40 cross-package Early Cutoff & Exe CAS).
+(def (compiler-graph-pkg-digests (cg :- CompilerGraph) (mod-results #f))
+  (let* ((results (or mod-results (compiler-graph-build! cg)))
+         (sorted (list-sort (lambda (a b)
+                              (string<? (symbol->string (ModuleBuildResult-mod-id a))
+                                        (symbol->string (ModuleBuildResult-mod-id b))))
+                            results))
+         (vfs (CompilerGraph-vfs cg))
+         (libdir (CompilerGraph-libdir cg))
+         (iface-parts '())
+         (rt-parts '()))
+    (for-each
+     (lambda (r)
+       (let ((id-s (symbol->string (ModuleBuildResult-mod-id r))))
+         (set! iface-parts
+           (cons (list id-s
+                       (ModuleBuildResult-interface-digest r)
+                       (ModuleBuildResult-macro-digest r))
+                 iface-parts))
+         (let ((out-digs
+                (map (lambda (rel)
+                       (let* ((p (path-expand rel libdir))
+                              (obs (vfs-observe vfs p)))
+                         (cons rel (VfsObservation-digest obs))))
+                     (list-sort string<? (ModuleBuildResult-outputs r)))))
+           (set! rt-parts
+             (cons (list id-s
+                         (ModuleBuildResult-action-key r)
+                         (ModuleBuildResult-interface-digest r)
+                         (ModuleBuildResult-macro-digest r)
+                         out-digs)
+                   rt-parts)))))
+     sorted)
+    (let* ((if-str (call-with-output-string (lambda (p) (write (reverse iface-parts) p))))
+           (rt-str (call-with-output-string (lambda (p) (write (reverse rt-parts) p)))))
+      (values (hex-encode (sha256 (string->utf8 if-str)))
+              (hex-encode (sha256 (string->utf8 rt-str)))))))
+
+;; Model 40 (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
+;; Build & content-address executable specs (`exe:`, `optimized-exe:`, `static-exe:`,
+;; `optimized-static-exe:`) into `bindir` using B3 APFS clonefile CAS + B4 Broker!
+(def (compiler-graph-build-exes! (cg :- CompilerGraph)
+                                 exe-specs
+                                 bindir: bindir
+                                 optimized?: (optimized? #f)
+                                 release?: (release? #f)
+                                 debug?: (debug? #f)
+                                 extra-dep-digests: (extra-dep-digests '()))
+  (if (null? exe-specs)
+    '()
+    (begin
+      (gerbil-load-expander!)
+      (let* ((mod-results (compiler-graph-build! cg))
+             (srcdir (CompilerGraph-srcdir cg))
+             (libdir (CompilerGraph-libdir cg))
+             (abs-bin (vfs-canonicalize-path (path-expand bindir)))
+             (vfs (CompilerGraph-vfs cg))
+             (cas (CompilerGraph-cas cg))
+             (broker (CompilerGraph-broker cg))
+             (saved-lp (load-path)))
+        (cg-ensure-dir! abs-bin)
+        (let-values (((pkg-iface-dig pkg-rt-dig) (compiler-graph-pkg-digests cg mod-results)))
+          (let ((need-lp? (not (and (pair? saved-lp) (equal? (car saved-lp) libdir)))))
+            (unwind-protect
+              (begin
+                (when need-lp?
+                  (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp))))
+                (cas-with-lease
+               cas
+               (lambda (lease)
+                 (map
+                  (lambda (spec)
+                    (let-values (((mode mod bin-name gsc-opts) (cg-parse-exe-spec spec)))
+                      (let* ((src-path (vfs-canonicalize-path
+                                        (path-expand (if (string-suffix? ".ss" mod)
+                                                       mod
+                                                       (string-append mod ".ss"))
+                                                     srcdir)))
+                             (src-obs (vfs-observe vfs src-path))
+                             (src-dig (VfsObservation-digest src-obs)))
+                        (let-values (((_exe-deps inc-paths)
+                                      (cg-scan-module-deps-and-includes
+                                       src-path
+                                       (CompilerGraph-specs-by-id cg)
+                                       (CompilerGraph-specs-by-src cg))))
+                          (let* ((inc-digs (map (lambda (p) (cons p (VfsObservation-digest (vfs-observe vfs p))))
+                                                (list-sort string<? inc-paths)))
+                             (eff-opt? (or optimized?
+                                           (eq? mode optimized-exe:)
+                                           (eq? mode optimized-static-exe:)))
+                             (eff-static? (cond-expand
+                                            (darwin #f)
+                                            (else (or release?
+                                                      (eq? mode static-exe:)
+                                                      (eq? mode optimized-static-exe:)))))
+                             (eff-gsc-opts (if eff-static?
+                                             (append gsc-opts '("-cc-options" "-Bstatic" "-ld-options" "-static"))
+                                             gsc-opts))
+                             (key-obj (list 'gerbil-exe-cas-v1
+                                            (CompilerGraph-abi-sig cg)
+                                            mode eff-opt? eff-static? debug?
+                                            bin-name eff-gsc-opts
+                                            src-dig inc-digs
+                                            pkg-iface-dig pkg-rt-dig
+                                            extra-dep-digests))
+                             (action-key (hex-encode
+                                          (sha256
+                                           (string->utf8
+                                            (call-with-output-string (lambda (p) (write key-obj p)))))))
+                             (bin-path (vfs-canonicalize-path (path-expand bin-name abs-bin)))
+                             (man (cas-lookup-manifest cas action-key lease: lease)))
+                        (if man
+                          ;; === ZERO-COPY APFS CLONEFILE EXECUTABLE CAS HIT ===
+                          (let ((mats (cas-materialize-manifest! cas man abs-bin mode: 'auto)))
+                            (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
+                            (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) (length mats) (memory-order relaxed))
+                            (ExeBuildResult mod bin-path action-key #t))
+                          ;; === CAS MISS: Compile + Link Executable under Global B4 Broker ===
+                          (begin
+                            ;; Model 35 inv_CasImmutableNoCorruption: unlink any prior read-only
+                            ;; (#o555) CAS-materialized binary so ld writes a fresh inode cleanly.
+                            (when (file-exists? bin-path)
+                              (delete-file bin-path))
+                            (broker-with-credit
+                             broker
+                             (lambda ()
+                               (parameterize ((current-directory srcdir)
+                                              (current-expander-compiling? #t))
+                                 (when (core-module-cached? src-path)
+                                   (core-invalidate-module! src-path))
+                                 (let ((mod-opts [invoke-gsc: #t
+                                                  keep-scm: #t
+                                                  output-dir: libdir
+                                                  optimize: (CompilerGraph-optimize? cg)
+                                                  debug: debug?
+                                                  generate-ssxi: #t
+                                                  verbose: #f
+                                                  parallel: #f
+                                                  (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...])
+                                       (exe-opts [invoke-gsc: #t
+                                                  output-file: bin-path
+                                                  verbose: #f
+                                                  debug: debug?
+                                                  full-program-optimization: eff-opt?
+                                                  parallel: #f
+                                                  (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...]))
+                                   (compile-module src-path mod-opts)
+                                   (compile-exe src-path exe-opts))))
+                             tier: 'link)
+                            (cas-publish-manifest! cas action-key
+                                                   (list (cons bin-name bin-path))
+                                                   meta: (list kind: 'exe mod: mod mode: mode)
+                                                   lease: lease)
+                            (atomic-fxbox-fetch-add! (CompilerGraph-compiled-box cg) 1 (memory-order relaxed))
+                            (ExeBuildResult mod bin-path action-key #f))))))))
+                  exe-specs))))
+              (when need-lp?
+                (set-load-path! saved-lp)))))))))
 
 (def (compiler-graph-vfs (cg :- CompilerGraph)) (CompilerGraph-vfs cg))
 (def (compiler-graph-cas (cg :- CompilerGraph)) (CompilerGraph-cas cg))

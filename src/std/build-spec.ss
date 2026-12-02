@@ -472,5 +472,6 @@
     "make/compiler-graph"
     "make/test-engine"
     "make/daemon"
+    "make/workspace"
     "build-script"
     ))

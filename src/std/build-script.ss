@@ -34,15 +34,25 @@
   (or (string? spec)
       (and (pair? spec) (eq? (car spec) gxc:) (pair? (cdr spec)) (string? (cadr spec)))))
 
-;; Partition `build-spec` into `(values module-specs other-specs)`.
+(def (bs-exe-spec? spec)
+  (and (pair? spec)
+       (memq (car spec) '(exe: optimized-exe: static-exe: optimized-static-exe:))
+       (pair? (cdr spec))
+       (string? (cadr spec))))
+
+;; Partition `build-spec` into `(values module-specs exe-specs other-specs)`.
 (def (bs-partition-specs build-spec)
-  (let lp ((rest build-spec) (mods '()) (others '()))
+  (let lp ((rest build-spec) (mods '()) (exes '()) (others '()))
     (if (null? rest)
-      (values (reverse mods) (reverse others))
+      (values (reverse mods) (reverse exes) (reverse others))
       (let ((sp (car rest)))
-        (if (bs-module-spec? sp)
-          (lp (cdr rest) (cons sp mods) others)
-          (lp (cdr rest) mods (cons sp others)))))))
+        (cond
+         ((bs-module-spec? sp)
+          (lp (cdr rest) (cons sp mods) exes others))
+         ((bs-exe-spec? sp)
+          (lp (cdr rest) mods (cons sp exes) others))
+         (else
+          (lp (cdr rest) mods exes (cons sp others))))))))
 
 ;; Recursively discover `*-test.ss` files under `srcdir` (skipping dot-dirs).
 (def (bs-discover-test-files srcdir)
@@ -68,6 +78,10 @@
 (def (bs-default-libdir keys)
   (or (pgetq libdir: keys)
       (path-expand "lib" (gerbil-path))))
+
+(def (bs-default-bindir keys)
+  (or (pgetq bindir: keys)
+      (path-expand "bin" (gerbil-path))))
 
 (def (bs-default-cas-dir keys cli-cas-dir)
   (or cli-cas-dir
@@ -170,10 +184,10 @@
     (apply make build-spec srcdir: srcdir (append options legacy-keys)))
 
   (def (build-with-cas options cli-cas-dir no-daemon?)
-    (let-values (((mod-specs other-specs) (bs-partition-specs build-spec)))
+    (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs build-spec)))
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
       ;; workspace and no custom --cas-dir/--no-daemon override was given, delegate in < 1ms!
-      (let ((dport (and (not no-daemon?) (not cli-cas-dir) (null? options)
+      (let ((dport (and (not no-daemon?) (not cli-cas-dir) (null? options) (null? exe-specs)
                         (bs-try-daemon-port state-dir))))
         (if (and dport (pair? mod-specs))
           (let ((reply (workspace-daemon-rpc-request dport '(build))))
@@ -185,10 +199,13 @@
               (_ (error "unexpected daemon reply" reply))))
           (let* ((all-opts (append options legacy-keys))
                  (libdir (bs-default-libdir all-opts))
+                 (bindir (bs-default-bindir all-opts))
                  (opt? (if (memq optimize: all-opts) (and (pgetq optimize: all-opts) #t) #t))
+                 (build-opt? (and (pgetq build-optimized: all-opts) #t))
+                 (build-rel? (and (pgetq build-release: all-opts) #t))
                  (dbg? (and (pgetq debug: all-opts) #t))
                  (cas (open-cas-store (bs-default-cas-dir keys cli-cas-dir))))
-            (when (pair? mod-specs)
+            (when (or (pair? mod-specs) (pair? exe-specs))
               (let ((cg (make-compiler-graph
                          srcdir: srcdir
                          libdir: libdir
@@ -197,7 +214,14 @@
                          debug: dbg?
                          invoke-gsc?: #t
                          cas: cas)))
-                (compiler-graph-build! cg)))))
+                (when (pair? mod-specs)
+                  (compiler-graph-build! cg))
+                (when (pair? exe-specs)
+                  (compiler-graph-build-exes! cg exe-specs
+                                              bindir: bindir
+                                              optimized?: build-opt?
+                                              release?: build-rel?
+                                              debug?: dbg?))))))
         (when (pair? other-specs)
           (apply make other-specs srcdir: srcdir (append options legacy-keys))))))
 
@@ -233,7 +257,7 @@
               (['error . msg]
                (error "daemon test failed" msg))
               (_ (error "unexpected daemon reply" reply))))
-          (let-values (((mod-specs _other) (bs-partition-specs build-spec)))
+          (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
             (let* ((libdir (bs-default-libdir legacy-keys))
                    (cas-dir (if no-cache?
                               (path-expand
@@ -282,7 +306,7 @@
                   results))))))))
 
   (def (start-daemon-loop max-heap-mb)
-    (let-values (((mod-specs _other) (bs-partition-specs build-spec)))
+    (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
       (let* ((libdir (bs-default-libdir legacy-keys))
              (cas (open-cas-store (bs-default-cas-dir keys #f)))
              (tspecs (bs-build-test-specs srcdir keys))
