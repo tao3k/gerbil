@@ -3,6 +3,7 @@
 ;;; actor local state
 (import :std/error
         :gerbil/runtime/util
+        :gerbil/runtime/thread
         ./message
         ./host)
 (export #t)
@@ -12,7 +13,8 @@
    (peer         :- LocalActor)
    (seqno        :- :fixnum)
    (direct-compl :- :t)
-   (direct-peer  :- :t))
+   (direct-peer  :- :t)
+   (inbox-seq    :- :fixnum))
   final: #t
   constructor: :init!)
 
@@ -22,18 +24,19 @@
       (LocalActor (current-thread)))
     (set! self.seqno 0)
     (set! self.direct-compl #f)
-    (set! self.direct-peer #f)))
+    (set! self.direct-peer #f)
+    (set! self.inbox-seq 0)))
 
 (def (actor-local-state)
   => ActorState
   (let (thread (current-thread))
     (if (actor-thread? thread)
       (cond
-       ((actor-thread-state thread)
+       ((actor-thread-state-acquire thread)
         =>        (lambda (x) (:- x ActorState)))
        (else
         (let (state (ActorState))
-          (set! (actor-thread-state thread) state)
+          (actor-thread-state-release-set! thread state)
           state)))
       (cond
        ((thread-local-get 'actor-state)
