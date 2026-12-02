@@ -134,62 +134,87 @@
              (woke? 0)
              (else 1))))))))
 
+(defrule (%sem-spin-budget)
+  (if (##fx> (##current-vm-processor-count) 1) 32 0))
+
+;; Non-interruptible cleanup helper: unregisters waiter and relays a wakeup if
+;; timed out / asynchronously aborted while permits and sibling waiters remain.
+(def (%sem-slow-cleanup! (s :- Semaphore) mx cv reg-box acq-box)
+  (declare (not interrupts-enabled))
+  (%sem-waiter-unregister! s reg-box)
+  (when (and (##not (##vector-ref acq-box 0))
+             (##fx> (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum) 0)
+             (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0))
+    (%sem-signal! mx cv #f)))
+
 (def (%sem-acquire-slow! (s :- Semaphore) tm orig-timeout acq-box)
-  ;; Brief adaptive spin catches short critical sections before lazy sync allocation & park
-  (let spin ((k 16))
+  ;; Brief SMP-gated adaptive spin catches short critical sections before lazy
+  ;; sync allocation & park (0 spins on -:p1 so single-VP never burns cycles).
+  (let spin ((k (%sem-spin-budget)))
     (cond
      ((%sem-try-acquire-record! s acq-box) (void))
      ((fx> k 0)
       (__cpu-relax!)
       (spin (fx- k 1)))
      (else
-      ;; Ensure (mx . cv) is published BEFORE incrementing waiters (SeqCst) so any
-      ;; releaser observing waiters > 0 is guaranteed to see non-#f sync.
-      (let* ((sync (%sem-ensure-sync! s))
+      ;; Compute relative-real deadline lazily AFTER spin miss to avoid clock_gettime on fast hits.
+      (let* ((wait-tm
+              (cond
+               ((eq? tm 'rel)
+                (if (##flonum? orig-timeout)
+                  (##fl+ (##current-time-point) orig-timeout)
+                  (##fl+ (##current-time-point) (exact->inexact orig-timeout))))
+               (else tm)))
+             ;; Ensure (mx . cv) is published BEFORE incrementing waiters (SeqCst) so any
+             ;; releaser observing waiters > 0 is guaranteed to see non-#f sync.
+             (sync (%sem-ensure-sync! s))
              (mx (##car sync))
              (cv (##cdr sync))
-             (reg-box (vector #f)))
-        (unwind-protect
-          (begin
-            (%sem-waiter-register! s reg-box)
-            (let lp ()
-              (unless (%sem-try-acquire-record! s acq-box)
-                (let ((rc (:- (%sem-park-step! s mx cv tm acq-box) :fixnum)))
-                  (cond
-                   ((fx= rc 2) (void))
-                   ((fx= rc 0) (lp))
-                   (else
-                    (raise-timeout semaphore-acquire! "semaphore acquire timeout" s orig-timeout)))))))
-          (begin
-            (%sem-waiter-unregister! s reg-box)
-            ;; Relay wakeup if timed out / aborted while permits and sibling waiters remain
-            (when (and (##not (##vector-ref acq-box 0))
-                       (fx> (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum) 0)
-                       (fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0))
-              (%sem-signal! mx cv #f))))
+             (reg-box (##vector #f))
+             (eh (##current-exception-handler))
+             (rc
+              (##with-exception-handler
+               (lambda (e)
+                 (declare (not interrupts-enabled))
+                 (%sem-slow-cleanup! s mx cv reg-box acq-box)
+                 (eh e))
+               (lambda ()
+                 (%sem-waiter-register! s reg-box)
+                 (let lp ()
+                   (if (%sem-try-acquire-record! s acq-box)
+                     (begin
+                       (%sem-slow-cleanup! s mx cv reg-box acq-box)
+                       2)
+                     (let ((r (:- (%sem-park-step! s mx cv wait-tm acq-box) :fixnum)))
+                       (if (##fx= r 0)
+                         (lp)
+                         (begin
+                           (%sem-slow-cleanup! s mx cv reg-box acq-box)
+                           r)))))))))
+        (unless (fx= rc 2)
+          (raise-timeout semaphore-acquire! "semaphore acquire timeout" s orig-timeout))
         (void))))))
 
 (def* semaphore-acquire!
   (((s : Semaphore))
    (unless (semaphore-try-acquire! s)
-     (%sem-acquire-slow! s #t #f (vector #f)))
+     (%sem-acquire-slow! s #t #f (##vector #f)))
    (void))
   (((s : Semaphore) timeout)
    (unless (semaphore-try-acquire! s)
      (cond
       ((not timeout)
-       (%sem-acquire-slow! s #t #f (vector #f)))
+       (%sem-acquire-slow! s #t #f (##vector #f)))
       ((time? timeout)
        (let* ((sec (time->seconds timeout))
               (dl (if (##flonum? sec) sec (exact->inexact sec))))
-         (%sem-acquire-slow! s dl timeout (vector #f))))
+         (if (##fl<= dl (##current-time-point))
+           (raise-timeout semaphore-acquire! "semaphore acquire timeout" s timeout)
+           (%sem-acquire-slow! s dl timeout (##vector #f)))))
       ((real? timeout)
        (if (<= timeout 0)
          (raise-timeout semaphore-acquire! "semaphore acquire timeout" s timeout)
-         (let ((dl (if (##flonum? timeout)
-                     (##fl+ (##current-time-point) timeout)
-                     (##fl+ (##current-time-point) (exact->inexact timeout)))))
-           (%sem-acquire-slow! s dl timeout (vector #f)))))
+         (%sem-acquire-slow! s 'rel timeout (##vector #f))))
       (else
        (raise-bad-argument semaphore-acquire! "time, real, or #f" timeout))))
    (void)))

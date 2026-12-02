@@ -89,10 +89,14 @@
           (%mx-unlock! mx)
           st)))))
 
+(defrule (%barrier-spin-budget)
+  (if (##fx> (##current-vm-processor-count) 1) 32 0))
+
 (def (barrier-wait! (b : Barrier))
   => :void
-  ;; Brief adaptive spin catches near-simultaneous arrivals without allocating sync or parking
-  (let poll ((k 16))
+  ;; Brief SMP-gated adaptive spin catches near-simultaneous arrivals without
+  ;; allocating sync or parking (0 spins on -:p1).
+  (let poll ((k (%barrier-spin-budget)))
     (let ((st (:- (struct-atomic-ref Barrier b tripped acquire) :fixnum)))
       (cond
        ((fx= st 1) (void))
@@ -104,18 +108,26 @@
         (let* ((sync (%barrier-ensure-sync! b))
                (mx (##car sync))
                (cv (##cdr sync))
-               (reg-box (vector #f)))
-          (unwind-protect
-            (begin
-              (%barrier-waiter-register! b reg-box)
-              (let loop ()
-                => :void
-                (let ((st2 (%barrier-park-step! b mx cv)))
-                  (cond
-                   ((fx= st2 1) (void))
-                   ((fx= st2 2) (abort! (raise b.exn)))
-                   (else (loop))))))
-            (%barrier-waiter-unregister! b reg-box))))))))
+               (reg-box (##vector #f))
+               (eh (##current-exception-handler))
+               (st2
+                (##with-exception-handler
+                 (lambda (e)
+                   (declare (not interrupts-enabled))
+                   (%barrier-waiter-unregister! b reg-box)
+                   (eh e))
+                 (lambda ()
+                   (%barrier-waiter-register! b reg-box)
+                   (let loop ()
+                     (let ((r (%barrier-park-step! b mx cv)))
+                       (if (##fx= r 0)
+                         (loop)
+                         (begin
+                           (%barrier-waiter-unregister! b reg-box)
+                           r))))))))
+          (if (fx= st2 1)
+            (void)
+            (abort! (raise b.exn)))))))))
 
 (def (barrier-post! (b : Barrier))
   => :void

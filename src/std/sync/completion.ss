@@ -174,13 +174,18 @@
       #t)
     #f))
 
+;; Adaptive SMP spin budget: spin briefly on multi-VP runs (catches cross-core L2
+;; posts without mutex/condvar park), and never burn cycles spinning on single-VP (-:p1).
+(defrule (%compl-spin-budget)
+  (if (##fx> (##current-vm-processor-count) 1) 32 0))
+
 ;; Zero-allocation, non-throwing raw-flonum deadline wait for single-owner RPC (`actor-call`):
-;; skips `seconds->time` and `with-catch` on the fast spin path, and guards waiter
-;; registration with `unwind-protect` on the parking path so async interrupts never leak waiters.
+;; skips `seconds->time` and `dynamic-wind` on both fast spin and parked slow paths,
+;; guarding waiter registration with a non-interruptible exception handler so async
+;; interrupts can never leak `waiters`.
 ;; Returns posted value directly, raises `c.exn` on ERRORED, or returns `timeout-tag` on timeout.
 (def (%completion-wait-deadline! (c : Completion) dl-fl timeout-tag)
-  ;; Brief cross-core poll (16 relax iterations <100ns) catches fast local replies with 0 lock
-  (let poll ((k 16))
+  (let poll ((k (%compl-spin-budget)))
     (let ((st (:- (struct-atomic-ref Completion c state acquire) :fixnum)))
       (cond
        ((fx= st 2) c.val)
@@ -195,44 +200,84 @@
                (mx (##car sync))
                (cv (##cdr sync))
                (tm (or dl-fl #t))
-               (reg-box (vector #f)))
-          (unwind-protect
-            (begin
-              (%compl-waiter-register! c reg-box)
-              (let lp ()
-                (let ((rc (:- (%compl-wait-park-step! c mx cv tm) :fixnum)))
-                  (cond
-                   ((fx= rc 0) (lp))
-                   ((fx= rc 2) c.val)
-                   ((fx= rc 1) timeout-tag)
-                   ((fx= rc 5) (%compl-spin-published c))
-                   ((fx= rc 3) (raise c.exn))
-                   (else
-                    (raise-context-error completion-wait! "Completion has been abandoned" c))))))
-            (%compl-waiter-unregister! c reg-box))))))))
+               (reg-box (##vector #f))
+               (eh (##current-exception-handler))
+               (rc
+                (##with-exception-handler
+                 (lambda (e)
+                   (declare (not interrupts-enabled))
+                   (%compl-waiter-unregister! c reg-box)
+                   (eh e))
+                 (lambda ()
+                   (%compl-waiter-register! c reg-box)
+                   (let lp ()
+                     (let ((r (:- (%compl-wait-park-step! c mx cv tm) :fixnum)))
+                       (if (##fx= r 0)
+                         (lp)
+                         (begin
+                           (%compl-waiter-unregister! c reg-box)
+                           r))))))))
+          (cond
+           ((fx= rc 2) c.val)
+           ((fx= rc 1) timeout-tag)
+           ((fx= rc 5) (%compl-spin-published c))
+           ((fx= rc 3) (raise c.exn))
+           (else
+            (raise-context-error completion-wait! "Completion has been abandoned" c)))))))))
 
 (def (%completion-wait-slow! (c :- Completion) tm orig-timeout)
-  ;; Ensure (mx . cv) is published BEFORE incrementing waiters (SeqCst) so any
-  ;; poster observing waiters > 0 is guaranteed to see non-#f sync.
-  (let* ((sync (%compl-ensure-sync! c))
-         (mx (##car sync))
-         (cv (##cdr sync))
-         (reg-box (vector #f)))
-    (unwind-protect
-      (begin
-        (%compl-waiter-register! c reg-box)
-        (let lp ()
-          (let ((rc (:- (%compl-wait-park-step! c mx cv tm) :fixnum)))
-            (cond
-             ((fx= rc 0) (lp))
-             ((fx= rc 2) c.val)
-             ((fx= rc 3) (raise c.exn))
-             ((fx= rc 5) (%compl-spin-published c))
-             ((fx= rc 1)
-              (raise-timeout completion-wait! "completion wait timeout" c orig-timeout))
-             (else
-              (raise-context-error completion-wait! "Completion has been abandoned" c))))))
-      (%compl-waiter-unregister! c reg-box))))
+  ;; Brief SMP-gated adaptive spin catches cross-core posts without allocating
+  ;; sync or parking (parity with Semaphore/Barrier; 0 spins on -:p1).
+  (let poll ((k (%compl-spin-budget)))
+    (let ((st (:- (struct-atomic-ref Completion c state acquire) :fixnum)))
+      (cond
+       ((fx= st 2) c.val)
+       ((fx= st 3) (raise c.exn))
+       ((fx= st 1) (%compl-spin-published c))
+       ((fx= st 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
+       ((fx> k 0)
+        (__cpu-relax!)
+        (poll (fx- k 1)))
+       (else
+        ;; Compute relative-real deadline lazily AFTER spin miss so fast cross-core
+        ;; handoffs avoid a clock_gettime syscall.
+        (let* ((wait-tm
+                (cond
+                 ((eq? tm 'rel)
+                  (if (##flonum? orig-timeout)
+                    (##fl+ (##current-time-point) orig-timeout)
+                    (##fl+ (##current-time-point) (exact->inexact orig-timeout))))
+                 (else tm)))
+               ;; Ensure (mx . cv) is published BEFORE incrementing waiters (SeqCst) so any
+               ;; poster observing waiters > 0 is guaranteed to see non-#f sync.
+               (sync (%compl-ensure-sync! c))
+               (mx (##car sync))
+               (cv (##cdr sync))
+               (reg-box (##vector #f))
+               (eh (##current-exception-handler))
+               (rc
+                (##with-exception-handler
+                 (lambda (e)
+                   (declare (not interrupts-enabled))
+                   (%compl-waiter-unregister! c reg-box)
+                   (eh e))
+                 (lambda ()
+                   (%compl-waiter-register! c reg-box)
+                   (let lp ()
+                     (let ((r (:- (%compl-wait-park-step! c mx cv wait-tm) :fixnum)))
+                       (if (##fx= r 0)
+                         (lp)
+                         (begin
+                           (%compl-waiter-unregister! c reg-box)
+                           r))))))))
+          (cond
+           ((fx= rc 2) c.val)
+           ((fx= rc 3) (raise c.exn))
+           ((fx= rc 5) (%compl-spin-published c))
+           ((fx= rc 1)
+            (raise-timeout completion-wait! "completion wait timeout" c orig-timeout))
+           (else
+            (raise-context-error completion-wait! "Completion has been abandoned" c)))))))))
 
 (def* completion-wait!
   (((c : Completion))
@@ -255,14 +300,13 @@
       ((time? timeout)
        (let* ((s (time->seconds timeout))
               (dl (if (##flonum? s) s (exact->inexact s))))
-         (%completion-wait-slow! c dl timeout)))
+         (if (##fl<= dl (##current-time-point))
+           (raise-timeout completion-wait! "completion wait timeout" c timeout)
+           (%completion-wait-slow! c dl timeout))))
       ((real? timeout)
        (if (<= timeout 0)
          (raise-timeout completion-wait! "completion wait timeout" c timeout)
-         (let ((dl (if (##flonum? timeout)
-                     (##fl+ (##current-time-point) timeout)
-                     (##fl+ (##current-time-point) (exact->inexact timeout)))))
-           (%completion-wait-slow! c dl timeout))))
+         (%completion-wait-slow! c 'rel timeout)))
       (else
        (raise-bad-argument completion-wait! "time, real, or #f" timeout))))))
 

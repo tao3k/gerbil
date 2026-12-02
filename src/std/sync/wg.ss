@@ -71,29 +71,58 @@
         (__cpu-relax!)
         (loop)))))
 
+;; Atomically clear a sleeping worker's SLEEP_UNIT and %WG-WAKING-BIT on async abort
+;; inside %cv-wait! so neither sleeper count nor the waking latch can ever leak.
+(def (%wg-abort-clear-sleeper! (state :- :vector))
+  (declare (not interrupts-enabled))
+  (let loop ()
+    (let* ((cur (:- (__atomic-fx-load state 16 (__memory-order-code relaxed)) :fixnum))
+           (nxt (##fxand (##fx- cur %WG-SLEEP-UNIT) (##fxnot %WG-WAKING-BIT))))
+      (unless (##fx= (:- (__atomic-fx-cas! state 16 cur nxt (__memory-order-code sequentially-consistent)) :fixnum) cur)
+        (__cpu-relax!)
+        (loop)))))
+
 ;; Single slow-path park step: returns (values code thunk) where
-;; code=0 woke/parked, code=1 dequeued thunk, code=2 closed, code=3 contended retry outside lock.
-;; Uses %lf-queue-try-dequeue-ni! so wg.mx is never held across an interruptible call or thread-yield!.
-(def (%wg-park-step! (q :- LFQueue) (state :- :vector) mx cv)
-  (with-internal-mutex-cancellable! mx
-    (__atomic-fx-fetch-add! state 16 %WG-SLEEP-UNIT (__memory-order-code sequentially-consistent))
-    (let-values (((dq-rc thunk2) (%lf-queue-try-dequeue-ni! q)))
-      (cond
-       ((##fx= dq-rc 1)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
-        (%mx-unlock! mx)
-        (values 1 thunk2))
-       ((##fx= dq-rc 2)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
-        (%mx-unlock! mx)
-        (values 3 #f))
-       ((##fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
-        (%mx-unlock! mx)
-        (values 2 #f))
-       (else
-        (%cv-wait! mx cv)
-        (values 0 #f))))))
+;; code=0 woke/parked (already transitioned sleeper->spinning in spin-box!),
+;; code=1 dequeued thunk, code=2 closed, code=3 contended retry outside lock.
+;; Uses %lf-queue-try-dequeue-ni! so wg.mx is never held across an interruptible call,
+;; and guards SLEEP_UNIT + %WG-WAKING-BIT with a non-interruptible handler across %cv-wait!.
+(def (%wg-park-step! (q :- LFQueue) (state :- :vector) mx cv spin-box)
+  (let ((eh (##current-exception-handler))
+        (slept-box (##vector #f)))
+    (##with-exception-handler
+     (lambda (e)
+       (declare (not interrupts-enabled))
+       (when (##vector-ref slept-box 0)
+         (##vector-set! slept-box 0 #f)
+         (%wg-abort-clear-sleeper! state))
+       (eh e))
+     (lambda ()
+       (with-internal-mutex-cancellable! mx
+         (__atomic-fx-fetch-add! state 16 %WG-SLEEP-UNIT (__memory-order-code sequentially-consistent))
+         (##vector-set! slept-box 0 #t)
+         (let-values (((dq-rc thunk2) (%lf-queue-try-dequeue-ni! q)))
+           (cond
+            ((##fx= dq-rc 1)
+             (##vector-set! slept-box 0 #f)
+             (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
+             (%mx-unlock! mx)
+             (values 1 thunk2))
+            ((##fx= dq-rc 2)
+             (##vector-set! slept-box 0 #f)
+             (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
+             (%mx-unlock! mx)
+             (values 3 #f))
+            ((##fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+             (##vector-set! slept-box 0 #f)
+             (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
+             (%mx-unlock! mx)
+             (values 2 #f))
+            (else
+             (%cv-wait! mx cv)
+             (##vector-set! slept-box 0 #f)
+             (%wg-wake-to-spinning-record! state spin-box)
+             (values 0 #f)))))))))
 
 (def (%wg-spin-enter! (state :- :vector) spin-box)
   (declare (not interrupts-enabled))
@@ -114,25 +143,30 @@
   (%wg-wake-to-spinning! state)
   (##vector-set! spin-box 0 #t))
 
+(def (%wg-spin-leave-and-relay! (wg :- WG) (state :- :vector) spin-box)
+  (when (##vector-ref spin-box 0)
+    (let ((prev (:- (%wg-spin-leave! state spin-box) :fixnum)))
+      ;; If we were the last searching worker and sleepers + queued work remain,
+      ;; cascade-wake one sleeper (covers both multicore ramp-up and async worker abort).
+      (when (and (fx= (fxand prev %WG-SPIN-MASK) 1)
+                 (fx> (fxand prev %WG-SLEEP-MASK) 0)
+                 (not (lf-queue-empty? wg.q)))
+        (wg-wake-one! wg)))))
+
 (def (worker (wg :- WG))
   (let ((q wg.q)
         (state wg.state)
         (mx wg.mx)
         (cv wg.cv)
-        (spin-box (vector #f)))
+        (spin-box (vector #f))
+        (smp? (##fx> (##current-vm-processor-count) 1)))
     (unwind-protect
       (let loop ((spins 0))
         (let-values (((ok thunk) (lf-queue-try-dequeue! q)))
           (if ok
             (begin
               (when (##vector-ref spin-box 0)
-                (let ((prev (:- (%wg-spin-leave! state spin-box) :fixnum)))
-                  ;; If we were the last searching worker and more work is already queued,
-                  ;; cascade-wake one sleeper for immediate multicore ramp-up.
-                  (when (and (fx= (fxand prev %WG-SPIN-MASK) 1)
-                             (fx> (fxand prev %WG-SLEEP-MASK) 0)
-                             (not (lf-queue-empty? q)))
-                    (wg-wake-one! wg))))
+                (%wg-spin-leave-and-relay! wg state spin-box))
               (thunk)
               (loop 0))
             (cond
@@ -144,18 +178,27 @@
                 (when ok2
                   (thunk2)
                   (loop 0))))
-             ((fx< spins 64)
-              (unless (##vector-ref spin-box 0)
+             ((and smp? (fx< spins 64))
+              ;; Zero-RMW steady state: when no workers are sleeping (sleepers == 0),
+              ;; keep state[16] read-only in shared L1 S-state across all cores instead
+              ;; of issuing fetch-add/fetch-sub on every empty poll. Only register
+              ;; spinning when sleepers actually exist.
+              (when (and (##not (##vector-ref spin-box 0))
+                         (fx> (fxand (:- (__atomic-fx-load state 16 (__memory-order-code relaxed)) :fixnum)
+                                     %WG-SLEEP-MASK)
+                              0))
                 (%wg-spin-enter! state spin-box))
-              (__cpu-relax!)
+              (let relax ((r (fxand spins 7)))
+                (__cpu-relax!)
+                (when (fx> r 0) (relax (fx- r 1))))
               (loop (fx+ spins 1)))
-             ((fx< spins 80)
+             ((fx< spins (if smp? 80 4))
               (thread-yield!)
               (loop (fx+ spins 1)))
              (else
               (when (##vector-ref spin-box 0)
-                (%wg-spin-leave! state spin-box))
-              (let-values (((rc thunk2) (%wg-park-step! q state mx cv)))
+                (%wg-spin-leave-and-relay! wg state spin-box))
+              (let-values (((rc thunk2) (%wg-park-step! q state mx cv spin-box)))
                 (cond
                  ((fx= rc 1)
                   (when (not (lf-queue-empty? q))
@@ -168,11 +211,16 @@
                   (thread-yield!)
                   (loop 0))
                  (else
-                  (%wg-wake-to-spinning-record! state spin-box)
                   (loop 0)))))))))
-      ;; Ensure async worker abort never leaks a stuck spinning bit that suppresses wakeups
-      (when (##vector-ref spin-box 0)
-        (%wg-spin-leave! state spin-box)))))
+      ;; Ensure async worker abort never leaks a stuck spinning bit OR strands
+      ;; sleeping peers if a producer relied on our spinning count or waking latch.
+      (begin
+        (%wg-spin-leave-and-relay! wg state spin-box)
+        (when (and (fx> (fxand (:- (__atomic-fx-load state 16 (__memory-order-code acquire)) :fixnum)
+                               %WG-SLEEP-MASK)
+                        0)
+                   (not (lf-queue-empty? q)))
+          (wg-wake-one! wg))))))
 
 (def (wg-add! wg thunk)
   (if (WG? wg)
