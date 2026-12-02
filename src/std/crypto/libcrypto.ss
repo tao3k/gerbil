@@ -30,6 +30,64 @@ static char *ffi_openssl_error_string(unsigned long err)
  return openssl_error_buf;
 }
 
+/* OpenSSL 3 SMP initialization & fetched EVP_MD fast-path cache */
+#if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+static CRYPTO_ONCE ffi_ossl3_init_once = CRYPTO_ONCE_STATIC_INIT;
+static EVP_MD *ffi_cached_md_sha256   = NULL;
+static EVP_MD *ffi_cached_md_sha512   = NULL;
+static EVP_MD *ffi_cached_md_sha384   = NULL;
+static EVP_MD *ffi_cached_md_sha224   = NULL;
+static EVP_MD *ffi_cached_md_sha1     = NULL;
+static EVP_MD *ffi_cached_md_md5      = NULL;
+static EVP_MD *ffi_cached_md_sha3_256 = NULL;
+static EVP_MD *ffi_cached_md_sha3_512 = NULL;
+
+static void ffi_ossl3_init_impl(void)
+{
+  /* Eagerly populate OpenSSL 3's global namemap and default provider once on a
+     single thread. Concurrent first calls to legacy EVP_DigestInit_ex otherwise
+     race inside ossl_namemap_stored() on CRYPTO_THREAD_write_lock while other
+     Gambit SMP VPs wait at a STW-GC safepoint. Pre-fetching the common EVP_MD
+     objects also avoids per-call evp_generic_fetch global lock contention on
+     multi-core workloads. */
+  OPENSSL_init_crypto(OPENSSL_INIT_ADD_ALL_CIPHERS | OPENSSL_INIT_ADD_ALL_DIGESTS, NULL);
+  ffi_cached_md_sha256   = EVP_MD_fetch(NULL, "SHA256", NULL);
+  ffi_cached_md_sha512   = EVP_MD_fetch(NULL, "SHA512", NULL);
+  ffi_cached_md_sha384   = EVP_MD_fetch(NULL, "SHA384", NULL);
+  ffi_cached_md_sha224   = EVP_MD_fetch(NULL, "SHA224", NULL);
+  ffi_cached_md_sha1     = EVP_MD_fetch(NULL, "SHA1", NULL);
+#ifndef OPENSSL_NO_MD5
+  ffi_cached_md_md5      = EVP_MD_fetch(NULL, "MD5", NULL);
+#endif
+  ffi_cached_md_sha3_256 = EVP_MD_fetch(NULL, "SHA3-256", NULL);
+  ffi_cached_md_sha3_512 = EVP_MD_fetch(NULL, "SHA3-512", NULL);
+}
+
+static inline void ffi_ossl3_ensure_init(void)
+{
+  CRYPTO_THREAD_run_once(&ffi_ossl3_init_once, ffi_ossl3_init_impl);
+}
+
+static inline const EVP_MD *ffi_ossl3_resolve_md(const EVP_MD *type)
+{
+  ffi_ossl3_ensure_init();
+  if (type == EVP_sha256()   && ffi_cached_md_sha256)   return ffi_cached_md_sha256;
+  if (type == EVP_sha512()   && ffi_cached_md_sha512)   return ffi_cached_md_sha512;
+  if (type == EVP_sha384()   && ffi_cached_md_sha384)   return ffi_cached_md_sha384;
+  if (type == EVP_sha224()   && ffi_cached_md_sha224)   return ffi_cached_md_sha224;
+  if (type == EVP_sha1()     && ffi_cached_md_sha1)     return ffi_cached_md_sha1;
+#ifndef OPENSSL_NO_MD5
+  if (type == EVP_md5()      && ffi_cached_md_md5)      return ffi_cached_md_md5;
+#endif
+  if (type == EVP_sha3_256() && ffi_cached_md_sha3_256) return ffi_cached_md_sha3_256;
+  if (type == EVP_sha3_512() && ffi_cached_md_sha3_512) return ffi_cached_md_sha3_512;
+  return type;
+}
+#else
+static inline void ffi_ossl3_ensure_init(void) {}
+static inline const EVP_MD *ffi_ossl3_resolve_md(const EVP_MD *type) { return type; }
+#endif
+
 /* digests */
 static ___SCMOBJ ffi_release_EVP_MD_CTX (void *ptr)
 {
@@ -38,7 +96,7 @@ static ___SCMOBJ ffi_release_EVP_MD_CTX (void *ptr)
 }
 
 static int ffi_EVP_DigestInit (EVP_MD_CTX *ctx, EVP_MD *type) {
-  return EVP_DigestInit_ex (ctx, type, NULL);
+  return EVP_DigestInit_ex (ctx, ffi_ossl3_resolve_md (type), NULL);
 }
 
 static int ffi_EVP_DigestUpdate (EVP_MD_CTX *ctx, ___SCMOBJ bytes, int start, int end)
@@ -74,6 +132,7 @@ static ___SCMOBJ ffi_release_EVP_CIPHER_CTX (void *ptr)
 static int ffi_EVP_EncryptInit (EVP_CIPHER_CTX *ctx, EVP_CIPHER *type,
                                 ___SCMOBJ key, ___SCMOBJ iv)
 {
+  ffi_ossl3_ensure_init ();
   return EVP_EncryptInit_ex (ctx, type, NULL, U8_DATA (key), U8_DATA (iv));
 }
 
@@ -105,6 +164,7 @@ static int ffi_EVP_EncryptFinal (EVP_CIPHER_CTX *ctx, ___SCMOBJ out, int start)
 static int ffi_EVP_DecryptInit (EVP_CIPHER_CTX *ctx, EVP_CIPHER *type,
                                 ___SCMOBJ key, ___SCMOBJ iv)
 {
+  ffi_ossl3_ensure_init ();
   return EVP_DecryptInit_ex (ctx, type, NULL, U8_DATA (key), U8_DATA (iv));
 }
 
@@ -142,6 +202,7 @@ static ___SCMOBJ ffi_release_HMAC_CTX (void *ptr)
 
 static int ffi_HMAC_Init (HMAC_CTX *ctx, ___SCMOBJ key, EVP_MD *type)
 {
+  ffi_ossl3_ensure_init ();
   return HMAC_Init_ex (ctx, U8_DATA (key), U8_LEN (key), type, NULL);
 }
 
@@ -157,6 +218,7 @@ static int ffi_HMAC_Final (HMAC_CTX *ctx, ___SCMOBJ bytes)
 
 static int ffi_HMAC (EVP_MD *type, ___SCMOBJ key, ___SCMOBJ bytes, int start, int end, ___SCMOBJ digest)
 {
+  ffi_ossl3_ensure_init ();
   return HMAC (type, U8_DATA (key), U8_LEN (key), U8_DATA (bytes) + start, end - start, U8_DATA (digest), NULL) != NULL;
 }
 
@@ -243,11 +305,13 @@ static int ffi_EVP_DigestVerify(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 
 static int ffi_EVP_DigestSignInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
 {
+ ffi_ossl3_ensure_init();
  return EVP_DigestSignInit(ctx, NULL, NULL, NULL, pkey);
 }
 
 static int ffi_EVP_DigestVerifyInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
 {
+ ffi_ossl3_ensure_init();
  return EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, pkey);
 }
 
@@ -494,3 +558,7 @@ END-C
 ;;; randomness
 (def-C-lambda RAND_bytes (scheme-object) int "ffi_RAND_bytes")
 (def-C-lambda RAND_priv_bytes (scheme-object unsigned-int) int "ffi_RAND_priv_bytes")
+
+;;; Eagerly warm up OpenSSL 3 namemap/provider single-threaded at module load.
+(begin-foreign
+  (c-initialize "ffi_ossl3_ensure_init();"))
