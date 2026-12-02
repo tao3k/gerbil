@@ -225,11 +225,11 @@
 
 (def-C-lambda (sockopt::int::get (val : scheme-object))
   => int
-  "int out = 0; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(out)) memcpy(&out, U8_DATA(___ARG1), sizeof(out)); ___result = out;")
+  "___SCMOBJ ___temp; int out = 0; if (___U8VECTORP(___ARG1)) { size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(out)) memcpy(&out, U8_DATA(___ARG1), sizeof(out)); } ___result = out;")
 
 (def-C-lambda (sockopt::int::set (val : scheme-object) (arg : int))
   => void
-  "int v = ___arg2; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(v)) memcpy(U8_DATA(___ARG1), &v, sizeof(v));")
+  "___SCMOBJ ___temp; if (___U8VECTORP(___ARG1)) { int v = ___arg2; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(v)) memcpy(U8_DATA(___ARG1), &v, sizeof(v)); }")
 
 ;; TODO accessors/mutators
 (def-C-struct linger)

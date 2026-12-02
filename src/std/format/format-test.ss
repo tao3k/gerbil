@@ -171,7 +171,10 @@
        "%e" 42  =>! ContractViolation?
        ;; %d/%x/%b/%o require an integer — flonums are contract violations
        "%d" 1.5 =>! ContractViolation?
-       "%x" 1.5 =>! ContractViolation?))
+       "%x" 1.5 =>! ContractViolation?
+       ;; Extreme width/precision must raise ContractViolation cleanly instead of overflowing buffers
+       "%999999999f" 1.0 =>! ContractViolation?
+       "%.999999999f" 1.0 =>! ContractViolation?))
     (test-case "format ratnums"
       (check-format
         "%a" 1/3  => "1/3"

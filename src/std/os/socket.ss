@@ -3,6 +3,7 @@
 ;;; OS Socket Devices
 (import :std/ffi
         :std/error
+        :std/sync/atomic
         ./error
         ./device
         ./fcntl
@@ -172,24 +173,28 @@
 (def (socket-device-getpeername (sock : SocketDevice))
   => sockaddr
   (cond
-   (sock.remote)
+   ((struct-atomic-ref SocketDevice sock remote acquire)
+    => (lambda (sa) (:- sa sockaddr)))
    (else
     (do-check-device-open socket-device-getpeername sock
       (let (sa (make-sockaddr))
         (do-syscall (__getpeername sock.fd sa))
-        (set! sock.remote sa)
-        sa)))))
+        (:- (or (struct-atomic-cas! SocketDevice sock remote #f sa acquire-release)
+                sa)
+            sockaddr))))))
 
 (def (socket-device-getsockname (sock : SocketDevice))
   => sockaddr
   (cond
-   (sock.local)
+   ((struct-atomic-ref SocketDevice sock local acquire)
+    => (lambda (sa) (:- sa sockaddr)))
    (else
     (do-check-device-open socket-device-getsockname sock
       (let (sa (make-sockaddr))
         (do-syscall (__getsockname sock.fd sa))
-        (set! sock.local sa)
-        sa)))))
+        (:- (or (struct-atomic-cas! SocketDevice sock local #f sa acquire-release)
+                sa)
+            sockaddr))))))
 
 (C-ffi-macrology)
 (C-include "<sys/types.h>"
@@ -199,7 +204,39 @@
            "<netinet/tcp.h>"
            "<arpa/inet.h>"
            "<sys/un.h>"
-           "<errno.h>")
+           "<errno.h>"
+           "<stdint.h>")
+
+(C-declare #<<END-C
+static int64_t ffi_os_send (int fd, ___SCMOBJ buf, int64_t start, int64_t count, int flags)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (buf) || start < 0 || count < 0) {
+    return -EINVAL;
+  }
+  size_t len = (size_t)U8_LEN (buf);
+  if ((uint64_t)start > (uint64_t)len || (uint64_t)count > (uint64_t)(len - (size_t)start)) {
+    return -EINVAL;
+  }
+  ssize_t r = send (fd, (const void *)(U8_DATA (buf) + (size_t)start), (size_t)count, flags);
+  return (r < 0) ? (int64_t)(-errno) : (int64_t)r;
+}
+
+static int64_t ffi_os_recv (int fd, ___SCMOBJ buf, int64_t start, int64_t count, int flags)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (buf) || start < 0 || count < 0) {
+    return -EINVAL;
+  }
+  size_t len = (size_t)U8_LEN (buf);
+  if ((uint64_t)start > (uint64_t)len || (uint64_t)count > (uint64_t)(len - (size_t)start)) {
+    return -EINVAL;
+  }
+  ssize_t r = recv (fd, (void *)(U8_DATA (buf) + (size_t)start), (size_t)count, flags);
+  return (r < 0) ? (int64_t)(-errno) : (int64_t)r;
+}
+END-C
+)
 
 (def-C-syscall (__socket (domain :- :fixnum)
                          (type   :- :fixnum)
@@ -213,14 +250,20 @@
 (cond-expand
  (darwin
   ;; Darwin requires the socklen_t argument to match sa_len rather than the
-  ;; enclosing sockaddr union size.
+  ;; enclosing sockaddr union size; validate sa_len against the backing u8vector.
   (def-C-syscall (__bind (fd   :- :fixnum)
                          (addr :- sockaddr))
-    "bind(___arg1, ___arg2, (socklen_t)___arg2->sa_len)")
+    "({ size_t _cap = (size_t)___U8VECTORSIZE(___ARG2);
+        (_cap >= sizeof(struct sockaddr) && ___arg2->sa_len >= 2 && (size_t)___arg2->sa_len <= _cap)
+          ? bind(___arg1, ___arg2, (socklen_t)___arg2->sa_len)
+          : (errno = EINVAL, -1); })")
 
   (def-C-syscall (__connect (fd   :- :fixnum)
                             (addr :- sockaddr))
-    "connect(___arg1, ___arg2, (socklen_t)___arg2->sa_len)"))
+    "({ size_t _cap = (size_t)___U8VECTORSIZE(___ARG2);
+        (_cap >= sizeof(struct sockaddr) && ___arg2->sa_len >= 2 && (size_t)___arg2->sa_len <= _cap)
+          ? connect(___arg1, ___arg2, (socklen_t)___arg2->sa_len)
+          : (errno = EINVAL, -1); })"))
  (else
   (def-C-syscall (__bind (fd   :- :fixnum)
                          (addr :- sockaddr))
@@ -245,19 +288,13 @@
                              (flags :- :fixnum))
      "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG2); accept4(___arg1, ___arg2, &len, ___arg3);})")))
 
-(def-C-syscall (__send (fd      :- :fixnum)
-                       (input   :- :u8vector)
-                       (start   :- :fixnum)
-                       (count   :- :fixnum)
-                       (flags   :- :fixnum))
-  "send(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5)")
+(def-C-lambda (__send (fd : int) (input : scheme-object) (start : int64) (count : int64) (flags : int))
+  => int64
+  "ffi_os_send")
 
-(def-C-syscall (__recv (fd      :- :fixnum)
-                       (ouput   :- :u8vector)
-                       (start   :- :fixnum)
-                       (count   :- :fixnum)
-                       (flags   :- :fixnum))
-  "recv(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5)")
+(def-C-lambda (__recv (fd : int) (output : scheme-object) (start : int64) (count : int64) (flags : int))
+  => int64
+  "ffi_os_recv")
 
 (cond-expand
  (darwin
@@ -267,7 +304,14 @@
                            (count   :- :fixnum)
                            (flags   :- :fixnum)
                            (dest    :- sockaddr))
-    "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, (socklen_t)___arg6->sa_len)"))
+    "({ ___SCMOBJ ___temp;
+        size_t _blen = ___U8VECTORP(___ARG2) ? (size_t)___U8VECTORSIZE(___ARG2) : 0;
+        size_t _acap = (size_t)___U8VECTORSIZE(___ARG6);
+        (___U8VECTORP(___ARG2) && ___arg3 >= 0 && ___arg4 >= 0 &&
+         (size_t)___arg3 <= _blen && (size_t)___arg4 <= _blen - (size_t)___arg3 &&
+         _acap >= sizeof(struct sockaddr) && ___arg6->sa_len >= 2 && (size_t)___arg6->sa_len <= _acap)
+          ? sendto(___arg1, (void*)(___arg2 + ___arg3), (size_t)___arg4, ___arg5, ___arg6, (socklen_t)___arg6->sa_len)
+          : (errno = EINVAL, -1); })"))
  (else
   (def-C-syscall (__sendto (fd      :- :fixnum)
                            (input   :- :u8vector)
@@ -275,7 +319,12 @@
                            (count   :- :fixnum)
                            (flags   :- :fixnum)
                            (dest    :- sockaddr))
-    "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, (socklen_t)___U8VECTORSIZE(___ARG6))")))
+    "({ ___SCMOBJ ___temp;
+        size_t _blen = ___U8VECTORP(___ARG2) ? (size_t)___U8VECTORSIZE(___ARG2) : 0;
+        (___U8VECTORP(___ARG2) && ___arg3 >= 0 && ___arg4 >= 0 &&
+         (size_t)___arg3 <= _blen && (size_t)___arg4 <= _blen - (size_t)___arg3)
+          ? sendto(___arg1, (void*)(___arg2 + ___arg3), (size_t)___arg4, ___arg5, ___arg6, (socklen_t)___U8VECTORSIZE(___ARG6))
+          : (errno = EINVAL, -1); })")))
 
 (def-C-syscall (__recvfrom (fd      :- :fixnum)
                            (input   :- :u8vector)
@@ -283,7 +332,13 @@
                            (count   :- :fixnum)
                            (flags   :- :fixnum)
                            (src     :- sockaddr))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6); recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len);})")
+  "({ ___SCMOBJ ___temp;
+      size_t _blen = ___U8VECTORP(___ARG2) ? (size_t)___U8VECTORSIZE(___ARG2) : 0;
+      socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6);
+      (___U8VECTORP(___ARG2) && ___arg3 >= 0 && ___arg4 >= 0 &&
+       (size_t)___arg3 <= _blen && (size_t)___arg4 <= _blen - (size_t)___arg3)
+        ? recvfrom(___arg1, (void*)(___arg2 + ___arg3), (size_t)___arg4, ___arg5, ___arg6, &len)
+        : (errno = EINVAL, -1); })")
 
 (def-C-syscall (__getpeername (fd      :- :fixnum)
                               (sa      :- sockaddr))

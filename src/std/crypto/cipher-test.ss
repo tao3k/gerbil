@@ -38,7 +38,14 @@
       (encrypt-decrypt Cipher::aes-128-cfb plaintext)
       (encrypt-decrypt Cipher::aes-192-cfb plaintext)
       (encrypt-decrypt Cipher::aes-256-cfb plaintext)
-      )
+      ;; Empty plaintext round-trip and output buffer capacity contract validation
+      (encrypt-decrypt Cipher::aes-128-cbc "")
+      (let* ((c (Cipher::aes-128-cbc))
+             (key (random-bytes (cipher-key-length c)))
+             (iv  (random-bytes (cipher-iv-length c))))
+        (encrypt-init! c key iv)
+        (check-exception (encrypt-update! c (make-u8vector 4) 0 (make-u8vector 32)) ContractViolation?)
+        (check-exception (encrypt-final! c (make-u8vector 4) 0) ContractViolation?)))
     (test-case "io"
       (io-encrypt-decrypt Cipher::aes-128-cfb plaintext)
       (io-encrypt-decrypt Cipher::aes-192-cfb plaintext)

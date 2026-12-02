@@ -30,6 +30,7 @@
          (declare (not interrupts-enabled)
                   (mostly-fixnum))
          (##check-heap-limit)
+         (ERR_clear_error)
          (let (result (prim $arg ...))
            (if (success? result)
              result

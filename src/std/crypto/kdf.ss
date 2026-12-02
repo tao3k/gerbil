@@ -2,7 +2,8 @@
 ;;; © vyzo
 ;;; Key Derivation functions
 
-(import :std/ffi
+(import :std/error
+        :std/ffi
         ./libcrypto
         ./error)
 (export scrypt)
@@ -18,6 +19,12 @@
              (p    : :fixnum := 1)
              maxmem: (maxmem :? :integer := #f))
   => :u8vector
+  (unless (fx>= size 0)
+    (raise-bad-argument scrypt "non-negative output size" size))
+  (unless (and (fx> N 0) (fx> r 0) (fx> p 0))
+    (raise-bad-argument scrypt "positive scrypt parameters (N, r, p)" N r p))
+  (when (and maxmem (< maxmem 0))
+    (raise-bad-argument scrypt "non-negative maxmem" maxmem))
   (let ((pctx (check-pointer scrypt
                             (EVP_PKEY_CTX_new_id EVP_PKEY_SCRYPT #f)))
         (output #f)

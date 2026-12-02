@@ -95,6 +95,9 @@
           (begin
             (with-libcrypto-error digest-verify!
               (EVP_DigestVerifyInit mctx pk.key))
-            (fx= 1 (EVP_DigestVerify mctx sig bytes)))
+            (let ((r (EVP_DigestVerify mctx sig bytes)))
+              (unless (fx= 1 r)
+                (ERR_clear_error))
+              (fx= 1 r)))
           (foreign-release! mctx))
         :boolean)))

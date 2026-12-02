@@ -21,6 +21,20 @@
    (C-include "<sys/types.h>"
               "<stdio.h>")
 
+   (def +max-float-format-width+ 65536)
+   (def +max-float-format-precision+ 65536)
+
+   (def (valid-float-flag? (c : :char))
+     => :boolean
+     (or (char=? c #\0) (char=? c #\-) (char=? c #\space)
+         (char=? c #\+) (char=? c #\#)))
+
+   (def (valid-flonum-repr? (r : :fixnum))
+     => :boolean
+     (or (fx= r (@char->int #\e)) (fx= r (@char->int #\E))
+         (fx= r (@char->int #\f)) (fx= r (@char->int #\F))
+         (fx= r (@char->int #\g)) (fx= r (@char->int #\G))))
+
    (def (buffer-write-digits (buf : :u8vector) (i : :fixnum) (int : :fixnum))
      => :fixnum
      (let loop ((i i :- :fixnum) (int int :- :fixnum))
@@ -36,6 +50,16 @@
              (fx+ i 1))))))
 
    (def (buffer-cache-get-float-format-buffer flags width precision (flonum-repr : :fixnum)) => :u8vector
+     (unless (valid-flonum-repr? flonum-repr)
+       (raise-bad-argument format-float "float conversion specifier (e/E/f/F/g/G)" flonum-repr))
+     (when (and width (not (and (fixnum? width) (fx<= 0 width +max-float-format-width+))))
+       (raise-bad-argument format-float "non-negative bounded float width" width))
+     (when (and precision (not (and (fixnum? precision) (fx<= 0 precision +max-float-format-precision+))))
+       (raise-bad-argument format-float "non-negative bounded float precision" precision))
+     (when flags
+       (unless (and (list? flags) (fx<= (length flags) 8)
+                    (andmap (lambda (c) (and (char? c) (valid-float-flag? c))) flags))
+         (raise-bad-argument format-float "valid float format flags" flags)))
      (let (buf (buffer-cache.get 32))
        (u8vector-set! buf 0 (@char->int #\%))
        (let* ((i (if flags
@@ -74,28 +98,62 @@
             (buflen ;; round up to next power of 2 strictly after buflen (which accounts for the NUL).
              (fxshift 1 (integer-length buflen))))
        (buffer-cache.get buflen)))
-   (def-C (__print-float (output-buf  :- :u8vector)
-                         (fmt-buf     :- :u8vector)
-                         (float       :- :flonum))
-     => :fixnum
-     "snprintf((char*)___arg1, ___U8VECTORSIZE(___ARG1), (char*) ___arg2, ___arg3)")
+   (C-declare #<<END-C
+static int ffi_format_print_float(___SCMOBJ out_obj, ___SCMOBJ fmt_obj, double val)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP(out_obj) || !___U8VECTORP(fmt_obj)) {
+    return -1;
+  }
+  size_t out_len = (size_t)U8_LEN(out_obj);
+  size_t fmt_len = (size_t)U8_LEN(fmt_obj);
+  if (out_len == 0 || fmt_len == 0) {
+    return -1;
+  }
+  const unsigned char *fmt = U8_DATA(fmt_obj);
+  /* Require NUL-terminated validated single-specifier float format string. */
+  size_t nul = 0;
+  while (nul < fmt_len && fmt[nul] != 0) {
+    nul++;
+  }
+  if (nul == fmt_len || nul < 2 || fmt[0] != '%') {
+    return -1;
+  }
+  unsigned char conv = fmt[nul - 1];
+  if (conv != 'e' && conv != 'E' && conv != 'f' && conv != 'F' && conv != 'g' && conv != 'G') {
+    return -1;
+  }
+  for (size_t i = 1; i + 1 < nul; i++) {
+    unsigned char ch = fmt[i];
+    if (!((ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '+' || ch == ' ' || ch == '#')) {
+      return -1;
+    }
+  }
+  return snprintf((char *)U8_DATA(out_obj), out_len, (const char *)fmt, val);
+}
+END-C
+   )
+   (def-C-lambda (__print-float (output-buf : scheme-object)
+                                (fmt-buf    : scheme-object)
+                                (float      : double))
+     => int
+     "ffi_format_print_float")
    (defwriter-ext (format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum))
      (let* ((fmt-buf (buffer-cache-get-float-format-buffer flags width precision flonum-repr))
-            (str-buf (buffer-cache-get-float-output-buffer flags width precision flonum-repr))
-            (buflen  (u8vector-length str-buf))
-            (wr      (__print-float str-buf fmt-buf num)))
-       (defrule (release!)
-         (begin
-           (buffer-cache.put! str-buf)
-           (buffer-cache.put! fmt-buf)))
-       (if (fx< 0 wr buflen) ;; success!
-         (begin0
-             (writer.write str-buf 0 wr)
-           (release!))
-         (begin
-           (release!)
-           (raise-io-error format-flonum "failed to format float"
-                           num flags width precision flonum-repr buflen wr))))))
+            (str-buf #f))
+       (:- (unwind-protect
+             (let ((sbuf (buffer-cache-get-float-output-buffer flags width precision flonum-repr)))
+               (set! str-buf sbuf)
+               (let* ((buflen (u8vector-length sbuf))
+                      (wr (__print-float sbuf fmt-buf num)))
+                 (if (fx< 0 wr buflen) ;; success!
+                   (writer.write sbuf 0 wr)
+                   (raise-io-error format-flonum "failed to format float"
+                                   num flags width precision flonum-repr buflen wr))))
+             (begin
+               (when str-buf (buffer-cache.put! (:- str-buf :u8vector)))
+               (buffer-cache.put! fmt-buf)))
+           :fixnum))))
   (else
    (defwriter-ext (format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum))
      (writer.write-string-utf8 (number->string num)))

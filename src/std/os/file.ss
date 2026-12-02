@@ -16,21 +16,20 @@
                        (flags : :fixnum)
                        (mode  : :fixnum))
   => FileDevice
-  (let* ((flags
-          (cond-expand
-            (linux (fxior flags O_NONBLOCK O_CLOEXEC O_NOATIME))
-            (else flags)))
-         (fd (do-syscall (__open (string->c-string path) flags mode)))
-         (_
-          (cond-expand
-            ((not linux)
-             (with-error (__close-fd fd)
-               (fcntl-setfl! fd O_NONBLOCK)
-               (fcntl-setfd! fd FD_CLOEXEC)))
-            (else (void))))
-         (dir (file-raw-device-direction flags))
+  (when (string-index path #\nul)
+    (raise-bad-argument open-file-device "file path without NUL character" path))
+  ;; Validate direction flags BEFORE opening the descriptor so invalid flags never leak an fd.
+  (let* ((dir (file-raw-device-direction flags))
+         ;; Request atomic O_NONBLOCK | O_CLOEXEC at open(2) time (eliminates SMP fork/exec fd leak
+         ;; and avoids forcing O_NOATIME on Linux which fails with EPERM on non-owned files).
+         (open-flags (fxior flags O_NONBLOCK O_CLOEXEC))
+         (fd (do-syscall (__open (string->c-string path) open-flags mode)))
          (raw
           (with-error (__close-fd fd)
+            (when (fx= O_NONBLOCK 0)
+              (fcntl-setfl! fd O_NONBLOCK))
+            (when (fx= O_CLOEXEC 0)
+              (fcntl-setfd! fd FD_CLOEXEC))
             (__open-raw-device 'file fd dir))))
     (FileDevice raw fd dir path)))
 
@@ -82,7 +81,11 @@
 (def-C-syscall (__open (path  :- :u8vector)
                        (flags :- :fixnum)
                        (mode  :- :fixnum))
-  "open(___arg1, ___arg2, ___arg3)")
+  "({ ___SCMOBJ ___temp;
+      size_t _plen = ___U8VECTORP(___ARG1) ? (size_t)___U8VECTORSIZE(___ARG1) : 0;
+      (___U8VECTORP(___ARG1) && _plen > 0 && ___arg1[_plen - 1] == 0)
+        ? open((const char*)___arg1, ___arg2, ___arg3)
+        : (errno = EINVAL, -1); })")
 
 (def-C-lambda (__lseek (fd     : int)
                   (offset : int64)

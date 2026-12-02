@@ -221,6 +221,12 @@ END-C
    (with-syntax ((c-impl (symbol->string (stx-e #'name))))
      #'(def-C-lambda (name (arg : arg-type) ...) => return-type c-impl))))
 
+(def (%check-c-struct-buf who buf (min-size :- :fixnum))
+  => :u8vector
+  (unless (and (u8vector? buf) (fx>= (u8vector-length buf) min-size))
+    (raise-bad-argument who "u8vector with sufficient byte size for C struct" buf min-size))
+  buf)
+
 (defsyntax-case def-C-struct ()
   ((_ name)
    (identifier? #'name)
@@ -239,7 +245,9 @@ END-C
          (defmethod {:init! name}
            (lambda (self (buf #f))
              (set! (raw-c-struct-body self)
-               (or buf (make-u8vector name::size 0)))))
+               (if buf
+                 (%check-c-struct-buf 'name buf name::size)
+                 (make-u8vector name::size 0)))))
          (def name::size
            (##c-code size-c-code))))))
 
@@ -264,7 +272,9 @@ END-C
          (defmethod {:init! name}
            (lambda (self (buf #f))
              (set! (raw-c-struct-body self)
-               (or buf (make-u8vector name::size 0)))))
+               (if buf
+                 (%check-c-struct-buf 'name buf name::size)
+                 (make-u8vector name::size 0)))))
          (def name::size
            (max mixin-size ...))
          (def (name-as-mixin (u : name)) => mixin

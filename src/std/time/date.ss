@@ -10,7 +10,82 @@
 
 ;; C preamble
 (C-ffi-macrology)
-(C-include "<time.h>")
+(C-include "<errno.h>"
+           "<stdint.h>"
+           "<string.h>"
+           "<time.h>")
+
+(C-declare #<<END-C
+static int ffi_gmtime_r (int64_t secs, ___SCMOBJ tm_obj)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (tm_obj) || (size_t)U8_LEN (tm_obj) < sizeof (struct tm)) {
+    return 0;
+  }
+  time_t t = (time_t)secs;
+  if ((int64_t)t != secs) {
+    return 0;
+  }
+  struct tm tmp;
+  memset (&tmp, 0, sizeof (tmp));
+  if (gmtime_r (&t, &tmp) == NULL) {
+    return 0;
+  }
+  memcpy (U8_DATA (tm_obj), &tmp, sizeof (struct tm));
+  return 1;
+}
+
+static long ffi_strftime (___SCMOBJ buf, long len, const char *fmt, ___SCMOBJ tm_obj)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (buf) || !___U8VECTORP (tm_obj) || !fmt || len <= 0) {
+    return 0;
+  }
+  if ((size_t)len > (size_t)U8_LEN (buf) || (size_t)U8_LEN (tm_obj) < sizeof (struct tm)) {
+    return 0;
+  }
+  struct tm tmp;
+  memcpy (&tmp, U8_DATA (tm_obj), sizeof (struct tm));
+  return (long)strftime ((char *)U8_DATA (buf), (size_t)len, fmt, &tmp);
+}
+
+static long ffi_strptime (const char *str, const char *fmt, ___SCMOBJ tm_obj)
+{
+  ___SCMOBJ ___temp;
+  if (!str || !fmt || !___U8VECTORP (tm_obj) || (size_t)U8_LEN (tm_obj) < sizeof (struct tm)) {
+    return -1;
+  }
+  struct tm tmp;
+  memcpy (&tmp, U8_DATA (tm_obj), sizeof (struct tm));
+  const char *end = strptime (str, fmt, &tmp);
+  if (!end) {
+    return -1;
+  }
+  memcpy (U8_DATA (tm_obj), &tmp, sizeof (struct tm));
+  return (long)(end - str);
+}
+
+/* Copy struct tm to stack before calling timegm() so concurrent SMP readers of
+ * a shared Date never race with timegm()'s in-place normalization writes. */
+static int64_t ffi_timegm (___SCMOBJ tm_obj, ___SCMOBJ err_out)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (tm_obj) || (size_t)U8_LEN (tm_obj) < sizeof (struct tm) ||
+      !___U8VECTORP (err_out) || (size_t)U8_LEN (err_out) < 1) {
+    if (___U8VECTORP (err_out) && (size_t)U8_LEN (err_out) >= 1) {
+      U8_DATA (err_out)[0] = 1;
+    }
+    return 0;
+  }
+  struct tm tmp;
+  memcpy (&tmp, U8_DATA (tm_obj), sizeof (struct tm));
+  errno = 0;
+  time_t r = timegm (&tmp);
+  U8_DATA (err_out)[0] = (r == (time_t)-1 && errno != 0) ? 1 : 0;
+  return (int64_t)r;
+}
+END-C
+)
 
 ;; struct tm from libc
 (def-C-struct tm)
@@ -84,32 +159,33 @@
   (___tm-tm_isdst d.body))
 
 ;; C FFI primitives
-;; time(0) -> time_t (long)
-(def-C-lambda (___time) => long
-  "___result = time(0);")
+;; time(0) -> time_t (int64)
+(def-C-lambda (___time) => int64
+  "___result = (int64_t)time(0);")
 
-;; gmtime_r(time_t*, struct tm*) -> void
-(def-C-lambda (___gmtime-r (t : long) (tm : scheme-object)) => void
-  "gmtime_r((&___arg1), ((struct tm*)(U8_DATA(___arg2))));")
+;; gmtime_r(time_t*, struct tm*) -> int (1 on success, 0 on overflow/invalid)
+(def-C-lambda (___gmtime-r (t : int64) (tm : scheme-object)) => int
+  "ffi_gmtime_r")
 
 ;; strftime(char* buf, size_t, char* fmt, struct tm*) -> size_t
 (def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : char-string) (tm : scheme-object)) => long
-  "___result = strftime((char*)(U8_DATA(___arg1)), ___arg2, ___arg3, ((struct tm*)(U8_DATA(___arg4))));")
+  "ffi_strftime")
 
 ;; strptime(const char* str, const char* fmt, struct tm*) -> bytes consumed, or -1 on failure
 (def-C-lambda (___strptime (str : UTF-8-string) (fmt : UTF-8-string) (tm : scheme-object)) => long
-  "const char *begin = ___arg1; const char *end = strptime(begin, ___arg2, ((struct tm*)(U8_DATA(___arg3)))); ___result = end ? (long)(end - begin) : -1;")
+  "ffi_strptime")
 
-;; timegm(struct tm*) -> time_t
-(def-C-lambda (___timegm (tm : scheme-object)) => long
-  "___result = timegm((struct tm*)(U8_DATA(___arg1)));")
+;; timegm(struct tm*) -> time_t (via stack copy; zero mutation of Date.body)
+(def-C-lambda (___timegm (tm : scheme-object) (err : scheme-object)) => int64
+  "ffi_timegm")
 
 ;;; Public API
 
 (def (current-date)
   => Date
   (using (date (tm) : Date)
-    (___gmtime-r (___time) date.body)
+    (when (fx= (___gmtime-r (___time) date.body) 0)
+      (raise-bad-argument current-date "system time out of struct tm range"))
     date))
 
 (def (date->string (d : Date) (fmt : :string := "%Y-%m-%d %H:%M:%S"))
@@ -146,9 +222,15 @@
 (def (seconds->date (s : :integer))
   => Date
   (using (date (tm) : Date)
-    (___gmtime-r s date.body)
+    (unless (and (<= -9223372036854775808 s 9223372036854775807)
+                 (not (fx= (___gmtime-r s date.body) 0)))
+      (raise-bad-argument seconds->date "timestamp out of Date range" s))
     date))
 
 (def (date->seconds (d : Date))
   => :integer
-  (___timegm d.body))
+  (let* ((err (make-u8vector 1 0))
+         (secs (___timegm d.body err)))
+    (unless (fx= (u8vector-ref err 0) 0)
+      (raise-bad-argument date->seconds "Date out of time_t range" d))
+    secs))

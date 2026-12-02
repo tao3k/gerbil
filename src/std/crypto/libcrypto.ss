@@ -241,48 +241,51 @@ static ___SCMOBJ ffi_release_EVP_MD_CTX (void *ptr)
 }
 
 static int ffi_EVP_DigestInit (EVP_MD_CTX *ctx, EVP_MD *type) {
+  if (!ctx || !type) return 0;
   return EVP_DigestInit_ex (ctx, type, NULL);
 }
 
 static int ffi_EVP_DigestUpdate (EVP_MD_CTX *ctx, ___SCMOBJ bytes, int start, int end)
 {
-  return EVP_DigestUpdate (ctx, U8_DATA (bytes) + start, end - start);
+  ___SCMOBJ ___temp;
+  if (!ctx || !___U8VECTORP (bytes)) return 0;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
+  return EVP_DigestUpdate (ctx, U8_DATA (bytes) + start, (size_t)(end - start));
 }
 
 static int ffi_EVP_DigestFinal (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
 {
+  ___SCMOBJ ___temp;
+  int md_size;
+  if (!ctx || !___U8VECTORP (bytes)) return 0;
+  md_size = EVP_MD_CTX_size (ctx);
+  if (md_size <= 0 || (size_t)U8_LEN (bytes) < (size_t)md_size) return 0;
   return EVP_DigestFinal_ex (ctx, U8_DATA (bytes), NULL);
 }
 
 static int ffi_EVP_Digest (EVP_MD *type, ___SCMOBJ bytes, int start, int end, ___SCMOBJ out)
 {
+  ___SCMOBJ ___temp;
   unsigned int olen = 0;
   int md_size;
-  if (!type) return 0;
+  if (!type || !___U8VECTORP (bytes) || !___U8VECTORP (out)) return 0;
   md_size = EVP_MD_size (type);
   if (md_size <= 0) return 0;
   if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
-  if ((int)U8_LEN (out) < md_size) return 0;
+  if ((size_t)U8_LEN (out) < (size_t)md_size) return 0;
   return EVP_Digest (U8_DATA (bytes) + start, (size_t)(end - start),
                      U8_DATA (out), &olen, type, NULL);
 }
 
 /* ciphers */
 
-/* like EVP_MD_CTX_create, no EVP_CIPHER_CTX_create available */
 static EVP_CIPHER_CTX *ffi_create_EVP_CIPHER_CTX ()
 {
-  EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new ();
-  if (ctx) {
-    EVP_CIPHER_CTX_init (ctx);
-  }
-  return ctx;
+  return EVP_CIPHER_CTX_new ();
 }
 
-/* like EVP_MD_CTX_destroy, no EVP_CIPHER_CTX_destroy available */
 static ___SCMOBJ ffi_release_EVP_CIPHER_CTX (void *ptr)
 {
-  EVP_CIPHER_CTX_cleanup ((EVP_CIPHER_CTX*) ptr);
   EVP_CIPHER_CTX_free ((EVP_CIPHER_CTX*)ptr);
   return ___FIX (___NO_ERR);
 }
@@ -290,6 +293,13 @@ static ___SCMOBJ ffi_release_EVP_CIPHER_CTX (void *ptr)
 static int ffi_EVP_EncryptInit (EVP_CIPHER_CTX *ctx, EVP_CIPHER *type,
                                 ___SCMOBJ key, ___SCMOBJ iv)
 {
+  ___SCMOBJ ___temp;
+  int klen, ivlen;
+  if (!ctx || !type || !___U8VECTORP (key) || !___U8VECTORP (iv)) return 0;
+  klen = EVP_CIPHER_key_length (type);
+  ivlen = EVP_CIPHER_iv_length (type);
+  if (klen < 0 || ivlen < 0) return 0;
+  if ((size_t)U8_LEN (key) < (size_t)klen || (size_t)U8_LEN (iv) < (size_t)ivlen) return 0;
   return EVP_EncryptInit_ex (ctx, type, NULL, U8_DATA (key), U8_DATA (iv));
 }
 
@@ -297,9 +307,21 @@ static int ffi_EVP_EncryptUpdate (EVP_CIPHER_CTX *ctx,
                                   ___SCMOBJ out, int out_start,
                                   ___SCMOBJ in, int start, int end)
 {
-  int r, olen;
+  ___SCMOBJ ___temp;
+  int r, olen, bsize;
+  size_t in_len, out_cap, need;
+  if (!ctx || !___U8VECTORP (out) || !___U8VECTORP (in)) return -1;
+  if (out_start < 0 || (size_t)out_start > (size_t)U8_LEN (out)) return -1;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (in)) return -1;
+  in_len = (size_t)(end - start);
+  if (in_len > (size_t)INT_MAX) return -1;
+  bsize = EVP_CIPHER_CTX_block_size (ctx);
+  if (bsize < 1) return -1;
+  out_cap = (size_t)U8_LEN (out) - (size_t)out_start;
+  need = in_len + (size_t)(bsize - 1);
+  if (need < in_len || out_cap < need) return -1;
   r = EVP_EncryptUpdate (ctx, U8_DATA (out) + out_start, &olen,
-                         U8_DATA (in) + start, end - start);
+                         U8_DATA (in) + start, (int)in_len);
   if (r) {
     return olen;
   } else {
@@ -309,7 +331,15 @@ static int ffi_EVP_EncryptUpdate (EVP_CIPHER_CTX *ctx,
 
 static int ffi_EVP_EncryptFinal (EVP_CIPHER_CTX *ctx, ___SCMOBJ out, int start)
 {
-  int r, olen;
+  ___SCMOBJ ___temp;
+  int r, olen, bsize;
+  size_t out_cap;
+  if (!ctx || !___U8VECTORP (out)) return -1;
+  if (start < 0 || (size_t)start > (size_t)U8_LEN (out)) return -1;
+  bsize = EVP_CIPHER_CTX_block_size (ctx);
+  if (bsize < 1) return -1;
+  out_cap = (size_t)U8_LEN (out) - (size_t)start;
+  if (bsize > 1 && out_cap < (size_t)bsize) return -1;
   r = EVP_EncryptFinal_ex (ctx, U8_DATA (out) + start, &olen);
   if (r) {
     return olen;
@@ -321,6 +351,13 @@ static int ffi_EVP_EncryptFinal (EVP_CIPHER_CTX *ctx, ___SCMOBJ out, int start)
 static int ffi_EVP_DecryptInit (EVP_CIPHER_CTX *ctx, EVP_CIPHER *type,
                                 ___SCMOBJ key, ___SCMOBJ iv)
 {
+  ___SCMOBJ ___temp;
+  int klen, ivlen;
+  if (!ctx || !type || !___U8VECTORP (key) || !___U8VECTORP (iv)) return 0;
+  klen = EVP_CIPHER_key_length (type);
+  ivlen = EVP_CIPHER_iv_length (type);
+  if (klen < 0 || ivlen < 0) return 0;
+  if ((size_t)U8_LEN (key) < (size_t)klen || (size_t)U8_LEN (iv) < (size_t)ivlen) return 0;
   return EVP_DecryptInit_ex (ctx, type, NULL, U8_DATA (key), U8_DATA (iv));
 }
 
@@ -328,9 +365,21 @@ static int ffi_EVP_DecryptUpdate (EVP_CIPHER_CTX *ctx,
                                   ___SCMOBJ out, int out_start,
                                   ___SCMOBJ in, int start, int end)
 {
-  int r, olen;
+  ___SCMOBJ ___temp;
+  int r, olen, bsize;
+  size_t in_len, out_cap, need;
+  if (!ctx || !___U8VECTORP (out) || !___U8VECTORP (in)) return -1;
+  if (out_start < 0 || (size_t)out_start > (size_t)U8_LEN (out)) return -1;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (in)) return -1;
+  in_len = (size_t)(end - start);
+  if (in_len > (size_t)INT_MAX) return -1;
+  bsize = EVP_CIPHER_CTX_block_size (ctx);
+  if (bsize < 1) return -1;
+  out_cap = (size_t)U8_LEN (out) - (size_t)out_start;
+  need = in_len + (size_t)(bsize > 1 ? bsize : 0);
+  if (need < in_len || out_cap < need) return -1;
   r = EVP_DecryptUpdate (ctx, U8_DATA (out) + out_start, &olen,
-                         U8_DATA (in) + start, end - start);
+                         U8_DATA (in) + start, (int)in_len);
   if (r) {
     return olen;
   } else {
@@ -340,7 +389,15 @@ static int ffi_EVP_DecryptUpdate (EVP_CIPHER_CTX *ctx,
 
 static int ffi_EVP_DecryptFinal (EVP_CIPHER_CTX *ctx, ___SCMOBJ out, int start)
 {
-  int r, olen;
+  ___SCMOBJ ___temp;
+  int r, olen, bsize;
+  size_t out_cap;
+  if (!ctx || !___U8VECTORP (out)) return -1;
+  if (start < 0 || (size_t)start > (size_t)U8_LEN (out)) return -1;
+  bsize = EVP_CIPHER_CTX_block_size (ctx);
+  if (bsize < 1) return -1;
+  out_cap = (size_t)U8_LEN (out) - (size_t)start;
+  if (bsize > 1 && out_cap < (size_t)bsize) return -1;
   r = EVP_DecryptFinal_ex (ctx, U8_DATA (out) + start, &olen);
   if (r) {
     return olen;
@@ -358,22 +415,42 @@ static ___SCMOBJ ffi_release_HMAC_CTX (void *ptr)
 
 static int ffi_HMAC_Init (HMAC_CTX *ctx, ___SCMOBJ key, EVP_MD *type)
 {
-  return HMAC_Init_ex (ctx, U8_DATA (key), U8_LEN (key), type, NULL);
+  ___SCMOBJ ___temp;
+  if (!ctx || !type || !___U8VECTORP (key)) return 0;
+  if ((size_t)U8_LEN (key) > (size_t)INT_MAX) return 0;
+  return HMAC_Init_ex (ctx, U8_DATA (key), (int)U8_LEN (key), type, NULL);
 }
 
 static int ffi_HMAC_Update (HMAC_CTX *ctx, ___SCMOBJ bytes, int start, int end)
 {
-  return HMAC_Update (ctx, U8_DATA (bytes) + start, end - start);
+  ___SCMOBJ ___temp;
+  if (!ctx || !___U8VECTORP (bytes)) return 0;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
+  return HMAC_Update (ctx, U8_DATA (bytes) + start, (size_t)(end - start));
 }
 
 static int ffi_HMAC_Final (HMAC_CTX *ctx, ___SCMOBJ bytes)
 {
+  ___SCMOBJ ___temp;
+  size_t sz;
+  if (!ctx || !___U8VECTORP (bytes)) return 0;
+  sz = HMAC_size (ctx);
+  if (sz == 0 || (size_t)U8_LEN (bytes) < sz) return 0;
   return HMAC_Final (ctx, U8_DATA (bytes), NULL);
 }
 
 static int ffi_HMAC (EVP_MD *type, ___SCMOBJ key, ___SCMOBJ bytes, int start, int end, ___SCMOBJ digest)
 {
-  return HMAC (type, U8_DATA (key), U8_LEN (key), U8_DATA (bytes) + start, end - start, U8_DATA (digest), NULL) != NULL;
+  ___SCMOBJ ___temp;
+  int md_size;
+  if (!type || !___U8VECTORP (key) || !___U8VECTORP (bytes) || !___U8VECTORP (digest)) return 0;
+  if ((size_t)U8_LEN (key) > (size_t)INT_MAX) return 0;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
+  md_size = EVP_MD_size (type);
+  if (md_size <= 0 || (size_t)U8_LEN (digest) < (size_t)md_size) return 0;
+  return HMAC (type, U8_DATA (key), (int)U8_LEN (key),
+               U8_DATA (bytes) + start, (size_t)(end - start),
+               U8_DATA (digest), NULL) != NULL;
 }
 
 /* bn */
@@ -385,12 +462,20 @@ static ___SCMOBJ ffi_BN_free (void *bn)
 
 static BIGNUM *ffi_BN_bin2bn (___SCMOBJ data, int start, int end)
 {
-  return BN_bin2bn (U8_DATA (data) + start, end -start, NULL);
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (data)) return NULL;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (data)) return NULL;
+  return BN_bin2bn (U8_DATA (data) + start, end - start, NULL);
 }
 
 static int ffi_BN_bn2bin (BIGNUM *bn, ___SCMOBJ data)
 {
- return BN_bn2bin (bn, U8_DATA (data));
+  ___SCMOBJ ___temp;
+  int need;
+  if (!bn || !___U8VECTORP (data)) return -1;
+  need = BN_num_bytes (bn);
+  if (need < 0 || (size_t)U8_LEN (data) < (size_t)need) return -1;
+  return BN_bn2bin (bn, U8_DATA (data));
 }
 
 /* pkey */
@@ -421,70 +506,109 @@ static EVP_PKEY* ffi_EVP_PKEY_keygen (EVP_PKEY_CTX* ctx)
 
 static EVP_PKEY *ffi_EVP_PKEY_new_raw_private_key (int type, ENGINE* e, ___SCMOBJ o)
 {
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (o)) return NULL;
   return EVP_PKEY_new_raw_private_key(type, e, U8_DATA(o), (size_t)U8_LEN(o));
 }
 static EVP_PKEY *ffi_EVP_PKEY_new_raw_public_key (int type, ENGINE* e, ___SCMOBJ o)
 {
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (o)) return NULL;
   return EVP_PKEY_new_raw_public_key(type, e, U8_DATA(o), (size_t)U8_LEN(o));
 }
 static int ffi_EVP_PKEY_get_raw_private_key (EVP_PKEY* pkey, ___SCMOBJ o)
 {
+  ___SCMOBJ ___temp;
   size_t len = 0;
+  if (!pkey) return 0;
   if ((void*)o == (void*)___FAL) {
     return EVP_PKEY_get_raw_private_key(pkey, NULL, &len) ? (int)len : 0;
   } else {
+    if (!___U8VECTORP (o)) return 0;
     len = U8_LEN(o);
     return EVP_PKEY_get_raw_private_key(pkey, U8_DATA(o), &len) ? (int)len : 0;
   }
 }
 static int ffi_EVP_PKEY_get_raw_public_key (EVP_PKEY* pkey, ___SCMOBJ o)
 {
+  ___SCMOBJ ___temp;
   size_t len = 0;
+  if (!pkey) return 0;
   if ((void*)o == (void*)___FAL) {
     return EVP_PKEY_get_raw_public_key(pkey, NULL, &len) ? (int)len : 0;
   } else {
+    if (!___U8VECTORP (o)) return 0;
     len = U8_LEN(o);
     return EVP_PKEY_get_raw_public_key(pkey, U8_DATA(o), &len) ? (int)len : 0;
   }
 }
 static int ffi_EVP_DigestSign(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 {
-  size_t siglen = U8_LEN(sig);
-  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs)) ? siglen : 0;
+  ___SCMOBJ ___temp;
+  size_t siglen;
+  if (!ctx || !___U8VECTORP (sig) || !___U8VECTORP (tbs)) return 0;
+  siglen = U8_LEN(sig);
+  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs)) ? (int)siglen : 0;
 }
 static int ffi_EVP_DigestVerify(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 {
+  ___SCMOBJ ___temp;
+  if (!ctx || !___U8VECTORP (sig) || !___U8VECTORP (tbs)) return 0;
   return EVP_DigestVerify(ctx, U8_DATA(sig), U8_LEN(sig), U8_DATA(tbs), U8_LEN(tbs));
 }
 
 static int ffi_EVP_DigestSignInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
 {
- return EVP_DigestSignInit(ctx, NULL, NULL, NULL, pkey);
+  if (!ctx || !pkey) return 0;
+  return EVP_DigestSignInit(ctx, NULL, NULL, NULL, pkey);
 }
 
 static int ffi_EVP_DigestVerifyInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
 {
- return EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, pkey);
+  if (!ctx || !pkey) return 0;
+  return EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, pkey);
 }
 
 static int ffi_EVP_PKEY_CTX_set1_pbe_pass(EVP_PKEY_CTX *ctx, ___SCMOBJ pass)
 {
- return EVP_PKEY_CTX_set1_pbe_pass(ctx, U8_DATA(pass), U8_LEN(pass));
+  ___SCMOBJ ___temp;
+  if (!ctx || !___U8VECTORP (pass) || (size_t)U8_LEN(pass) > (size_t)INT_MAX) return 0;
+  return EVP_PKEY_CTX_set1_pbe_pass(ctx, U8_DATA(pass), (int)U8_LEN(pass));
 }
 
 static int ffi_EVP_PKEY_CTX_set1_scrypt_salt(EVP_PKEY_CTX *ctx, ___SCMOBJ salt)
 {
- return EVP_PKEY_CTX_set1_scrypt_salt(ctx, U8_DATA(salt), U8_LEN(salt));
+  ___SCMOBJ ___temp;
+  if (!ctx || !___U8VECTORP (salt) || (size_t)U8_LEN(salt) > (size_t)INT_MAX) return 0;
+  return EVP_PKEY_CTX_set1_scrypt_salt(ctx, U8_DATA(salt), (int)U8_LEN(salt));
 }
 
 static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
 {
- size_t outlen = U8_LEN(output);
- int r = EVP_PKEY_derive(ctx, U8_DATA(output), &outlen);
- if (r > 0) {
-  return (int)outlen;
- }
- return r;
+  ___SCMOBJ ___temp;
+  size_t outlen;
+  int r;
+  if (!ctx || !___U8VECTORP (output)) return 0;
+  outlen = U8_LEN(output);
+  r = EVP_PKEY_derive(ctx, U8_DATA(output), &outlen);
+  if (r > 0) {
+    return (int)outlen;
+  }
+  return r;
+}
+
+static int ffi_CRYPTO_memcmp(___SCMOBJ a, ___SCMOBJ b)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (a) || !___U8VECTORP (b)) return 1;
+  return U8_LEN(a) == U8_LEN(b) ? CRYPTO_memcmp(U8_DATA(a), U8_DATA(b), (size_t)U8_LEN(a)) : 1;
+}
+
+static void ffi_OPENSSL_cleanse(___SCMOBJ a)
+{
+  ___SCMOBJ ___temp;
+  if (!___U8VECTORP (a)) return;
+  OPENSSL_cleanse(U8_DATA(a), (size_t)U8_LEN(a));
 }
 
 /* randomness */
@@ -513,6 +637,7 @@ END-C
 (C-initialize "ffi_libcrypto_init();")
 
 ;; error handling
+(def-C-lambda ERR_clear_error () void)
 (def-C-lambda ERR_get_error () unsigned-long)
 (def-C-lambda ERR_peek_last_error () unsigned-long)
 (def-C-lambda ERR_lib_error_string (unsigned-long) char-string)
@@ -521,11 +646,9 @@ END-C
 (def-C-lambda ERR_error_string (unsigned-long) char-string "ffi_openssl_error_string")
 
 ;;; Memory
-;; These raw byte-vector bindings require validated u8vector arguments.
-(def-C-lambda CRYPTO_memcmp (scheme-object scheme-object) int
-  "___result = U8_LEN(___arg1) == U8_LEN(___arg2) ? CRYPTO_memcmp(U8_DATA(___arg1), U8_DATA(___arg2), U8_LEN(___arg1)) : 1;")
-(def-C-lambda OPENSSL_cleanse (scheme-object) void
-  "OPENSSL_cleanse(U8_DATA(___arg1), U8_LEN(___arg1));")
+;; Validated u8vector bindings (guarded via ___U8VECTORP in C).
+(def-C-lambda CRYPTO_memcmp (scheme-object scheme-object) int "ffi_CRYPTO_memcmp")
+(def-C-lambda OPENSSL_cleanse (scheme-object) void "ffi_OPENSSL_cleanse")
 
 ;;; Engines
 (def-C-type/pointer ENGINE)

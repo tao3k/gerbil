@@ -134,22 +134,31 @@
 
 (def (encrypt-update! (cipher     : Cipher)
                       (out        : :u8vector)
-                      (out-start  :~ (in-range? 0 (u8vector-length out))
+                      (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                   :- :fixnum)
                       (in         : :u8vector)
-                      (in-start   :~ (in-range? 0 (u8vector-length in))
+                      (in-start   :~ (in-range-inclusive? 0 (u8vector-length in))
                                   :- :fixnum := 0)
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  (let* ((bsize (cipher-block-size cipher))
+         (need (fx+ (fx- in-end in-start) (fx- bsize 1)))
+         (avail (fx- (u8vector-length out) out-start)))
+    (when (fx< avail need)
+      (raise-contract-violation encrypt-update! "output u8vector too small" avail need)))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_EncryptUpdate))
 
 (def (encrypt-final! (cipher     : Cipher)
                      (out        : :u8vector)
-                     (out-start  :~ (in-range? 0 (u8vector-length out))
+                     (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                  :- :fixnum := 0))
   => :fixnum
+  (let ((bsize (cipher-block-size cipher)))
+    (when (and (fx> bsize 1) (fx< (fx- (u8vector-length out) out-start) bsize))
+      (raise-contract-violation encrypt-final! "output u8vector too small"
+                                (fx- (u8vector-length out) out-start) bsize)))
   (cipher-final! cipher out out-start
                  EVP_EncryptFinal))
 
@@ -162,22 +171,31 @@
 
 (def (decrypt-update! (cipher     : Cipher)
                       (out        : :u8vector)
-                      (out-start  :~ (in-range? 0 (u8vector-length out))
+                      (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                   :- :fixnum)
                       (in         : :u8vector)
-                      (in-start   :~ (in-range? 0 (u8vector-length in))
+                      (in-start   :~ (in-range-inclusive? 0 (u8vector-length in))
                                   :- :fixnum := 0)
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  (let* ((bsize (cipher-block-size cipher))
+         (need (fx+ (fx- in-end in-start) (if (fx> bsize 1) bsize 0)))
+         (avail (fx- (u8vector-length out) out-start)))
+    (when (fx< avail need)
+      (raise-contract-violation decrypt-update! "output u8vector too small" avail need)))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_DecryptUpdate))
 
 (def (decrypt-final! (cipher     : Cipher)
                      (out        : :u8vector)
-                     (out-start  :~ (in-range? 0 (u8vector-length out))
+                     (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                  :- :fixnum := 0))
   => :fixnum
+  (let ((bsize (cipher-block-size cipher)))
+    (when (and (fx> bsize 1) (fx< (fx- (u8vector-length out) out-start) bsize))
+      (raise-contract-violation decrypt-final! "output u8vector too small"
+                                (fx- (u8vector-length out) out-start) bsize)))
   (cipher-final! cipher out out-start
                  EVP_DecryptFinal))
 
