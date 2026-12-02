@@ -160,8 +160,9 @@
    mx               ; mutex protecting state transitions, waiters & wait-edges
    shards           ; vector of +memo-shards+ MemoShard structs
    wait-edges       ; hash table: caller-key -> list of dep-keys
-   on-suspend       ; optional (lambda () ...) hook for B4_SMPResourceBroker
-   on-resume)       ; optional (lambda () ...) hook for B4_SMPResourceBroker
+   on-suspend       ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
+   on-resume        ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
+   on-slice)        ; optional (lambda (thunk) ...) CPU credit scope outside effect prompt
   final: #t)
 
 (defstruct MemoSession
@@ -197,7 +198,8 @@
                        resolver
                        digest-fn: (digest-fn identity)
                        on-suspend: (on-suspend #f)
-                       on-resume: (on-resume #f))
+                       on-resume: (on-resume #f)
+                       on-slice: (on-slice #f))
   (let ((shards (make-vector +memo-shards+)))
     (let loop ((i 0))
       (when (fx< i +memo-shards+)
@@ -213,7 +215,8 @@
      shards
      (make-hash-table)
      on-suspend
-     on-resume)))
+     on-resume
+     on-slice)))
 
 (def (memo-engine-vfs (engine :- MemoEngine))
   (MemoEngine-vfs engine))
@@ -456,6 +459,12 @@
       (fx= (atomic-fxbox-compare-and-swap! (MemoFanIn-claimed fi) 0 1 (memory-order acquire-release)) 0)
       (fx= (atomic-fxbox-compare-and-swap! (MemoWaiter-claimed w) 0 1 (memory-order acquire-release)) 0))))
 
+(def (memo-run-slice (engine :- MemoEngine) has-caller-key? thunk)
+  (let ((on-slice (and has-caller-key? (MemoEngine-on-slice engine))))
+    (if on-slice
+      (on-slice thunk)
+      (thunk))))
+
 (def (session-cancel! (sess :- MemoSession) (err #f))
   (let* ((engine (MemoSession-engine sess))
          (epoch (MemoSession-epoch sess))
@@ -495,16 +504,20 @@
      (lambda (w)
        (let* ((fi (MemoWaiter-fan-in w))
               (ek (if fi (MemoFanIn-ek fi) (MemoWaiter-ek w)))
+              (ckey (if fi (MemoFanIn-caller-key fi) (MemoWaiter-caller-key w)))
               (on-err (if fi (MemoFanIn-caller-on-err fi) (MemoWaiter-caller-on-err w))))
          (session-enqueue!
           sess
           (lambda ()
-            (let ((on-res (MemoEngine-on-resume engine)))
-              (when on-res (on-res)))
-            (with-catch
-             on-err
+            (memo-run-slice
+             engine ckey
              (lambda ()
-               (resume-with-exception ek cancel-exn)))))))
+               (let ((on-res (MemoEngine-on-resume engine)))
+                 (when on-res (on-res)))
+               (with-catch
+                on-err
+                (lambda ()
+                  (resume-with-exception ek cancel-exn)))))))))
      to-cancel)))
 
 (def (memo-wake-waiters! (sess :- MemoSession) waiters ok? val-or-err dep-digest dep-dur)
@@ -520,16 +533,20 @@
              (when (fx= (atomic-fxbox-compare-and-swap! (MemoFanIn-claimed fi) 0 1 (memory-order acquire-release)) 0)
                (let ((exn (if cancelled (make-memo-cancelled-error epoch) val-or-err))
                      (on-err (MemoFanIn-caller-on-err fi))
+                     (ckey (MemoFanIn-caller-key fi))
                      (ek (MemoFanIn-ek fi)))
                  (session-enqueue!
                   sess
                   (lambda ()
-                    (let ((on-res (MemoEngine-on-resume engine)))
-                      (when on-res (on-res)))
-                    (with-catch
-                     on-err
+                    (memo-run-slice
+                     engine ckey
                      (lambda ()
-                       (resume-with-exception ek exn)))))))
+                       (let ((on-res (MemoEngine-on-resume engine)))
+                         (when on-res (on-res)))
+                       (with-catch
+                        on-err
+                        (lambda ()
+                          (resume-with-exception ek exn)))))))))
              (let ((slot (MemoWaiter-fan-slot w)))
                (vector-set! (MemoFanIn-out-vec fi) slot val-or-err)
                (vector-set! (MemoFanIn-dig-vec fi) slot dep-digest)
@@ -544,6 +561,7 @@
                            (dvec (MemoFanIn-dig-vec fi))
                            (uvec (MemoFanIn-dur-vec fi))
                            (on-err (MemoFanIn-caller-on-err fi))
+                           (ckey (MemoFanIn-caller-key fi))
                            (ek (MemoFanIn-ek fi))
                            (res-list (vector->list (MemoFanIn-out-vec fi))))
                        (when (and rbox (unbox rbox))
@@ -560,27 +578,34 @@
                        (session-enqueue!
                         sess
                         (lambda ()
-                          (let ((on-res (MemoEngine-on-resume engine)))
-                            (when on-res (on-res)))
-                          (with-catch
-                           on-err
+                          (memo-run-slice
+                           engine ckey
                            (lambda ()
-                             (resume-with-thunk ek (lambda () res-list)))))
+                             (let ((on-res (MemoEngine-on-resume engine)))
+                               (when on-res (on-res)))
+                             (with-catch
+                              on-err
+                              (lambda ()
+                                (resume-with-thunk ek (lambda () res-list)))))))
                         #t)))))))
            ;; Single-dependency waiter for memo-need
            (when (fx= (atomic-fxbox-compare-and-swap! (MemoWaiter-claimed w) 0 1 (memory-order acquire-release)) 0)
-             (let ((on-err (MemoWaiter-caller-on-err w)))
+             (let ((on-err (MemoWaiter-caller-on-err w))
+                   (ckey (MemoWaiter-caller-key w)))
                (if (or cancelled (not ok?))
                  (let ((exn (if cancelled (make-memo-cancelled-error epoch) val-or-err)))
                    (session-enqueue!
                     sess
                     (lambda ()
-                      (let ((on-res (MemoEngine-on-resume engine)))
-                        (when on-res (on-res)))
-                      (with-catch
-                       on-err
+                      (memo-run-slice
+                       engine ckey
                        (lambda ()
-                         (resume-with-exception (MemoWaiter-ek w) exn))))))
+                         (let ((on-res (MemoEngine-on-resume engine)))
+                           (when on-res (on-res)))
+                         (with-catch
+                          on-err
+                          (lambda ()
+                            (resume-with-exception (MemoWaiter-ek w) exn))))))))
                  (begin
                    (let ((rbox (MemoWaiter-caller-rec-box w))
                          (tbox (MemoWaiter-caller-trace-box w))
@@ -595,12 +620,15 @@
                    (session-enqueue!
                     sess
                     (lambda ()
-                      (let ((on-res (MemoEngine-on-resume engine)))
-                        (when on-res (on-res)))
-                      (with-catch
-                       on-err
+                      (memo-run-slice
+                       engine ckey
                        (lambda ()
-                         (resume-with-thunk (MemoWaiter-ek w) (lambda () val-or-err)))))
+                         (let ((on-res (MemoEngine-on-resume engine)))
+                           (when on-res (on-res)))
+                         (with-catch
+                          on-err
+                          (lambda ()
+                            (resume-with-thunk (MemoWaiter-ek w) (lambda () val-or-err)))))))
                     #t))))))))
      waiters)))
 
@@ -972,25 +1000,28 @@
          (tbox (box '()))
          (dbox (box +vfs-durability-high+))
          (ibox (box #f)))
-    (with-catch
-     on-err
+    (memo-run-slice
+     engine key
      (lambda ()
-       (memo-run-with-effects
-        sess key on-err stack rbox tbox dbox ibox
+       (with-catch
+        on-err
         (lambda ()
-          (if (and can-cutoff? (memo-verify-trace-unchanged? engine prev-trace))
-            (memo-finish-entry! sess entry #t (MemoEntry-value entry) #f prev-trace
-                                +vfs-durability-high+ #f #t)
-            (begin
-              (set-box! rbox #t)
-              (set-box! tbox '())
-              (set-box! dbox +vfs-durability-high+)
-              (set-box! ibox #f)
-              (let* ((val ((MemoEngine-resolver engine) key))
-                     (dig ((MemoEngine-digest-fn engine) val))
-                     (imp? (unbox ibox))
-                     (dur (if imp? +vfs-durability-low+ (unbox dbox))))
-                (memo-finish-entry! sess entry #t val dig (reverse (unbox tbox)) dur imp? #f))))))))))
+          (memo-run-with-effects
+           sess key on-err stack rbox tbox dbox ibox
+           (lambda ()
+             (if (and can-cutoff? (memo-verify-trace-unchanged? engine prev-trace))
+               (memo-finish-entry! sess entry #t (MemoEntry-value entry) #f prev-trace
+                                   +vfs-durability-high+ #f #t)
+               (begin
+                 (set-box! rbox #t)
+                 (set-box! tbox '())
+                 (set-box! dbox +vfs-durability-high+)
+                 (set-box! ibox #f)
+                 (let* ((val ((MemoEngine-resolver engine) key))
+                        (dig ((MemoEngine-digest-fn engine) val))
+                        (imp? (unbox ibox))
+                        (dur (if imp? +vfs-durability-low+ (unbox dbox))))
+                   (memo-finish-entry! sess entry #t val dig (reverse (unbox tbox)) dur imp? #f))))))))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Public Evaluation Entry Points (Structured :std/sync/nursery Carrier Pool)

@@ -468,4 +468,6 @@
 
     "make/vfs"
     "make/memo"
+    "make/cas"
+    "make/broker"
     ))
