@@ -135,7 +135,7 @@ END-C
                       ([code . rest]
                        (let (prev (loop rest))
                          (string-append prev "\n"  (stx-e code))))))))
-     #'(begin-foreign (c-initialize code-string))32)))
+     #'(begin-foreign (c-initialize code-string)))))
 
 (defsyntax-case def-C (=>)
   ((_ (proc (arg ~ type) ...) => return code)

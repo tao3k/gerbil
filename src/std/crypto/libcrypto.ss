@@ -5,7 +5,8 @@
 (export #t)
 
 (C-ffi-macrology)
-(C-include "<openssl/crypto.h>"
+(C-include "<pthread.h>"
+           "<openssl/crypto.h>"
            "<openssl/kdf.h>"
            "<openssl/evp.h>"
            "<openssl/err.h>"
@@ -21,6 +22,207 @@
 #if defined (LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER < 0x3070000fL)
 #  error "LibreSSL v3.7.0 or later required"
 #endif
+
+/* OpenSSL 3 SMP initialization & provider-bound EVP handle cache.
+ *
+ * Legacy OpenSSL getters (e.g. EVP_sha256(), EVP_aes_256_cbc()) return
+ * provider-less descriptors (`prov == NULL`), forcing OpenSSL 3 to run an
+ * implicit `evp_generic_fetch()` under global `ossl_namemap` read/write locks
+ * on every Digest/Cipher/HMAC init — causing cold-start multi-core deadlocks
+ * and negative SMP throughput scaling. Explicitly initializing OpenSSL and
+ * caching `EVP_MD_fetch()` / `EVP_CIPHER_fetch()` handles once under
+ * `pthread_once` eliminates global namemap lock contention across all cores. */
+static pthread_once_t ffi_libcrypto_once = PTHREAD_ONCE_INIT;
+
+static EVP_MD *ffi_fetch_md (const char *name, const EVP_MD *legacy)
+{
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+  EVP_MD *fetched = EVP_MD_fetch (NULL, name, NULL);
+  if (fetched) {
+    if (EVP_MD_size (fetched) > 0) {
+      return fetched;
+    }
+    /* Keep fixed-size legacy descriptor for XOF digests (e.g. SHAKE) whose
+     * fetched EVP_MD_get_size() reports 0. */
+    EVP_MD_free (fetched);
+  } else {
+    ERR_clear_error ();
+  }
+#else
+  (void)name;
+#endif
+  return (EVP_MD *)legacy;
+}
+
+static EVP_CIPHER *ffi_fetch_cipher (const char *name, const EVP_CIPHER *legacy)
+{
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+  EVP_CIPHER *fetched = EVP_CIPHER_fetch (NULL, name, NULL);
+  if (fetched) {
+    return fetched;
+  }
+  ERR_clear_error ();
+#else
+  (void)name;
+#endif
+  return (EVP_CIPHER *)legacy;
+}
+
+static struct {
+  EVP_MD *md5;
+  EVP_MD *sha1;
+  EVP_MD *sha224;
+  EVP_MD *sha256;
+  EVP_MD *sha384;
+  EVP_MD *sha512;
+  EVP_MD *ripemd160;
+  EVP_MD *whirlpool;
+  EVP_MD *blake2b512;
+  EVP_MD *blake2s256;
+  EVP_MD *sha3_224;
+  EVP_MD *sha3_256;
+  EVP_MD *sha3_384;
+  EVP_MD *sha3_512;
+  EVP_MD *shake128;
+  EVP_MD *shake256;
+
+  EVP_CIPHER *rc4;
+  EVP_CIPHER *aes_128_ecb;
+  EVP_CIPHER *aes_128_cbc;
+  EVP_CIPHER *aes_128_cfb;
+  EVP_CIPHER *aes_128_ofb;
+  EVP_CIPHER *aes_128_ctr;
+  EVP_CIPHER *aes_128_ccm;
+  EVP_CIPHER *aes_128_gcm;
+  EVP_CIPHER *aes_128_xts;
+  EVP_CIPHER *aes_192_ecb;
+  EVP_CIPHER *aes_192_cbc;
+  EVP_CIPHER *aes_192_cfb;
+  EVP_CIPHER *aes_192_ofb;
+  EVP_CIPHER *aes_192_ctr;
+  EVP_CIPHER *aes_192_ccm;
+  EVP_CIPHER *aes_192_gcm;
+  EVP_CIPHER *aes_256_ecb;
+  EVP_CIPHER *aes_256_cbc;
+  EVP_CIPHER *aes_256_cfb;
+  EVP_CIPHER *aes_256_ofb;
+  EVP_CIPHER *aes_256_ctr;
+  EVP_CIPHER *aes_256_ccm;
+  EVP_CIPHER *aes_256_gcm;
+  EVP_CIPHER *aes_256_xts;
+  EVP_CIPHER *camellia_128_ecb;
+  EVP_CIPHER *camellia_128_cbc;
+  EVP_CIPHER *camellia_128_cfb;
+  EVP_CIPHER *camellia_128_ofb;
+  EVP_CIPHER *camellia_192_ecb;
+  EVP_CIPHER *camellia_192_cbc;
+  EVP_CIPHER *camellia_192_cfb;
+  EVP_CIPHER *camellia_192_ofb;
+  EVP_CIPHER *camellia_256_ecb;
+  EVP_CIPHER *camellia_256_cbc;
+  EVP_CIPHER *camellia_256_cfb;
+  EVP_CIPHER *camellia_256_ofb;
+  EVP_CIPHER *cast5_ecb;
+  EVP_CIPHER *cast5_cbc;
+  EVP_CIPHER *cast5_cfb;
+  EVP_CIPHER *cast5_ofb;
+  EVP_CIPHER *bf_ecb;
+  EVP_CIPHER *bf_cbc;
+  EVP_CIPHER *bf_cfb;
+  EVP_CIPHER *bf_ofb;
+} ffi_evp_cache;
+
+static void ffi_libcrypto_init_once (void)
+{
+#if !defined (LIBRESSL_VERSION_NUMBER)
+  OPENSSL_init_crypto (OPENSSL_INIT_ADD_ALL_CIPHERS | OPENSSL_INIT_ADD_ALL_DIGESTS, NULL);
+#endif
+
+#if !defined (OPENSSL_NO_MD5)
+  ffi_evp_cache.md5 = ffi_fetch_md ("MD5", EVP_md5 ());
+#else
+  ffi_evp_cache.md5 = NULL;
+#endif
+  ffi_evp_cache.sha1       = ffi_fetch_md ("SHA1", EVP_sha1 ());
+  ffi_evp_cache.sha224     = ffi_fetch_md ("SHA224", EVP_sha224 ());
+  ffi_evp_cache.sha256     = ffi_fetch_md ("SHA256", EVP_sha256 ());
+  ffi_evp_cache.sha384     = ffi_fetch_md ("SHA384", EVP_sha384 ());
+  ffi_evp_cache.sha512     = ffi_fetch_md ("SHA512", EVP_sha512 ());
+#if !defined (OPENSSL_NO_RMD160)
+  ffi_evp_cache.ripemd160  = ffi_fetch_md ("RIPEMD160", EVP_ripemd160 ());
+#else
+  ffi_evp_cache.ripemd160  = NULL;
+#endif
+#if !defined (OPENSSL_NO_WHIRLPOOL)
+  ffi_evp_cache.whirlpool  = ffi_fetch_md ("WHIRLPOOL", EVP_whirlpool ());
+#else
+  ffi_evp_cache.whirlpool  = NULL;
+#endif
+#if !defined (OPENSSL_NO_BLAKE2)
+  ffi_evp_cache.blake2b512 = ffi_fetch_md ("BLAKE2b512", EVP_blake2b512 ());
+  ffi_evp_cache.blake2s256 = ffi_fetch_md ("BLAKE2s256", EVP_blake2s256 ());
+#else
+  ffi_evp_cache.blake2b512 = NULL;
+  ffi_evp_cache.blake2s256 = NULL;
+#endif
+  ffi_evp_cache.sha3_224   = ffi_fetch_md ("SHA3-224", EVP_sha3_224 ());
+  ffi_evp_cache.sha3_256   = ffi_fetch_md ("SHA3-256", EVP_sha3_256 ());
+  ffi_evp_cache.sha3_384   = ffi_fetch_md ("SHA3-384", EVP_sha3_384 ());
+  ffi_evp_cache.sha3_512   = ffi_fetch_md ("SHA3-512", EVP_sha3_512 ());
+  ffi_evp_cache.shake128   = ffi_fetch_md ("SHAKE128", EVP_shake128 ());
+  ffi_evp_cache.shake256   = ffi_fetch_md ("SHAKE256", EVP_shake256 ());
+
+  ffi_evp_cache.rc4              = ffi_fetch_cipher ("RC4", EVP_rc4 ());
+  ffi_evp_cache.aes_128_ecb      = ffi_fetch_cipher ("AES-128-ECB", EVP_aes_128_ecb ());
+  ffi_evp_cache.aes_128_cbc      = ffi_fetch_cipher ("AES-128-CBC", EVP_aes_128_cbc ());
+  ffi_evp_cache.aes_128_cfb      = ffi_fetch_cipher ("AES-128-CFB", EVP_aes_128_cfb ());
+  ffi_evp_cache.aes_128_ofb      = ffi_fetch_cipher ("AES-128-OFB", EVP_aes_128_ofb ());
+  ffi_evp_cache.aes_128_ctr      = ffi_fetch_cipher ("AES-128-CTR", EVP_aes_128_ctr ());
+  ffi_evp_cache.aes_128_ccm      = ffi_fetch_cipher ("AES-128-CCM", EVP_aes_128_ccm ());
+  ffi_evp_cache.aes_128_gcm      = ffi_fetch_cipher ("AES-128-GCM", EVP_aes_128_gcm ());
+  ffi_evp_cache.aes_128_xts      = ffi_fetch_cipher ("AES-128-XTS", EVP_aes_128_xts ());
+  ffi_evp_cache.aes_192_ecb      = ffi_fetch_cipher ("AES-192-ECB", EVP_aes_192_ecb ());
+  ffi_evp_cache.aes_192_cbc      = ffi_fetch_cipher ("AES-192-CBC", EVP_aes_192_cbc ());
+  ffi_evp_cache.aes_192_cfb      = ffi_fetch_cipher ("AES-192-CFB", EVP_aes_192_cfb ());
+  ffi_evp_cache.aes_192_ofb      = ffi_fetch_cipher ("AES-192-OFB", EVP_aes_192_ofb ());
+  ffi_evp_cache.aes_192_ctr      = ffi_fetch_cipher ("AES-192-CTR", EVP_aes_192_ctr ());
+  ffi_evp_cache.aes_192_ccm      = ffi_fetch_cipher ("AES-192-CCM", EVP_aes_192_ccm ());
+  ffi_evp_cache.aes_192_gcm      = ffi_fetch_cipher ("AES-192-GCM", EVP_aes_192_gcm ());
+  ffi_evp_cache.aes_256_ecb      = ffi_fetch_cipher ("AES-256-ECB", EVP_aes_256_ecb ());
+  ffi_evp_cache.aes_256_cbc      = ffi_fetch_cipher ("AES-256-CBC", EVP_aes_256_cbc ());
+  ffi_evp_cache.aes_256_cfb      = ffi_fetch_cipher ("AES-256-CFB", EVP_aes_256_cfb ());
+  ffi_evp_cache.aes_256_ofb      = ffi_fetch_cipher ("AES-256-OFB", EVP_aes_256_ofb ());
+  ffi_evp_cache.aes_256_ctr      = ffi_fetch_cipher ("AES-256-CTR", EVP_aes_256_ctr ());
+  ffi_evp_cache.aes_256_ccm      = ffi_fetch_cipher ("AES-256-CCM", EVP_aes_256_ccm ());
+  ffi_evp_cache.aes_256_gcm      = ffi_fetch_cipher ("AES-256-GCM", EVP_aes_256_gcm ());
+  ffi_evp_cache.aes_256_xts      = ffi_fetch_cipher ("AES-256-XTS", EVP_aes_256_xts ());
+  ffi_evp_cache.camellia_128_ecb = ffi_fetch_cipher ("CAMELLIA-128-ECB", EVP_camellia_128_ecb ());
+  ffi_evp_cache.camellia_128_cbc = ffi_fetch_cipher ("CAMELLIA-128-CBC", EVP_camellia_128_cbc ());
+  ffi_evp_cache.camellia_128_cfb = ffi_fetch_cipher ("CAMELLIA-128-CFB", EVP_camellia_128_cfb ());
+  ffi_evp_cache.camellia_128_ofb = ffi_fetch_cipher ("CAMELLIA-128-OFB", EVP_camellia_128_ofb ());
+  ffi_evp_cache.camellia_192_ecb = ffi_fetch_cipher ("CAMELLIA-192-ECB", EVP_camellia_192_ecb ());
+  ffi_evp_cache.camellia_192_cbc = ffi_fetch_cipher ("CAMELLIA-192-CBC", EVP_camellia_192_cbc ());
+  ffi_evp_cache.camellia_192_cfb = ffi_fetch_cipher ("CAMELLIA-192-CFB", EVP_camellia_192_cfb ());
+  ffi_evp_cache.camellia_192_ofb = ffi_fetch_cipher ("CAMELLIA-192-OFB", EVP_camellia_192_ofb ());
+  ffi_evp_cache.camellia_256_ecb = ffi_fetch_cipher ("CAMELLIA-256-ECB", EVP_camellia_256_ecb ());
+  ffi_evp_cache.camellia_256_cbc = ffi_fetch_cipher ("CAMELLIA-256-CBC", EVP_camellia_256_cbc ());
+  ffi_evp_cache.camellia_256_cfb = ffi_fetch_cipher ("CAMELLIA-256-CFB", EVP_camellia_256_cfb ());
+  ffi_evp_cache.camellia_256_ofb = ffi_fetch_cipher ("CAMELLIA-256-OFB", EVP_camellia_256_ofb ());
+  ffi_evp_cache.cast5_ecb        = ffi_fetch_cipher ("CAST5-ECB", EVP_cast5_ecb ());
+  ffi_evp_cache.cast5_cbc        = ffi_fetch_cipher ("CAST5-CBC", EVP_cast5_cbc ());
+  ffi_evp_cache.cast5_cfb        = ffi_fetch_cipher ("CAST5-CFB", EVP_cast5_cfb ());
+  ffi_evp_cache.cast5_ofb        = ffi_fetch_cipher ("CAST5-OFB", EVP_cast5_ofb ());
+  ffi_evp_cache.bf_ecb           = ffi_fetch_cipher ("BF-ECB", EVP_bf_ecb ());
+  ffi_evp_cache.bf_cbc           = ffi_fetch_cipher ("BF-CBC", EVP_bf_cbc ());
+  ffi_evp_cache.bf_cfb           = ffi_fetch_cipher ("BF-CFB", EVP_bf_cfb ());
+  ffi_evp_cache.bf_ofb           = ffi_fetch_cipher ("BF-OFB", EVP_bf_ofb ());
+  ERR_clear_error ();
+}
+
+static void ffi_libcrypto_init (void)
+{
+  pthread_once (&ffi_libcrypto_once, ffi_libcrypto_init_once);
+}
 
 /* error strings */
 __thread char openssl_error_buf[256];
@@ -49,6 +251,19 @@ static int ffi_EVP_DigestUpdate (EVP_MD_CTX *ctx, ___SCMOBJ bytes, int start, in
 static int ffi_EVP_DigestFinal (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
 {
   return EVP_DigestFinal_ex (ctx, U8_DATA (bytes), NULL);
+}
+
+static int ffi_EVP_Digest (EVP_MD *type, ___SCMOBJ bytes, int start, int end, ___SCMOBJ out)
+{
+  unsigned int olen = 0;
+  int md_size;
+  if (!type) return 0;
+  md_size = EVP_MD_size (type);
+  if (md_size <= 0) return 0;
+  if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
+  if ((int)U8_LEN (out) < md_size) return 0;
+  return EVP_Digest (U8_DATA (bytes) + start, (size_t)(end - start),
+                     U8_DATA (out), &olen, type, NULL);
 }
 
 /* ciphers */
@@ -286,6 +501,8 @@ static int ffi_RAND_priv_bytes (___SCMOBJ bytes, unsigned strength)
 END-C
 )
 
+(C-initialize "ffi_libcrypto_init();")
+
 ;; error handling
 (def-C-lambda ERR_get_error () unsigned-long)
 (def-C-lambda ERR_peek_last_error () unsigned-long)
@@ -312,6 +529,7 @@ END-C
 (def-C-lambda EVP_DigestInit (EVP_MD_CTX* EVP_MD*) int "ffi_EVP_DigestInit")
 (def-C-lambda EVP_DigestUpdate (EVP_MD_CTX* scheme-object int int) int "ffi_EVP_DigestUpdate")
 (def-C-lambda EVP_DigestFinal (EVP_MD_CTX* scheme-object) int "ffi_EVP_DigestFinal")
+(def-C-lambda EVP_Digest (EVP_MD* scheme-object int int scheme-object) int "ffi_EVP_Digest")
 (def-C-lambda EVP_MD_CTX_copy (EVP_MD_CTX* EVP_MD_CTX*) int "EVP_MD_CTX_copy_ex")
 
 (defsyntax-case def-C-thunk/guard ()
@@ -327,22 +545,29 @@ END-C
                                    "#endif\n")))
        #'(def-C-lambda name () return c-code)))))
 
-(def-C-thunk/guard EVP_md5 EVP_MD* "!defined(OPENSSL_NO_MD5)")
-(def-C-lambda EVP_sha1 () EVP_MD*)
-(def-C-lambda EVP_sha224 () EVP_MD*)
-(def-C-lambda EVP_sha256 () EVP_MD*)
-(def-C-lambda EVP_sha384 () EVP_MD*)
-(def-C-lambda EVP_sha512 () EVP_MD*)
-(def-C-thunk/guard EVP_ripemd160 EVP_MD* "!defined(OPENSSL_NO_RMD160)")
-(def-C-thunk/guard EVP_whirlpool EVP_MD* "!defined(OPENSSL_NO_WHIRLPOOL)")
-(def-C-thunk/guard EVP_blake2b512 EVP_MD* "!defined(OPENSSL_NO_BLAKE2)")
-(def-C-thunk/guard EVP_blake2s256 EVP_MD* "!defined(OPENSSL_NO_BLAKE2)")
-(def-C-lambda EVP_sha3_224 () EVP_MD*)
-(def-C-lambda EVP_sha3_256 () EVP_MD*)
-(def-C-lambda EVP_sha3_384 () EVP_MD*)
-(def-C-lambda EVP_sha3_512 () EVP_MD*)
-(def-C-lambda EVP_shake128 () EVP_MD*)
-(def-C-lambda EVP_shake256 () EVP_MD*)
+(defsyntax-case def-C-cached-evp ()
+  ((_ name return field)
+   (let ((field-str (symbol->string (stx-e #'field))))
+     (with-syntax ((c-code
+                    (string-append "ffi_libcrypto_init(); ___result = ffi_evp_cache." field-str ";")))
+       #'(def-C-lambda name () return c-code)))))
+
+(def-C-cached-evp EVP_md5 EVP_MD* md5)
+(def-C-cached-evp EVP_sha1 EVP_MD* sha1)
+(def-C-cached-evp EVP_sha224 EVP_MD* sha224)
+(def-C-cached-evp EVP_sha256 EVP_MD* sha256)
+(def-C-cached-evp EVP_sha384 EVP_MD* sha384)
+(def-C-cached-evp EVP_sha512 EVP_MD* sha512)
+(def-C-cached-evp EVP_ripemd160 EVP_MD* ripemd160)
+(def-C-cached-evp EVP_whirlpool EVP_MD* whirlpool)
+(def-C-cached-evp EVP_blake2b512 EVP_MD* blake2b512)
+(def-C-cached-evp EVP_blake2s256 EVP_MD* blake2s256)
+(def-C-cached-evp EVP_sha3_224 EVP_MD* sha3_224)
+(def-C-cached-evp EVP_sha3_256 EVP_MD* sha3_256)
+(def-C-cached-evp EVP_sha3_384 EVP_MD* sha3_384)
+(def-C-cached-evp EVP_sha3_512 EVP_MD* sha3_512)
+(def-C-cached-evp EVP_shake128 EVP_MD* shake128)
+(def-C-cached-evp EVP_shake256 EVP_MD* shake256)
 (def-C-thunk/guard EVP_keccak256 EVP_MD* "0") ;; still not available as of 3.0.10
 
 (def-C-lambda EVP_MD_type (EVP_MD*) int)
@@ -373,58 +598,58 @@ END-C
 (def-C-lambda EVP_DecryptFinal (EVP_CIPHER_CTX* scheme-object int) int "ffi_EVP_DecryptFinal")
 (def-C-lambda EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX* EVP_CIPHER_CTX*) int "EVP_CIPHER_CTX_copy")
 
-(def-C-lambda EVP_rc4 () EVP_CIPHER*)
+(def-C-cached-evp EVP_rc4 EVP_CIPHER* rc4)
 
-(def-C-lambda EVP_aes_128_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_ofb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_ctr () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_ccm () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_gcm () EVP_CIPHER*)
-(def-C-lambda EVP_aes_128_xts () EVP_CIPHER*)
+(def-C-cached-evp EVP_aes_128_ecb EVP_CIPHER* aes_128_ecb)
+(def-C-cached-evp EVP_aes_128_cbc EVP_CIPHER* aes_128_cbc)
+(def-C-cached-evp EVP_aes_128_cfb EVP_CIPHER* aes_128_cfb)
+(def-C-cached-evp EVP_aes_128_ofb EVP_CIPHER* aes_128_ofb)
+(def-C-cached-evp EVP_aes_128_ctr EVP_CIPHER* aes_128_ctr)
+(def-C-cached-evp EVP_aes_128_ccm EVP_CIPHER* aes_128_ccm)
+(def-C-cached-evp EVP_aes_128_gcm EVP_CIPHER* aes_128_gcm)
+(def-C-cached-evp EVP_aes_128_xts EVP_CIPHER* aes_128_xts)
 
-(def-C-lambda EVP_aes_192_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_ofb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_ctr () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_ccm () EVP_CIPHER*)
-(def-C-lambda EVP_aes_192_gcm () EVP_CIPHER*)
+(def-C-cached-evp EVP_aes_192_ecb EVP_CIPHER* aes_192_ecb)
+(def-C-cached-evp EVP_aes_192_cbc EVP_CIPHER* aes_192_cbc)
+(def-C-cached-evp EVP_aes_192_cfb EVP_CIPHER* aes_192_cfb)
+(def-C-cached-evp EVP_aes_192_ofb EVP_CIPHER* aes_192_ofb)
+(def-C-cached-evp EVP_aes_192_ctr EVP_CIPHER* aes_192_ctr)
+(def-C-cached-evp EVP_aes_192_ccm EVP_CIPHER* aes_192_ccm)
+(def-C-cached-evp EVP_aes_192_gcm EVP_CIPHER* aes_192_gcm)
 
-(def-C-lambda EVP_aes_256_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_ofb () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_ctr () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_ccm () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_gcm () EVP_CIPHER*)
-(def-C-lambda EVP_aes_256_xts () EVP_CIPHER*)
+(def-C-cached-evp EVP_aes_256_ecb EVP_CIPHER* aes_256_ecb)
+(def-C-cached-evp EVP_aes_256_cbc EVP_CIPHER* aes_256_cbc)
+(def-C-cached-evp EVP_aes_256_cfb EVP_CIPHER* aes_256_cfb)
+(def-C-cached-evp EVP_aes_256_ofb EVP_CIPHER* aes_256_ofb)
+(def-C-cached-evp EVP_aes_256_ctr EVP_CIPHER* aes_256_ctr)
+(def-C-cached-evp EVP_aes_256_ccm EVP_CIPHER* aes_256_ccm)
+(def-C-cached-evp EVP_aes_256_gcm EVP_CIPHER* aes_256_gcm)
+(def-C-cached-evp EVP_aes_256_xts EVP_CIPHER* aes_256_xts)
 
-(def-C-lambda EVP_camellia_128_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_128_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_128_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_128_ofb () EVP_CIPHER*)
+(def-C-cached-evp EVP_camellia_128_ecb EVP_CIPHER* camellia_128_ecb)
+(def-C-cached-evp EVP_camellia_128_cbc EVP_CIPHER* camellia_128_cbc)
+(def-C-cached-evp EVP_camellia_128_cfb EVP_CIPHER* camellia_128_cfb)
+(def-C-cached-evp EVP_camellia_128_ofb EVP_CIPHER* camellia_128_ofb)
 
-(def-C-lambda EVP_camellia_192_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_192_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_192_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_192_ofb () EVP_CIPHER*)
+(def-C-cached-evp EVP_camellia_192_ecb EVP_CIPHER* camellia_192_ecb)
+(def-C-cached-evp EVP_camellia_192_cbc EVP_CIPHER* camellia_192_cbc)
+(def-C-cached-evp EVP_camellia_192_cfb EVP_CIPHER* camellia_192_cfb)
+(def-C-cached-evp EVP_camellia_192_ofb EVP_CIPHER* camellia_192_ofb)
 
-(def-C-lambda EVP_camellia_256_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_256_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_256_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_camellia_256_ofb () EVP_CIPHER*)
+(def-C-cached-evp EVP_camellia_256_ecb EVP_CIPHER* camellia_256_ecb)
+(def-C-cached-evp EVP_camellia_256_cbc EVP_CIPHER* camellia_256_cbc)
+(def-C-cached-evp EVP_camellia_256_cfb EVP_CIPHER* camellia_256_cfb)
+(def-C-cached-evp EVP_camellia_256_ofb EVP_CIPHER* camellia_256_ofb)
 
-(def-C-lambda EVP_cast5_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_cast5_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_cast5_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_cast5_ofb () EVP_CIPHER*)
+(def-C-cached-evp EVP_cast5_ecb EVP_CIPHER* cast5_ecb)
+(def-C-cached-evp EVP_cast5_cbc EVP_CIPHER* cast5_cbc)
+(def-C-cached-evp EVP_cast5_cfb EVP_CIPHER* cast5_cfb)
+(def-C-cached-evp EVP_cast5_ofb EVP_CIPHER* cast5_ofb)
 
-(def-C-lambda EVP_bf_ecb () EVP_CIPHER*)
-(def-C-lambda EVP_bf_cbc () EVP_CIPHER*)
-(def-C-lambda EVP_bf_cfb () EVP_CIPHER*)
-(def-C-lambda EVP_bf_ofb () EVP_CIPHER*)
+(def-C-cached-evp EVP_bf_ecb EVP_CIPHER* bf_ecb)
+(def-C-cached-evp EVP_bf_cbc EVP_CIPHER* bf_cbc)
+(def-C-cached-evp EVP_bf_cfb EVP_CIPHER* bf_cfb)
+(def-C-cached-evp EVP_bf_ofb EVP_CIPHER* bf_ofb)
 
 (def-C-lambda EVP_CIPHER_nid (EVP_CIPHER*) int)
 (def-C-lambda EVP_CIPHER_block_size (EVP_CIPHER*) int)

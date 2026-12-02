@@ -125,21 +125,38 @@
   (digest-update-from-reader! digest reader)
   (digest-final! digest))
 
+(def (digest-bytes (type  :~ EVP_MD? :- :foreign)
+                   (bytes : :u8vector)
+                   (start :~ (in-range? 0 (fxmax (u8vector-length bytes) 1))
+                          :- :fixnum := 0)
+                   (end   :~ (in-range-inclusive? start (u8vector-length bytes))
+                          :- :fixnum := (u8vector-length bytes)))
+  => :u8vector
+  (let* ((size (EVP_MD_size type))
+         (out  (make-u8vector size)))
+    (with-libcrypto-error digest-bytes
+      (EVP_Digest type bytes start end out))
+    out))
+
 (defsyntax-case defdigest ()
   ((_ name)
    (with-identifiers
        ((evp-digest #'name "EVP_" #'name)
+        (md-handle  #'name "%evp-md-" #'name)
+        (md-size    #'name "%evp-md-size-" #'name)
         (klass      #'name "Digest::" #'name)
         (available? #'name #'klass "-available?")
         (:init      ,:init!))
      #'(begin
+         (def md-handle (evp-digest))
+         (def md-size (if md-handle (EVP_MD_size md-handle) 0))
          (def (available?)
            => :boolean
-           (and (evp-digest) #t))
+           (and md-handle #t))
          (defstruct (klass Digest) ())
          (defmethod {:init! klass}
            (lambda (self)
-             (let (type (evp-digest))
+             (let (type md-handle)
                (if type
                  (let ((ctx (check-pointer Digest:::init! (EVP_MD_CTX_new)))
                        (ok? #f))
@@ -155,9 +172,14 @@
                  (raise-contract-violation Digest:::init! "digest is not available in this configuration" 'name)))))
          (def (name (bytes : :u8vector))
            => :u8vector
-           (let (digest (klass))
-             (digest-update! digest bytes)
-             (digest-final! digest)))))))
+           (if (and md-handle (fx> md-size 0))
+             (let ((out (make-u8vector md-size)))
+               (with-libcrypto-error name
+                 (EVP_Digest md-handle bytes 0 (u8vector-length bytes) out))
+               out)
+             (let (digest (klass))
+               (digest-update! digest bytes)
+               (digest-final! digest))))))))
 
 (defdigest md5)
 (defdigest sha1)
