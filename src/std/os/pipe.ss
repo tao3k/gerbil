@@ -75,7 +75,7 @@
 
 (def-C (pipe_fds-ref (fds : pipe_fds) (index : :fixnum))
   => :fixnum
-  "___arg1->fd[___arg2]")
+  "((___arg2 >= 0 && ___arg2 < 2) ? ___arg1->fd[___arg2] : -1)")
 
 (cond-expand
   (linux

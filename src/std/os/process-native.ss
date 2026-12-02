@@ -70,7 +70,7 @@
 
 (def-C (native-process-take-fd! (fds :- process_fds) (index :- :fixnum))
   => :fixnum
-  "({ int fd = ___arg1->fd[___arg2]; ___arg1->fd[___arg2] = -1; fd; })")
+  "({ int fd = -1; if (___arg2 >= 0 && ___arg2 < 5) { fd = ___arg1->fd[___arg2]; ___arg1->fd[___arg2] = -1; } fd; })")
 
 (def-C (native-process-prepare! (fds       :- process_fds)
                                 (monitored :- :fixnum)
@@ -98,12 +98,28 @@
                              (directory : nonnull-UTF-8-string)
                              (terminal  : bool))
   => scheme-object
-  "___result = gerbil_raw_spawn((gerbil_process_fork_fn)___FOREIGN_PTR_FIELD(___arg1),
-                                ___U8VECTOR_AS(struct process_fds*, ___arg2),
-                                ___arg3, ___arg4, ___arg5, ___arg6, ___arg7);")
+  "___SCMOBJ ___temp;
+   if (!___FOREIGNP(___ARG1) || !___U8VECTORP(___ARG2) ||
+       (size_t)___U8VECTORSIZE(___ARG2) < sizeof(struct process_fds)) {
+     ___result = ___FIX(-EINVAL);
+   } else {
+     gerbil_process_fork_fn _fn = (gerbil_process_fork_fn)___FOREIGN_PTR_FIELD(___ARG1);
+     if (!_fn) {
+       ___result = ___FIX(-EINVAL);
+     } else {
+       ___result = gerbil_raw_spawn(_fn,
+                                    ___U8VECTOR_AS(struct process_fds*, ___ARG2),
+                                    ___arg3, ___arg4, ___arg5, ___arg6, ___arg7);
+     }
+   }")
 
 (def-C-lambda (ffi-spawn-monitor (fds    : scheme-object)
                                 (helper : nonnull-UTF-8-string)
                                 (argv   : nonnull-UTF-8-string-list))
   => int
-  "___result = gerbil_spawn_monitor(___U8VECTOR_AS(struct process_fds*, ___arg1), ___arg2, ___arg3);")
+  "___SCMOBJ ___temp;
+   if (!___U8VECTORP(___ARG1) || (size_t)___U8VECTORSIZE(___ARG1) < sizeof(struct process_fds)) {
+     ___result = -EINVAL;
+   } else {
+     ___result = gerbil_spawn_monitor(___U8VECTOR_AS(struct process_fds*, ___ARG1), ___arg2, ___arg3);
+   }")

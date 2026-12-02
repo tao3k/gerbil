@@ -108,7 +108,7 @@
 ;; Read bytes from the port into output[start..end], satisfying at least `need` bytes.
 (def (port-read (pio    : port-input-buffer)
                 (output : :u8vector)
-                (start  :~ (in-range? 0 (u8vector-length output))
+                (start  :~ (in-range-inclusive? 0 (u8vector-length output))
                         :- :fixnum)
                 (end    :~ (in-range-inclusive? start (u8vector-length output))
                         :- :fixnum)
@@ -116,30 +116,40 @@
                         :- :fixnum))
   => :fixnum
   (__check-port-open! port-read pio)
-  (if pio.putback
+  (cond
+   ((and (fx= start end) (fx= need 0))
+    0)
+   (pio.putback
     ;; we have some putback
     (let ((have (fx- pio.rhi pio.rlo))
           (want (fx- end start)))
       (cond
        ((fx< have want)
-        (subu8vector-move! pio.putback pio.rlo pio.rhi output start)
-        (buffer-cache.put! pio.putback)
-        (set! pio.putback #f)
+        (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+          (when pb
+            (subu8vector-move! pb pio.rlo pio.rhi output start)
+            (set! pio.rlo 0)
+            (set! pio.rhi 0)
+            (buffer-cache.put! pb)))
         (let* ((start (fx+ start have))
                (need  (fxmax 0 (fx- need have)))
                (rd    (__port-read-raw pio output start end need)))
           (fx+ have rd)))
        ((fx= have want)
-        (subu8vector-move! pio.putback pio.rlo pio.rhi output start)
-        (buffer-cache.put! pio.putback)
-        (set! pio.putback #f)
+        (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+          (when pb
+            (subu8vector-move! pb pio.rlo pio.rhi output start)
+            (set! pio.rlo 0)
+            (set! pio.rhi 0)
+            (buffer-cache.put! pb)))
         have)
        (else
         (let (putback-end (fx+ pio.rlo want))
           (subu8vector-move! pio.putback pio.rlo putback-end output start)
           (set! pio.rlo putback-end)
-          want))))
-    (__port-read-raw pio output start end need)))
+          want)))))
+   (else
+    (__port-read-raw pio output start end need))))
 
 (def (port-read-u8 (pio : port-input-buffer))
   (__check-port-open! read-u8 pio)
@@ -149,6 +159,8 @@
       (if (fx= rlo+1 pio.rhi)
         (let ((pb (%bio-take-field! port-input-buffer pio putback)))
           (when pb
+            (set! pio.rlo 0)
+            (set! pio.rhi 0)
             (buffer-cache.put! pb)))
         (set! pio.rlo rlo+1))
       u8)
@@ -169,61 +181,118 @@
       (let (have (fx- pio.rhi pio.rlo))
         (cond
          ((fx<= have remaining)
-          (buffer-cache.put! pio.putback)
-          (set! pio.putback #f)
+          (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+            (set! pio.rlo 0)
+            (set! pio.rhi 0)
+            (when pb
+              (buffer-cache.put! pb)))
           (loop (fx- remaining have)))
          (else
           (set! pio.rlo (fx+ pio.rlo remaining)))))
       (when (fx> remaining 0)
-        (let (buf (buffer-cache.get remaining))
+        (let ((buf (buffer-cache.get (fxmin remaining default-buffer-size))))
           (unwind-protect
-            (read-subu8vector buf 0 remaining pio.port)
+            (let ((buflen (u8vector-length buf)))
+              (let drain ((rem remaining))
+                (when (fx> rem 0)
+                  (let* ((step (fxmin rem buflen))
+                         (rd (read-subu8vector buf 0 step pio.port 1)))
+                    (when (fx= rd 0)
+                      (raise-premature-end-of-input port-skip))
+                    (drain (fx- rem rd))))))
             (buffer-cache.put! buf)))))))
 
 (def (port-put-back (pio : port-input-buffer) (previous-input :~ (previous-input? fixnum?)))
   => :void
+  (__check-port-open! port-put-back pio)
   (if (fixnum? previous-input)
     (__port-put-back-one pio previous-input)
     (__port-put-back-many pio previous-input)))
 
+;; Prepend a single byte in LIFO order (matching basic-input-buffer semantics).
 (def (port-put-back-one (pio : port-input-buffer) (u8 : :fixnum) (min-size 16 : :fixnum))
   => :void
   (if pio.putback
-    (let (putback-len (u8vector-length pio.putback))
+    (let ((rlo pio.rlo)
+          (rhi pio.rhi)
+          (pb pio.putback))
       (cond
-       ((fx< pio.rhi putback-len)
-        (u8vector-set! pio.putback pio.rhi u8)
-        (set! pio.rhi (fx+ pio.rhi 1)))
-       ((fx> pio.rlo 0)
-        (subu8vector-move! pio.putback pio.rlo pio.rhi pio.putback 0)
-        (set! pio.rhi (fx- pio.rhi pio.rlo))
-        (u8vector-set! pio.putback pio.rhi u8)
-        (set! pio.rhi (fx+ pio.rhi 1))
-        (set! pio.rlo 0))
+       ((fx> rlo 0)
+        (let ((new-rlo (fx- rlo 1)))
+          (u8vector-set! pb new-rlo u8)
+          (set! pio.rlo new-rlo)))
+       ((fx< rhi (u8vector-length pb))
+        (subu8vector-move! pb 0 rhi pb 1)
+        (u8vector-set! pb 0 u8)
+        (set! pio.rhi (fx+ rhi 1)))
        (else
-        (let (new-buf
-              (buffer-cache.get
-               (fxmax (fx* 2 putback-len) (fx+ putback-len min-size))))
-          (subu8vector-move! pio.putback 0 putback-len new-buf 0)
-          (u8vector-set! new-buf pio.rhi u8)
-          (set! pio.rhi (fx+ pio.rhi 1))
-          (buffer-cache.put! pio.putback)
-          (set! pio.putback new-buf)))))
+        (let* ((putback-len (u8vector-length pb))
+               (new-buf
+                (buffer-cache.get
+                 (fxmax (fx* 2 putback-len) (fx+ putback-len min-size))))
+               (old (%bio-take-field! port-input-buffer pio putback)))
+          (subu8vector-move! pb 0 rhi new-buf 1)
+          (u8vector-set! new-buf 0 u8)
+          (set! pio.rlo 0)
+          (set! pio.rhi (fx+ rhi 1))
+          (set! pio.putback new-buf)
+          (when old
+            (buffer-cache.put! old))))))
     (let (buf (buffer-cache.get (fxmax 16 min-size)))
       (u8vector-set! buf 0 u8)
       (set! pio.rlo 0)
       (set! pio.rhi 1)
       (set! pio.putback buf))))
 
+;; Prepend a list of bytes in list order so (car previous-input) is read first.
 (def (port-put-back-many (pio : port-input-buffer) (previous-input : :list))
   => :void
-  (let (min-size (length previous-input))
-    (for (u8 (in-list previous-input) : :fixnum)
-      (__port-put-back-one pio u8 min-size))))
+  (def (fill! buf off lst)
+    (let lp ((rest lst) (i off))
+      (match rest
+        ([u8 . rest]
+         (u8vector-set! buf i u8)
+         (lp rest (fx+ i 1)))
+        (else (void)))))
+  (let ((prevlen (length previous-input)))
+    (when (fx> prevlen 0)
+      (if pio.putback
+        (let* ((pb pio.putback)
+               (rlo pio.rlo)
+               (rhi pio.rhi)
+               (have (fx- rhi rlo))
+               (need-len (fx+ prevlen have))
+               (pblen (u8vector-length pb)))
+          (cond
+           ((fx>= rlo prevlen)
+            (let ((new-rlo (fx- rlo prevlen)))
+              (fill! pb new-rlo previous-input)
+              (set! pio.rlo new-rlo)))
+           ((fx<= need-len pblen)
+            (subu8vector-move! pb rlo rhi pb prevlen)
+            (fill! pb 0 previous-input)
+            (set! pio.rlo 0)
+            (set! pio.rhi need-len))
+           (else
+            (let* ((new-buf (buffer-cache.get (fxmax (fx* 2 pblen) need-len)))
+                   (old (%bio-take-field! port-input-buffer pio putback)))
+              (subu8vector-move! pb rlo rhi new-buf prevlen)
+              (fill! new-buf 0 previous-input)
+              (set! pio.rlo 0)
+              (set! pio.rhi need-len)
+              (set! pio.putback new-buf)
+              (when old
+                (buffer-cache.put! old))))))
+        (let ((buf (buffer-cache.get (fxmax 16 prevlen))))
+          (fill! buf 0 previous-input)
+          (set! pio.rlo 0)
+          (set! pio.rhi prevlen)
+          (set! pio.putback buf))))))
 
 ;; Bytes readable without blocking: putback content plus whatever the port has buffered.
 (def (port-available (pio : port-input-buffer))
   => :fixnum
+  (__check-port-open! port-available pio)
   (let (putback (if pio.putback (fx- pio.rhi pio.rlo) 0))
     (using (port pio.port : :byte-port)
       (fx+ putback (fx- port.rhi port.rlo)))))
@@ -331,7 +400,7 @@
 
 ;; Called as __read by __bio-read (buffer guaranteed empty) and by
 ;; __bio-skip-input.  Fills the internal byte buffer from the Gambit port,
-;; then dispatches via __string-port-read-bytes.  Returns 0 on EOF.
+;; then dispatches via __string-port-read-bytes.  Raises premature EOF when need > 0.
 (def (__string-port-read! (spib   :- string-port-input-buffer)
                           (output :- :u8vector)
                           (start  :- :fixnum)
@@ -339,9 +408,12 @@
                           (need   :- :fixnum))
   => :fixnum
   (let (rd (string-port-fill! spib spib.buf 0 need))
-    (if (fx> rd 0)
-      (__string-port-read-bytes spib output start end need)
-      0)))
+    (cond
+     ((fx> rd 0)
+      (__string-port-read-bytes spib output start end need))
+     ((fx> need 0)
+      (raise-premature-end-of-input string-port-read))
+     (else 0))))
 
 ;; Entry point and __retry for __bio-read.  Delegates to __bio-read; when the
 ;; buffer empties, __bio-read calls __string-port-read! to refill.
@@ -358,7 +430,7 @@
 
 (def (string-port-read (spib   : string-port-input-buffer)
                        (output : :u8vector)
-                       (start  :~ (in-range? 0 (u8vector-length output))
+                       (start  :~ (in-range-inclusive? 0 (u8vector-length output))
                                :- :fixnum)
                        (end    :~ (in-range-inclusive? start (u8vector-length output))
                                :- :fixnum)
@@ -366,7 +438,9 @@
                                :- :fixnum))
   => :fixnum
   (__check-buffer-open! string-port-read spib)
-  (__string-port-read-bytes spib output start end need))
+  (if (and (fx= start end) (fx= need 0))
+    0
+    (__string-port-read-bytes spib output start end need)))
 
 (def (string-port-read-u8 (spib : string-port-input-buffer))
   (__check-buffer-open! string-port-read-u8 spib)
@@ -509,25 +583,43 @@
         (subu8vector-move! buf complete whi buf 0))
       (__bio-output-advance! spob tail))))
 
-;; Direct (unbuffered) write for large byte vectors: convert to string and write.
-(defrule (__string-port-write! output-buffer input start end)
-  (using (spob output-buffer :- string-port-output-buffer)
-    (write-string (utf8->string input start end) spob.port)
-    (fx- end start)))
-
+;; Chunked UTF-8-preserving write loop for string-port-output-buffer.
+;; Unlike generic __bio-write, handles trailing incomplete UTF-8 bytes (whi = 1..3)
+;; without infinite recursion and never splits valid multi-byte UTF-8 across direct
+;; unbuffered write-string calls.
 (def (string-port-write-bytes (spob  :- string-port-output-buffer)
-                                (input :- :u8vector)
-                                (start :- :fixnum)
-                                (end   :- :fixnum))
+                              (input :- :u8vector)
+                              (start :- :fixnum)
+                              (end   :- :fixnum))
   => :fixnum
-  (__bio-write spob input start end
-               __string-port-drain!
-               __string-port-write!
-               string-port-write-bytes))
+  (let ((total (fx- end start)))
+    (let loop ((pos start :- :fixnum))
+      (when (fx< pos end)
+        (let* ((buf (let ((b spob.buf))
+                      (if (fx< (u8vector-length b) 4)
+                        (bio-output-reserve! spob 4)
+                        b)))
+               (buflen (u8vector-length buf))
+               (whi spob.whi)
+               (avail (fx- buflen whi)))
+          (if (fx> avail 0)
+            (let* ((n (fxmin avail (fx- end pos)))
+                   (new-whi (fx+ whi n)))
+              (subu8vector-move! input pos (fx+ pos n) buf whi)
+              (__bio-output-advance! spob new-whi)
+              (when (fx= new-whi buflen)
+                (string-port-drain! spob buf new-whi))
+              (loop (fx+ pos n)))
+            (begin
+              (string-port-drain! spob buf whi)
+              (when (fx= spob.whi (u8vector-length spob.buf))
+                (bio-output-reserve! spob 4))
+              (loop pos))))))
+    total))
 
 (def (string-port-write (spob  : string-port-output-buffer)
                         (input : :u8vector)
-                        (start :~ (in-range? 0 (u8vector-length input))
+                        (start :~ (in-range-inclusive? 0 (u8vector-length input))
                                :- :fixnum)
                         (end   :~ (in-range-inclusive? start (u8vector-length input))
                                :- :fixnum))
@@ -538,7 +630,26 @@
 (def (string-port-write-u8 (spob : string-port-output-buffer) (u8 :~ byte? :- :fixnum))
   => :fixnum
   (__check-buffer-open! string-port-write-u8 spob)
-  (__bio-write-u8 spob u8 __string-port-drain! __string-port-write-u8))
+  (let* ((buf (let ((b spob.buf))
+                (if (fx< (u8vector-length b) 4)
+                  (bio-output-reserve! spob 4)
+                  b)))
+         (whi spob.whi)
+         (buflen (u8vector-length buf)))
+    (if (fx< whi buflen)
+      (begin
+        (u8vector-set! buf whi u8)
+        (__bio-output-advance! spob (fx+ whi 1))
+        1)
+      (begin
+        (string-port-drain! spob buf whi)
+        (let* ((buf (if (fx< spob.whi (u8vector-length spob.buf))
+                      spob.buf
+                      (bio-output-reserve! spob 4)))
+               (whi spob.whi))
+          (u8vector-set! buf whi u8)
+          (__bio-output-advance! spob (fx+ whi 1))
+          1)))))
 
 (def (string-port-flush (spob : string-port-output-buffer))
   => :void

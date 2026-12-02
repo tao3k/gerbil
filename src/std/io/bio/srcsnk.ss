@@ -49,7 +49,7 @@
 
 (def (source-read (src    : source-input-buffer)
                   (output : :u8vector)
-                  (start  :~ (in-range? 0 (u8vector-length output))
+                  (start  :~ (in-range-inclusive? 0 (u8vector-length output))
                           :- :fixnum)
                   (end    :~ (in-range-inclusive? start (u8vector-length output))
                           :- :fixnum)
@@ -57,7 +57,9 @@
                           :- :fixnum))
   => :fixnum
   (__check-buffer-open! source-read src)
-  (__source-read-bytes src output start end need))
+  (if (and (fx= start end) (fx= need 0))
+    0
+    (__source-read-bytes src output start end need)))
 
 (def (__source-read-bytes (src    :- source-input-buffer)
                           (output :- :u8vector)

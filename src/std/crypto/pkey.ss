@@ -24,7 +24,7 @@
           (begin
             (with-libcrypto-error generate-ed25519-key
               (EVP_PKEY_keygen_init ctx)
-              (cut >= <> 0))
+              positive?)
             (let (evp (check-pointer generate-ed25519-key (EVP_PKEY_keygen ctx)))
               (PrivKey EVP_PKEY_ED25519 evp)))
           (foreign-release! ctx))
@@ -43,10 +43,13 @@
   (key->bytes pk.key EVP_PKEY_get_raw_public_key))
 
 (defrule (key->bytes pkey get_raw)
-  (let (bytes (make-u8vector (get_raw pkey #f)))
+  (let* ((len (with-libcrypto-error key->bytes
+                (get_raw pkey #f)
+                positive?))
+         (bytes (make-u8vector len)))
     (with-libcrypto-error key->bytes
       (get_raw pkey bytes)
-      (cut > <> 0))
+      positive?)
     bytes))
 
 (def (bytes->ed25519-private-key (bytes : :u8vector))

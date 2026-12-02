@@ -260,42 +260,47 @@
 (def (native-process-stop! (self : native-process))
   => :void
   (cond
-   (self.control (self.control.close))
+   (self.control (ignore-errors (self.control.close)))
    ((and self.child (not self.stopper))
     (if self.observer
       (begin
-        (do-syscall (process-signal-function self.child SIGTERM))
-        (do-syscall (process-signal-function self.child SIGCONT))
+        (do-syscall (process-signal-function self.child SIGTERM) ESRCH)
+        (do-syscall (process-signal-function self.child SIGCONT) ESRCH)
         (set! self.stopper
           (spawn-thread
            (lambda ()
              (unless (thread-join!/error self.observer self.grace #f)
-               (do-syscall (process-signal-function self.child SIGKILL))))
+               (do-syscall (process-signal-function self.child SIGKILL) ESRCH)))
            'process-stop process-thread-group)))
       ;; Construction failed after exec, before an observer could be started.
       (begin
-        (do-syscall (process-signal-function self.child SIGKILL))
+        (do-syscall (process-signal-function self.child SIGKILL) ESRCH)
         (direct-process-exit-thread self.child)))))
   (void))
 
 (def (native-process-close (self : native-process))
   => :void
-  (do-with-lock self.mutex
-    (unless self.closed?
-      (set! self.closed? #t)
+  (let ((stopper #f))
+    (unwind-protect!
+      (do-with-lock self.mutex
+        (unless self.closed?
+          (set! self.closed? #t)
+          (unwind-protect!
+            (native-process-stop! self)
+            (when self.input (ignore-errors (self.input.close)))
+            (when self.output (ignore-errors (self.output.close)))
+            (when self.errors (ignore-errors (self.errors.close)))))
+        (set! stopper self.stopper))
       (unwind-protect!
-        (native-process-stop! self)
-        (when self.input (self.input.close))
-        (when self.output (self.output.close))
-        (when self.errors (self.errors.close)))))
-  (when self.stopper (thread-join!/error self.stopper))
-  (if self.observer
-    (thread-join!/error self.observer)
-    (when self.events (self.events.close)))
-  (do-with-lock self.mutex
-    (when self.child
-      (foreign-release! self.child)
-      (set! self.child #f)))
+        (when stopper (ignore-errors (thread-join!/error stopper)))
+        (unwind-protect!
+          (if self.observer
+            (ignore-errors (thread-join!/error self.observer))
+            (when self.events (ignore-errors (self.events.close))))
+          (do-with-lock self.mutex
+            (when self.child
+              (foreign-release! self.child)
+              (set! self.child #f)))))))
   (void))
 
 (implement Closer native-process

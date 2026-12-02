@@ -63,14 +63,26 @@
   => Digest
   (do-with-lock digest.mx :- Digest
     (let* ((ctx (digest-context digest))
-           (copy (make-instance (object-class digest))))
-      (with-libcrypto-error digest-copy
-        (EVP_MD_CTX_copy (Digest-ctx copy) ctx))
-      copy)))
+           (klass (object-class digest))
+           (copy (if (eq? klass Digest::t)
+                   (make-instance klass digest.type)
+                   (make-instance klass)))
+           (ok? #f))
+      (unwind-protect
+        (begin
+          (with-libcrypto-error digest-copy
+            (EVP_MD_CTX_copy (Digest-ctx copy) ctx))
+          (set! ok? #t)
+          copy)
+        (unless ok?
+          (let ((copy-ctx (Digest-ctx copy)))
+            (set! (Digest-ctx copy) #f)
+            (when copy-ctx
+              (foreign-release! copy-ctx))))))))
 
 (def (digest-update! (digest : Digest)
                      (bytes  : :u8vector)
-                     (start  :~ (in-range? 0 (fxmax (u8vector-length bytes) 1))
+                     (start  :~ (in-range-inclusive? 0 (u8vector-length bytes))
                              :- :fixnum :=  0)
                      (end    :~ (in-range-inclusive? start (u8vector-length bytes))
                              :- :fixnum := (u8vector-length bytes)))
@@ -127,7 +139,7 @@
 
 (def (digest-bytes (type  :~ EVP_MD? :- :foreign)
                    (bytes : :u8vector)
-                   (start :~ (in-range? 0 (fxmax (u8vector-length bytes) 1))
+                   (start :~ (in-range-inclusive? 0 (u8vector-length bytes))
                           :- :fixnum := 0)
                    (end   :~ (in-range-inclusive? start (u8vector-length bytes))
                           :- :fixnum := (u8vector-length bytes)))

@@ -70,8 +70,9 @@
      #<<END-C
 #ifndef ___GERBIL_FFI_MACROLOGY
 #define ___GERBIL_FFI_MACROLOGY
+#include <stdint.h>
 #define ___U8VECTOR_AS(t, arg) ___CAST(t, ___BODY_AS (arg, ___tSUBTYPED))
-#define ___TRAP_ERRNO(expr) ({int _r = expr; (_r<0) ? (-errno) : _r;})
+#define ___TRAP_ERRNO(expr) ({int64_t _r = (int64_t)(expr); (_r<0) ? (-errno) : _r;})
 
 #define U8_DATA(o) ___U8VECTOR_AS(__uint8_t*, o)
 #define U8_LEN(o)  ___U8VECTORSIZE(o)
@@ -349,4 +350,10 @@ END-C
 
 (def (string->c-string (str : :string))
   => :u8vector
+  (let ((len (string-length str)))
+    (let loop ((i 0))
+      (when (fx< i len)
+        (when (char=? (string-ref str i) #\nul)
+          (raise-bad-argument string->c-string "string without embedded NUL byte" str))
+        (loop (fx+ i 1)))))
   (##u8vector-append (##string->utf8 str) '#u8(0)))

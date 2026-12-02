@@ -71,10 +71,22 @@
   => Cipher
   (do-with-lock (Cipher-mx cipher) :- Cipher
     (let* ((ctx (cipher-context cipher))
-           (copy (make-instance (object-class cipher))))
-      (with-libcrypto-error cipher-copy
-        (EVP_CIPHER_CTX_copy (Cipher-ctx copy) ctx))
-      copy)))
+           (klass (object-class cipher))
+           (copy (if (eq? klass Cipher::t)
+                   (make-instance klass (Cipher-type cipher))
+                   (make-instance klass)))
+           (ok? #f))
+      (unwind-protect
+        (begin
+          (with-libcrypto-error cipher-copy
+            (EVP_CIPHER_CTX_copy (Cipher-ctx copy) ctx))
+          (set! ok? #t)
+          copy)
+        (unless ok?
+          (let ((copy-ctx (Cipher-ctx copy)))
+            (set! (Cipher-ctx copy) #f)
+            (when copy-ctx
+              (foreign-release! copy-ctx))))))))
 
 (def (cipher-context (cipher : Cipher))
   => :foreign
@@ -308,11 +320,13 @@
              (defstruct (klass Cipher) ())
              (defmethod {:init! klass}
                (lambda (self)
-                 (let* ((type (evp-cipher))
-                        (ctx (check-pointer Cipher:::init! (EVP_CIPHER_CTX_create))))
-                   (set! (Cipher-type self) type)
-                   (set! (Cipher-ctx self) ctx)
-                   (set! (Cipher-mx self) (make-mutex 'cipher)))))))))))
+                 (let ((type (evp-cipher)))
+                   (unless type
+                     (raise-contract-violation Cipher:::init! "cipher is not available in this configuration" 'klass))
+                   (let ((ctx (check-pointer Cipher:::init! (EVP_CIPHER_CTX_create))))
+                     (set! (Cipher-type self) type)
+                     (set! (Cipher-ctx self) ctx)
+                     (set! (Cipher-mx self) (make-mutex 'cipher))))))))))))
 
 (defrules defcipher* ()
   ((_ name len (mode ...))

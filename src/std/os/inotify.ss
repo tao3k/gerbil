@@ -141,6 +141,7 @@
 (C-ffi-macrology)
 (C-include "<errno.h>"
            "<stdint.h>"
+           "<string.h>"
            "<sys/inotify.h>")
 
 (def inotify-event-header-size
@@ -152,19 +153,35 @@
 
 (def-C (__inotify-event-wd (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "((struct inotify_event*)(___arg1 + ___arg2))->wd")
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = -1;
+      if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = _ev.wd;
+      }
+      _res; })")
 
 (def-C (__inotify-event-mask (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "((struct inotify_event*)(___arg1 + ___arg2))->mask")
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+      if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.mask;
+      }
+      _res; })")
 
 (def-C (__inotify-event-cookie (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "((struct inotify_event*)(___arg1 + ___arg2))->cookie")
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+      if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.cookie;
+      }
+      _res; })")
 
 (def-C (__inotify-event-name-length (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "((struct inotify_event*)(___arg1 + ___arg2))->len")
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+      if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.len;
+      }
+      _res; })")
 
 (def-C-syscall (__inotify-init-syscall)
   "inotify_init1(IN_NONBLOCK | IN_CLOEXEC)")
@@ -172,7 +189,14 @@
 (def-C-syscall (__inotify-add-watch-syscall (fd   :- :fixnum)
                                             (path :- :u8vector)
                                             (mask :- :fixnum))
-  "inotify_add_watch(___arg1, (const char*)___arg2, (uint32_t)___arg3)")
+  "({ ___SCMOBJ ___temp; int _res;
+      if (!___U8VECTORP(___ARG2) || ___U8VECTORSIZE(___ARG2) == 0 ||
+          ___U8VECTOR_AS(__uint8_t*, ___ARG2)[___U8VECTORSIZE(___ARG2) - 1] != 0) {
+        errno = EINVAL; _res = -1;
+      } else {
+        _res = inotify_add_watch(___arg1, (const char*)___U8VECTOR_AS(__uint8_t*, ___ARG2), (uint32_t)___arg3);
+      }
+      _res; })")
 
 (def-C-syscall (__inotify-rm-watch-syscall (fd :- :fixnum)
                                            (wd :- :fixnum))

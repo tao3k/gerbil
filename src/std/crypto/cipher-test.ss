@@ -2,6 +2,7 @@
         :std/error
         :std/io
         :std/sync/barrier
+        ./libcrypto
         ./cipher
         ./random)
 (export cipher-test)
@@ -45,7 +46,21 @@
              (iv  (random-bytes (cipher-iv-length c))))
         (encrypt-init! c key iv)
         (check-exception (encrypt-update! c (make-u8vector 4) 0 (make-u8vector 32)) ContractViolation?)
-        (check-exception (encrypt-final! c (make-u8vector 4) 0) ContractViolation?)))
+        (check-exception (encrypt-final! c (make-u8vector 4) 0) ContractViolation?))
+      ;; M20: cipher-copy on base Cipher struct instance
+      (let* ((c (Cipher (EVP_aes_128_cbc)))
+             (key (random-bytes (cipher-key-length c)))
+             (iv (random-bytes (cipher-iv-length c)))
+             (msg (string->utf8 plaintext))
+             (_ (encrypt-init! c key iv))
+             (cp (cipher-copy c))
+             (out1 (make-u8vector 128))
+             (out2 (make-u8vector 128))
+             (u1 (encrypt-update! c out1 0 msg))
+             (f1 (encrypt-final! c out1 u1))
+             (u2 (encrypt-update! cp out2 0 msg))
+             (f2 (encrypt-final! cp out2 u2)))
+        (check (subu8vector out1 0 (+ u1 f1)) => (subu8vector out2 0 (+ u2 f2)))))
     (test-case "io"
       (io-encrypt-decrypt Cipher::aes-128-cfb plaintext)
       (io-encrypt-decrypt Cipher::aes-192-cfb plaintext)

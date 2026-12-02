@@ -18,7 +18,7 @@
 
 (def (bio-delimited-read (delim  : delimited-input-buffer)
                          (output : :u8vector)
-                         (start  :~ (in-range? 0 (u8vector-length output))
+                         (start  :~ (in-range-inclusive? 0 (u8vector-length output))
                                  :- :fixnum)
                          (end    :~ (in-range-inclusive? start (u8vector-length output))
                                  :- :fixnum)
@@ -28,6 +28,8 @@
   (__check-delimited-open! delimited-read delim)
   (let (remaining delim.remaining)
     (cond
+     ((and (fx= start end) (fx= need 0))
+      0)
      ((and (zero? remaining) (fx= need 0))
       0)
      ((<= need remaining)
@@ -47,7 +49,8 @@
   (let (remaining delim.remaining)
     (if (> remaining 0)
       (let (u8 (__bio-input-buffer-read-u8 delim.input))
-        (set! delim.remaining (- remaining 1))
+        (unless (eof-object? u8)
+          (set! delim.remaining (- remaining 1)))
         u8)
       '#!eof)))
 
@@ -62,9 +65,10 @@
   => :void
   (__check-delimited-open! delimited-peek-u8 delim)
   (let* ((remaining delim.remaining)
-         (new-remaining
-          (+ (if (pair? previous-input) (length previous-input) 1)
-             remaining)))
+         (added (cond ((pair? previous-input) (length previous-input))
+                      ((null? previous-input) 0)
+                      (else 1)))
+         (new-remaining (+ added remaining)))
     (__bio-input-buffer-put-back delim.input previous-input)
     (set! delim.remaining new-remaining)))
 
@@ -80,10 +84,11 @@
         (void))
       (raise-io-error BufferedReader-read-bytes "input limit exceeded" count remaining))))
 
-(def (bio-delimited-delimit-input (delim : delimited-input-buffer) (limit : :integer))
+(def (bio-delimited-delimit-input (delim : delimited-input-buffer)
+                                  (limit :~ nonnegative-integer? :- :integer))
   => BufferedReader
   (__check-delimited-open! delimited-peek-u8 delim)
-  (let (limit (min limit delim.limit))
+  (let (limit (min limit delim.remaining))
     (BufferedReader (make-delimited-input-buffer delim limit limit #f))))
 
 (def (bio-delimited-available (delim : delimited-input-buffer)) => :fixnum
@@ -104,18 +109,18 @@
         (__bio-closer-close inp)))))
 
 (def (bio-delimited-detach! (delim : delimited-input-buffer))
-  (unless delim.closed?
-    (let loop ()
-      (let ((rem delim.remaining))
-        (when (> rem 0)
-          (let ((step (if (> rem +delimited-skip-step+)
-                        +delimited-skip-step+
-                        (:- rem :fixnum))))
-            (bio-delimited-skip delim step)
-            (loop)))))
-    (when (%bio-try-claim-close! delimited-input-buffer delim)
+  (when (%bio-try-claim-close! delimited-input-buffer delim)
+    (let ((inp (%bio-take-field! delimited-input-buffer delim input))
+          (rem delim.remaining))
       (set! delim.remaining 0)
-      (%bio-take-field! delimited-input-buffer delim input))))
+      (when (and inp (> rem 0))
+        (let loop ((rem rem))
+          (when (> rem 0)
+            (let ((step (if (> rem +delimited-skip-step+)
+                          +delimited-skip-step+
+                          (:- rem :fixnum))))
+              (__bio-input-buffer-skip inp step)
+              (loop (- rem step)))))))))
 
 (implement
   (Closer

@@ -11,7 +11,7 @@
 (def (hmac-digest (md     :~ EVP_MD? :- :foreign)
                   (key    : :u8vector)
                   (bytes  : :u8vector)
-                  (start  :~ (in-range? 0 (fxmax (u8vector-length bytes) 1))
+                  (start  :~ (in-range-inclusive? 0 (u8vector-length bytes))
                           :- :fixnum :=  0)
                   (end    :~ (in-range-inclusive? start (u8vector-length bytes))
                           :- :fixnum := (u8vector-length bytes)))

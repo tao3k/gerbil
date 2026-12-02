@@ -34,18 +34,21 @@
 (defrule (__mem-write! output-buffer input start end)
   (using (mem output-buffer :- memory-output-buffer)
     (let* ((size        (u8vector-length mem.buf))
-           (input-size (fx- end start))
-           (new-size   (fx+ size (max input-size size)))
-           (new-buf    (buffer-cache.get new-size)))
-      (subu8vector-move! input start end new-buf 0)
-      (let ((old mem.buf)
-            (was-cached? mem.cached?))
-        (set! mem.buf new-buf)
-        (set! mem.whi input-size)
-        (set! mem.cached? #t)
-        (when was-cached?
-          (buffer-cache.put! old)))
-      input-size)))
+           (input-size  (fx- end start))
+           (new-size    (max 16 (+ size (max input-size size)))))
+      (unless (fixnum? new-size)
+        (raise-bad-argument mem-write "buffer size exceeds fixnum range" new-size))
+      (let ((new-buf (buffer-cache.get (:- new-size :fixnum))))
+        (when (fx> input-size 0)
+          (subu8vector-move! input start end new-buf 0))
+        (let ((old mem.buf)
+              (was-cached? mem.cached?))
+          (set! mem.buf new-buf)
+          (set! mem.whi input-size)
+          (set! mem.cached? #t)
+          (when was-cached?
+            (buffer-cache.put! old)))
+        input-size))))
 
 (def (mem-read (mem    : memory-input-buffer)
                (output : :u8vector)
@@ -71,7 +74,18 @@
                (count :~ nonnegative-fixnum? :- :fixnum))
   => :void
   (__check-buffer-open! mem-skip mem)
-  (__bio-skip-input mem count __zero))
+  (when (fx> count 0)
+    (let* ((rlo mem.rlo)
+           (rhi mem.rhi)
+           (have (fx- rhi rlo)))
+      (if (fx>= have count)
+        (begin
+          (__bio-input-advance! mem (fx+ rlo count) rhi)
+          (void))
+        (begin
+          (when (fx> have 0)
+            (__bio-input-consume! mem))
+          (raise-premature-end-of-input mem-skip))))))
 
 (def (mem-close-input (mem : memory-input-buffer))
   => :void

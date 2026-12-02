@@ -20,11 +20,11 @@
    (def-C (__u8vector-ref-f32 (buf :- :u8vector)
                               (off :- :fixnum))
      => :flonum
-     "({float f; memcpy(&f, ___arg1 + ___arg2, sizeof(float)); (double)f;})")
+     "({___SCMOBJ ___temp; float f = 0.0f; ___WORD _o = ___INT(___ARG2); if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(float) <= (size_t)___U8VECTORSIZE(___ARG1)) memcpy(&f, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(float)); (double)f;})")
    (def-C (__u8vector-ref-f64 (buf :- :u8vector)
                               (off :- :fixnum))
      => :flonum
-     "({double d; memcpy(&d, ___arg1 + ___arg2, sizeof(double)); d;})")
+     "({___SCMOBJ ___temp; double d = 0.0; ___WORD _o = ___INT(___ARG2); if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(double) <= (size_t)___U8VECTORSIZE(___ARG1)) memcpy(&d, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(double)); d;})")
    (def (__bytes->float32 (buf :- :u8vector))
      => :flonum
      (__u8vector-ref-f32 buf 0))
@@ -58,8 +58,11 @@
             (__bio-input-advance! bio rlo+len rhi)
             x))))
      (else
-      (let (need (fx- rlo+len rhi))
-        (__bio-input-buffer-fill! bio buf rhi need)
+      (let* ((need (fx- rlo+len rhi))
+             (nrhi (__bio-input-normalize! bio buf rlo rhi need))
+             (rd (__bio-input-buffer-fill! bio buf nrhi need)))
+        (when (fx< (fx- bio.rhi bio.rlo) len)
+          (raise-premature-end-of-input read-uint))
         (__bio-read-uint bio len))))))
 
 (def (bio-read-uint-generic (reader : BufferedReader) (len : :fixnum))
@@ -73,15 +76,17 @@
           (loop (fx+ i 1) (bitwise-ior (arithmetic-shift x 8) next))))
       x)))
 
-(defreader-ext (read-uint reader (len : :fixnum))
+(defreader-ext (read-uint reader (len :~ nonnegative-fixnum? :- :fixnum))
   => :integer
-  (if (is-input-buffer-instance? reader)
-    (using (bio (&interface-instance-object reader) :- basic-input-buffer)
-      (__check-buffer-open! read-uint bio)
-      (if (fx<= len (u8vector-length bio.buf))
-        (__bio-read-uint bio len)
-        (__bio-read-uint-generic reader len)))
-    (__bio-read-uint-generic reader len)))
+  (if (fx= len 0)
+    0
+    (if (is-input-buffer-instance? reader)
+      (using (bio (&interface-instance-object reader) :- basic-input-buffer)
+        (__check-buffer-open! read-uint bio)
+        (if (fx<= len (u8vector-length bio.buf))
+          (__bio-read-uint bio len)
+          (__bio-read-uint-generic reader len)))
+      (__bio-read-uint-generic reader len))))
 
 (def (complement-input (uint : :integer) (len : :fixnum))
   => :integer
@@ -90,7 +95,7 @@
       uint
       (- uint (expt-cache.get bits)))))
 
-(defreader-ext (read-sint reader (len : :fixnum))
+(defreader-ext (read-sint reader (len :~ positive-fixnum? :- :fixnum))
   => :integer
   (let (uint (reader.read-uint len))
     (complement-input uint len)))
@@ -200,7 +205,9 @@
               (loop (fx+ rlo 1) rhi (fx+ shift 7) x)))
           (begin
             (__bio-input-advance! bio rlo rhi)
-            (__bio-input-buffer-fill! bio buf bio.rhi 1)
+            (let ((rd (__bio-input-buffer-fill! bio buf bio.rhi 1)))
+              (when (fx= rd 0)
+                (raise-premature-end-of-input read-varuint)))
             (loop bio.rlo bio.rhi shift x)))
         (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits)))))
 
@@ -209,7 +216,7 @@
   (let loop ((shift 0 :- :fixnum) (x 0 :- :integer))
     => :integer
     (if (fx< shift max-bits)
-      (let* ((next (reader.read-u8))
+      (let* ((next (reader.read-u8!))
              (limb (fxand next #x7f))
              (x (bitwise-ior (arithmetic-shift limb shift) x)))
         (if (fx= (fxand next #x80) 0)
@@ -217,17 +224,18 @@
           (loop (fx+ shift 7) x)))
       (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits))))
 
-(defreader-ext (read-varuint reader (max-bits 64 : :fixnum))
+(defreader-ext (read-varuint reader (max-bits 64 :~ positive-fixnum? :- :fixnum))
   => :integer
   (if (is-input-buffer-instance? reader)
     (using (bio (&interface-instance-object reader) :- basic-input-buffer)
       (__check-buffer-open! read-varuint bio)
-      (if (fx<= (fx/ max-bits 8) (u8vector-length bio.buf))
+      (if (and (fx> (u8vector-length bio.buf) 0)
+               (fx<= (fx/ max-bits 8) (u8vector-length bio.buf)))
         (__bio-read-varuint bio max-bits)
         (__bio-read-varuint-generic reader max-bits)))
     (__bio-read-varuint-generic reader max-bits)))
 
-(defreader-ext (read-varint reader (max-bits 64 : :fixnum))
+(defreader-ext (read-varint reader (max-bits 64 :~ positive-fixnum? :- :fixnum))
   => :integer
   (let* ((uint (reader.read-varuint max-bits))
          (int  (arithmetic-shift uint -1))
@@ -247,6 +255,10 @@
            ((fx<= byte1 #x7f)
             (__bio-input-advance! bio (fx+ rlo 1) rhi)
             (integer->char byte1))
+           ((fx< byte1 #xc2)
+            ;; Lone continuation (#x80..#xbf) or overlong 2-byte lead (#xc0..#xc1)
+            (__bio-input-advance! bio (fx+ rlo 1) rhi)
+            #\xfffd)
            ((fx<= byte1 #xdf)
             (let (rlo+1 (fx+ rlo 1))
               (if (fx< rlo+1 rhi)
@@ -261,30 +273,44 @@
                     (begin
                       (__bio-input-advance! bio rlo+1 rhi)
                       #\xfffd)))
-                (let (rhi (__bio-input-normalize! bio buf rlo rhi 1))
-                  (__bio-input-buffer-fill! bio buf rhi 1)
-                  (loop)))))
+                (let* ((nrhi (__bio-input-normalize! bio buf rlo rhi 1))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi 1)))
+                  (if (fx> rd 0)
+                    (loop)
+                    (begin
+                      (__bio-input-advance! bio (fx+ bio.rlo 1) bio.rhi)
+                      #\xfffd))))))
            ((fx<= byte1 #xef)
             (let ((rlo+1 (fx+ rlo 1))
                   (rlo+2 (fx+ rlo 2)))
               (if (fx< rlo+2 rhi)
                 (let* ((byte2 (u8vector-ref buf rlo+1))
                        (byte3 (u8vector-ref buf rlo+2)))
-                  (if (fx= (fxand byte2 #xc0) (fxand byte3 #xc0) #x80)
-                    (begin
-                      (__bio-input-advance! bio (fx+ rlo 3) rhi)
-                      (integer->char
-                       (fxior (fxshift (fxand byte1 #x0f) 12)
-                              (fxshift (fxand byte2 #x3f) 6)
-                              (fxand byte3 #x3f))))
+                  (if (and (fx= (fxand byte2 #xc0) #x80)
+                           (fx= (fxand byte3 #xc0) #x80))
+                    (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
+                                     (fxshift (fxand byte2 #x3f) 6)
+                                     (fxand byte3 #x3f))))
+                      (if (and (fx>= cp #x800)
+                               (or (fx< cp #xd800) (fx> cp #xdfff)))
+                        (begin
+                          (__bio-input-advance! bio (fx+ rlo 3) rhi)
+                          (integer->char cp))
+                        (begin
+                          (__bio-input-advance! bio rlo+1 rhi)
+                          #\xfffd)))
                     ;; bad continuation; replacement character
                     (begin
                       (__bio-input-advance! bio rlo+1 rhi)
                       #\xfffd)))
                 (let* ((need (fx- 3 (fx- rhi rlo)))
-                       (rhi (__bio-input-normalize! bio buf rlo rhi need)))
-                  (__bio-input-buffer-fill! bio buf rhi need)
-                  (loop)))))
+                       (nrhi (__bio-input-normalize! bio buf rlo rhi need))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi need)))
+                  (if (fx>= (fx- bio.rhi bio.rlo) 3)
+                    (loop)
+                    (begin
+                      (__bio-input-advance! bio (fx+ bio.rlo 1) bio.rhi)
+                      #\xfffd))))))
            ((fx<= byte1 #xf4)
             (let ((rlo+1 (fx+ rlo 1))
                   (rlo+2 (fx+ rlo 2))
@@ -293,22 +319,32 @@
                 (let* ((byte2 (u8vector-ref buf rlo+1))
                        (byte3 (u8vector-ref buf rlo+2))
                        (byte4 (u8vector-ref buf rlo+3)))
-                  (if (fx= (fxand byte2 #xc0) (fxand byte3 #xc0) (fxand byte4 #xc0) #x80)
-                    (begin
-                      (__bio-input-advance! bio (fx+ rlo 4) rhi)
-                      (integer->char
-                       (fxior (fxshift (fxand byte1 #x07) 18)
-                              (fxshift (fxand byte2 #x3f) 12)
-                              (fxshift (fxand byte3 #x3f) 6)
-                              (fxand byte4 #x3f))))
+                  (if (and (fx= (fxand byte2 #xc0) #x80)
+                           (fx= (fxand byte3 #xc0) #x80)
+                           (fx= (fxand byte4 #xc0) #x80))
+                    (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
+                                     (fxshift (fxand byte2 #x3f) 12)
+                                     (fxshift (fxand byte3 #x3f) 6)
+                                     (fxand byte4 #x3f))))
+                      (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
+                        (begin
+                          (__bio-input-advance! bio (fx+ rlo 4) rhi)
+                          (integer->char cp))
+                        (begin
+                          (__bio-input-advance! bio rlo+1 rhi)
+                          #\xfffd)))
                     ;; bad continuation; replacement character
                     (begin
                       (__bio-input-advance! bio rlo+1 rhi)
                       #\xfffd)))
                 (let* ((need (fx- 4 (fx- rhi rlo)))
-                       (rhi (__bio-input-normalize! bio buf rlo rhi need)))
-                  (__bio-input-buffer-fill! bio buf rhi need)
-                  (loop)))))
+                       (nrhi (__bio-input-normalize! bio buf rlo rhi need))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi need)))
+                  (if (fx>= (fx- bio.rhi bio.rlo) 4)
+                    (loop)
+                    (begin
+                      (__bio-input-advance! bio (fx+ bio.rlo 1) bio.rhi)
+                      #\xfffd))))))
            (else
             ;; Bad encoding; use replacement character
             (__bio-input-advance! bio (fx+ rlo 1) rhi)
@@ -326,6 +362,8 @@
       '#!eof)
      ((fx<= byte1 #x7f)
       (integer->char byte1))
+     ((fx< byte1 #xc2)
+      #\xfffd)
      ((fx<= byte1 #xdf)
       (let (byte2 (reader.read-u8!))
         (if (fx= (fxand byte2 #xc0) #x80)
@@ -341,10 +379,14 @@
         (if (fx= (fxand byte2 #xc0) #x80)
           (let (byte3 (reader.read-u8!))
             (if (fx= (fxand byte3 #xc0) #x80)
-              (integer->char
-               (fxior (fxshift (fxand byte1 #x0f) 12)
-                      (fxshift (fxand byte2 #x3f) 6)
-                      (fxand byte3 #x3f)))
+              (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
+                               (fxshift (fxand byte2 #x3f) 6)
+                               (fxand byte3 #x3f))))
+                (if (and (fx>= cp #x800) (or (fx< cp #xd800) (fx> cp #xdfff)))
+                  (integer->char cp)
+                  (begin
+                    (reader.put-back [byte2 byte3])
+                    #\xfffd)))
               (begin
                 ;; bad continuation; put back and return replacement char
                 (reader.put-back [byte2 byte3])
@@ -360,11 +402,15 @@
             (if (fx= (fxand byte3 #xc0) #x80)
               (let (byte4 (reader.read-u8!))
                 (if (fx= (fxand byte4 #xc0) #x80)
-                  (integer->char
-                   (fxior (fxshift (fxand byte1 #x07) 18)
-                          (fxshift (fxand byte2 #x3f) 12)
-                          (fxshift (fxand byte3 #x3f) 6)
-                          (fxand byte4 #x3f)))
+                  (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
+                                   (fxshift (fxand byte2 #x3f) 12)
+                                   (fxshift (fxand byte3 #x3f) 6)
+                                   (fxand byte4 #x3f))))
+                    (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
+                      (integer->char cp)
+                      (begin
+                        (reader.put-back [byte2 byte3 byte4])
+                        #\xfffd)))
                   (begin
                     ;; bad continuation; put back and return replacement char
                     (reader.put-back [byte2 byte3 byte4])
@@ -401,6 +447,8 @@
           (cond
            ((fx<= byte1 #x7f)
             (integer->char byte1))
+           ((fx< byte1 #xc2)
+            #\xfffd)
            ((fx<= byte1 #xdf)
             (let (rlo+1 (fx+ rlo 1))
               (if (fx< rlo+1 rhi)
@@ -411,26 +459,33 @@
                             (fxand byte2 #x3f)))
                     ;; bad continuation; replacement character
                     #\xfffd))
-                (let (rhi (__bio-input-normalize! bio buf rlo rhi 1))
-                  (__bio-input-buffer-fill! bio buf rhi 1)
-                  (loop)))))
+                (let* ((nrhi (__bio-input-normalize! bio buf rlo rhi 1))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi 1)))
+                  (if (fx> rd 0)
+                    (loop)
+                    #\xfffd)))))
            ((fx<= byte1 #xef)
             (let ((rlo+1 (fx+ rlo 1))
                   (rlo+2 (fx+ rlo 2)))
               (if (fx< rlo+2 rhi)
                 (let* ((byte2 (u8vector-ref buf rlo+1))
                        (byte3 (u8vector-ref buf rlo+2)))
-                  (if (fx= (fxand (fxior byte2 byte3) #xc0) #x80)
-                    (integer->char
-                     (fxior (fxshift (fxand byte1 #x0f) 12)
-                            (fxshift (fxand byte2 #x3f) 6)
-                            (fxand byte3 #x3f)))
+                  (if (and (fx= (fxand byte2 #xc0) #x80)
+                           (fx= (fxand byte3 #xc0) #x80))
+                    (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
+                                     (fxshift (fxand byte2 #x3f) 6)
+                                     (fxand byte3 #x3f))))
+                      (if (and (fx>= cp #x800) (or (fx< cp #xd800) (fx> cp #xdfff)))
+                        (integer->char cp)
+                        #\xfffd))
                     ;; bad continuation; replacement character
                     #\xfffd))
                 (let* ((need (fx- 3 (fx- rhi rlo)))
-                       (rhi (__bio-input-normalize! bio buf rlo rhi need)))
-                  (__bio-input-buffer-fill! bio buf rhi need)
-                  (loop)))))
+                       (nrhi (__bio-input-normalize! bio buf rlo rhi need))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi need)))
+                  (if (fx>= (fx- bio.rhi bio.rlo) 3)
+                    (loop)
+                    #\xfffd)))))
            ((fx<= byte1 #xf4)
             (let ((rlo+1 (fx+ rlo 1))
                   (rlo+2 (fx+ rlo 2))
@@ -439,18 +494,24 @@
                 (let* ((byte2 (u8vector-ref buf rlo+1))
                        (byte3 (u8vector-ref buf rlo+2))
                        (byte4 (u8vector-ref buf rlo+3)))
-                  (if (fx= (fxand (fxior byte2 byte3 byte4) #xc0) #x80)
-                    (integer->char
-                     (fxior (fxshift (fxand byte1 #x07) 18)
-                            (fxshift (fxand byte2 #x3f) 12)
-                            (fxshift (fxand byte3 #x3f) 6)
-                            (fxand byte4 #x3f)))
+                  (if (and (fx= (fxand byte2 #xc0) #x80)
+                           (fx= (fxand byte3 #xc0) #x80)
+                           (fx= (fxand byte4 #xc0) #x80))
+                    (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
+                                     (fxshift (fxand byte2 #x3f) 12)
+                                     (fxshift (fxand byte3 #x3f) 6)
+                                     (fxand byte4 #x3f))))
+                      (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
+                        (integer->char cp)
+                        #\xfffd))
                     ;; bad continuation; replacement character
                     #\xfffd))
                 (let* ((need (fx- 4 (fx- rhi rlo)))
-                       (rhi (__bio-input-normalize! bio buf rlo rhi need)))
-                  (__bio-input-buffer-fill! bio buf rhi need)
-                  (loop)))))
+                       (nrhi (__bio-input-normalize! bio buf rlo rhi need))
+                       (rd (__bio-input-buffer-fill! bio buf nrhi need)))
+                  (if (fx>= (fx- bio.rhi bio.rlo) 4)
+                    (loop)
+                    #\xfffd)))))
            (else
             ;; Bad encoding; use replacement character
             #\xfffd)))
@@ -467,37 +528,32 @@
       '#!eof)
      ((fx<= byte1 #x7f)
       (integer->char byte1))
+     ((fx< byte1 #xc2)
+      #\xfffd)
      ((fx<= byte1 #xdf)
       (reader.read-u8)
       (let (byte2 (reader.read-u8!))
+        (reader.put-back [byte1 byte2])
         (if (fx= (fxand byte2 #xc0) #x80)
-          (begin
-            (reader.put-back [byte1 byte2])
-            (integer->char
-             (fxior (fxshift (fxand byte1 #x1f) 6)
-                    (fxand byte2 #x3f))))
-          (begin
-            ;; bad continuation; put back the byte to the buffer and return replacement char
-            (reader.put-back [byte1 byte2])
-            #\xfffd))))
+          (integer->char
+           (fxior (fxshift (fxand byte1 #x1f) 6)
+                  (fxand byte2 #x3f)))
+          #\xfffd)))
      ((fx<= byte1 #xef)
       (reader.read-u8)
       (let (byte2 (reader.read-u8!))
         (if (fx= (fxand byte2 #xc0) #x80)
           (let (byte3 (reader.read-u8!))
+            (reader.put-back [byte1 byte2 byte3])
             (if (fx= (fxand byte3 #xc0) #x80)
-              (begin
-                (reader.put-back [byte1 byte2 byte3])
-                (integer->char
-                 (fxior (fxshift (fxand byte1 #x0f) 12)
-                        (fxshift (fxand byte2 #x3f) 6)
-                        (fxand byte3 #x3f))))
-              (begin
-                ;; bad continuation; return replacement char
-                (reader.put-back [byte1 byte2 byte3])
-                #\xfffd)))
+              (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
+                               (fxshift (fxand byte2 #x3f) 6)
+                               (fxand byte3 #x3f))))
+                (if (and (fx>= cp #x800) (or (fx< cp #xd800) (fx> cp #xdfff)))
+                  (integer->char cp)
+                  #\xfffd))
+              #\xfffd))
           (begin
-            ;; bad continuation; return replacement char
             (reader.put-back [byte1 byte2])
             #\xfffd))))
      ((fx<= byte1 #xf4)
@@ -507,24 +563,20 @@
           (let (byte3 (reader.read-u8!))
             (if (fx= (fxand byte3 #xc0) #x80)
               (let (byte4 (reader.read-u8!))
+                (reader.put-back [byte1 byte2 byte3 byte4])
                 (if (fx= (fxand byte4 #xc0) #x80)
-                  (begin
-                    (reader.put-back [byte1 byte2 byte3 byte4])
-                    (integer->char
-                     (fxior (fxshift (fxand byte1 #x07) 18)
-                            (fxshift (fxand byte2 #x3f) 12)
-                            (fxshift (fxand byte3 #x3f) 6)
-                            (fxand byte4 #x3f))))
-                  (begin
-                    ;; bad continuation; return replacement char
-                    (reader.put-back [byte1 byte2 byte3 byte4])
-                    #\xfffd)))
+                  (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
+                                   (fxshift (fxand byte2 #x3f) 12)
+                                   (fxshift (fxand byte3 #x3f) 6)
+                                   (fxand byte4 #x3f))))
+                    (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
+                      (integer->char cp)
+                      #\xfffd))
+                  #\xfffd))
               (begin
-                ;; bad continuation; return replacement char
                 (reader.put-back [byte1 byte2 byte3])
                 #\xfffd)))
           (begin
-            ;; bad continuation; return replacement char
             (reader.put-back [byte1 byte2])
             #\xfffd))))
      (else
@@ -564,7 +616,7 @@
               (raise-premature-end-of-input read-string)
               (return read))
             (begin
-              (string-set! str i next)
+              (string-set! str (fx+ start i) next)
               (loop (fx+ i 1) (fx- need 1) (fx+ read 1)))))
         (return read)))))
 
@@ -589,7 +641,7 @@
 (defreader-ext (read-string-utf8 reader
                                  (str   : :string)
                                  (start 0
-                                        :~ (in-range? 0 (string-length str))
+                                        :~ (in-range-inclusive? 0 (string-length str))
                                         :- :fixnum)
                                  (end   (string-length str)
                                         :~ (in-range-inclusive? start (string-length str))
@@ -603,7 +655,9 @@
   (if (is-input-buffer-instance? reader)
     (using (bio (&interface-instance-object reader) :- basic-input-buffer)
       (__check-buffer-open! read-string-utf8 bio)
-      (__bio-read-string-utf8 bio str start end need chars))
+      (if (fx<= 4 (u8vector-length bio.buf))
+        (__bio-read-string-utf8 bio str start end need chars)
+        (__bio-read-string-utf8-generic reader str start end need chars)))
     (__bio-read-string-utf8-generic reader str start end need chars)))
 
 (defrule (__bio-input-read-line input separators read-more? finish __peek-char __read-char)
@@ -616,15 +670,20 @@
         ;; Check before reading so we never consume a character past the line ending.
         (if (or (not (read-more? chars-read))
                 (and (pair? separators) (null? separators-rest)))
-          (finish chars separators-count)
+          (finish chars (if (and (pair? separators) (null? separators-rest)) separators-count 0))
           (let (next (__read-char input))
             (if (eof-object? next)
-              (finish chars separators-count)
+              (finish chars 0)
               (match separators-rest
                 ([sep . separators-rest]
-                 (if (eq? sep next)
-                   (loop (cons next chars) (fx+ chars-read 1) separators-rest (fx+ separators-count 1))
-                   (loop (cons next chars) (fx+ chars-read 1) separators 0)))
+                 (cond
+                  ((eq? sep next)
+                   (loop (cons next chars) (fx+ chars-read 1) separators-rest (fx+ separators-count 1)))
+                  ;; Re-check next against separator start (e.g. "\r\r\n" for '(#\return #\newline))
+                  ((and (pair? separators) (eq? (car separators) next))
+                   (loop (cons next chars) (fx+ chars-read 1) (cdr separators) 1))
+                  (else
+                   (loop (cons next chars) (fx+ chars-read 1) separators 0))))
                 ;; No-separator mode (sep=#f): accumulate without matching
                 ([] (loop (cons next chars) (fx+ chars-read 1) separators-rest 0))))))))))
 
@@ -666,10 +725,15 @@
     (if (is-input-buffer-instance? reader)
       (using (bio (&interface-instance-object reader) :- basic-input-buffer)
         (__check-buffer-open! read-line-utf8 bio)
-        (__bio-read-line-utf8 bio
-                              separators
-                              read-more?
-                              finish))
+        (if (fx<= 4 (u8vector-length bio.buf))
+          (__bio-read-line-utf8 bio
+                                separators
+                                read-more?
+                                finish)
+          (__bio-read-line-utf8-generic reader
+                                        separators
+                                        read-more?
+                                        finish)))
       (__bio-read-line-utf8-generic reader
                                     separators
                                     read-more?

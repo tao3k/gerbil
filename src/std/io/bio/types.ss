@@ -5,6 +5,10 @@
         ../interface/bio)
 (export #t)
 
+(def (positive-fixnum? x)
+  => :boolean
+  (and (fixnum? x) (fx> x 0)))
+
 (defstruct basic-buffer
   ((buf     :- :u8vector)  ;; the current buffer
    (closed? :- :boolean)   ;; is the buffer closed?

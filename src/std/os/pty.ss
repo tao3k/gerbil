@@ -38,8 +38,8 @@
         (set! owned? #t)
         (values master slave))
       (unless owned?
-        (if master (device-close master) (__close-fd (__pty-master fds)))
-        (if slave (device-close slave) (__close-fd (__pty-slave fds)))))))
+        (ignore-errors (if master (device-close master) (__close-fd (__pty-master fds))))
+        (ignore-errors (if slave (device-close slave) (__close-fd (__pty-slave fds))))))))
 
 (def (terminal-size (fd : :fixnum))
   => :values

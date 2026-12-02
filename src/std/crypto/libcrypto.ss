@@ -6,6 +6,7 @@
 
 (C-ffi-macrology)
 (C-include "<limits.h>"
+           "<stdint.h>"
            "<pthread.h>"
            "<openssl/crypto.h>"
            "<openssl/kdf.h>"
@@ -497,11 +498,180 @@ static ___SCMOBJ ffi_release_EVP_PKEY_CTX (void *ptr)
 static EVP_PKEY* ffi_EVP_PKEY_keygen (EVP_PKEY_CTX* ctx)
 {
   EVP_PKEY* pkey = NULL;
+  if (!ctx) return NULL;
   if (EVP_PKEY_keygen(ctx, &pkey) == 1) {
     return pkey;
   } else {
     return NULL;
   }
+}
+
+static int ffi_EVP_PKEY_keygen_init (EVP_PKEY_CTX *ctx)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_keygen_init (ctx);
+}
+
+static int ffi_EVP_PKEY_derive_init (EVP_PKEY_CTX *ctx)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_derive_init (ctx);
+}
+
+static int ffi_EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX *ctx, uint64_t n)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_CTX_set_scrypt_N (ctx, n);
+}
+
+static int ffi_EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX *ctx, uint64_t r)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_CTX_set_scrypt_r (ctx, r);
+}
+
+static int ffi_EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX *ctx, uint64_t p)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_CTX_set_scrypt_p (ctx, p);
+}
+
+static int ffi_EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX *ctx, uint64_t maxmem)
+{
+  if (!ctx) return 0;
+  return EVP_PKEY_CTX_set_scrypt_maxmem_bytes (ctx, maxmem);
+}
+
+static int ffi_EVP_MD_CTX_copy (EVP_MD_CTX *dst, EVP_MD_CTX *src)
+{
+  if (!dst || !src) return 0;
+  return EVP_MD_CTX_copy_ex (dst, src);
+}
+
+static int ffi_EVP_MD_type (EVP_MD *md)
+{
+  if (!md) return 0;
+  return EVP_MD_type (md);
+}
+
+static int ffi_EVP_MD_pkey_type (EVP_MD *md)
+{
+  if (!md) return 0;
+  return EVP_MD_pkey_type (md);
+}
+
+static int ffi_EVP_MD_size (EVP_MD *md)
+{
+  if (!md) return -1;
+  return EVP_MD_size (md);
+}
+
+static int ffi_EVP_MD_block_size (EVP_MD *md)
+{
+  if (!md) return -1;
+  return EVP_MD_block_size (md);
+}
+
+static char *ffi_EVP_MD_name (EVP_MD *md)
+{
+  if (!md) return NULL;
+  return (char *)EVP_MD_name (md);
+}
+
+static EVP_MD *ffi_EVP_MD_CTX_md (EVP_MD_CTX *ctx)
+{
+  if (!ctx) return NULL;
+  return (EVP_MD *)EVP_MD_CTX_md (ctx);
+}
+
+static int ffi_EVP_MD_CTX_type (EVP_MD_CTX *ctx)
+{
+  if (!ctx) return 0;
+  return EVP_MD_CTX_type (ctx);
+}
+
+static int ffi_EVP_MD_CTX_size (EVP_MD_CTX *ctx)
+{
+  if (!ctx) return -1;
+  return EVP_MD_CTX_size (ctx);
+}
+
+static int ffi_EVP_MD_CTX_block_size (EVP_MD_CTX *ctx)
+{
+  if (!ctx) return -1;
+  return EVP_MD_CTX_block_size (ctx);
+}
+
+static int ffi_EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX *dst, EVP_CIPHER_CTX *src)
+{
+  if (!dst || !src) return 0;
+  return EVP_CIPHER_CTX_copy (dst, src);
+}
+
+static int ffi_EVP_CIPHER_nid (EVP_CIPHER *c)
+{
+  if (!c) return 0;
+  return EVP_CIPHER_nid (c);
+}
+
+static int ffi_EVP_CIPHER_block_size (EVP_CIPHER *c)
+{
+  if (!c) return -1;
+  return EVP_CIPHER_block_size (c);
+}
+
+static int ffi_EVP_CIPHER_key_length (EVP_CIPHER *c)
+{
+  if (!c) return -1;
+  return EVP_CIPHER_key_length (c);
+}
+
+static int ffi_EVP_CIPHER_iv_length (EVP_CIPHER *c)
+{
+  if (!c) return -1;
+  return EVP_CIPHER_iv_length (c);
+}
+
+static char *ffi_EVP_CIPHER_name (EVP_CIPHER *c)
+{
+  if (!c) return NULL;
+  return (char *)EVP_CIPHER_name (c);
+}
+
+static EVP_CIPHER *ffi_EVP_CIPHER_CTX_cipher (EVP_CIPHER_CTX *ctx)
+{
+  if (!ctx) return NULL;
+  return (EVP_CIPHER *)EVP_CIPHER_CTX_cipher (ctx);
+}
+
+static int ffi_EVP_CIPHER_CTX_nid (EVP_CIPHER_CTX *ctx)
+{
+  if (!ctx) return 0;
+  return EVP_CIPHER_CTX_nid (ctx);
+}
+
+static int ffi_EVP_CIPHER_CTX_block_size (EVP_CIPHER_CTX *ctx)
+{
+  if (!ctx) return -1;
+  return EVP_CIPHER_CTX_block_size (ctx);
+}
+
+static int ffi_EVP_CIPHER_CTX_key_length (EVP_CIPHER_CTX *ctx)
+{
+  if (!ctx) return -1;
+  return EVP_CIPHER_CTX_key_length (ctx);
+}
+
+static int ffi_EVP_CIPHER_CTX_iv_length (EVP_CIPHER_CTX *ctx)
+{
+  if (!ctx) return -1;
+  return EVP_CIPHER_CTX_iv_length (ctx);
+}
+
+static int ffi_BN_num_bytes (BIGNUM *bn)
+{
+  if (!bn) return -1;
+  return BN_num_bytes (bn);
 }
 
 static EVP_PKEY *ffi_EVP_PKEY_new_raw_private_key (int type, ENGINE* e, ___SCMOBJ o)
@@ -522,11 +692,11 @@ static int ffi_EVP_PKEY_get_raw_private_key (EVP_PKEY* pkey, ___SCMOBJ o)
   size_t len = 0;
   if (!pkey) return 0;
   if ((void*)o == (void*)___FAL) {
-    return EVP_PKEY_get_raw_private_key(pkey, NULL, &len) ? (int)len : 0;
+    return EVP_PKEY_get_raw_private_key(pkey, NULL, &len) == 1 ? (int)len : 0;
   } else {
     if (!___U8VECTORP (o)) return 0;
     len = U8_LEN(o);
-    return EVP_PKEY_get_raw_private_key(pkey, U8_DATA(o), &len) ? (int)len : 0;
+    return EVP_PKEY_get_raw_private_key(pkey, U8_DATA(o), &len) == 1 ? (int)len : 0;
   }
 }
 static int ffi_EVP_PKEY_get_raw_public_key (EVP_PKEY* pkey, ___SCMOBJ o)
@@ -535,11 +705,11 @@ static int ffi_EVP_PKEY_get_raw_public_key (EVP_PKEY* pkey, ___SCMOBJ o)
   size_t len = 0;
   if (!pkey) return 0;
   if ((void*)o == (void*)___FAL) {
-    return EVP_PKEY_get_raw_public_key(pkey, NULL, &len) ? (int)len : 0;
+    return EVP_PKEY_get_raw_public_key(pkey, NULL, &len) == 1 ? (int)len : 0;
   } else {
     if (!___U8VECTORP (o)) return 0;
     len = U8_LEN(o);
-    return EVP_PKEY_get_raw_public_key(pkey, U8_DATA(o), &len) ? (int)len : 0;
+    return EVP_PKEY_get_raw_public_key(pkey, U8_DATA(o), &len) == 1 ? (int)len : 0;
   }
 }
 static int ffi_EVP_DigestSign(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
@@ -548,7 +718,7 @@ static int ffi_EVP_DigestSign(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
   size_t siglen;
   if (!ctx || !___U8VECTORP (sig) || !___U8VECTORP (tbs)) return 0;
   siglen = U8_LEN(sig);
-  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs)) ? (int)siglen : 0;
+  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs)) == 1 ? (int)siglen : 0;
 }
 static int ffi_EVP_DigestVerify(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 {
@@ -662,7 +832,7 @@ END-C
 (def-C-lambda EVP_DigestUpdate (EVP_MD_CTX* scheme-object int int) int "ffi_EVP_DigestUpdate")
 (def-C-lambda EVP_DigestFinal (EVP_MD_CTX* scheme-object) int "ffi_EVP_DigestFinal")
 (def-C-lambda EVP_Digest (EVP_MD* scheme-object int int scheme-object) int "ffi_EVP_Digest")
-(def-C-lambda EVP_MD_CTX_copy (EVP_MD_CTX* EVP_MD_CTX*) int "EVP_MD_CTX_copy_ex")
+(def-C-lambda EVP_MD_CTX_copy (EVP_MD_CTX* EVP_MD_CTX*) int "ffi_EVP_MD_CTX_copy")
 
 (defsyntax-case def-C-thunk/guard ()
   ((_ name return guard)
@@ -702,16 +872,16 @@ END-C
 (def-C-cached-evp EVP_shake256 EVP_MD* shake256)
 (def-C-thunk/guard EVP_keccak256 EVP_MD* "0") ;; still not available as of 3.0.10
 
-(def-C-lambda EVP_MD_type (EVP_MD*) int)
-(def-C-lambda EVP_MD_pkey_type (EVP_MD*) int)
-(def-C-lambda EVP_MD_size (EVP_MD*) int)
-(def-C-lambda EVP_MD_block_size (EVP_MD*) int)
-(def-C-lambda EVP_MD_name (EVP_MD*) char-string)
+(def-C-lambda EVP_MD_type (EVP_MD*) int "ffi_EVP_MD_type")
+(def-C-lambda EVP_MD_pkey_type (EVP_MD*) int "ffi_EVP_MD_pkey_type")
+(def-C-lambda EVP_MD_size (EVP_MD*) int "ffi_EVP_MD_size")
+(def-C-lambda EVP_MD_block_size (EVP_MD*) int "ffi_EVP_MD_block_size")
+(def-C-lambda EVP_MD_name (EVP_MD*) char-string "ffi_EVP_MD_name")
 
-(def-C-lambda EVP_MD_CTX_md (EVP_MD_CTX*) EVP_MD*)
-(def-C-lambda EVP_MD_CTX_type (EVP_MD_CTX*) int)
-(def-C-lambda EVP_MD_CTX_size (EVP_MD_CTX*) int)
-(def-C-lambda EVP_MD_CTX_block_size (EVP_MD_CTX*) int)
+(def-C-lambda EVP_MD_CTX_md (EVP_MD_CTX*) EVP_MD* "ffi_EVP_MD_CTX_md")
+(def-C-lambda EVP_MD_CTX_type (EVP_MD_CTX*) int "ffi_EVP_MD_CTX_type")
+(def-C-lambda EVP_MD_CTX_size (EVP_MD_CTX*) int "ffi_EVP_MD_CTX_size")
+(def-C-lambda EVP_MD_CTX_block_size (EVP_MD_CTX*) int "ffi_EVP_MD_CTX_block_size")
 
 (def-C-lambda EVP_get_digestbyname (char-string) EVP_MD*)
 (def-C-lambda EVP_get_digestbynid (int) EVP_MD*)
@@ -728,7 +898,7 @@ END-C
 (def-C-lambda EVP_DecryptInit (EVP_CIPHER_CTX* EVP_CIPHER* scheme-object scheme-object) int "ffi_EVP_DecryptInit")
 (def-C-lambda EVP_DecryptUpdate (EVP_CIPHER_CTX* scheme-object int scheme-object int int) int "ffi_EVP_DecryptUpdate")
 (def-C-lambda EVP_DecryptFinal (EVP_CIPHER_CTX* scheme-object int) int "ffi_EVP_DecryptFinal")
-(def-C-lambda EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX* EVP_CIPHER_CTX*) int "EVP_CIPHER_CTX_copy")
+(def-C-lambda EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX* EVP_CIPHER_CTX*) int "ffi_EVP_CIPHER_CTX_copy")
 
 (def-C-cached-evp EVP_rc4 EVP_CIPHER* rc4)
 
@@ -783,17 +953,17 @@ END-C
 (def-C-cached-evp EVP_bf_cfb EVP_CIPHER* bf_cfb)
 (def-C-cached-evp EVP_bf_ofb EVP_CIPHER* bf_ofb)
 
-(def-C-lambda EVP_CIPHER_nid (EVP_CIPHER*) int)
-(def-C-lambda EVP_CIPHER_block_size (EVP_CIPHER*) int)
-(def-C-lambda EVP_CIPHER_key_length (EVP_CIPHER*) int)
-(def-C-lambda EVP_CIPHER_iv_length (EVP_CIPHER*) int)
-(def-C-lambda EVP_CIPHER_name (EVP_CIPHER*) char-string)
+(def-C-lambda EVP_CIPHER_nid (EVP_CIPHER*) int "ffi_EVP_CIPHER_nid")
+(def-C-lambda EVP_CIPHER_block_size (EVP_CIPHER*) int "ffi_EVP_CIPHER_block_size")
+(def-C-lambda EVP_CIPHER_key_length (EVP_CIPHER*) int "ffi_EVP_CIPHER_key_length")
+(def-C-lambda EVP_CIPHER_iv_length (EVP_CIPHER*) int "ffi_EVP_CIPHER_iv_length")
+(def-C-lambda EVP_CIPHER_name (EVP_CIPHER*) char-string "ffi_EVP_CIPHER_name")
 
-(def-C-lambda EVP_CIPHER_CTX_cipher (EVP_CIPHER_CTX*) EVP_CIPHER*)
-(def-C-lambda EVP_CIPHER_CTX_nid (EVP_CIPHER_CTX*) int)
-(def-C-lambda EVP_CIPHER_CTX_block_size (EVP_CIPHER_CTX*) int)
-(def-C-lambda EVP_CIPHER_CTX_key_length (EVP_CIPHER_CTX*) int)
-(def-C-lambda EVP_CIPHER_CTX_iv_length (EVP_CIPHER_CTX*) int)
+(def-C-lambda EVP_CIPHER_CTX_cipher (EVP_CIPHER_CTX*) EVP_CIPHER* "ffi_EVP_CIPHER_CTX_cipher")
+(def-C-lambda EVP_CIPHER_CTX_nid (EVP_CIPHER_CTX*) int "ffi_EVP_CIPHER_CTX_nid")
+(def-C-lambda EVP_CIPHER_CTX_block_size (EVP_CIPHER_CTX*) int "ffi_EVP_CIPHER_CTX_block_size")
+(def-C-lambda EVP_CIPHER_CTX_key_length (EVP_CIPHER_CTX*) int "ffi_EVP_CIPHER_CTX_key_length")
+(def-C-lambda EVP_CIPHER_CTX_iv_length (EVP_CIPHER_CTX*) int "ffi_EVP_CIPHER_CTX_iv_length")
 
 (def-C-lambda EVP_get_cipherbyname (char-string) EVP_CIPHER*)
 (def-C-lambda EVP_get_cipherbynid (int) EVP_CIPHER*)
@@ -811,7 +981,7 @@ END-C
 ;;; BN
 (def-C-type/pointer BN "BIGNUM" release: "ffi_BN_free")
 
-(def-C-lambda BN_num_bytes (BN*) int)
+(def-C-lambda BN_num_bytes (BN*) int "ffi_BN_num_bytes")
 (def-C-lambda BN_bin2bn (scheme-object int int) BN* "ffi_BN_bin2bn")
 (def-C-lambda BN_bn2bin (BN* scheme-object) int "ffi_BN_bn2bin")
 
@@ -824,7 +994,7 @@ END-C
 (def-C-lambda EVP_PKEY_CTX_new (EVP_PKEY* ENGINE*) EVP_PKEY_CTX*)
 (def-C-lambda EVP_PKEY_CTX_new_id (int ENGINE*) EVP_PKEY_CTX*)
 (def-C-lambda EVP_PKEY_CTX_dup (EVP_PKEY_CTX*) EVP_PKEY_CTX*)
-(def-C-lambda EVP_PKEY_keygen_init (EVP_PKEY_CTX*) int)
+(def-C-lambda EVP_PKEY_keygen_init (EVP_PKEY_CTX*) int "ffi_EVP_PKEY_keygen_init")
 (def-C-lambda EVP_PKEY_keygen (EVP_PKEY_CTX*) EVP_PKEY* "ffi_EVP_PKEY_keygen")
 (def-C-lambda EVP_PKEY_new_raw_private_key (int ENGINE* scheme-object) EVP_PKEY* "ffi_EVP_PKEY_new_raw_private_key")
 (def-C-lambda EVP_PKEY_new_raw_public_key (int ENGINE* scheme-object) EVP_PKEY* "ffi_EVP_PKEY_new_raw_public_key")
@@ -837,13 +1007,13 @@ END-C
 (def-C-lambda EVP_DigestVerifyInit (EVP_MD_CTX* EVP_PKEY*) int "ffi_EVP_DigestVerifyInit")
 (def-C-lambda EVP_DigestVerify (EVP_MD_CTX* scheme-object scheme-object) int "ffi_EVP_DigestVerify")
 
-(def-C-lambda EVP_PKEY_derive_init (EVP_PKEY_CTX*) int)
+(def-C-lambda EVP_PKEY_derive_init (EVP_PKEY_CTX*) int "ffi_EVP_PKEY_derive_init")
 (def-C-lambda EVP_PKEY_CTX_set1_pbe_pass (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_CTX_set1_pbe_pass")
 (def-C-lambda EVP_PKEY_CTX_set1_scrypt_salt (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_CTX_set1_scrypt_salt")
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX* int) int)
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX* int) int)
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* int) int)
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int)
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_N")
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_r")
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_p")
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_maxmem_bytes")
 (def-C-lambda EVP_PKEY_derive (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_derive")
 
 (def-C-lambda EVP_MD_CTX_set_pkey_ctx (EVP_MD_CTX* EVP_PKEY_CTX*) void)

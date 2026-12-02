@@ -132,10 +132,11 @@
         (let (size (max (+ whi n) (* 2 (u8vector-length buf))))
           (unless (fixnum? size)
             (raise-bad-argument bio-output-reserve! "buffer size" n))
-          (let (new-buf (make-u8vector size))
+          (let ((new-buf (make-u8vector size))
+                (was-cached? bio.cached?))
             (subu8vector-move! buf 0 whi new-buf 0)
-            (when bio.cached?
-              (buffer-cache.put! buf))
             (set! bio.buf new-buf)
-            (set! bio.cached? #f))))))
+            (set! bio.cached? #f)
+            (when was-cached?
+              (buffer-cache.put! buf)))))))
   bio.buf)

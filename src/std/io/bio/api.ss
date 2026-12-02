@@ -175,8 +175,20 @@
   (using (mem inst.object :- memory-output-buffer)
     (when mem.closed?
       (raise-io-closed get-memory-output-string-utf8 "no buffer"))
-    ;; utf8->string is non-destructive; done?=#f leaves the buffer intact.
-    (let (str (utf8->string mem.buf 0 mem.whi))
-      (when done?
-        (mem-close-output mem))
-      str)))
+    (if done?
+      ;; Claim close atomically BEFORE reading mem.buf so concurrent mem-close-output
+      ;; cannot recycle mem.buf into buffer-cache while utf8->string reads it.
+      (if (%bio-try-claim-close! memory-output-buffer mem)
+        (let ((buf (%bio-take-field! memory-output-buffer mem buf))
+              (whi mem.whi)
+              (cached? mem.cached?))
+          (set! mem.cached? #f)
+          (unless buf
+            (raise-io-closed get-memory-output-string-utf8 "no buffer"))
+          (:- (unwind-protect
+                (utf8->string buf 0 whi)
+                (when cached?
+                  (buffer-cache.put! buf)))
+              :string))
+        (raise-io-closed get-memory-output-string-utf8 "no buffer"))
+      (utf8->string mem.buf 0 mem.whi))))

@@ -147,11 +147,15 @@
             (buflen (u8vector-length buf)))
         (if (fx> rhi+1 buflen)
           ;; uh oh, we need to grow the buffer; do it by a page
-          (let (new-buf (make-u8vector (fx+ buflen 4096)))
+          (let ((new-buf (make-u8vector (fx+ buflen 4096)))
+                (was-cached? bio.cached?))
             (subu8vector-move! buf 0 rhi new-buf 1)
             (u8vector-set! new-buf 0 u8)
             (set! bio.buf new-buf)
+            (set! bio.cached? #f)
             (set! bio.rhi rhi+1)
+            (when was-cached?
+              (buffer-cache.put! buf))
             (void))
           (begin
             (subu8vector-move! buf 0 rhi buf 1)
@@ -160,10 +164,22 @@
             (void)))))
      (else
       ;; empty buffer
-      (u8vector-set! buf 0 u8)
-      (set! bio.rlo 0)
-      (set! bio.rhi 1)
-      (void)))))
+      (if (fx> (u8vector-length buf) 0)
+        (begin
+          (u8vector-set! buf 0 u8)
+          (set! bio.rlo 0)
+          (set! bio.rhi 1)
+          (void))
+        (let ((new-buf (make-u8vector 4096))
+              (was-cached? bio.cached?))
+          (u8vector-set! new-buf 0 u8)
+          (set! bio.buf new-buf)
+          (set! bio.cached? #f)
+          (set! bio.rlo 0)
+          (set! bio.rhi 1)
+          (when was-cached?
+            (buffer-cache.put! buf))
+          (void)))))))
 
 (def (bio-put-back-many (bio : basic-input-buffer) (previous-input : :list))
   => :void
@@ -180,6 +196,8 @@
         (buf bio.buf)
         (prevlen (length previous-input)))
     (cond
+     ((fx= prevlen 0)
+      (void))
      ((fx>= rlo prevlen)
       (let (new-rlo (fx- rlo prevlen))
         (put-back! buf new-rlo previous-input)
@@ -196,11 +214,16 @@
             (while (fx< new-buflen rhi+shift)
               ;; ok not enough, add more pages (very unlikely, but still)
               (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
+            (let ((new-buf (make-u8vector new-buflen))
+                  (was-cached? bio.cached?))
               (subu8vector-move! buf rlo rhi new-buf prevlen)
               (put-back! new-buf 0 previous-input)
               (set! bio.buf new-buf)
+              (set! bio.cached? #f)
+              (set! bio.rlo 0)
               (set! bio.rhi rhi+shift)
+              (when was-cached?
+                (buffer-cache.put! buf))
               (void)))
           (begin
             (subu8vector-move! buf rlo rhi buf prevlen)
@@ -219,11 +242,15 @@
             (while (fx< new-buflen rhi+shift)
               ;; ok not enough, add more pages (very unlikely, but still)
               (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
+            (let ((new-buf (make-u8vector new-buflen))
+                  (was-cached? bio.cached?))
               (subu8vector-move! buf 0 rhi new-buf prevlen)
               (put-back! new-buf 0 previous-input)
               (set! bio.buf new-buf)
+              (set! bio.cached? #f)
               (set! bio.rhi rhi+shift)
+              (when was-cached?
+                (buffer-cache.put! buf))
               (void)))
           (begin
             (subu8vector-move! buf 0 rhi buf prevlen)
@@ -239,10 +266,14 @@
             (while (fx< new-buflen prevlen)
               ;; ok not enough, add more pages (very unlikely, but still)
               (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
+            (let ((new-buf (make-u8vector new-buflen))
+                  (was-cached? bio.cached?))
               (put-back! new-buf 0 previous-input)
               (set! bio.buf new-buf)
+              (set! bio.cached? #f)
               (set! bio.rhi prevlen)
+              (when was-cached?
+                (buffer-cache.put! buf))
               (void)))
           (begin
             (put-back! buf 0 previous-input)
@@ -268,6 +299,20 @@
                (let loop ((skip (fx- count have)))
                  (cond
                   ((fx= skip 0) (void))
+                  ((fx= buflen 0)
+                   (let ((tmp (buffer-cache.get (fxmin skip default-buffer-size))))
+                     (unwind-protect
+                       (let ((tmplen (u8vector-length tmp)))
+                         (let lp2 ((rem skip))
+                           (cond
+                            ((fx= rem 0) (void))
+                            ((fx<= rem tmplen)
+                             (__read bio tmp 0 rem rem)
+                             (void))
+                            (else
+                             (__read bio tmp 0 tmplen tmplen)
+                             (lp2 (fx- rem tmplen))))))
+                       (buffer-cache.put! tmp))))
                   ((fx<= skip buflen)
                    (__read bio buf 0 skip skip)
                    (void))

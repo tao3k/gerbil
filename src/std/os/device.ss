@@ -190,19 +190,36 @@
 
 (C-ffi-macrology)
 (C-include "<errno.h>"
+           "<limits.h>"
            "<unistd.h>")
 
 (def-C-syscall (__read (fd    :- :fixnum)
                        (buf   :- :u8vector)
                        (start :- :fixnum)
                        (count :- :fixnum))
-  "read(___arg1, (void*)(___arg2 + ___arg3), ___arg4)")
+  "({ ___SCMOBJ ___temp; ssize_t _res; ___WORD _s = ___INT(___ARG3); ___WORD _n = ___INT(___ARG4);
+      if (!___U8VECTORP(___ARG2) || _s < 0 || _n < 0 || _n > INT_MAX ||
+          (size_t)_s > (size_t)___U8VECTORSIZE(___ARG2) ||
+          (size_t)_n > (size_t)___U8VECTORSIZE(___ARG2) - (size_t)_s) {
+        errno = EINVAL; _res = -1;
+      } else {
+        _res = read(___arg1, (void*)(___U8VECTOR_AS(__uint8_t*, ___ARG2) + _s), (size_t)_n);
+      }
+      _res; })")
 
 (def-C-syscall (__write (fd    :- :fixnum)
                         (buf   :- :u8vector)
                         (start :- :fixnum)
                         (count :- :fixnum))
-  "write(___arg1, (void*)(___arg2 + ___arg3), ___arg4)")
+  "({ ___SCMOBJ ___temp; ssize_t _res; ___WORD _s = ___INT(___ARG3); ___WORD _n = ___INT(___ARG4);
+      if (!___U8VECTORP(___ARG2) || _s < 0 || _n < 0 || _n > INT_MAX ||
+          (size_t)_s > (size_t)___U8VECTORSIZE(___ARG2) ||
+          (size_t)_n > (size_t)___U8VECTORSIZE(___ARG2) - (size_t)_s) {
+        errno = EINVAL; _res = -1;
+      } else {
+        _res = write(___arg1, (const void*)(___U8VECTOR_AS(__uint8_t*, ___ARG2) + _s), (size_t)_n);
+      }
+      _res; })")
 
 (def-C-syscall (__close (fd    :- :fixnum))
   "close(___arg1)")

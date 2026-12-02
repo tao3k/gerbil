@@ -112,7 +112,7 @@
   "size_t max = sizeof(___arg1->sun_path);
    size_t dst = (size_t)___U8VECTORSIZE(___ARG2);
    size_t n = dst < max ? dst : max;
-   memcpy(___arg2, &___arg1->sun_path, n);
+   if (n > 0) memcpy(___arg2, &___arg1->sun_path, n);
    if (dst > n) memset(___arg2 + n, 0, dst - n);")
 
 (def-C (sockaddr_un-path-set! (sa : sockaddr_un)

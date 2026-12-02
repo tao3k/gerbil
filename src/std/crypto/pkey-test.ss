@@ -21,6 +21,19 @@
 
 (def pkey-test
   (test-suite "test :std/crypto/pkey"
+    (test-case "generate-ed25519-key roundtrip and NULL-safe FFI guards"
+      (let* ((priv (generate-ed25519-key))
+             (pub (bytes->ed25519-public-key (private-key->public-bytes priv)))
+             (msg (string->utf8 "m20-ed25519-test"))
+             (sig (digest-sign! priv msg)))
+        (check (u8vector-length (private-key->private-bytes priv)) => 32)
+        (check (u8vector-length sig) => 64)
+        (check (digest-verify! pub msg sig) => #t)
+        (check (EVP_MD_size #f) => -1)
+        (check (EVP_CIPHER_block_size #f) => -1)
+        (check (EVP_PKEY_keygen_init #f) => 0)
+        (check (EVP_PKEY_derive_init #f) => 0)
+        (check (EVP_PKEY_CTX_set_scrypt_N #f 16384) => 0)))
     (test-case "raw key export respects destination capacity"
       (let* ((seed (make-u8vector 32 7))
              (priv (bytes->ed25519-private-key seed))
