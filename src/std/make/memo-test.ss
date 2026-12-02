@@ -267,4 +267,36 @@
                        (memo-need 'boom))))))
              (roots '(w1 w2 w3 w4 w5 w6 w7 w8)))
         (check-exception (memo-eval-batch eng roots) Exception?)
+        (check (memo-engine-live-waiter-count eng) => 0)))
+
+    (test-case "B2 Parallel memo-need-all fan-out, fast-path hit, cycle & fail-fast drain"
+      (let* ((vfs (open-snapshot-vfs))
+             (eng (make-memo-engine
+                   vfs
+                   (lambda (key)
+                     (cond
+                      ((eq? key 'root-ok)
+                       (apply + (memo-need-all '(d1 d2 d3 d4 d5 d6 d7 d8))))
+                      ((eq? key 'root-cyc)
+                       (memo-need-all '(d1 root-cyc d2)))
+                      ((eq? key 'root-err)
+                       (memo-need-all '(d1 bad-dep d2)))
+                      ((eq? key 'bad-dep)
+                       (thread-sleep! 0.005)
+                       (error "fan-out dep failure"))
+                      (else
+                       (let ((s (symbol->string key)))
+                         (string->number (substring s 1 (string-length s))))))))))
+        ;; 1. Cold parallel fan-out + ordered return
+        (check (memo-eval eng 'root-ok) => 36)
+        (check (memo-engine-live-waiter-count eng) => 0)
+        ;; 2. Lock-free zero-capture fast-path hit
+        (check (memo-eval eng 'root-ok) => 36)
+        (check (pgetq recompute-count: (memo-entry-stats eng 'root-ok)) => 1)
+        ;; 3. Cycle inside memo-need-all
+        (check-exception (memo-eval eng 'root-cyc) MemoCycleError?)
+        (check (memo-engine-live-waiter-count eng) => 0)
+        ;; 4. Fail-fast error inside memo-need-all drains all waiters cleanly
+        (memo-engine-advance-epoch! eng)
+        (check-exception (memo-eval eng 'root-err) Exception?)
         (check (memo-engine-live-waiter-count eng) => 0)))))

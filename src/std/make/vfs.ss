@@ -1,15 +1,13 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; B1_SnapshotVFS: Epoch-stamped Virtual Filesystem, Salsa Durability Tiers &
+;;; B1_SnapshotVFS: Lock-Striped Epoch-Stamped Virtual Filesystem, Salsa Durability Tiers &
 ;;; Stat-Keyed Content Digest Store
 ;;;
 ;;; Implements REL-01 & Model 33 (memo_dice_epoch_invalidation.qnt):
-;;;   - Epoch-immutable FileObservation cache per (path, epoch)
-;;;   - Salsa 3.0 Durability Tiers (LOW=0 workspace, MEDIUM=1 linked pkg, HIGH=2 stdlib/CAS):
-;;;     tracks per-tier last-changed-epoch so editing LOW workspace files skips O(1)
-;;;     revalidation of entire HIGH-durability stdlib & locked-package subtrees!
+;;;   - Lock-free atomic epoch & Salsa 3.0 Durability Tiers (LOW=0, MEDIUM=1, HIGH=2)
+;;;   - Pure-Scheme lexical path canonicalization (zero path-normalize realpath/getcwd lock!)
+;;;   - 16-shard lock-striped per-epoch observation cache & stat-keyed digest-db
 ;;;   - First-class tracking of 'file, 'dir (sorted listing digest), and 'missing (ENOENT)
-;;;   - Persistent stat-keyed SHA-256 digest-db keyed on (size, mtime, inode)
 ;;;   - 1.0-second mtime race-window guard (never trusts or persists unstable recent edits)
 ;;;   - Atomic tmp.<pid>.<seq> + rename-file persistence
 
@@ -50,6 +48,9 @@
 (def +vfs-db-magic+ 'gerbil-vfs-digest-db-v1)
 (def +vfs-race-window-sec+ 1.0)
 (def +vfs-tmp-seq+ (make-atomic-fxbox 0))
+(def +vfs-shards+ 16)
+(def +vfs-shard-mask+ (fx- +vfs-shards+ 1))
+(def +vfs-small-file-threshold+ 65536)
 
 ;; Salsa-style Durability Tiers (monotonic: LOW < MEDIUM < HIGH)
 (def +vfs-durability-low+    0)  ; active workspace sources & tests
@@ -62,17 +63,24 @@
 (defstruct VfsObservation (path kind size mtime inode digest entries epoch durability)
   final: #t)
 
+(defstruct VfsShard
+  (mx        ; per-shard mutex protecting observations & digest-db
+   obs-tbl   ; hash table: canonical-path -> VfsObservation (current epoch)
+   db-tbl)   ; hash table: canonical-path -> #(size mtime inode digest-hex)
+  final: #t)
+
 (defstruct SnapshotVFS
-  (mx                  ; named owned mutex protecting epoch/observations/digest-db
-   epoch               ; monotonic fixnum (1, 2, ...)
-   tier-changed-epoch  ; vector #(e-low e-med e-high): last epoch where tier >= i changed
-   durability-prefixes ; list of (normalized-prefix . tier), longest prefix first
-   observations        ; hash table: normalized-path -> VfsObservation (current epoch)
-   digest-db           ; hash table: normalized-path -> #(size mtime inode digest-hex)
+  (meta-mx             ; mutex protecting rare metadata updates (epoch advance / prefixes / save)
+   epoch-box           ; atomic-fxbox: monotonic fixnum (1, 2, ...)
+   tier0-box           ; atomic-fxbox: last epoch where tier >= LOW changed
+   tier1-box           ; atomic-fxbox: last epoch where tier >= MEDIUM changed
+   tier2-box           ; atomic-fxbox: last epoch where tier >= HIGH changed
+   prefixes-box        ; immutable box holding sorted list of (canonical-prefix . tier)
+   shards              ; vector of +vfs-shards+ VfsShard structs
    db-path             ; string path for persistent digest-db, or #f
-   db-dirty?           ; boolean
-   stat-hits           ; fixnum counter (stat-keyed digest-db hits)
-   hash-computes)      ; fixnum counter (full SHA-256 file reads)
+   db-dirty-box        ; atomic-fxbox (0=clean, 1=dirty)
+   stat-hits-box       ; atomic-fxbox (stat-keyed digest-db hits)
+   hash-computes-box)  ; atomic-fxbox (full SHA-256 file reads)
   final: #t)
 
 ;; Content-semantic equality (intentionally ignores mtime, inode, and epoch).
@@ -80,12 +88,71 @@
   (and (eq? (VfsObservation-kind a) (VfsObservation-kind b))
        (equal? (VfsObservation-digest a) (VfsObservation-digest b))))
 
-(def (vfs-normalize-path path)
-  (let* ((np (path-normalize path #f))
-         (len (string-length np)))
-    (if (and (fx> len 1) (char=? (string-ref np (fx- len 1)) #\/))
-      (substring np 0 (fx- len 1))
-      np)))
+;; Fast check: true iff `path` is already an absolute lexical canonical path
+;; (starts with `/`, no `//`, no `/./`, no `/../`, no trailing `/` unless `"/"`).
+;; Zero allocations and zero syscalls in the 99.9% common case!
+(def (vfs-path-already-canonical? (path : :string))
+  (let ((len (string-length path)))
+    (and (fx> len 0)
+         (char=? (string-ref path 0) #\/)
+         (or (fx= len 1)
+             (and (not (char=? (string-ref path (fx- len 1)) #\/))
+                  (let loop ((i 1) (prev-slash? #t))
+                    (if (fx= i len)
+                      #t
+                      (let ((c (string-ref path i)))
+                        (cond
+                         ((char=? c #\/)
+                          (if prev-slash?
+                            #f
+                            (loop (fx+ i 1) #t)))
+                         ((and prev-slash? (char=? c #\.))
+                          (let ((i1 (fx+ i 1)))
+                            (cond
+                             ((fx= i1 len) #f) ; trailing `/.`
+                             ((char=? (string-ref path i1) #\/) #f) ; `/./`
+                             ((char=? (string-ref path i1) #\.)
+                              (let ((i2 (fx+ i 2)))
+                                (if (or (fx= i2 len) (char=? (string-ref path i2) #\/))
+                                  #f ; `/..` or `/../`
+                                  (loop (fx+ i 1) #f))))
+                             (else (loop (fx+ i 1) #f)))))
+                         (else (loop (fx+ i 1) #f)))))))))))
+
+;; Pure-Scheme lexical canonicalization without invoking Gambit's global-locked
+;; realpath/getcwd syscall on already-absolute paths.
+(def (vfs-canonicalize-path (path : :string))
+  (if (vfs-path-already-canonical? path)
+    path
+    (let* ((abs (if (and (fx> (string-length path) 0)
+                         (char=? (string-ref path 0) #\/))
+                  path
+                  (path-expand path)))
+           (len (string-length abs)))
+      ;; Split on `/` and resolve `.` and `..` lexically.
+      (let loop ((i 1) (seg-start 1) (parts '()))
+        (if (fx> i len)
+          (if (null? parts)
+            "/"
+            (let build ((ps (reverse parts)) (acc ""))
+              (if (null? ps)
+                acc
+                (build (cdr ps) (string-append acc "/" (car ps))))))
+          (let ((at-end? (fx= i len)))
+            (if (or at-end? (char=? (string-ref abs i) #\/))
+              (let ((seg (substring abs seg-start i)))
+                (cond
+                 ((or (fx= (string-length seg) 0) (string=? seg "."))
+                  (loop (fx+ i 1) (fx+ i 1) parts))
+                 ((string=? seg "..")
+                  (loop (fx+ i 1) (fx+ i 1) (if (pair? parts) (cdr parts) '())))
+                 (else
+                  (loop (fx+ i 1) (fx+ i 1) (cons seg parts)))))
+              (loop (fx+ i 1) seg-start parts))))))))
+
+(def (vfs-shard-for (vfs :- SnapshotVFS) (np : :string))
+  (vector-ref (SnapshotVFS-shards vfs)
+              (fxand (string=?-hash np) +vfs-shard-mask+)))
 
 (def (vfs-now-sec)
   (time->seconds (current-time)))
@@ -94,19 +161,23 @@
   (let ((plen (string-length prefix))
         (slen (string-length str)))
     (and (fx<= plen slen)
-         (string=? prefix (substring str 0 plen))
-         (or (fx= plen slen)
-             (char=? (string-ref str plen) #\/)
-             (and (fx> plen 0) (char=? (string-ref prefix (fx- plen 1)) #\/))))))
+         (let loop ((i 0))
+           (if (fx= i plen)
+             (or (fx= plen slen)
+                 (char=? (string-ref str plen) #\/)
+                 (and (fx> plen 0) (char=? (string-ref prefix (fx- plen 1)) #\/)))
+             (and (char=? (string-ref prefix i) (string-ref str i))
+                  (loop (fx+ i 1))))))))
 
-(def (vfs-classify-path-unlocked (vfs :- SnapshotVFS) np)
-  (let loop ((ps (SnapshotVFS-durability-prefixes vfs)))
+;; Lock-free classification against the CoW immutable prefix list.
+(def (vfs-classify-path (vfs :- SnapshotVFS) np)
+  (let loop ((ps (unbox (SnapshotVFS-prefixes-box vfs))))
     (cond
      ((null? ps) +vfs-durability-low+)
      ((vfs-string-prefix? (caar ps) np) (cdar ps))
      (else (loop (cdr ps))))))
 
-(def (vfs-load-db! db path)
+(def (vfs-load-db! shards path)
   (when (and path (file-exists? path))
     (let ((data (call-with-input-file path read)))
       (when (and (pair? data) (eq? (car data) +vfs-db-magic+))
@@ -119,73 +190,79 @@
                       (real? (vector-ref entry 2))
                       (integer? (vector-ref entry 3))
                       (string? (vector-ref entry 4)))
-             (hash-put! db
-                        (vector-ref entry 0)
-                        (vector (vector-ref entry 1)
-                                (vector-ref entry 2)
-                                (vector-ref entry 3)
-                                (vector-ref entry 4)))))
+             (let* ((np (vfs-canonicalize-path (vector-ref entry 0)))
+                    (shard (vector-ref shards (fxand (string=?-hash np) +vfs-shard-mask+))))
+               (hash-put! (VfsShard-db-tbl shard)
+                          np
+                          (vector (vector-ref entry 1)
+                                  (vector-ref entry 2)
+                                  (vector-ref entry 3)
+                                  (vector-ref entry 4))))))
          (cdr data))))))
 
 (def (open-snapshot-vfs (db-path #f))
-  (let ((db (make-hash-table)))
+  (let ((shards (make-vector +vfs-shards+)))
+    (let loop ((i 0))
+      (when (fx< i +vfs-shards+)
+        (vector-set! shards i
+                     (VfsShard (make-mutex 'std/make/vfs/shard)
+                               (make-hash-table-string)
+                               (make-hash-table-string)))
+        (loop (fx+ i 1))))
     (when db-path
-      (vfs-load-db! db db-path))
+      (vfs-load-db! shards db-path))
     (SnapshotVFS
-     (make-mutex 'std/make/vfs)
-     1
-     (vector 1 1 1)
-     '()
-     (make-hash-table)
-     db
+     (make-mutex 'std/make/vfs/meta)
+     (make-atomic-fxbox 1)
+     (make-atomic-fxbox 1)
+     (make-atomic-fxbox 1)
+     (make-atomic-fxbox 1)
+     (box '())
+     shards
      db-path
-     #f
-     0
-     0)))
+     (make-atomic-fxbox 0)
+     (make-atomic-fxbox 0)
+     (make-atomic-fxbox 0))))
 
 ;; Declaratively associate a directory prefix with a Durability Tier (longest-prefix match).
 (def (vfs-register-durability-prefix! (vfs :- SnapshotVFS) prefix (tier : :fixnum))
-  (let ((np (path-strip-trailing-directory-separator (vfs-normalize-path prefix))))
-    (with-lock (SnapshotVFS-mx vfs)
+  (let ((np (vfs-canonicalize-path prefix)))
+    (with-lock (SnapshotVFS-meta-mx vfs)
       (lambda ()
-        (let* ((filtered (filter (lambda (p) (not (string=? (car p) np)))
-                                 (SnapshotVFS-durability-prefixes vfs)))
+        (let* ((cur (unbox (SnapshotVFS-prefixes-box vfs)))
+               (filtered (filter (lambda (p) (not (string=? (car p) np))) cur))
                (updated (list-sort
                          (lambda (a b)
                            (fx> (string-length (car a))
                                 (string-length (car b))))
                          (cons (cons np tier) filtered))))
-          (set! (SnapshotVFS-durability-prefixes vfs) updated))))))
+          (set-box! (SnapshotVFS-prefixes-box vfs) updated))))))
 
 (def (vfs-path-durability (vfs :- SnapshotVFS) path)
-  (let ((np (vfs-normalize-path path)))
-    (with-lock (SnapshotVFS-mx vfs)
-      (lambda () (vfs-classify-path-unlocked vfs np)))))
+  (vfs-classify-path vfs (vfs-canonicalize-path path)))
 
+;; Lock-free O(1) atomic epoch read.
 (def (vfs-epoch (vfs :- SnapshotVFS))
-  (with-lock (SnapshotVFS-mx vfs)
-    (lambda () (SnapshotVFS-epoch vfs))))
+  (atomic-fxbox-ref (SnapshotVFS-epoch-box vfs) (memory-order acquire)))
 
-;; Return the most recent epoch in which any input with durability >= `tier` changed.
+;; Lock-free O(1) atomic durability read: most recent epoch where any input with durability >= tier changed.
 (def (vfs-durability-last-changed (vfs :- SnapshotVFS) (tier : :fixnum))
-  (with-lock (SnapshotVFS-mx vfs)
-    (lambda ()
-      (let ((t (max +vfs-durability-low+ (min +vfs-durability-high+ tier))))
-        (vector-ref (SnapshotVFS-tier-changed-epoch vfs) t)))))
+  (cond
+   ((fx<= tier +vfs-durability-low+)
+    (atomic-fxbox-ref (SnapshotVFS-tier0-box vfs) (memory-order acquire)))
+   ((fx= tier +vfs-durability-medium+)
+    (atomic-fxbox-ref (SnapshotVFS-tier1-box vfs) (memory-order acquire)))
+   (else
+    (atomic-fxbox-ref (SnapshotVFS-tier2-box vfs) (memory-order acquire)))))
 
 ;; Advance the VFS epoch monotonically (E -> E+1).
-;; - When `dirty-paths` is #f (full rescan / watch queue overflow): bumps ALL durability
-;;   tiers up to `max-tier` (default HIGH) and clears cached per-epoch observations.
-;; - When `dirty-paths` is a list: invalidates only those paths (+ parent dirs) and bumps
-;;   `tier-changed-epoch[t]` ONLY for tiers t <= max-dirty-tier (Salsa O(1) high-tier skip!).
 (def (vfs-advance-epoch! (vfs :- SnapshotVFS)
                          (dirty-paths #f)
                          max-tier: (max-tier #f))
-  (with-lock (SnapshotVFS-mx vfs)
+  (with-lock (SnapshotVFS-meta-mx vfs)
     (lambda ()
-      (let* ((next-epoch (fx+ (SnapshotVFS-epoch vfs) 1))
-             (obs-tbl (SnapshotVFS-observations vfs))
-             (tiers (SnapshotVFS-tier-changed-epoch vfs))
+      (let* ((next-epoch (fx+ (atomic-fxbox-ref (SnapshotVFS-epoch-box vfs) (memory-order relaxed)) 1))
+             (shards (SnapshotVFS-shards vfs))
              (effective-max-tier
               (cond
                (max-tier max-tier)
@@ -194,33 +271,51 @@
                 (let loop ((ps dirty-paths) (mt +vfs-durability-low+))
                   (if (null? ps)
                     mt
-                    (let* ((np (vfs-normalize-path (car ps)))
-                           (pt (vfs-classify-path-unlocked vfs np)))
+                    (let* ((np (vfs-canonicalize-path (car ps)))
+                           (pt (vfs-classify-path vfs np)))
                       (loop (cdr ps) (fxmax mt pt)))))))))
-        (set! (SnapshotVFS-epoch vfs) next-epoch)
-        ;; Bump tier-changed-epoch for every tier <= effective-max-tier!
-        ;; Tiers strictly above effective-max-tier remain untouched -> O(1) subtree skip!
-        (let tloop ((t 0))
-          (when (fx<= t effective-max-tier)
-            (vector-set! tiers t next-epoch)
-            (tloop (fx+ t 1))))
         (if (not dirty-paths)
-          (set! (SnapshotVFS-observations vfs) (make-hash-table))
+          ;; Full invalidation: reset per-shard observation tables.
+          (let sloop ((i 0))
+            (when (fx< i +vfs-shards+)
+              (let ((sh (vector-ref shards i)))
+                (with-lock (VfsShard-mx sh)
+                  (lambda ()
+                    (set! (VfsShard-obs-tbl sh) (make-hash-table-string)))))
+              (sloop (fx+ i 1))))
+          ;; Targeted invalidation: remove only dirty paths and their parent directories.
           (for-each
            (lambda (p)
-             (let* ((np (vfs-normalize-path p))
-                    (dir (path-strip-trailing-directory-separator (path-directory np))))
-               (hash-remove! obs-tbl np)
-               (when (> (string-length dir) 0)
-                 (hash-remove! obs-tbl dir))))
+             (let* ((np (vfs-canonicalize-path p))
+                    (raw-dir (path-directory np))
+                    (sh1 (vfs-shard-for vfs np)))
+               (with-lock (VfsShard-mx sh1)
+                 (lambda () (hash-remove! (VfsShard-obs-tbl sh1) np)))
+               (when (> (string-length raw-dir) 0)
+                 (let* ((dir (vfs-canonicalize-path raw-dir))
+                        (sh2 (vfs-shard-for vfs dir)))
+                   (with-lock (VfsShard-mx sh2)
+                     (lambda () (hash-remove! (VfsShard-obs-tbl sh2) dir)))))))
            dirty-paths))
+        ;; Publish updated durability tiers before publishing the new epoch.
+        (when (fx>= effective-max-tier +vfs-durability-low+)
+          (atomic-fxbox-set! (SnapshotVFS-tier0-box vfs) next-epoch (memory-order release)))
+        (when (fx>= effective-max-tier +vfs-durability-medium+)
+          (atomic-fxbox-set! (SnapshotVFS-tier1-box vfs) next-epoch (memory-order release)))
+        (when (fx>= effective-max-tier +vfs-durability-high+)
+          (atomic-fxbox-set! (SnapshotVFS-tier2-box vfs) next-epoch (memory-order release)))
+        (atomic-fxbox-set! (SnapshotVFS-epoch-box vfs) next-epoch (memory-order release))
         next-epoch))))
 
-(def (vfs-sha256-file path)
-  (using (reader (open-file-reader path) : Reader)
-    (unwind-protect
-      (hex-encode (digest-from-reader! (Digest::sha256) reader))
-      (reader.close))))
+(def (vfs-sha256-file path size)
+  (if (fx<= size +vfs-small-file-threshold+)
+    ;; Fast path for typical source files (<= 64 KB): avoids global buffer-cache mutex.
+    (hex-encode (sha256 (read-file-u8vector path)))
+    ;; Streaming path for large artifacts (> 64 KB): bounded memory footprint.
+    (using (reader (open-file-reader path) : Reader)
+      (unwind-protect
+        (hex-encode (digest-from-reader! (Digest::sha256) reader))
+        (reader.close)))))
 
 (def (vfs-sha256-dir-entries entries)
   (let ((out (open-output-u8vector)))
@@ -232,53 +327,36 @@
      entries)
     (hex-encode (sha256 (get-output-u8vector out)))))
 
-(def (vfs-stat-and-hash-file vfs np info cur-epoch dur)
-  (let* ((sz (file-info-size info))
-         (mt (time->seconds (file-info-last-modification-time info)))
-         (ino (file-info-inode info))
-         (now (vfs-now-sec))
-         (within-race? (< (- now mt) +vfs-race-window-sec+))
-         (cached
-          (with-lock (SnapshotVFS-mx vfs)
-            (lambda () (hash-get (SnapshotVFS-digest-db vfs) np)))))
-    (if (and cached
-             (not within-race?)
-             (= (vector-ref cached 0) sz)
-             (= (vector-ref cached 1) mt)
-             (= (vector-ref cached 2) ino))
-      (begin
-        (with-lock (SnapshotVFS-mx vfs)
-          (lambda ()
-            (set! (SnapshotVFS-stat-hits vfs) (fx+ (SnapshotVFS-stat-hits vfs) 1))))
-        (VfsObservation np 'file sz mt ino (vector-ref cached 3) #f cur-epoch dur))
-      ;; Cache miss or inside 1.0s mtime race window -> streaming SHA-256!
-      (let ((hex (vfs-sha256-file np)))
-        (with-lock (SnapshotVFS-mx vfs)
-          (lambda ()
-            (set! (SnapshotVFS-hash-computes vfs) (fx+ (SnapshotVFS-hash-computes vfs) 1))
-            ;; Persist into digest-db ONLY when outside the 1.0s race window!
-            (unless within-race?
-              (hash-put! (SnapshotVFS-digest-db vfs) np (vector sz mt ino hex))
-              (set! (SnapshotVFS-db-dirty? vfs) #t))))
-        (VfsObservation np 'file sz mt ino hex #f cur-epoch dur)))))
+;; Stat a path in a single syscall; treat only ENOENT as 'missing (re-raise real errors).
+(def (vfs-safe-file-info np)
+  (with-catch
+   (lambda (exn)
+     (if (no-such-file-or-directory-exception? exn)
+       #f
+       (raise exn)))
+   (lambda () (file-info np #t))))
 
 (def (vfs-observe (vfs :- SnapshotVFS) path)
-  (let* ((np (vfs-normalize-path path))
-         (hit-epoch-dur
-          (with-lock (SnapshotVFS-mx vfs)
+  (let* ((np (vfs-canonicalize-path path))
+         (shard (vfs-shard-for vfs np))
+         (cur-epoch (atomic-fxbox-ref (SnapshotVFS-epoch-box vfs) (memory-order acquire)))
+         (hit-and-db
+          (with-lock (VfsShard-mx shard)
             (lambda ()
-              (vector (hash-get (SnapshotVFS-observations vfs) np)
-                      (SnapshotVFS-epoch vfs)
-                      (vfs-classify-path-unlocked vfs np))))))
-    (if (vector-ref hit-epoch-dur 0)
-      (vector-ref hit-epoch-dur 0)
-      (let* ((cur-epoch (vector-ref hit-epoch-dur 1))
-             (dur (vector-ref hit-epoch-dur 2))
+              (let ((obs (hash-get (VfsShard-obs-tbl shard) np)))
+                (if obs
+                  (cons obs #f)
+                  (cons #f (hash-get (VfsShard-db-tbl shard) np))))))))
+    (if (car hit-and-db)
+      (car hit-and-db)
+      (let* ((cached-db (cdr hit-and-db))
+             (dur (vfs-classify-path vfs np))
+             (info (vfs-safe-file-info np))
+             (new-db-entry #f)
              (obs
-              (if (not (file-exists? np))
+              (if (not info)
                 (VfsObservation np 'missing 0 0 0 #f #f cur-epoch dur)
-                (let* ((info (file-info np #t))
-                       (ft (file-info-type info)))
+                (let ((ft (file-info-type info)))
                   (cond
                    ((eq? ft 'directory)
                     (let* ((entries (list-sort string<? (directory-files np)))
@@ -287,15 +365,36 @@
                            (ino (file-info-inode info)))
                       (VfsObservation np 'dir (length entries) mt ino digest entries cur-epoch dur)))
                    (else
-                    (vfs-stat-and-hash-file vfs np info cur-epoch dur)))))))
-        (with-lock (SnapshotVFS-mx vfs)
+                    (let* ((sz (file-info-size info))
+                           (mt (time->seconds (file-info-last-modification-time info)))
+                           (ino (file-info-inode info))
+                           (now (vfs-now-sec))
+                           (within-race? (< (- now mt) +vfs-race-window-sec+)))
+                      (if (and cached-db
+                               (not within-race?)
+                               (= (vector-ref cached-db 0) sz)
+                               (= (vector-ref cached-db 1) mt)
+                               (= (vector-ref cached-db 2) ino))
+                        (begin
+                          (atomic-fxbox-fetch-add! (SnapshotVFS-stat-hits-box vfs) 1 (memory-order relaxed))
+                          (VfsObservation np 'file sz mt ino (vector-ref cached-db 3) #f cur-epoch dur))
+                        (let ((hex (vfs-sha256-file np sz)))
+                          (atomic-fxbox-fetch-add! (SnapshotVFS-hash-computes-box vfs) 1 (memory-order relaxed))
+                          (unless within-race?
+                            (set! new-db-entry (vector sz mt ino hex)))
+                          (VfsObservation np 'file sz mt ino hex #f cur-epoch dur))))))))))
+        ;; Single shard lock acquisition for both digest-db update and epoch observation install!
+        (with-lock (VfsShard-mx shard)
           (lambda ()
-            (if (fx= (SnapshotVFS-epoch vfs) cur-epoch)
-              (let ((existing (hash-get (SnapshotVFS-observations vfs) np)))
+            (when new-db-entry
+              (hash-put! (VfsShard-db-tbl shard) np new-db-entry)
+              (atomic-fxbox-set! (SnapshotVFS-db-dirty-box vfs) 1 (memory-order release)))
+            (if (fx= (atomic-fxbox-ref (SnapshotVFS-epoch-box vfs) (memory-order acquire)) cur-epoch)
+              (let ((existing (hash-get (VfsShard-obs-tbl shard) np)))
                 (if existing
                   existing
                   (begin
-                    (hash-put! (SnapshotVFS-observations vfs) np obs)
+                    (hash-put! (VfsShard-obs-tbl shard) np obs)
                     obs)))
               obs)))))))
 
@@ -308,45 +407,46 @@
 ;; Atomically persist stable stat-keyed digest-db entries via tmp.<pid>.<seq> + rename-file.
 (def (vfs-save-db! (vfs :- SnapshotVFS))
   (let ((db-path (SnapshotVFS-db-path vfs)))
-    (when db-path
+    (when (and db-path
+               (fx= (atomic-fxbox-compare-and-swap! (SnapshotVFS-db-dirty-box vfs)
+                                                    1 0 (memory-order acquire-release))
+                    1))
       (let* ((now (vfs-now-sec))
-             (snapshot
-              (with-lock (SnapshotVFS-mx vfs)
+             (shards (SnapshotVFS-shards vfs))
+             (rows '()))
+        (let sloop ((i 0))
+          (when (fx< i +vfs-shards+)
+            (let ((sh (vector-ref shards i)))
+              (with-lock (VfsShard-mx sh)
                 (lambda ()
-                  (if (not (SnapshotVFS-db-dirty? vfs))
-                    #f
-                    (let ((rows '()))
-                      (hash-for-each
-                       (lambda (k v)
-                         (when (>= (- now (vector-ref v 1)) +vfs-race-window-sec+)
-                           (set! rows (cons (vector k
-                                                    (vector-ref v 0)
-                                                    (vector-ref v 1)
-                                                    (vector-ref v 2)
-                                                    (vector-ref v 3))
-                                            rows))))
-                       (SnapshotVFS-digest-db vfs))
-                      (set! (SnapshotVFS-db-dirty? vfs) #f)
-                      rows))))))
-        (when snapshot
-          (let* ((dir (path-directory db-path))
-                 (seq (atomic-fxbox-fetch-add! +vfs-tmp-seq+ 1 (memory-order relaxed)))
-                 (tmp (string-append db-path ".tmp."
-                                     (number->string (getpid)) "."
-                                     (number->string seq))))
-            (when (and (> (string-length dir) 0) (not (file-exists? dir)))
-              (create-directory* dir))
-            (call-with-output-file tmp
-              (lambda (port)
-                (write (cons +vfs-db-magic+ snapshot) port)
-                (newline port)))
-            (rename-file tmp db-path)))))))
+                  (hash-for-each
+                   (lambda (k v)
+                     (when (>= (- now (vector-ref v 1)) +vfs-race-window-sec+)
+                       (set! rows (cons (vector k
+                                                (vector-ref v 0)
+                                                (vector-ref v 1)
+                                                (vector-ref v 2)
+                                                (vector-ref v 3))
+                                        rows))))
+                   (VfsShard-db-tbl sh)))))
+            (sloop (fx+ i 1))))
+        (let* ((dir (path-directory db-path))
+               (seq (atomic-fxbox-fetch-add! +vfs-tmp-seq+ 1 (memory-order relaxed)))
+               (tmp (string-append db-path ".tmp."
+                                   (number->string (getpid)) "."
+                                   (number->string seq))))
+          (when (and (> (string-length dir) 0) (not (file-exists? dir)))
+            (create-directory* dir))
+          (call-with-output-file tmp
+            (lambda (port)
+              (write (cons +vfs-db-magic+ rows) port)
+              (newline port)))
+          (rename-file tmp db-path))))))
 
 (def (vfs-stats (vfs :- SnapshotVFS))
-  (with-lock (SnapshotVFS-mx vfs)
-    (lambda ()
-      (list epoch: (SnapshotVFS-epoch vfs)
-            tier-changed: (vector-copy (SnapshotVFS-tier-changed-epoch vfs))
-            stat-hits: (SnapshotVFS-stat-hits vfs)
-            hash-computes: (SnapshotVFS-hash-computes vfs)
-            db-size: (hash-length (SnapshotVFS-digest-db vfs))))))
+  (list epoch: (vfs-epoch vfs)
+        tier-changed: (vector (vfs-durability-last-changed vfs +vfs-durability-low+)
+                              (vfs-durability-last-changed vfs +vfs-durability-medium+)
+                              (vfs-durability-last-changed vfs +vfs-durability-high+))
+        stat-hits: (atomic-fxbox-ref (SnapshotVFS-stat-hits-box vfs) (memory-order acquire))
+        hash-computes: (atomic-fxbox-ref (SnapshotVFS-hash-computes-box vfs) (memory-order acquire))))
