@@ -31,6 +31,7 @@
         :std/make/broker
         :std/make/compiler-graph
         :std/make/test-engine
+        :std/make/workspace
         :std/os/device
         :std/os/fcntl
         :std/os/file
@@ -67,6 +68,7 @@
   workspace-daemon-stats
   workspace-daemon-compiler-graph
   workspace-daemon-test-engine
+  workspace-daemon-workspace-graph
   workspace-daemon-broker
   workspace-daemon-vfs
   workspace-daemon-cas)
@@ -104,7 +106,8 @@
    broker         ; SMPResourceBroker
    compiler-graph ; #f or CompilerGraph
    test-engine    ; #f or HermeticTestEngine
-   watcher        ; KernelWatcher
+   workspace-graph ; #f or WorkspaceGraph (multi-package monorepo mode, Model 41!)
+   watcher        ; KernelWatcher (single or multi-root kqueue/inotify)
    running-box    ; atomic-fxbox (1=running, 0=stopped)
    epoch-box      ; atomic-fxbox (monotonic daemon VFS epoch)
    epoch-mx       ; mutex serializing epoch execution & drain barrier
@@ -171,11 +174,13 @@
 (def (wd-work-snapshot (d :- WorkspaceDaemon))
   (let* ((cg (WorkspaceDaemon-compiler-graph d))
          (te (WorkspaceDaemon-test-engine d))
+         (wg (WorkspaceDaemon-workspace-graph d))
          (c (if cg (pgetq compiled: (compiler-graph-stats cg)) 0))
+         (wc (if wg (pgetq modules-compiled: (workspace-graph-stats wg)) 0))
          (tst (and te (hermetic-test-stats te)))
          (p (if tst (pgetq pure-runs: tst) 0))
          (pr (if tst (pgetq process-runs: tst) 0)))
-    (fx+ c (fx+ p pr))))
+    (fx+ c (fx+ wc (fx+ p pr)))))
 
 ;; Post-epoch memory reclamation (4-layer fundamental memory control):
 ;;   1. Model-34 safe eviction of aged low-durability Memo payloads (digests stay intact);
@@ -187,15 +192,20 @@
                                        min-age: (min-age 2))
   (let* ((cg (WorkspaceDaemon-compiler-graph d))
          (te (WorkspaceDaemon-test-engine d))
+         (wg (WorkspaceDaemon-workspace-graph d))
          (cg-memo (and cg (compiler-graph-memo cg)))
          (te-memo (and te (hermetic-test-memo te)))
+         (wg-memo (and wg (workspace-graph-memo wg)))
          (ev1 (if cg-memo
                 (memo-evict-values! cg-memo min-age: min-age max-durability: +vfs-durability-low+)
                 0))
          (ev2 (if (and te-memo (not (eq? te-memo cg-memo)))
                 (memo-evict-values! te-memo min-age: min-age max-durability: +vfs-durability-low+)
                 0))
-         (ev (fx+ ev1 ev2)))
+         (ev3 (if (and wg-memo (not (eq? wg-memo cg-memo)) (not (eq? wg-memo te-memo)))
+                (memo-evict-values! wg-memo min-age: min-age max-durability: +vfs-durability-low+)
+                0))
+         (ev (fx+ ev1 (fx+ ev2 ev3))))
     (when (fx> ev 0)
       (atomic-fxbox-fetch-add! (WorkspaceDaemon-memo-evictions-box d) ev (memory-order relaxed)))
     (##gc)
@@ -213,13 +223,20 @@
 ;;;----------------------------------------------------------------------------
 ;;; Native Kernel File Watcher (kqueue EVFILT_VNODE / inotify IN_Q_OVERFLOW)
 
-(def (wd-collect-tree-paths root-dir)
-  (let ((acc '()))
+;; Collect all watched directories & regular files across a single root or list of roots
+;; (Model 41 inv_MonorepoWatchTracksAllPkgRoots: multi-package monorepo watch!).
+(def (wd-collect-tree-paths root-or-roots)
+  (let ((seen (make-hash-table))
+        (acc '()))
+    (def (record! p)
+      (unless (hash-get seen p)
+        (hash-put! seen p #t)
+        (set! acc (cons p acc))))
     (def (walk dir)
       (when (file-exists? dir)
         (let ((ft (file-info-type (file-info dir #f))))
           (when (eq? ft 'directory)
-            (set! acc (cons dir acc))
+            (record! dir)
             (for-each
              (lambda (name)
                (unless (or (string=? name ".")
@@ -230,9 +247,11 @@
                      (let ((cft (file-info-type (file-info child #f))))
                        (cond
                         ((eq? cft 'directory) (walk child))
-                        ((eq? cft 'regular) (set! acc (cons child acc)))))))))
+                        ((eq? cft 'regular) (record! child))))))))
              (directory-files dir))))))
-    (walk root-dir)
+    (if (list? root-or-roots)
+      (for-each walk root-or-roots)
+      (walk root-or-roots))
     (list-sort string<? acc)))
 
 (cond-expand
@@ -530,9 +549,11 @@
         (vector-set! fc 0 #f)
         (vector-set! fc 1 #f)
         (vector-set! fc 2 #f))))
-  (let ((cg (WorkspaceDaemon-compiler-graph d))
+  (let ((wg (WorkspaceDaemon-workspace-graph d))
+        (cg (WorkspaceDaemon-compiler-graph d))
         (te (WorkspaceDaemon-test-engine d)))
     (cond
+     (wg (workspace-graph-advance-epoch! wg dirty-paths))
      (te (hermetic-test-advance-epoch! te dirty-paths))
      (cg (compiler-graph-advance-epoch! cg dirty-paths))
      (else (vfs-advance-epoch! (WorkspaceDaemon-vfs d) dirty-paths)))))
@@ -629,8 +650,10 @@
               (workspace-daemon-reclaim-memory! d))))))))
 
 (def (workspace-daemon-build! (d :- WorkspaceDaemon) (target-ids #f))
-  (let ((cg (or (WorkspaceDaemon-compiler-graph d)
-                (error "workspace daemon has no compiler-graph configured"))))
+  (let ((wg (WorkspaceDaemon-workspace-graph d))
+        (cg (WorkspaceDaemon-compiler-graph d)))
+    (unless (or wg cg)
+      (error "workspace daemon has no compiler-graph or workspace-graph configured"))
     (let-values (((hit? cached) (if (not target-ids) (wd-try-fast-hit d 0) (values #f #f))))
       (if hit?
         cached
@@ -639,7 +662,9 @@
                      d 'build
                      (lambda ()
                        (set-box! start-ep-box (workspace-daemon-epoch d))
-                       (let ((r (compiler-graph-build! cg target-ids)))
+                       (let ((r (if wg
+                                  (workspace-graph-build! wg target-ids)
+                                  (compiler-graph-build! cg target-ids))))
                          (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
                          r)))))
           (when (not target-ids)
@@ -647,8 +672,10 @@
           res)))))
 
 (def (workspace-daemon-test! (d :- WorkspaceDaemon) (target-ids #f))
-  (let ((te (or (WorkspaceDaemon-test-engine d)
-                (error "workspace daemon has no test-engine configured"))))
+  (let ((wg (WorkspaceDaemon-workspace-graph d))
+        (te (WorkspaceDaemon-test-engine d)))
+    (unless (or wg te)
+      (error "workspace daemon has no test-engine or workspace-graph configured"))
     (let-values (((hit? cached) (if (not target-ids) (wd-try-fast-hit d 1) (values #f #f))))
       (if hit?
         cached
@@ -657,7 +684,9 @@
                      d 'test
                      (lambda ()
                        (set-box! start-ep-box (workspace-daemon-epoch d))
-                       (let ((r (hermetic-test-run! te target-ids)))
+                       (let ((r (if wg
+                                  (workspace-graph-test! wg target-ids)
+                                  (hermetic-test-run! te target-ids))))
                          (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
                          r)))))
           ;; Model 37 inv_FailedTestNeverCached: only pin fast-path when ALL tests passed!
@@ -678,15 +707,24 @@
                    d 'build-and-test
                    (lambda ()
                      (set-box! start-ep-box (workspace-daemon-epoch d))
-                     (let ((cg (WorkspaceDaemon-compiler-graph d))
+                     (let ((wg (WorkspaceDaemon-workspace-graph d))
+                           (cg (WorkspaceDaemon-compiler-graph d))
                            (te (WorkspaceDaemon-test-engine d)))
-                       (let ((bres (and cg (begin
-                                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
-                                             (compiler-graph-build! cg build-targets))))
-                             (tres (and te (begin
-                                             (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
-                                             (hermetic-test-run! te test-targets)))))
-                         (list build: bres test: tres)))))))
+                       (if wg
+                         (let ((bres (begin
+                                       (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
+                                       (workspace-graph-build! wg build-targets)))
+                               (tres (begin
+                                       (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
+                                       (workspace-graph-test! wg test-targets))))
+                           (list build: bres test: tres))
+                         (let ((bres (and cg (begin
+                                               (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
+                                               (compiler-graph-build! cg build-targets))))
+                               (tres (and te (begin
+                                               (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
+                                               (hermetic-test-run! te test-targets)))))
+                           (list build: bres test: tres))))))))
         (when (and (not build-targets) (not test-targets)
                    (pair? res)
                    (let ((tres (pgetq test: res)))
@@ -700,6 +738,13 @@
 (def (wd-summarize-results res)
   (cond
    ((eq? res 'cancelled) '(cancelled))
+   ((and (list? res) (pair? res) (WorkspacePkgResult? (car res)))
+    (list 'ok
+          (map (lambda (r)
+                 (list (WorkspacePkgResult-id r)
+                       (length (WorkspacePkgResult-mod-results r))
+                       (length (WorkspacePkgResult-exe-results r))))
+               res)))
    ((and (list? res) (pair? res) (ModuleBuildResult? (car res)))
     (list 'ok
           (map (lambda (r)
@@ -863,7 +908,8 @@
                              (lambda () (workspace-daemon-poll-watch! d)))))
                  (when (and info
                             (WorkspaceDaemon-speculative? d)
-                            (WorkspaceDaemon-compiler-graph d)
+                            (or (WorkspaceDaemon-workspace-graph d)
+                                (WorkspaceDaemon-compiler-graph d))
                             (or (pgetq full-rescan?: info)
                                 (fx> (pgetq dirty-count: info) 0)))
                    ;; Debounce rapid editor multi-writes (write + chmod + rename)
@@ -899,6 +945,8 @@
                             broker: (broker #f)
                             compiler-graph: (cg #f)
                             test-engine: (te #f)
+                            workspace-graph: (wg #f)
+                            watch-roots: (watch-roots #f)
                             start-rpc?: (start-rpc? #f)
                             speculative-build?: (speculative? #f)
                             debounce-sec: (debounce-sec 0.025)
@@ -926,19 +974,23 @@
          (raise e))
        (lambda ()
          (let* ((eff-vfs (or vfs
+                             (and wg (workspace-graph-vfs wg))
                              (and cg (compiler-graph-vfs cg))
                              (and te (hermetic-test-vfs te))
                              (open-snapshot-vfs)))
                 (eff-cas (or cas
+                             (and wg (workspace-graph-cas wg))
                              (and cg (compiler-graph-cas cg))
                              (and te (hermetic-test-cas te))
                              (open-cas-store (path-expand "cas" abs-state))))
                 (eff-broker (or broker
+                                (and wg (workspace-graph-broker wg))
                                 (and cg (compiler-graph-broker cg))
                                 (and te (hermetic-test-broker te))
                                 (make-resource-broker)))
                 (eff-cg (or cg
-                            (and (pair? module-specs)
+                            (and (not wg)
+                                 (pair? module-specs)
                                  (make-compiler-graph srcdir: abs-src
                                                       libdir: abs-lib
                                                       specs: module-specs
@@ -948,7 +1000,8 @@
                                                       vfs: eff-vfs
                                                       broker: eff-broker))))
                 (eff-te (or te
-                            (and (pair? test-specs)
+                            (and (not wg)
+                                 (pair? test-specs)
                                  (make-hermetic-test-engine specs: test-specs
                                                             srcdir: abs-src
                                                             libdir: abs-lib
@@ -956,10 +1009,17 @@
                                                             vfs: eff-vfs
                                                             cas: eff-cas
                                                             broker: eff-broker))))
-                (watcher (wd-open-watcher abs-src))
+                ;; Model 41 inv_MonorepoWatchTracksAllPkgRoots:
+                ;; Watch ALL package roots when attached to a multi-package WorkspaceGraph!
+                (eff-watch-roots (cond
+                                  ((pair? watch-roots)
+                                   (map (lambda (r) (vfs-canonicalize-path (path-expand r))) watch-roots))
+                                  (wg (workspace-graph-package-roots wg))
+                                  (else abs-src)))
+                (watcher (wd-open-watcher eff-watch-roots))
                 (d (WorkspaceDaemon
                     abs-root abs-state lock-path lock-dev
-                    eff-vfs eff-cas eff-broker eff-cg eff-te watcher
+                    eff-vfs eff-cas eff-broker eff-cg eff-te wg watcher
                     (make-atomic-fxbox 2)
                     (make-atomic-fxbox 1)
                     (make-mutex 'wd-epoch)
@@ -1068,6 +1128,7 @@
 
 (def (workspace-daemon-compiler-graph (d :- WorkspaceDaemon)) (WorkspaceDaemon-compiler-graph d))
 (def (workspace-daemon-test-engine (d :- WorkspaceDaemon)) (WorkspaceDaemon-test-engine d))
+(def (workspace-daemon-workspace-graph (d :- WorkspaceDaemon)) (WorkspaceDaemon-workspace-graph d))
 (def (workspace-daemon-broker (d :- WorkspaceDaemon)) (WorkspaceDaemon-broker d))
 (def (workspace-daemon-vfs (d :- WorkspaceDaemon)) (WorkspaceDaemon-vfs d))
 (def (workspace-daemon-cas (d :- WorkspaceDaemon)) (WorkspaceDaemon-cas d))

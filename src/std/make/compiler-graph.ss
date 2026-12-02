@@ -20,7 +20,10 @@
 ;;;                                   BEFORE atomic CAS manifest publication
 
 (import :gerbil/compiler
-        (only-in :gerbil/compiler/base available-build-cores)
+        (only-in :gerbil/compiler/base
+                 available-build-cores
+                 execute-pending-compile-jobs!
+                 abort-pending-compile-jobs!)
         :gerbil/expander
         (only-in :gerbil/runtime/init gerbil-load-expander! load-scheme)
         :std/crypto/digest
@@ -719,6 +722,7 @@
         cg))))
 
 (def +cg-dir-mx+ (make-mutex 'cg-dir))
+(def +cg-exe-mx+ (make-mutex 'cg-exe))
 
 (def (cg-ensure-dir! dir)
   (unless (file-exists? dir)
@@ -922,38 +926,50 @@
                             (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
                             (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) (length mats) (memory-order relaxed))
                             (ExeBuildResult mod bin-path action-key #t))
-                          ;; === CAS MISS: Compile + Link Executable under Global B4 Broker ===
+                          ;; === CAS MISS: Parallel compile-exe DAG + Synchronous Drain (Model 41) ===
                           (begin
                             ;; Model 35 inv_CasImmutableNoCorruption: unlink any prior read-only
                             ;; (#o555) CAS-materialized binary so ld writes a fresh inode cleanly.
                             (when (file-exists? bin-path)
                               (delete-file bin-path))
-                            (broker-with-credit
-                             broker
-                             (lambda ()
-                               (parameterize ((current-directory srcdir)
-                                              (current-expander-compiling? #t))
-                                 (when (core-module-cached? src-path)
-                                   (core-invalidate-module! src-path))
-                                 (let ((mod-opts [invoke-gsc: #t
-                                                  keep-scm: #t
-                                                  output-dir: libdir
-                                                  optimize: (CompilerGraph-optimize? cg)
-                                                  debug: debug?
-                                                  generate-ssxi: #t
-                                                  verbose: #f
-                                                  parallel: #f
-                                                  (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...])
-                                       (exe-opts [invoke-gsc: #t
-                                                  output-file: bin-path
-                                                  verbose: #f
-                                                  debug: debug?
-                                                  full-program-optimization: eff-opt?
-                                                  parallel: #f
-                                                  (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...]))
-                                   (compile-module src-path mod-opts)
-                                   (compile-exe src-path exe-opts))))
-                             tier: 'link)
+                            (let ((par? (fx> (broker-max-cpu broker) 1)))
+                              (with-lock +cg-exe-mx+
+                                (lambda ()
+                                  (broker-with-credit
+                                   broker
+                                   (lambda ()
+                                     (parameterize ((current-directory srcdir)
+                                                    (current-expander-compiling? #t))
+                                       (when (core-module-cached? src-path)
+                                         (core-invalidate-module! src-path))
+                                       (let ((mod-opts [invoke-gsc: #t
+                                                        keep-scm: #t
+                                                        output-dir: libdir
+                                                        optimize: (CompilerGraph-optimize? cg)
+                                                        debug: debug?
+                                                        generate-ssxi: #t
+                                                        verbose: #f
+                                                        parallel: #f
+                                                        (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...])
+                                             (exe-opts [invoke-gsc: #t
+                                                        output-file: bin-path
+                                                        verbose: #f
+                                                        debug: debug?
+                                                        full-program-optimization: eff-opt?
+                                                        parallel: par?
+                                                        (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...]))
+                                         (compile-module src-path mod-opts)
+                                         (unwind-protect
+                                           (begin
+                                             (compile-exe src-path exe-opts)
+                                             ;; Model 41 inv_ParallelExeDrainBeforeCasPublish:
+                                             ;; Drain ALL parallel generate-c/compile-obj/link jobs
+                                             ;; synchronously BEFORE publishing executable CAS manifest!
+                                             (when par?
+                                               (execute-pending-compile-jobs!)))
+                                           (when par?
+                                             (with-catch void abort-pending-compile-jobs!))))))
+                                   tier: 'link))))
                             (cas-publish-manifest! cas action-key
                                                    (list (cons bin-name bin-path))
                                                    meta: (list kind: 'exe mod: mod mode: mode)

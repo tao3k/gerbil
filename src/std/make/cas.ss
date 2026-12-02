@@ -49,6 +49,11 @@
   cas-lease-pin!
   cas-release-lease!
   cas-with-lease
+  cas-list-manifests
+  cas-push-manifest!
+  cas-pull-manifest!
+  cas-sync-push!
+  cas-sync-pull!
   cas-gc!
   cas-stats)
 
@@ -694,6 +699,126 @@ END-C
               reclaimed-bytes: reclaimed-bytes
               remaining-bytes: (- total-bytes reclaimed-bytes)
               deferred-by-lease?: #f)))))
+
+;;;----------------------------------------------------------------------------
+;;; Zero-Trust Shared / Remote Binary Cache Synchronization (Model 41)
+;;;   - inv_RemotePushBlobsBeforeManifest:       All blobs verified & committed BEFORE manifest write
+;;;   - inv_RemotePullVerifiesEveryBlobDigest:   Every pulled blob re-hashes SHA-256 before local commit
+;;;   - inv_RemotePullAtomicManifestLast:        Local manifest published ONLY after all blobs succeed
+;;;   - inv_RemoteGcRespectsLocalMaterialization: Local store holds independent atomic blob copies
+
+(def (cas-list-manifests (store :- CasStore))
+  (let ((acc '()))
+    (for-each
+     (lambda (m)
+       (let ((fname (vector-ref m 1)))
+         (when (and (> (string-length fname) 5)
+                    (string=? (substring fname (- (string-length fname) 5) (string-length fname)) ".sexp"))
+           (let ((akey (substring fname 0 (- (string-length fname) 5))))
+             (when (cas-valid-hex-key? akey)
+               (set! acc (cons akey acc)))))))
+     (cas-collect-files-under (CasStore-manifests-dir store)))
+    (list-sort string<? acc)))
+
+(def (cas-copy-verified-blob! (src :- CasStore)
+                              (dst :- CasStore)
+                              (dig : :string)
+                              executable?: (exec? #f)
+                              lease: (lease #f))
+  (if (cas-has-blob? dst dig)
+    #f
+    (let* ((bytes (cas-get-bytes src dig verify?: #t))
+           (actual (cas-put-bytes! dst bytes executable?: exec? lease: lease)))
+      (unless (string=? actual dig)
+        (raise-cas-digest-mismatch 'cas-copy-verified-blob! dig actual))
+      #t)))
+
+(def (cas-transfer-manifest! (src :- CasStore)
+                             (dst :- CasStore)
+                             (action-key : :string)
+                             lease: (dst-lease #f))
+  (if (cas-lookup-manifest dst action-key lease: dst-lease)
+    (values #f 0)
+    (cas-with-lease
+     src
+     (lambda (src-lease)
+       (let ((man (cas-lookup-manifest src action-key lease: src-lease)))
+         (if (not man)
+           (values #f 0)
+           (let ((copied 0))
+             ;; Phase 1 (Model 41): Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
+             (for-each
+              (lambda (entry)
+                (let ((dig (vector-ref entry 1))
+                      (exec? (vector-ref entry 3)))
+                  (when (cas-copy-verified-blob! src dst dig executable?: exec? lease: dst-lease)
+                    (set! copied (fx+ copied 1)))))
+              (CasManifest-outputs man))
+             ;; Phase 2 (Model 41): Atomically publish manifest LAST!
+             (cas-publish-manifest! dst action-key
+                                    (CasManifest-outputs man)
+                                    meta: (CasManifest-meta man)
+                                    lease: dst-lease)
+             (values #t copied))))))))
+
+(def (cas-ensure-store store-or-dir)
+  (if (CasStore? store-or-dir)
+    store-or-dir
+    (open-cas-store store-or-dir)))
+
+(def (cas-push-manifest! (local :- CasStore) remote-or-dir (action-key : :string))
+  (let ((remote (cas-ensure-store remote-or-dir)))
+    (cas-with-lease
+     remote
+     (lambda (rlease)
+       (cas-transfer-manifest! local remote action-key lease: rlease)))))
+
+(def (cas-pull-manifest! (local :- CasStore) remote-or-dir (action-key : :string) lease: (lease #f))
+  (let ((remote (cas-ensure-store remote-or-dir)))
+    (if lease
+      (cas-transfer-manifest! remote local action-key lease: lease)
+      (cas-with-lease
+       local
+       (lambda (llease)
+         (cas-transfer-manifest! remote local action-key lease: llease))))))
+
+(def (cas-sync-push! (local :- CasStore) remote-or-dir)
+  (let ((remote (cas-ensure-store remote-or-dir))
+        (pushed 0)
+        (skipped 0)
+        (blobs 0))
+    (cas-with-lease
+     remote
+     (lambda (rlease)
+       (for-each
+        (lambda (akey)
+          (let-values (((did? nblobs) (cas-transfer-manifest! local remote akey lease: rlease)))
+            (if did?
+              (begin
+                (set! pushed (fx+ pushed 1))
+                (set! blobs (fx+ blobs nblobs)))
+              (set! skipped (fx+ skipped 1)))))
+        (cas-list-manifests local))))
+    (list pushed: pushed skipped: skipped blobs-transferred: blobs)))
+
+(def (cas-sync-pull! (local :- CasStore) remote-or-dir)
+  (let ((remote (cas-ensure-store remote-or-dir))
+        (pulled 0)
+        (skipped 0)
+        (blobs 0))
+    (cas-with-lease
+     local
+     (lambda (llease)
+       (for-each
+        (lambda (akey)
+          (let-values (((did? nblobs) (cas-transfer-manifest! remote local akey lease: llease)))
+            (if did?
+              (begin
+                (set! pulled (fx+ pulled 1))
+                (set! blobs (fx+ blobs nblobs)))
+              (set! skipped (fx+ skipped 1)))))
+        (cas-list-manifests remote))))
+    (list pulled: pulled skipped: skipped blobs-transferred: blobs)))
 
 (def (cas-stats (store :- CasStore))
   (list root: (CasStore-root store)

@@ -233,7 +233,7 @@
             (let ((meta-str (with-output-to-string
                               (lambda () (build-main '("meta") '("math") '() build-file)))))
               (check (call-with-input-string meta-str read)
-                     => '("spec" "compile" "clean" "test" "daemon" "watch")))
+                     => '("spec" "compile" "clean" "test" "daemon" "watch" "cas")))
 
             ;; 2. ./build.ss compile --cas --cas-dir <cas> builds via B5 CompilerGraph into lib!
             (build-main (list "compile" "--cas" "--cas-dir" cas-dir)

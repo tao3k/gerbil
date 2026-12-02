@@ -52,7 +52,9 @@
   workspace-graph-stats
   workspace-graph-vfs
   workspace-graph-cas
-  workspace-graph-broker)
+  workspace-graph-broker
+  workspace-graph-memo
+  workspace-graph-package-roots)
 
 ;;;----------------------------------------------------------------------------
 ;;; Errors & Data Structures
@@ -417,3 +419,7 @@
 (def (workspace-graph-vfs (wg :- WorkspaceGraph)) (WorkspaceGraph-vfs wg))
 (def (workspace-graph-cas (wg :- WorkspaceGraph)) (WorkspaceGraph-cas wg))
 (def (workspace-graph-broker (wg :- WorkspaceGraph)) (WorkspaceGraph-broker wg))
+(def (workspace-graph-memo (wg :- WorkspaceGraph)) (WorkspaceGraph-memo wg))
+(def (workspace-graph-package-roots (wg :- WorkspaceGraph))
+  (map (lambda (id) (WorkspacePackage-root (hash-get (WorkspaceGraph-pkgs-by-id wg) id)))
+       (WorkspaceGraph-pkg-order wg)))

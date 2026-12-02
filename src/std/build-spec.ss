@@ -471,7 +471,7 @@
     "make/broker"
     "make/compiler-graph"
     "make/test-engine"
-    "make/daemon"
     "make/workspace"
+    "make/daemon"
     "build-script"
     ))

@@ -367,14 +367,34 @@
         (else
          (error "Unexpected daemon command" subargs)))))
 
+  (def (run-cas subargs)
+    (let ((cas (open-cas-store (bs-default-cas-dir keys #f))))
+      (match subargs
+        ((or [] ["stats"])
+         (pretty-print (cas-stats cas)))
+        (["gc"]
+         (pretty-print (cas-gc! cas)))
+        (["gc" "--max-mb" mb-str]
+         (let ((mb (string->number mb-str)))
+           (unless (and mb (>= mb 0))
+             (error "Invalid --max-mb value" mb-str))
+           (pretty-print (cas-gc! cas max-bytes: (* mb 1024 1024)))))
+        (["push" remote-dir]
+         (pretty-print (cas-sync-push! cas remote-dir)))
+        (["pull" remote-dir]
+         (pretty-print (cas-sync-pull! cas remote-dir)))
+        (else
+         (error "Unexpected cas command" subargs)))))
+
   (match args
-    (["meta"] (write '("spec" "compile" "clean" "test" "daemon" "watch")) (newline))
+    (["meta"] (write '("spec" "compile" "clean" "test" "daemon" "watch" "cas")) (newline))
     (["spec"] (pretty-print build-spec))
     (["compile" . options] (build options))
     (["clean"] (clean))
     (["test" . options] (run-tests options))
     (["daemon" . subargs] (run-daemon subargs))
     (["watch"] (run-daemon '("watch")))
+    (["cas" . subargs] (run-cas subargs))
     ([] (build []))))
 
 (defsyntax (defbuild-script stx)

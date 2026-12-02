@@ -624,6 +624,12 @@ $ ./build.ss daemon build-and-test
 $ ./build.ss daemon status
 $ ./build.ss daemon reclaim
 $ ./build.ss daemon stop
+
+# Manage local CAS and zero-trust shared/remote binary cache mirrors
+$ ./build.ss cas stats
+$ ./build.ss cas gc --max-mb 1024
+$ ./build.ss cas push /path/to/shared-cas
+$ ./build.ss cas pull /path/to/shared-cas
 ```
 
 Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`):
