@@ -252,4 +252,44 @@
                  (loop (fx+ i 1))))))))
       (for-each thread-join! threads)
       (global-cache-flush!)
-      (check (fx>= (global-cache-size) 0) => #t))))
+      (check (fx>= (global-cache-size) 0) => #t))
+
+    (test-case "runtime MOP class-of, properties, seal, and interface-index SMP stress"
+      ;; Exercises Milestone 12 runtime SMP fixes across all cores:
+      ;;   - wait-free acquire/CAS class-of lazy caches (fixnum/char/u8vector/values/atoms)
+      ;;   - persistent copy-on-write class-type-properties under concurrent field-list,
+      ;;     printable-slots, and dynamic subclass creation
+      ;;   - atomic seal-class! + bind-method! flush-caches! + interface index FAA
+      (def nthr (smp-nthreads))
+      (def base-cls (make-class-type 'm12-smp-base::t 'm12-smp-base [] '(a b) [] #f))
+      (def samples (list 42 #\x #u8(1 2) (values 1 2) (box 7) #t #f '() #!void #!eof "hi" 'sym a:))
+      (def workers
+        (for/collect (tid (in-range nthr))
+          (spawn
+           (lambda ()
+             (let loop ((i 0))
+               (when (fx< i 80)
+                 ;; Concurrent class-of across primitive, special, boxvalues, and subtyped caches
+                 (for (x samples)
+                   (let ((c (class-of x)))
+                     (unless (class-type? c)
+                       (error "bad class-of" x c))))
+                 ;; Concurrent class-type-field-list & class-type-printable-slots vs subclass registration
+                 (let ((fl (class-type-field-list base-cls))
+                       (ps (class-type-printable-slots base-cls)))
+                   (unless (and (pair? fl) (pair? ps))
+                     (error "corrupt MOP properties" fl ps)))
+                 (when (fx= (fxmodulo i 16) 0)
+                   (let* ((sub-id (string->symbol (string-append "m12-sub-" (number->string tid) "-" (number->string i))))
+                          (sub (make-class-type sub-id sub-id [base-cls] '(c) [] #f)))
+                     (bind-method! sub 'ping (lambda (self) tid))
+                     (seal-class! sub)
+                     (unless (class-type-sealed? sub)
+                       (error "failed to seal subclass" sub))
+                     (bind-method! sub 'ping (lambda (self) (fx+ tid 1)) #t)))
+                 (loop (fx+ i 1))))
+             'ok))))
+      (for (t workers)
+        (check (thread-join! t 30.0 'hung) => 'ok))
+      (check (class-type-field-list base-cls) => '(a b))
+      (check (length (class-type-printable-slots base-cls)) => 2))))
