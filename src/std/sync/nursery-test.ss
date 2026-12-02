@@ -376,4 +376,48 @@
                        (thread-group->thread-list* parent-tg))
                => '())
         ;; Final parent lock liveness probe
-        (check (thread-group? (make-thread-group 'post-chaos-probe parent-tg)) => #t)))))
+        (check (thread-group? (make-thread-group 'post-chaos-probe parent-tg)) => #t)))
+
+    (test-case "SMP parallel-for & parallel-reduce helper async-interrupt unwind-protect safety"
+      ;; Directly asynchronously interrupt helper threads inside parallel-for and
+      ;; parallel-reduce to verify their unwind-protect ALWAYS decrements ctrl[48]
+      ;; (zero parent hang in %pfor-wait-helpers!).
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (pcount (max 4 (if (fx> vm-cores 1) vm-cores build-cores))))
+        (for (round (in-range 12))
+          (let* ((helper-thr (make-atomic-box #f))
+                 (runner
+                  (spawn
+                   (lambda ()
+                     (with-catch
+                      (lambda (_) 'caught)
+                      (lambda ()
+                        (if (fx= (fxand round 1) 0)
+                          (parallel-for 0 (fx* pcount 64)
+                            (lambda (i)
+                              (when (and (fx> i 0) (not (atomic-box-ref helper-thr (memory-order acquire))))
+                                (atomic-box-compare-and-swap! helper-thr #f (current-thread) (memory-order release)))
+                              (thread-sleep! 0.002)))
+                          (parallel-reduce
+                            (lambda (i)
+                              (when (and (fx> i 0) (not (atomic-box-ref helper-thr (memory-order acquire))))
+                                (atomic-box-compare-and-swap! helper-thr #f (current-thread) (memory-order release)))
+                              (thread-sleep! 0.002)
+                              i)
+                            0 + (iota (fx* pcount 32))))
+                        'done))))))
+            ;; Wait briefly for a helper thread to register, then async-interrupt it!
+            (let spin ((k 0))
+              (let ((h (atomic-box-ref helper-thr (memory-order acquire))))
+                (cond
+                 (h
+                  (with-catch void
+                    (lambda () (##thread-intr! h #t (lambda () (raise 'helper-async-abort))))))
+                 ((fx< k 200)
+                  (thread-sleep! 0.0005)
+                  (spin (fx+ k 1))))))
+            (let ((res (thread-join! runner 10.0 'hung)))
+              (check (or (eq? res 'caught) (eq? res 'done)) => #t))))))))

@@ -431,4 +431,107 @@
           (thread-sleep! 0.002)
           (ignore-errors (thread-terminate! doomed))
           (ignore-errors (thread-join! doomed 5.0))
-          (for-each (lambda (t) (check (thread-join! t 30.0 'hung) => 'ok)) blast-senders))))))
+          (for-each (lambda (t) (check (thread-join! t 30.0 'hung) => 'ok)) blast-senders))))
+
+    (test-case "SMP Model 7 adaptive inbox-seq spin, plain thread-send coexistence & spin-window async abort"
+      ;; 1. Mixed `thread-send-fast!` (bumps inbox-seq) + plain Gambit `thread-send`
+      ;;    (does NOT bump inbox-seq) into an adaptively spinning actor receiver across
+      ;;    blocking, deadline, timeout, and `->>` reply paths (zero lost wakeups!).
+      (let* ((rounds 60)
+             (recv-take
+              (spawn/name 'm15-mixed-take
+                (lambda ()
+                  (let lp ((i 0) (acc 0))
+                    (if (fx< i rounds)
+                      (let ((v (case (fxmodulo i 3)
+                                 ((0) (mailbox-take-deadline! #f))
+                                 ((1) (mailbox-take-deadline! (+ (##current-time-point) 5.0)))
+                                 (else (mailbox-take-timeout! 5.0)))))
+                        (unless (fixnum? v)
+                          (error "unexpected mailbox-take result" v))
+                        (lp (fx+ i 1) (fx+ acc v)))
+                      acc)))))
+             (recv-next
+              (spawn/name 'm15-mixed-next
+                (lambda ()
+                  (let lp ((i 0) (acc 0))
+                    (if (fx< i rounds)
+                      (let ((v (case (fxmodulo i 3)
+                                 ((0) (mailbox-next-blocking!))
+                                 ((1) (mailbox-next-deadline! (+ (##current-time-point) 5.0)))
+                                 (else (mailbox-next-timeout! 5.0)))))
+                        (mailbox-extract-and-rewind-fast!)
+                        (unless (fixnum? v)
+                          (error "unexpected mailbox-next result" v))
+                        (lp (fx+ i 1) (fx+ acc v)))
+                      acc))))))
+        (let ((expected (/ (* (- rounds 1) rounds) 2)))
+          (let lp ((i 0))
+            (when (fx< i rounds)
+              ;; Stagger micro-delays so receiver hits both spin-hit and spin-expiry -> CV-park!
+              (when (fx= (fxand i 3) 0) (thread-sleep! 0.0005))
+              (if (fx= (fxand i 1) 0)
+                (begin
+                  (thread-send-fast! recv-take i)
+                  (thread-send-fast! recv-next i))
+                (begin
+                  ;; Plain Gambit thread-send does NOT touch ActorState.inbox-seq!
+                  (thread-send recv-take i)
+                  (thread-send recv-next i)))
+              (lp (fx+ i 1))))
+          (check (thread-join! recv-take 10.0 'hung) => expected)
+          (check (thread-join! recv-next 10.0 'hung) => expected)))
+
+      ;; 2. Plain Gambit `thread-send` delivering a matching reply Envelope to `->>`
+      ;;    while caller is spinning/parking in `mailbox-receive-reply!`
+      (let* ((srv
+              (spawn/name 'm15-plain-reply-srv
+                (lambda ()
+                  (let lp ((k 0))
+                    (when (fx< k 30)
+                      (<- protocol: proto:/test
+                          (['echo x]
+                           (when (fx= (fxand k 1) 1) (thread-sleep! 0.0005))
+                           (let* ((opt (Envelope-options @envelope))
+                                  (rep (Options-continue opt))
+                                  (src (Envelope-source @envelope))
+                                  (reply-env (Envelope source: (actor-local-peer)
+                                                       dest: src
+                                                       message: ['ok x]
+                                                       protocol: proto:/test
+                                                       continue: (ReplyOption-seqno rep))))
+                             ;; Alternate plain Gambit thread-send and fast --> reply!
+                             (if (fx= (fxand k 1) 0)
+                               (thread-send (LocalActor-thread src) reply-env)
+                               (--> ['ok x])))
+                           (lp (fx+ k 1)))))))))
+             (peer (LocalActor srv)))
+        (let lp ((k 0))
+          (when (fx< k 30)
+            (check (->> peer ['echo k] proto:/test timeout: 5.0) => ['ok k])
+            (lp (fx+ k 1))))
+        (thread-join! srv 5.0))
+
+      ;; 3. Async `##thread-intr!` fired during the active spin window (must abort cleanly
+      ;;    with mb.mutex unlocked and leave subsequent mailbox ops healthy)
+      (let lp ((k 0))
+        (when (fx< k 30)
+          (let ((t (spawn/name 'm15-spin-abort
+                     (lambda ()
+                       (with-catch
+                        (lambda (e) (if (eq? e 'spin-cancel) 'cancelled (raise e)))
+                        (lambda ()
+                          (if (fx= (fxand k 1) 0)
+                            (mailbox-next-blocking!)
+                            (mailbox-take-deadline! (+ (##current-time-point) 5.0)))))))))
+            (when (fx= (fxand k 3) 0) (thread-yield!))
+            (with-catch void (lambda () (##thread-intr! t #t (lambda () (raise 'spin-cancel)))))
+            (let ((r (with-catch
+                      (lambda (e)
+                        (if (and (uncaught-exception? e)
+                                 (eq? (uncaught-exception-reason e) 'spin-cancel))
+                          'cancelled
+                          (raise e)))
+                      (lambda () (thread-join! t 5.0 'hung)))))
+              (check r => 'cancelled)))
+          (lp (fx+ k 1)))))))

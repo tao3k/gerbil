@@ -7,6 +7,7 @@
         :std/error
         :std/iter
         :std/sync/atomic
+        :std/sync/barrier
         :gerbil/runtime/util)
 (export channel-test)
 
@@ -530,4 +531,98 @@
                     (drain))))
               (check (fx>= drained (fx+ 4 surv-n)) => #t))
             (for-each (lambda (t) (check (thread-join! t 5.0 'hung) => #t))
-                      (list-tail writers kill-n))))))))
+                      (list-tail writers kill-n)))))
+
+    (test-case "SMP Model 3 lazy-sync lock-free close Dekker race & lazy-buf channel-sync promotion"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (pcount (max 4 (if (fx> vm-cores 1) vm-cores build-cores))))
+        ;; 1. Zero-park lock-free lifecycle (ch.sync remains #f throughout)
+        (for (i (in-range 500))
+          (let ((ch (make-channel (if (fx= (fxand i 1) 0) 8 #f))))
+            (check (channel-put ch i) => #t)
+            (check (channel-try-get ch 'empty) => i)
+            (channel-close ch)
+            (check (channel-closed? ch) => #t)
+            (check (channel-get ch) => #!eof)
+            (check-exception (channel-put ch 'late) io-closed-error?)))
+
+        ;; 2. Model 3 Dekker race: concurrent lazy `%ch-ensure-sync!` parking readers vs lock-free `channel-close`
+        (for (_ (in-range 50))
+          (let* ((ch (make-channel 4))
+                 (nread pcount)
+                 (bar (make-barrier (+ nread 2)))
+                 (readers
+                  (for/collect (_ (in-range nread))
+                    (spawn (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (channel-get ch)))))
+                 (closer
+                  (spawn (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (channel-close ch)
+                           'closed))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (check (thread-join! closer 5.0 'hung) => 'closed)
+            (for-each (lambda (r) (check (thread-join! r 5.0 'hung) => #!eof)) readers)))
+
+        ;; 3. Symmetric Dekker race: concurrent lazy-sync parking writers on full cap=1 channel vs `channel-close`
+        (for (_ (in-range 50))
+          (let* ((ch (make-channel 1))
+                 (_ (check (channel-put ch 'prefill) => #t))
+                 (nwrite pcount)
+                 (bar (make-barrier (+ nwrite 2)))
+                 (writers
+                  (for/collect (_ (in-range nwrite))
+                    (spawn (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (with-catch
+                              (lambda (e) (if (io-closed-error? e) 'closed-err (raise e)))
+                              (lambda () (channel-put ch 'blocked)))))))
+                 (closer
+                  (spawn (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (channel-close ch)
+                           'closed))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (check (thread-join! closer 5.0 'hung) => 'closed)
+            (for-each (lambda (w) (check (thread-join! w 5.0 'hung) => 'closed-err)) writers)))
+
+        ;; 4. Concurrent `channel-sync` (lazy ch.buf promotion) racing `channel-close`
+        (for (_ (in-range 40))
+          (let* ((ch (make-channel 4))
+                 (bar (make-barrier 4))
+                 (syncer (spawn (lambda ()
+                                  (barrier-post! bar)
+                                  (barrier-wait! bar)
+                                  (let lp ((k 0))
+                                    (when (fx< k 16)
+                                      (channel-sync ch k)
+                                      (lp (fx+ k 1))))
+                                  'synced)))
+                 (closer (spawn (lambda ()
+                                  (barrier-post! bar)
+                                  (barrier-wait! bar)
+                                  (channel-close ch)
+                                  'closed)))
+                 (reader (spawn (lambda ()
+                                  (barrier-post! bar)
+                                  (barrier-wait! bar)
+                                  (let lp ((n 0))
+                                    (if (eof-object? (channel-get ch))
+                                      n
+                                      (lp (fx+ n 1))))))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (check (thread-join! syncer 5.0 'hung) => 'synced)
+            (check (thread-join! closer 5.0 'hung) => 'closed)
+            (let ((got (thread-join! reader 5.0 'hung)))
+              (check (and (fixnum? got) (fx>= got 0) (fx<= got 16)) => #t)))))))))
