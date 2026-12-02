@@ -19,6 +19,11 @@
   (only-in ../common/ioutil
            read-request-line!
            read-headers!
+           write-request-line!
+           write-status-line!
+           write-header!
+           write-headers!
+           write-string!
            max-headers-length
            HTTPInputError
            HTTPInputError?
@@ -1555,6 +1560,191 @@
                                        (s (utf8->string (subu8vector buf 0 n))))
                                   (check (and (>= (string-length s) 12)
                                               (string=? (substring s 0 12) "HTTP/1.1 404")) => #t)))
+                              (ignore-errors (Socket-close c))))
+                          (Server-stop! server)
+                          (check (Server-active-connections server) => 0))
+                        (begin
+                          (when server (ignore-errors (Server-stop! server)))
+                          (ignore-errors (delete-file fpath))))))))
+
+              ;; D. M16 zero-cons HTTP/1.1 parser & bulk writer across 1/2/3/5/7-byte chunk boundaries
+              (let ((req-wire
+                     (string-append
+                      "GET /api/v2/items?q=1 HTTP/1.1\r\n"
+                      "host:   example.com:8080  \t \r\n"
+                      "x-custom-multi-hyphen:  \t alpha \t  beta  \t\r\n"
+                      "x-empty:   \t  \r\n"
+                      "content-length: 0\r\n"
+                      "X-UPPER-lower: Ok\r\n"
+                      "\r\n")))
+                (for-each
+                  (lambda (chunk-sz)
+                    (let* ((raw (string->utf8 req-wire))
+                           ;; Tiny source-input-buffer forces every header name, value,
+                           ;; OWS run, and CR/LF pair to straddle refill boundaries.
+                           (rd (open-buffered-reader (open-buffered-reader raw) chunk-sz))
+                           (req-budget (box 1024))
+                           (hdr-budget (box max-headers-length)))
+                      (let-values (((m t p) (read-request-line! rd req-budget)))
+                        (check m => "GET")
+                        (check t => "/api/v2/items?q=1")
+                        (check p => "HTTP/1.1"))
+                      (check (read-headers! rd hdr-budget)
+                             => '(("Host" . "example.com:8080")
+                                  ("X-Custom-Multi-Hyphen" . "alpha \t  beta")
+                                  ("X-Empty" . "")
+                                  ("Content-Length" . "0")
+                                  ("X-Upper-Lower" . "Ok")))
+                      ;; Budget accounting across tiny chunk boundary
+                      (let* ((b (box 6))
+                             (rd2 (open-buffered-reader
+                                   (open-buffered-reader (string->utf8 "X: a\r\n\r\n"))
+                                   chunk-sz)))
+                        (check (read-headers! rd2 b) => '(("X" . "a")))
+                        (check (unbox b) => 0))
+                      ;; Error classes preserved across split CR / LF boundaries
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: val\rX"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedLineEnding?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: val\r"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       PrematureEndOfInput?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "Bad Name: v\r\n\r\n"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedHeaderName?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: bad\x01;val\r\n\r\n"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedHeaderValue?)))
+                  '(1 2 3 5 7 13 4096))
+                ;; Bulk writer consistency across tiny/large memory buffers & binary port generic writer
+                (let ((expected
+                       (string-append
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: text/plain\r\n"
+                        "X-Test: value-123\r\n"
+                        "Connection: close\r\n")))
+                  (for-each
+                    (lambda (bsize)
+                      (let ((wr (open-buffered-writer #f bsize)))
+                        (write-status-line! wr "HTTP/1.1" 200 "OK")
+                        (write-headers! wr '(("Content-Type" . "text/plain")
+                                             ("X-Test" . "value-123")
+                                             ("Connection" . "close")))
+                        (check (get-memory-output-string-utf8 wr) => expected)))
+                    '(3 7 16 4096))
+                  (let* ((port (open-output-u8vector))
+                         (wr (open-buffered-writer port)))
+                    (write-status-line! wr "HTTP/1.1" 200 "OK")
+                    (write-headers! wr '(("Content-Type" . "text/plain")
+                                         ("X-Test" . "value-123")
+                                         ("Connection" . "close")))
+                    (BufferedWriter-flush wr)
+                    (check (utf8->string (get-output-u8vector port)) => expected))))
+
+              ;; E. M16 wait-free CoW caching-file-handler zero-tear live-edit storm (Model 31)
+              (call-with-temporary-file-name "httpd-m16-cow-file"
+                (lambda (fpath)
+                  (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/m16-cow-file")))
+                    (let ((server #f)
+                          (make-ver-body
+                           (lambda (v)
+                             (make-string 256 (integer->char (+ 65 (modulo v 26)))))))
+                      (call-with-output-file fpath (lambda (p) (display (make-ver-body 0) p)))
+                      (unwind-protect
+                        (begin
+                          (set! server
+                            (new-http-server
+                             (ServerConfig
+                              mux: (new-static-mux
+                                    path: "/cow"
+                                    (new-caching-file-handler fpath))
+                              log: log
+                              listen: [smp-listen])))
+                          (Server-start! server)
+                          (let* ((bar (make-barrier (+ nworkers 1)))
+                                 (workers
+                                  (let mk ((i 0) (acc []))
+                                    (if (< i nworkers)
+                                      (mk (+ i 1)
+                                          (cons
+                                           (spawn/name `(m16-cow-file ,i)
+                                             (lambda ()
+                                               (barrier-post! bar)
+                                               (barrier-wait! bar)
+                                               (if (= i 0)
+                                                 (let lp ((v 1))
+                                                   (when (<= v 8)
+                                                     (call-with-output-file fpath
+                                                       (lambda (p) (display (make-ver-body v) p)))
+                                                     (thread-sleep! 0.004)
+                                                     (lp (+ v 1))))
+                                                 (let lp ((k 0))
+                                                   (when (< k 8)
+                                                     (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                                       (unwind-protect
+                                                         (let ((w (StreamSocket-writer c))
+                                                               (r (StreamSocket-reader c))
+                                                               (buf (make-u8vector 1024)))
+                                                           (Writer-write w (string->utf8 "GET /cow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                                           (let* ((n (let rd ((off 0))
+                                                                       (if (< off 1024)
+                                                                         (let ((got (Reader-read r buf off 1024 0)))
+                                                                           (if (> got 0) (rd (+ off got)) off))
+                                                                         off)))
+                                                                  (resp (utf8->string (subu8vector buf 0 n)))
+                                                                  (sep (string-contains resp "\r\n\r\n")))
+                                                             (unless (and sep (string-prefix? "HTTP/1.1 200" resp))
+                                                               (error "unexpected CoW file response" resp))
+                                                             (let ((body (substring resp (+ sep 4) (string-length resp))))
+                                                               (when (> (string-length body) 0)
+                                                                 (let ((ch0 (string-ref body 0)))
+                                                                   ;; Zero torn bytes: every byte in the response matches its version char
+                                                                   (let chk ((bi 1))
+                                                                     (when (< bi (string-length body))
+                                                                       (unless (char=? (string-ref body bi) ch0)
+                                                                         (error "torn body in CoW file cache" body))
+                                                                       (chk (+ bi 1)))))))))
+                                                         (ignore-errors (Socket-close c))))
+                                                     (lp (+ k 1)))))
+                                               'ok))
+                                           acc))
+                                      acc))))
+                            (barrier-post! bar)
+                            (barrier-wait! bar)
+                            (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers))
+                          ;; After final write settles, handler must serve the latest version (v=8 -> 'I')
+                          (thread-sleep! 0.01)
+                          (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                            (unwind-protect
+                              (let ((w (StreamSocket-writer c))
+                                    (r (StreamSocket-reader c))
+                                    (buf (make-u8vector 1024)))
+                                (Writer-write w (string->utf8 "GET /cow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                (let* ((n (let rd ((off 0))
+                                            (if (< off 1024)
+                                              (let ((got (Reader-read r buf off 1024 0)))
+                                                (if (> got 0) (rd (+ off got)) off))
+                                              off)))
+                                       (resp (utf8->string (subu8vector buf 0 n)))
+                                       (sep (string-contains resp "\r\n\r\n"))
+                                       (body (and sep (substring resp (+ sep 4) (string-length resp)))))
+                                  (check body => (make-ver-body 8))))
                               (ignore-errors (Socket-close c))))
                           (Server-stop! server)
                           (check (Server-active-connections server) => 0))

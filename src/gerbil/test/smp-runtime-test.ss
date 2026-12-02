@@ -13,6 +13,9 @@
         :std/sync/wg
         :std/sync/atomic
         :std/interface
+        :std/net/mime/struct
+        :std/net/mime/types
+        :std/net/mime/file
         :gerbil/runtime/util
         :gerbil/runtime/thread
         :gerbil/runtime/mop
@@ -1595,4 +1598,88 @@
                       acc))))
             (barrier-post! bar)
             (barrier-wait! bar)
-            (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) readers)))))))
+            (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) readers))))
+
+      (test-case "M16 wait-free CoW MIME registry concurrent lookups, HashTable views, and dynamic add-mime-type"
+        (let* ((cores (smp-core-count))
+               (nreaders (max 8 cores)))
+          ;; 1. Verify backward-compatible HashTable views, built-in entries, and non-string key safety
+          (check (hash-table? mime-types) => #t)
+          (check (hash-table? mime-extensions) => #t)
+          (check (mime-file-type "index.html") => "text/html")
+          (check (mime-file-type "program.ss") => "text/x-scheme.gerbil")
+          (check (mime-file-type "unknown.nonexistent-m16") => "application/octet-stream")
+          (check (lookup-mime-type #f) => #f)
+          (check (lookup-mime-extension 'not-a-string) => #f)
+          (check (hash-get mime-types #f) => #f)
+          (check (hash-get mime-extensions 123) => #f)
+          (check (mime-type? (get-mime-type "text/html")) => #t)
+          (check (mime-type? (extension->mime-type "html")) => #t)
+          (check (> (length (list-mime-types)) 50) => #t)
+          (check (> (length (list-mime-exensions)) 50) => #t)
+          ;; 2. Hammer wait-free lookups + HashTable view reads concurrently with dynamic CoW registrations
+          (let* ((bar (make-barrier (+ nreaders 3)))
+                 (readers
+                  (let mk ((i 0) (acc '()))
+                    (if (fx< i nreaders)
+                      (mk (fx+ i 1)
+                          (cons (spawn/name `(m16-mime-r ,i)
+                                  (lambda ()
+                                    (barrier-post! bar)
+                                    (barrier-wait! bar)
+                                    (let iter ((k 0))
+                                      (when (fx< k 600)
+                                        (unless (string=? (mime-file-type "static/app.html") "text/html")
+                                          (error "mime-file-type mismatch"))
+                                        (unless (mime-type? (lookup-mime-extension "ss"))
+                                          (error "lookup-mime-extension mismatch"))
+                                        (unless (mime-type? (get-mime-type "text/x-scheme.gerbil"))
+                                          (error "get-mime-type mismatch"))
+                                        (unless (mime-type? (hash-get mime-extensions "html"))
+                                          (error "HashTable view mime-extensions mismatch"))
+                                        (unless (mime-type? (hash-get mime-types "text/html"))
+                                          (error "HashTable view mime-types mismatch"))
+                                        (let ((dyn (lookup-mime-extension "m16dyn1")))
+                                          (when dyn
+                                            (unless (string=? (mime-type-name dyn) "application/x-m16-1")
+                                              (error "corrupt dynamic MIME entry" dyn))))
+                                        (iter (fx+ k 1))))
+                                    'ok))
+                                acc))
+                      acc)))
+                 (writer1
+                  (spawn/name 'm16-mime-w1
+                    (lambda ()
+                      (barrier-post! bar)
+                      (barrier-wait! bar)
+                      (let lp ((k 0))
+                        (when (fx< k 24)
+                          (add-mime-type (string-append "application/x-m16-" (number->string k))
+                                         (string-append "m16dyn" (number->string k)))
+                          (lp (fx+ k 1))))
+                      'ok)))
+                 (writer2
+                  (spawn/name 'm16-mime-w2
+                    (lambda ()
+                      (barrier-post! bar)
+                      (barrier-wait! bar)
+                      (let lp ((k 24))
+                        (when (fx< k 48)
+                          (add-mime-type (string-append "application/x-m16-" (number->string k))
+                                         (string-append "m16dyn" (number->string k)))
+                          (lp (fx+ k 1))))
+                      'ok))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (check (thread-join! writer1 15.0 'hung) => 'ok)
+            (check (thread-join! writer2 15.0 'hung) => 'ok)
+            (for-each (lambda (th) (check (thread-join! th 15.0 'hung) => 'ok)) readers)
+            ;; Verify all 48 dynamically added MIME types are atomically present in both maps
+            (let lp ((k 0))
+              (when (fx< k 48)
+                (let ((name (string-append "application/x-m16-" (number->string k)))
+                      (ext  (string-append "m16dyn" (number->string k))))
+                  (check (mime-file-type (string-append "foo." ext)) => name)
+                  (check (mime-type-name (lookup-mime-type name)) => name)
+                  (check (mime-type-name (hash-get mime-extensions ext)) => name))
+                (lp (fx+ k 1))))))))))

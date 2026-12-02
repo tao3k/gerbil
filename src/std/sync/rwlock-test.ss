@@ -7,31 +7,40 @@
         :std/sync/atomic
         :std/sync/threads
         :gerbil/runtime/util
+        ./barrier
         ./rwlock)
 (export rwlock-cooperative-test)
 
 ;; Inspect the real lock through its type metadata, without exporting internals.
 (def (rwlock-test-state (rw : RWLock))
   => :list
-  (unless (mutex-lock! rw.mx 2)
-    (error "Timed out inspecting RWLock"))
-  (unwind-protect!
-    [(rwlock-readers rw) rw.writer rw.writers-waiting]
-    (mutex-unlock! rw.mx)))
+  (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+    (if sync
+      (let ((mx (vector-ref sync 0)))
+        (unless (mutex-lock! mx 2)
+          (error "Timed out inspecting RWLock"))
+        (unwind-protect!
+          [(rwlock-readers rw) rw.writer rw.writers-waiting]
+          (mutex-unlock! mx)))
+      [(rwlock-readers rw) rw.writer rw.writers-waiting])))
 
-;; Wait for an exact blocking boundary, not a scheduling delay.
+;; Wait for an exact blocking boundary on a lazily installed sync slot
+;; (slot 1 = rcv, slot 2 = wcv), not a scheduling delay.
 (def (rwlock-test-wait! (worker : :thread)
-                        (object : :t))
+                        (rw : RWLock)
+                        (slot : :fixnum))
   => :void
   (let (deadline (+ (time->seconds (current-time)) 2))
     (let loop ()
-      (let (state (thread-state worker))
+      (let ((sync (struct-atomic-ref RWLock rw sync acquire))
+            (state (thread-state worker)))
         (cond
-         ((and (thread-state-waiting? state)
-               (eq? (thread-state-waiting-for state) object))
+         ((and sync
+               (thread-state-waiting? state)
+               (eq? (thread-state-waiting-for state) (vector-ref sync slot)))
           (void))
          ((>= (time->seconds (current-time)) deadline)
-          (error "Thread did not reach RWLock wait" worker object state))
+          (error "Thread did not reach RWLock wait" worker slot state))
          (else
           (thread-sleep! .001)
           (loop)))))))
@@ -68,7 +77,7 @@
                               (set! order (cons 'write order))
                               (rwlock-test-state rw))))))
                      '(1 2)))
-              (for-each (cut rwlock-test-wait! <> rw.wcv) writers)
+              (for-each (cut rwlock-test-wait! <> rw 2) writers)
               (check (rwlock-test-state rw) => [1 #f 2])
               (set! reader
                 (spawn-thread
@@ -77,7 +86,7 @@
                      (lambda ()
                        (set! order (cons 'read order))
                        (rwlock-test-state rw))))))
-              (rwlock-test-wait! reader rw.rcv)
+              (rwlock-test-wait! reader rw 1)
               (check (rwlock-test-state rw) => [1 #f 2]))
             (rwlock-read-unlock! rw))
           (let (states (map (lambda (writer) (thread-join! writer 2 'timeout)) writers))
@@ -385,7 +394,86 @@
           (check (atomic-fxbox-ref violations (memory-order acquire)) => 0)
           (check (atomic-fxbox-ref w-count (memory-order acquire)) => (fx* nwriters 200))
           (check (atomic-fxbox-ref r-count (memory-order acquire)) => (fx* nreaders 400))
-          (check (rwlock-test-state rw) => [0 #f 0]))))))
+          (check (rwlock-test-state rw) => [0 #f 0]))))
+
+    (test-case "M16 lazy-sync zero-alloc uncontended lifecycle and concurrent CAS-install storm"
+      ;; 1. Uncontended RWLock lifecycle must keep `sync == #f` (zero mutex/condvar allocs).
+      (using (rw (make-rwlock 'm16-lazy-uncontended) :- RWLock)
+        (check (struct-atomic-ref RWLock rw sync acquire) => #f)
+        (check (with-read-lock rw (lambda () 'r)) => 'r)
+        (check (with-write-lock rw (lambda () 'w)) => 'w)
+        (rwlock-read-lock! rw)
+        (check (with-read-lock-released rw (lambda () 'rel)) => 'rel)
+        (rwlock-read-unlock! rw)
+        (rwlock-write-lock! rw)
+        (rwlock-write-unlock! rw)
+        (check (struct-atomic-ref RWLock rw sync acquire) => #f)
+        (check (rwlock-test-state rw) => [0 #f 0]))
+      ;; 2. Cold-start concurrent contention + async-abort storm from `sync == #f` (Model 4).
+      (let ((nthreads (max 8 (##current-vm-processor-count))))
+        (for (round (in-range 16))
+          (using (rw (make-rwlock 'm16-lazy-storm) :- RWLock)
+            (let* ((bar (make-barrier (+ nthreads 1)))
+                   (writes (box 0))
+                   (abort-tag (gensym 'm16-rw-abort))
+                   (workers
+                    (let mk ((i 0) (acc []))
+                      (if (< i nthreads)
+                        (mk (+ i 1)
+                            (cons
+                             (spawn-thread
+                              (lambda ()
+                                (parameterize ((dump-stack-trace? #f))
+                                  (barrier-post! bar)
+                                  (barrier-wait! bar)
+                                  (let lp ((k 0))
+                                    (when (< k 40)
+                                      (cond
+                                       ((= (modulo (+ i k) 4) 0)
+                                        (with-write-lock rw
+                                          (lambda ()
+                                            (let ((v (unbox writes)))
+                                              (when (= (modulo k 11) 0) (thread-yield!))
+                                              (set-box! writes (+ v 1))))))
+                                       ((= (modulo (+ i k) 4) 1)
+                                        (with-read-lock rw
+                                          (lambda ()
+                                            (with-read-lock-released rw thread-yield!))))
+                                       (else
+                                        (with-read-lock rw
+                                          (lambda ()
+                                            (when (= (modulo k 7) 0) (thread-yield!))
+                                            (unbox writes)))))
+                                      (lp (+ k 1))))
+                                  'ok)))
+                             acc))
+                        acc))))
+              (barrier-post! bar)
+              (barrier-wait! bar)
+              (when (even? round)
+                (let ((victim (car workers)))
+                  (thread-yield!)
+                  (with-catch void
+                    (lambda ()
+                      (##thread-intr! victim #t (lambda () (raise abort-tag)))))))
+              (for-each
+                (lambda (th)
+                  (let ((res
+                         (with-catch
+                          (lambda (e)
+                            (if (and (uncaught-exception? e)
+                                     (eq? (uncaught-exception-reason e) abort-tag))
+                              'aborted
+                              (raise e)))
+                          (lambda () (thread-join! th 15.0 'timeout)))))
+                    (check (or (eq? res 'ok) (eq? res 'aborted)) => #t)))
+                workers)
+              (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+                (when sync
+                  (check (vector? sync) => #t)
+                  (check (vector-length sync) => 3)))
+              (check (rwlock-test-state rw) => [0 #f 0])
+              (rwlock-test-progress! rw))))))))
 
 (cond-expand
   ;; this test is quite flaky on CI (it is a race condition after all)
