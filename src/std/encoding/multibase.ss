@@ -64,27 +64,26 @@
 
 (def (multibase-decode (str : :string))
   => :u8vector
-  (when (zero? (string-length str))
-    (raise-bad-argument multibase-decode "missing encoding" str))
-  (let (encoding (string-ref str 0))
-    (cond
-   ((eq? encoding multibase-base58-btc)
-    (base58-decode (substring str 1 (string-length str))))
-   ((eq? encoding multibase-base64-url)
-    (base64-substring->u8vector str 1 (string-length str)
-                                no-padding: #t
-                                urlsafe: #t))
-   ((eq? encoding multibase-base64)
-    (base64-substring->u8vector str 1 (string-length str)
-                                no-padding: #t
-                                urlsafe: #f))
-   ((eq? encoding multibase-base64-pad)
-    (base64-substring->u8vector str 1 (string-length str)
-                                no-padding: #f
-                                urlsafe: #f))
-   ((eq? encoding multibase-base64-url-pad)
-    (base64-substring->u8vector str 1 (string-length str)
-                                no-padding: #f
-                                urlsafe: #t))
-   (else
-    (raise-bad-argument multibase-decode "unsupported encoding" encoding)))))
+  (let ((len (string-length str)))
+    (when (fxzero? len)
+      (raise-bad-argument multibase-decode "missing encoding" str))
+    (let ((encoding (string-ref str 0)))
+      (def (decode-strict-base64 padding? urlsafe?)
+        (unless (base64-decoded-length str 1 len padding: padding? urlsafe: urlsafe?)
+          (raise-io-error multibase-decode "invalid multibase base64 payload" str))
+        (base64-substring->u8vector str 1 len
+                                    no-padding: (not padding?)
+                                    urlsafe: urlsafe?))
+      (cond
+       ((eq? encoding multibase-base58-btc)
+        (base58-decode str base58-btc-alphabet 1 len))
+       ((eq? encoding multibase-base64-url)
+        (decode-strict-base64 #f #t))
+       ((eq? encoding multibase-base64)
+        (decode-strict-base64 #f #f))
+       ((eq? encoding multibase-base64-pad)
+        (decode-strict-base64 #t #f))
+       ((eq? encoding multibase-base64-url-pad)
+        (decode-strict-base64 #t #t))
+       (else
+        (raise-bad-argument multibase-decode "unsupported encoding" encoding))))))

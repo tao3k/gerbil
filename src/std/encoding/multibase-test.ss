@@ -68,4 +68,6 @@
       (for-each
        (lambda (encoded)
          (check-exception (multibase-decode encoded) IOError?))
-       '("z0" "zO" "zI" "zl" "z!")))))
+       '("z0" "zO" "zI" "zl" "z!"
+         "u!@#AA==GARBAGE" "uAA==" "mAA==" "UAA" "MAA"
+         "uAB" "UAB==" "u+/8" "m-_8" "UAA=" "MAA===")))))

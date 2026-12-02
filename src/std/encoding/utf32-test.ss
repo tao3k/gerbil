@@ -53,4 +53,6 @@
       (check-equal? (utf32->string #u8(0 0 216 0) 'big #t)
                     replacement-string)
       (check-equal? (utf32->string #u8(0 17 0 0) 'big #t)
-                    replacement-string))))
+                    replacement-string)
+      ;; Lone surrogates must be rejected on UTF-32 encode (matching UTF-8 / UTF-16).
+      (check-exception (string->utf32 (string (##integer->char #xd800)) 'big) io-error?))))
