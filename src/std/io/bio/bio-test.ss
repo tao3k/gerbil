@@ -81,6 +81,22 @@
         (for (i (in-range 64))
           (check (u8vector-ref buf i) => (modulo (+ 17 i) 256)))))
 
+    (test-case "delimited close idempotency and nested delimit close safety"
+      ;; Closing a delimited reader over a source-input-buffer MUST close the underlying
+      ;; buffer through Closer::close (not raw InputBuffer::close) so subsequent closes
+      ;; of the underlying reader or nested delimited readers never SIGSEGV or leak buffers.
+      (let* ((u8v (make-test-u8vector 128))
+             (mem (open-buffered-reader u8v))
+             (src (open-buffered-reader (Reader mem) 64))
+             (d1 (BufferedReader-delimit src 32))
+             (d2 (BufferedReader-delimit d1 16))
+             (buf (make-u8vector 16)))
+        (check (BufferedReader-read d2 buf) => 16)
+        (Closer-close d2)
+        (Closer-close d1)
+        (Closer-close src)
+        (Closer-close src)))
+
     (test-case "buffer refill"
       (let* ((u8v (make-test-u8vector 1024))
              (brd1 (open-buffered-reader u8v))

@@ -72,6 +72,25 @@
 (defrule (write-colon! writer)
   (write-char->u8 writer #\:))
 
+;; Validate all characters fit in a single wire octet (0..255) before writing
+;; under (not safe) so >U+00FF codepoints can never truncate to CRLF bytes.
+(def (%check-wire-octets! where (str :- :string) (start :- :fixnum) (end :- :fixnum) (forbid-crlf? :- :boolean))
+  => :void
+  (let ()
+    (declare (not safe))
+    (let loop ((i start))
+      (when (##fx< i end)
+        (let ((c (##char->integer (##string-ref str i))))
+          (when (or (##fx> c 255)
+                    (and forbid-crlf? (or (##fx= c 13) (##fx= c 10))))
+            (raise-bad-argument where
+                                (if forbid-crlf?
+                                  "HTTP wire string (octets 0..255 without CR/LF)"
+                                  "HTTP wire string (octets 0..255)")
+                                str c))
+          (loop (##fx+ i 1))))))
+  (void))
+
 ;; Direct basic-output-buffer ASCII bulk writer (zero per-byte interface dispatch,
 ;; preserves cached socket buffer size by chunking across drains).
 (def (%bio-write-ascii-slice! (bio :- basic-output-buffer)
@@ -79,6 +98,7 @@
                               (start :- :fixnum)
                               (end :- :fixnum))
   => :void
+  (%check-wire-octets! write-string! str start end #f)
   (let ()
     (declare (not safe))
     (let outer ((i start))
@@ -126,38 +146,40 @@
                          (head :- :string)
                          (value :- :string))
   => :void
-  (let ()
-    (declare (not safe))
-    (let* ((hlen (##string-length head))
-           (vlen (##string-length value))
-           (total (fx+ hlen vlen 4))
-           (buf bio.buf)
-           (whi bio.whi))
-      (if (fx<= (fx+ whi total) (##u8vector-length buf))
-        (let ()
-          (let loop-h ((i 0) (j whi))
-            (when (fx< i hlen)
-              (##u8vector-set! buf j (##char->integer (##string-ref head i)))
-              (loop-h (fx+ i 1) (fx+ j 1))))
-          (let ((j0 (fx+ whi hlen)))
-            (##u8vector-set! buf j0 58)          ;; #\:
-            (##u8vector-set! buf (fx+ j0 1) 32)  ;; #\space
-            (let ((jv (fx+ j0 2)))
-              (let loop-v ((i 0) (j jv))
-                (when (fx< i vlen)
-                  (##u8vector-set! buf j (##char->integer (##string-ref value i)))
-                  (loop-v (fx+ i 1) (fx+ j 1))))
-              (let ((je (fx+ jv vlen)))
-                (##u8vector-set! buf je 13)          ;; #\return
-                (##u8vector-set! buf (fx+ je 1) 10)  ;; #\newline
-                (__bio-output-advance! bio (fx+ je 2))))))
-        (begin
-          (%bio-write-ascii-slice! bio head 0 hlen)
-          (%bio-write-u8! bio 58)
-          (%bio-write-u8! bio 32)
-          (%bio-write-ascii-slice! bio value 0 vlen)
-          (%bio-write-u8! bio 13)
-          (%bio-write-u8! bio 10)))))
+  (let ((hlen (string-length head))
+        (vlen (string-length value)))
+    (%check-wire-octets! write-header! head 0 hlen #t)
+    (%check-wire-octets! write-header! value 0 vlen #t)
+    (let ()
+      (declare (not safe))
+      (let* ((total (fx+ hlen vlen 4))
+             (buf bio.buf)
+             (whi bio.whi))
+        (if (fx<= (fx+ whi total) (##u8vector-length buf))
+          (let ()
+            (let loop-h ((i 0) (j whi))
+              (when (fx< i hlen)
+                (##u8vector-set! buf j (##char->integer (##string-ref head i)))
+                (loop-h (fx+ i 1) (fx+ j 1))))
+            (let ((j0 (fx+ whi hlen)))
+              (##u8vector-set! buf j0 58)          ;; #\:
+              (##u8vector-set! buf (fx+ j0 1) 32)  ;; #\space
+              (let ((jv (fx+ j0 2)))
+                (let loop-v ((i 0) (j jv))
+                  (when (fx< i vlen)
+                    (##u8vector-set! buf j (##char->integer (##string-ref value i)))
+                    (loop-v (fx+ i 1) (fx+ j 1))))
+                (let ((je (fx+ jv vlen)))
+                  (##u8vector-set! buf je 13)          ;; #\return
+                  (##u8vector-set! buf (fx+ je 1) 10)  ;; #\newline
+                  (__bio-output-advance! bio (fx+ je 2))))))
+          (begin
+            (%bio-write-ascii-slice! bio head 0 hlen)
+            (%bio-write-u8! bio 58)
+            (%bio-write-u8! bio 32)
+            (%bio-write-ascii-slice! bio value 0 vlen)
+            (%bio-write-u8! bio 13)
+            (%bio-write-u8! bio 10))))))
   (void))
 
 (def (write-string! (writer : BufferedWriter)
@@ -268,6 +290,8 @@
                          (status : :fixnum)
                          (text   : :string))
   => :void
+  (%check-wire-octets! write-status-line! proto 0 (string-length proto) #t)
+  (%check-wire-octets! write-status-line! text 0 (string-length text) #t)
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-status-line! bio)
@@ -330,20 +354,27 @@
       (write-newline! writer)))
   (void))
 
+;; RFC 9112 section 4: HTTP-version SP status-code [ SP [ reason-phrase ] ]
 (def (read-status-line! (reader : BufferedReader)
                         (count  : :box))
   => :values
-  (let* ((line   (read-line! reader count))
-         (space1 (string-index line #\space))
-         (space2 (and space1
-                      (string-index line #\space (fx1+ space1))))
-         (status (and space2
-                      (string->number
-                       (substring line (fx1+ space1) space2)))))
-    (unless status
-      (raise-io-error read-status-line! "no status code"
-                      line: line))
-    (values status line)))
+  (let* ((line (read-line! reader count))
+         (len  (string-length line)))
+    (unless (and (fx>= len 12)
+                 (string-prefix? "HTTP/" line)
+                 (char<=? #\0 (string-ref line 5) #\9)
+                 (char=? (string-ref line 6) #\.)
+                 (char<=? #\0 (string-ref line 7) #\9)
+                 (char=? (string-ref line 8) #\space)
+                 (or (fx= len 12)
+                     (char=? (string-ref line 12) #\space)))
+      (raise-io-error read-status-line! "malformed status line" line: line))
+    (let ((d0 (fx- (char->integer (string-ref line 9)) 48))
+          (d1 (fx- (char->integer (string-ref line 10)) 48))
+          (d2 (fx- (char->integer (string-ref line 11)) 48)))
+      (unless (and (fx<= 0 d0 9) (fx<= 0 d1 9) (fx<= 0 d2 9))
+        (raise-io-error read-status-line! "invalid status code" line: line))
+      (values (fx+ (fx* d0 100) (fx* d1 10) d2) line))))
 
 ;; Head line-ending syntax errors are distinct from EOF, limits and transport failures.
 (deferror-class (MalformedLineEnding HTTPInputError) ())
@@ -802,6 +833,8 @@
       (__check-buffer-open! write-header! bio)
       (%bio-write-header! bio head value))
     (begin
+      (%check-wire-octets! write-header! head 0 (string-length head) #t)
+      (%check-wire-octets! write-header! value 0 (string-length value) #t)
       (write-string! writer head)
       (write-colon! writer)
       (write-space! writer)

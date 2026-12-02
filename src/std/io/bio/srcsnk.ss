@@ -26,8 +26,10 @@
 
 (defrule (__source-close! input-buffer)
   (using (src input-buffer :- source-input-buffer)
-    (src.reader.close)
-    (set! src.reader #f)))
+    (let ((r (%bio-take-field! source-input-buffer src reader)))
+      (when r
+        (using (r r :- Reader)
+          (r.close))))))
 
 (defrule (__sink-write! output-buffer input start end)
   (using (snk output-buffer :- sink-output-buffer)
@@ -40,8 +42,10 @@
 
 (defrule (__sink-close! output-buffer)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.close)
-    (set! snk.writer #f)))
+    (let ((w (%bio-take-field! sink-output-buffer snk writer)))
+      (when w
+        (using (w w :- Writer)
+          (w.close))))))
 
 (def (source-read (src    : source-input-buffer)
                   (output : :u8vector)

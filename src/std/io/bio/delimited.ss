@@ -91,20 +91,31 @@
   (min delim.remaining
        (__bio-input-buffer-available delim.input)))
 
+(def +delimited-skip-step+ 1073741824) ; 1 GiB fixnum-safe skip chunk
+
 (def (bio-delimited-close (delim : delimited-input-buffer))
   => :void
-  (unless delim.closed?
-    (set! delim.closed? #t)
-    (set! delim.remaining 0)
-    (__bio-input-buffer-close delim.input)))
+  (when (%bio-try-claim-close! delimited-input-buffer delim)
+    (let ((inp (%bio-take-field! delimited-input-buffer delim input)))
+      (set! delim.remaining 0)
+      (when inp
+        ;; Dispatch Closer::close (not raw InputBuffer::close) so the underlying
+        ;; buffer claims close atomically and returns any cached u8vector once.
+        (__bio-closer-close inp)))))
 
 (def (bio-delimited-detach! (delim : delimited-input-buffer))
   (unless delim.closed?
-    (when (> delim.remaining 0)
-      (bio-delimited-skip delim delim.remaining))
-    (set! delim.closed? #t)
-    (set! delim.remaining 0)
-    (set! delim.input #f)))
+    (let loop ()
+      (let ((rem delim.remaining))
+        (when (> rem 0)
+          (let ((step (if (> rem +delimited-skip-step+)
+                        +delimited-skip-step+
+                        (:- rem :fixnum))))
+            (bio-delimited-skip delim step)
+            (loop)))))
+    (when (%bio-try-claim-close! delimited-input-buffer delim)
+      (set! delim.remaining 0)
+      (%bio-take-field! delimited-input-buffer delim input))))
 
 (implement
   (Closer

@@ -1,5 +1,6 @@
 (import :std/test
         :std/error
+        :std/io
         :std/net/http/server
         :std/net/address
         :std/log
@@ -34,14 +35,35 @@
   (test-suite "websocket"
     (test-case "echo binary"
       (using (ws (websocket-connect (string-append "ws://" server-address "/binary")) : WebSocket)
-        (let* ((payload '#u8(1 2 3))
+        (let* ((payload (u8vector 1 2 3 4 5 6 7 8 9))
                (expected (u8vector-copy payload)))
           (ws.send (BinaryMessage payload))
+          ;; Client masking MUST NOT mutate caller's BinaryMessage payload in place.
+          (check payload => expected)
           (using (reply (ws.recv) : Message)
             (check (message-data reply) => expected)
             (check reply.type => +message-binary+))
+          ;; Zero-length frames (empty binary / empty text) must round-trip cleanly.
+          (ws.send (BinaryMessage '#u8()))
+          (using (empty-bin (ws.recv) : Message)
+            (check (message-data empty-bin) => '#u8())
+            (check empty-bin.type => +message-binary+))
+          (ws.send (TextMessage ""))
+          (using (empty-txt (ws.recv) : Message)
+            (check (message-data empty-txt) => '#u8())
+            (check empty-txt.type => +message-text+))
           (ws.send (CloseMessage "goodbye"))
           (ws.close))))
+
+    (test-case "read-frame 64-bit bignum length and frame-mask! bounds validation"
+      ;; 64-bit length >= 2^61 (bignum on 64-bit Gambit) and MSB-set must raise IOError, not UB.
+      (let ((r1 (open-buffered-reader '#u8(#x82 #x7f #x20 #x00 #x00 #x00 #x00 #x00 #x00 #x00)))
+            (r2 (open-buffered-reader '#u8(#x82 #x7f #x80 #x00 #x00 #x00 #x00 #x00 #x00 #x01))))
+        (check-exception (read-frame r1 default-max-frame-size) IOError?)
+        (check-exception (read-frame r2 default-max-frame-size) IOError?))
+      (check-exception (frame-mask! (make-u8vector 4) -1 4 '#u8(1 2 3 4)) ContractViolation?)
+      (check-exception (frame-mask! (make-u8vector 4) 0 5 '#u8(1 2 3 4)) ContractViolation?)
+      (check-exception (frame-mask! (make-u8vector 4) 0 4 '#u8(1 2 3)) ContractViolation?))
 
     (test-case "echo text"
       (using (ws (websocket-connect (string-append "ws://" server-address "/text")) : WebSocket)

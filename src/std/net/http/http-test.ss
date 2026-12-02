@@ -2,9 +2,11 @@
 ;;; (C) vyzo at hackzen.org
 ;;; http unit test
 (import :std/test
+        :std/error
         :std/io
         :std/log
         ./server
+        ./common/ioutil
         (prefix-in ./client client.))
 (export http-test test-setup! test-cleanup!)
 
@@ -118,4 +120,20 @@
                                     body: data)))
         (check (client.Request-status req) => 200)
         (check (client.Request-content req) => data)
-        (client.Request-close req)))))
+        (client.Request-close req)))
+
+    (test-case "origin-form URL with :// in query, status bounds, and wire header safety"
+      ;; Origin-form target with "://" in query string must not be misclassified as absolute-form URL.
+      (let (req (client.http-get (string-append server-url "/simple?next=https://example.com/cb")))
+        (try
+         (check (client.Request-status req) => 200)
+         (check (client.Request-content req) => (string->utf8 greeting))
+         (finally (client.Request-close req))))
+      ;; status-code->status bounds validation
+      (check-exception (status-code->status -1) ContractViolation?)
+      (check-exception (status-code->status 600) ContractViolation?)
+      ;; write-header! rejects CR/LF and >U+00FF truncation
+      (let ((wr (open-buffered-writer #f)))
+        (check-exception (write-header! wr "X-Bad" "a\r\nb") ContractViolation?)
+        (check-exception (write-header! wr "X-Bad" (string (integer->char #x010a))) ContractViolation?)
+        (Closer-close wr)))))

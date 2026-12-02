@@ -13,7 +13,7 @@
              body:             (body     : :u8vector := '#u8()) ; request body
              follow-redirects: (follow?  :  :boolean := #t)  ; follow redirects?
              max-redirects:    (max-redirects : :fixnum := 10)
-             ssl-context:      (ssl-ctx :~ SSL_CTX? :- :foreign := (default-client-ssl-context))) ; SSL context for https
+             ssl-context:      (ssl-ctx :~ (lambda (x) (or (not x) (SSL_CTX? x))) :- :t := #f)) ; SSL context for https/wss
     => Request
     (http-request (as-url target)
                   method: method

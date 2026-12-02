@@ -11,12 +11,14 @@
         :std/net/address
         :std/encoding/zlib
         :std/string/stringer
+        :std/time/timeout
         ../common/ioutil
         ../common/chunked
         ./interface
         ./status)
 (export new-request
         new-response-handler
+        response-handler-acted?
         validate-request-host!
         request-content-length
         (struct-out MalformedHost)
@@ -113,6 +115,29 @@
       chunked?)))
 
 (def %empty-u8vector '#u8())
+(def %close-response-headers '(("Connection" . "close")))
+
+;; RFC 9112 section 3.2.2: absolute-form starts with an RFC 3986 scheme
+;; (`ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) "://"`) at index 0.
+;; Origin-form targets such as `/login?next=https://example.com` are NOT absolute-form.
+(def (%absolute-form-target? (target :- :string))
+  => :boolean
+  (let ((len (string-length target)))
+    (and (fx>= len 4)
+         (let ((c0 (char->integer (string-ref target 0))))
+           (and (or (fx<= 65 c0 90) (fx<= 97 c0 122))
+                (let loop ((i 1))
+                  (and (fx< i len)
+                       (let ((c (char->integer (string-ref target i))))
+                         (cond
+                          ((fx= c 58) ; #\:
+                           (and (fx<= (fx+ i 3) len)
+                                (char=? (string-ref target (fx+ i 1)) #\/)
+                                (char=? (string-ref target (fx+ i 2)) #\/)))
+                          ((or (fx<= 65 c 90) (fx<= 97 c 122) (fx<= 48 c 57)
+                               (fx= c 43) (fx= c 45) (fx= c 46))
+                           (loop (fx+ i 1)))
+                          (else #f))))))))))
 
 (def (new-request (method : :string)
                   (target : :string)
@@ -125,8 +150,13 @@
   (let* ((content-length (request-content-length headers))
          (chunked? (request-chunked? proto headers content-length))
          (url
-          (if (string-contains target "://")
-            (URL target)
+          (if (%absolute-form-target? target)
+            (with-catch
+             (lambda (e)
+               (if (HTTPInputError? e)
+                 (raise e)
+                 (raise-malformed-request-line new-request "invalid absolute request target" target)))
+             (lambda () (URL target)))
             (let ((local-addr (sock.address)))
               (URL-from-components
                (if (is-TLS? sock)
@@ -139,8 +169,9 @@
          (body-reader
           (cond
            (content-length
-            (open-buffered-reader
-             (delimit-reader reader content-length)))
+            ;; Zero-copy delimiter over the already-buffered connection reader
+            ;; (avoids borrowing a redundant 32KB buffer-cache buffer per request).
+            (reader.delimit content-length))
            (chunked?
             (open-buffered-reader
              (open-chunked-reader reader)))
@@ -158,7 +189,8 @@
    (response-headers :- :list)
    (redirect         :- :procedure)
    (chunked          :- Writer)
-   (compressed       :- Writer))
+   (compressed       :- Writer)
+   (buffered         :- BufferedWriter))
   final: #t)
 
 (def (new-response-handler (ctx      : RequestContext)
@@ -168,8 +200,15 @@
   => ResponseHandler
   (ResponseHandler
    (response-handler ctx #f "HTTP/1.1" headers
-                     [["Connection" . "close"]]
-                     redirect #f #f)))
+                     %close-response-headers
+                     redirect #f #f #f)))
+
+(def (response-handler-acted? (res : ResponseHandler))
+  => :boolean
+  (let ((obj (&interface-instance-object res)))
+    (and (response-handler? obj)
+         (using (self obj :- response-handler)
+           (and self.acted #t)))))
 
 (def (response-handler-check-act! (self : response-handler) (how : :symbol))
   => :void
@@ -274,10 +313,11 @@
                 ((equal? compress-method "deflate")
                  (open-deflate-writer chunked flush: #t))
                 (else #f))))
-         (set! self.chunked chunked)
-         (set! self.compressed compressed)
-         (open-buffered-writer
-          (or compressed chunked))))))
+         (let ((bw (open-buffered-writer (or compressed chunked))))
+           (set! self.chunked chunked)
+           (set! self.compressed compressed)
+           (set! self.buffered bw)
+           bw)))))
   (redirect!
    (lambda (self url headers)
      (response-handler-check-act! self 'redirect!)
@@ -291,16 +331,36 @@
        (write-headers! self.ctx.writer headers)
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
+       ;; Clear per-request HTTP deadlines so upgraded connections (WebSocket)
+       ;; do not expire after request-timeout / response-timeout.
+       (self.ctx.sock.set-input-timeout! !NoTimeout)
+       (self.ctx.sock.set-output-timeout! !NoTimeout)
        self.ctx)))
   (proxy!
    (lambda (self)
+     (response-handler-act! self 'proxy!)
+     (self.ctx.sock.set-input-timeout! !NoTimeout)
+     (self.ctx.sock.set-output-timeout! !NoTimeout)
      self.ctx)))
 
 (implement Closer response-handler
   (close
    (lambda (self)
-     (when self.compressed
-       (self.compressed.close))
-     (when self.chunked
-       (self.chunked.close))
-     (self.ctx.writer.close))))
+     ;; Close outermost buffered wrapper first so unflushed bytes flush and its
+     ;; buffer-cache buffer is returned even if the handler returned without closing it.
+     (unwind-protect
+       (when self.buffered
+         (using (bw self.buffered :- BufferedWriter)
+           (set! self.buffered #f)
+           (bw.close)))
+       (unwind-protect
+         (when self.compressed
+           (using (c self.compressed :- Writer)
+             (set! self.compressed #f)
+             (c.close)))
+         (unwind-protect
+           (when self.chunked
+             (using (ch self.chunked :- Writer)
+               (set! self.chunked #f)
+               (ch.close)))
+           (self.ctx.writer.close)))))))

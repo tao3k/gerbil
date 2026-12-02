@@ -3,6 +3,7 @@
 ;;; websocket socket implementation
 (import :std/error
         :std/io
+        :std/io/bio/cache
         :std/interface
         :std/net/address/types
         :std/os/sockopt
@@ -11,7 +12,6 @@
         :std/crypto/random
         ./interface)
 (export #t)
-(declare (not safe))
 
 (def default-max-frame-size (expt 2 20)) ; 1MB
 
@@ -23,7 +23,8 @@
    (closed?        :- :boolean)
    (proto          :- :t)
    (max-frame-size :- :fixnum)
-   (mask           :- :u8vector))
+   (send-mx        :- :mutex)
+   (recv-mx        :- :mutex))
   final: #t
   constructor: :init!)
 
@@ -39,10 +40,11 @@
     (set! self.reader reader)
     (set! self.writer writer)
     (set! self.server? server?)
+    (set! self.closed? #f)
     (set! self.proto proto)
     (set! self.max-frame-size max-frame-size)
-    (unless server?
-      (set! self.mask (random-bytes 4)))))
+    (set! self.send-mx (make-mutex 'websocket-send))
+    (set! self.recv-mx (make-mutex 'websocket-recv))))
 
 ;;; WebSocket interface implementation
 
@@ -89,34 +91,43 @@
    (else
     (raise-bad-argument message "message data; u8vector or string" data))))
 
-;; Acquire-load `closed?` so concurrent close on another VP is immediately visible to send/recv.
+;; Direction-serialized full-duplex send/recv paired with two-phase close:
+;; `send` holds `send-mx`, `recv` holds `recv-mx` (so full-duplex send+recv stay
+;; 100% concurrent while same-direction concurrent calls never interleave frames),
+;; and `close` shuts down `self.sock` FIRST to unblock parked I/O before acquiring
+;; `recv-mx` and `send-mx` to recycle `reader`/`writer` buffers safely (Model 34).
 (defmethod {send websocket}
   (lambda (self msg)
-    (when (struct-atomic-ref websocket self closed? acquire)
-      (raise-io-closed send "websocket has been closed" self))
-    (let* ((data (message-data msg))
-           (len (u8vector-length data)))
-      (if (fx<= len self.max-frame-size)
-        (write-frame self.writer data 0 len
-                     msg.type
-                     (if msg.partial? 0 1)
-                     self.mask)
-        (raise-io-error websocket-send "message exceeds max frame size" len self.max-frame-size))))
+    (do-with-lock self.send-mx
+      (when (struct-atomic-ref websocket self closed? acquire)
+        (raise-io-closed send "websocket has been closed" self))
+      (let* ((data (message-data msg))
+             (len (u8vector-length data)))
+        (if (fx<= len self.max-frame-size)
+          (let ((mask (if self.server? #f (random-bytes 4))))
+            (write-frame self.writer data 0 len
+                         msg.type
+                         (if msg.partial? 0 1)
+                         mask))
+          (raise-io-error websocket-send "message exceeds max frame size" len self.max-frame-size))))
+    (void))
   interface: WebSocket)
 
 (defmethod {recv websocket}
   (lambda (self)
-    (when (struct-atomic-ref websocket self closed? acquire)
-      (raise-io-closed recv "websocket has been closed" self))
+    (:- (do-with-lock self.recv-mx
+          (when (struct-atomic-ref websocket self closed? acquire)
+            (raise-io-closed recv "websocket has been closed" self))
 
-    (let* (((values data typ fin) (read-frame self.reader self.max-frame-size))
-           (partial? (fx= fin 0)))
-      (unless (memv typ +message-types+)
-        (raise-io-error websocket-recv "bad frame type" typ))
-      (let (data (if (or (fx= typ +message-text+) (fx= typ +message-close+))
-                   (utf8->string data)
-                   data))
-        (message typ data partial?))))
+          (let* (((values data typ fin) (read-frame self.reader self.max-frame-size))
+                 (partial? (fx= fin 0)))
+            (unless (memv typ +message-types+)
+              (raise-io-error websocket-recv "bad frame type" typ))
+            (let (data (if (or (fx= typ +message-text+) (fx= typ +message-close+))
+                         (utf8->string data)
+                         data))
+              (message typ data partial?))))
+        Message))
   interface: WebSocket)
 
 ;; Base Framing Protocol [RFC 6455]
@@ -141,6 +152,37 @@
 ;; +---------------------------------------------------------------+
 ;;
 
+;; XOR-copy src[src-start .. src-start+count) into dst[0 .. count) with rotating 4-byte mask
+;; starting at phase mask-off (0..3), without mutating caller-owned src.
+(def (%frame-mask-copy! (dst       :- :u8vector)
+                        (src       :- :u8vector)
+                        (src-start :- :fixnum)
+                        (count     :- :fixnum)
+                        (mask      :- :u8vector)
+                        (mask-off  :- :fixnum))
+  => :void
+  (let ()
+    (declare (not safe))
+    (let ((m0 (##u8vector-ref mask (##fxand mask-off 3)))
+          (m1 (##u8vector-ref mask (##fxand (##fx+ mask-off 1) 3)))
+          (m2 (##u8vector-ref mask (##fxand (##fx+ mask-off 2) 3)))
+          (m3 (##u8vector-ref mask (##fxand (##fx+ mask-off 3) 3)))
+          (fast-end (##fxand count -4)))
+      (let loop ((j 0) (si src-start))
+        (if (##fx< j fast-end)
+          (begin
+            (##u8vector-set! dst j            (##fxxor (##u8vector-ref src si) m0))
+            (##u8vector-set! dst (##fx+ j 1)  (##fxxor (##u8vector-ref src (##fx+ si 1)) m1))
+            (##u8vector-set! dst (##fx+ j 2)  (##fxxor (##u8vector-ref src (##fx+ si 2)) m2))
+            (##u8vector-set! dst (##fx+ j 3)  (##fxxor (##u8vector-ref src (##fx+ si 3)) m3))
+            (loop (##fx+ j 4) (##fx+ si 4)))
+          (let tail ((j j) (si si))
+            (when (##fx< j count)
+              (let ((m (##u8vector-ref mask (##fxand (##fx+ mask-off j) 3))))
+                (##u8vector-set! dst j (##fxxor (##u8vector-ref src si) m))
+                (tail (##fx+ j 1) (##fx+ si 1)))))))))
+  (void))
+
 (def (write-frame (writer : BufferedWriter)
                   (data   : :u8vector)
                   (start  : :fixnum)
@@ -149,6 +191,12 @@
                   (fin    : :fixnum)
                   mask)
   => :void
+  (let ((dlen (u8vector-length data)))
+    (unless (and (fx>= start 0) (fx<= start end) (fx<= end dlen))
+      (raise-bad-argument write-frame "valid u8vector slice range" start end dlen)))
+  (when mask
+    (unless (and (u8vector? mask) (fx>= (u8vector-length mask) 4))
+      (raise-bad-argument write-frame "4-byte mask u8vector" mask)))
   (let (head (fxior (if (fx= fin 1) #x80 0) typ))
     (writer.write-u8 head))
   (let ((mask-bit (if mask #x80 0))
@@ -161,12 +209,27 @@
       (writer.write-u16 len))
      (else
       (writer.write-u8 (fxior mask-bit 127))
-      (writer.write-u64 len))))
-  (when mask
-    (writer.write mask)
-    (frame-mask! data start end mask))
-  (writer.write data start end)
+      (writer.write-u64 len)))
+    (if mask
+      (begin
+        (writer.write mask 0 4)
+        (when (fx> len 0)
+          (let* ((chunk-cap (fxmin len default-buffer-size))
+                 (scratch (buffer-cache.get chunk-cap)))
+            (unwind-protect
+              (let ((cap (u8vector-length scratch)))
+                (let loop ((pos start) (written 0))
+                  (when (fx< pos end)
+                    (let ((n (fxmin cap (fx- end pos))))
+                      (%frame-mask-copy! scratch data pos n mask (fxand written 3))
+                      (writer.write scratch 0 n)
+                      (loop (fx+ pos n) (fx+ written n))))))
+              (buffer-cache.put! scratch)))))
+      (when (fx> len 0)
+        (writer.write data start end))))
   (writer.flush))
+
+(def +ws-max-u63+ #x7fffffffffffffff)
 
 (def (read-frame (reader         : BufferedReader)
                  (max-frame-size : :fixnum))
@@ -188,28 +251,54 @@
        ((fx= plen0 126)
         (set! len (reader.read-u16)))
        (else
-        (set! len (reader.read-u64))))
+        (let ((u64 (reader.read-u64)))
+          (when (> u64 +ws-max-u63+)
+            (raise-io-error websocket-recv "invalid 64-bit frame length (MSB set)" u64))
+          (set! len u64))))
       (when mask?
         (set! mask (make-u8vector 4))
         (reader.read mask 0 4 4))))
 
-  (when (fx> len max-frame-size)
+  (when (or (not (fixnum? len)) (fx< len 0) (fx> len max-frame-size))
     (raise-io-error websocket-recv "oversize frame" len max-frame-size))
-  (let (data (make-u8vector len))
-    (reader.read data 0 len len)
-    (when mask
-      (frame-mask! data 0 len mask))
-    (values data typ fin)))
+  (let ((flen (:- len :fixnum)))
+    (let (data (make-u8vector flen))
+      (when (fx> flen 0)
+        (reader.read data 0 flen flen)
+        (when mask
+          (frame-mask! data 0 flen mask)))
+      (values data typ fin))))
 
 (def (frame-mask! (data  : :u8vector)
                   (start : :fixnum)
                   (end   : :fixnum)
                   (mask  : :u8vector))
   => :void
-  (let lp ((i start) (mask-i 0))
-    (when (fx< i end)
-      (u8vector-set! data i (fxxor (u8vector-ref data i) (u8vector-ref mask mask-i)))
-      (lp (fx+ i 1) (fxmodulo (fx+ mask-i 1) 4)))))
+  (let ((dlen (u8vector-length data)))
+    (unless (and (fx>= start 0) (fx<= start end) (fx<= end dlen))
+      (raise-bad-argument frame-mask! "valid u8vector slice range" start end dlen)))
+  (unless (fx>= (u8vector-length mask) 4)
+    (raise-bad-argument frame-mask! "4-byte mask u8vector" mask))
+  (let ()
+    (declare (not safe))
+    (let ((m0 (##u8vector-ref mask 0))
+          (m1 (##u8vector-ref mask 1))
+          (m2 (##u8vector-ref mask 2))
+          (m3 (##u8vector-ref mask 3))
+          (fast-end (##fx+ start (##fxand (##fx- end start) -4))))
+      (let lp ((i start))
+        (if (##fx< i fast-end)
+          (begin
+            (##u8vector-set! data i           (##fxxor (##u8vector-ref data i) m0))
+            (##u8vector-set! data (##fx+ i 1) (##fxxor (##u8vector-ref data (##fx+ i 1)) m1))
+            (##u8vector-set! data (##fx+ i 2) (##fxxor (##u8vector-ref data (##fx+ i 2)) m2))
+            (##u8vector-set! data (##fx+ i 3) (##fxxor (##u8vector-ref data (##fx+ i 3)) m3))
+            (lp (##fx+ i 4)))
+          (let tail ((i i) (mi 0))
+            (when (##fx< i end)
+              (##u8vector-set! data i (##fxxor (##u8vector-ref data i) (##u8vector-ref mask mi)))
+              (tail (##fx+ i 1) (##fx+ mi 1))))))))
+  (void))
 
 (defmethod {protocol websocket}
   &websocket-proto
@@ -223,22 +312,17 @@
 (defmethod {close websocket}
   (lambda (self)
     (when (##not (struct-atomic-cas! websocket self closed? #f #t sequentially-consistent))
-      ;; Note we don't do the graceful shutdown part of the spec for good reason
-      ;; - it is borderline useless
-      ;; - it is hard to implement correctly
-      ;; - adding an rwlock in the websocket would make it impossible to
-      ;;   close the socket from a third thread as the socket already has one.
-      ;; - i don't understand the rationale for including it in the RFC
-      ;; - and honestly, it is not needed.
-      ;; What we do instead is pass the "close" message to the user and let them
-      ;; handle it as they see fit.
-      ;; Close reader, writer, and underlying socket inside unwind-protect so an
-      ;; error on one half-close can never leak the socket file descriptor.
+      ;; Phase 1: Close underlying socket FIRST outside send-mx/recv-mx so any
+      ;; parked send/recv unblocks immediately without lock inversion (Model 34).
+      ;; Phase 2: Acquire each direction mutex before closing reader/writer so
+      ;; buffer-cache.put! can never recycle bio.buf while send/recv is active.
       (unwind-protect
-        (ignore-errors (self.reader.close))
+        (ignore-errors (self.sock.close))
         (unwind-protect
-          (ignore-errors (self.writer.close))
-          (ignore-errors (self.sock.close))))))
+          (do-with-lock self.recv-mx
+            (ignore-errors (self.reader.close)))
+          (do-with-lock self.send-mx
+            (ignore-errors (self.writer.close)))))))
   interface: Closer)
 
 ;;; NetworkTimeout interface implementation passthrough

@@ -86,7 +86,11 @@
 
 (def (match-rest (path : :string))
   => :procedure
-  (let (path/ (string-append path "/"))
+  (let* ((len (string-length path))
+         (path/ (cond
+                 ((fx= len 0) "/")
+                 ((char=? (string-ref path (fx1- len)) #\/) path)
+                 (else (string-append path "/")))))
     (lambda ((req :- Request))
       (let (request-path req.url.path)
         (or (string=? path request-path)

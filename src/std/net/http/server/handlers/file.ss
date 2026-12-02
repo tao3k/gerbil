@@ -84,21 +84,23 @@ END-C
    (syntax-error "unsupported target")))
 
 ;; Resolve all symlinks (intermediate and final) via POSIX realpath(3).
-;; Returns: canonical UTF-8 path string, #f on ENOENT/ENOTDIR, or 'error on EACCES/ELOOP/etc.
+;; Returns: canonical UTF-8 path string, #f on ENOENT/ENOTDIR, or 'error on EACCES/ELOOP/NUL.
 (def (http-resolve-realpath (path : :string))
-  (let* ((buf (make-u8vector 4096))
-         (rc (__ffi-http-realpath path buf)))
-    (cond
-     ((fx= rc 0) #f)
-     ((fx< rc 0) 'error)
-     ((fx<= rc 4096) (utf8->string buf 0 rc))
-     (else
-      (let* ((buf2 (make-u8vector rc))
-             (rc2 (__ffi-http-realpath path buf2)))
-        (cond
-         ((fx= rc2 0) #f)
-         ((or (fx< rc2 0) (fx> rc2 rc)) 'error)
-         (else (utf8->string buf2 0 rc2))))))))
+  (if (string-index path #\nul)
+    'error
+    (let* ((buf (make-u8vector 4096))
+           (rc (__ffi-http-realpath path buf)))
+      (cond
+       ((fx= rc 0) #f)
+       ((fx< rc 0) 'error)
+       ((fx<= rc 4096) (utf8->string buf 0 rc))
+       (else
+        (let* ((buf2 (make-u8vector rc))
+               (rc2 (__ffi-http-realpath path buf2)))
+          (cond
+           ((fx= rc2 0) #f)
+           ((or (fx< rc2 0) (fx> rc2 rc)) 'error)
+           (else (utf8->string buf2 0 rc2)))))))))
 
 ;; Immutable cached file snapshot published atomically on `caching-file-handler.entry`.
 ;; Pairing bytes with full filesystem identity (mtime-sec, mtime-nsec, size, ino, dev)
@@ -226,7 +228,7 @@ END-C
 
 (def (try-read-file-u8vector (path : :string))
   (with-catch
-   (lambda (e) (if (no-such-file-or-directory-exception? e) #f (raise e)))
+   (lambda (e) (if (file-not-found-error? e) #f (raise e)))
    (lambda () (read-file-u8vector path))))
 
 ;; TODO handle ranges

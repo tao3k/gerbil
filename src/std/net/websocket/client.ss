@@ -16,7 +16,7 @@
 (def (websocket-connect (url              : :t)
                         redirect:         (redirect          : :boolean := #f)
                         headers:          (headers           : :list := [])
-                        ssl-context:      (ssl-context       :~ SSL_CTX?                            :- :foreign := (default-client-ssl-context))
+                        ssl-context:      (ssl-context       :~ (lambda (x) (or (not x) (SSL_CTX? x))) :- :t := #f)
                         protocol:         (proto             :~ (lambda (p) (or (not p) (string? p))) :- :t       := #f)
                         max-frame-size:   (max-frame-size    : :fixnum := default-max-frame-size))
   => WebSocket
@@ -51,9 +51,13 @@
                          "bad server response; nonce verification failure"
                          url nonce64 accept64 verify64))
 
-       (when (and proto Sec-Websocket-Protocol)
-         (let ((rproto Sec-Websocket-Protocol)
-               (uprotos (string-split proto #\,)))
+       (when Sec-Websocket-Protocol
+         (unless proto
+           (raise-io-error websocket-connect
+                           "bad server response; unrequested protocol"
+                           url Sec-Websocket-Protocol))
+         (let ((rproto (trim-ows Sec-Websocket-Protocol))
+               (uprotos (map trim-ows (string-split proto #\,))))
            (unless (member rproto uprotos)
              (raise-io-error websocket-connect
                              "bad server response; unexpected protocol"
@@ -70,17 +74,43 @@
        (Request-close req)
        (raise e)))))
 
+(def (trim-ows (str :- :string))
+  => :string
+  (let* ((len (string-length str))
+         (lo (let lp ((i 0))
+               (if (and (fx< i len)
+                        (let ((c (string-ref str i)))
+                          (or (char=? c #\space) (char=? c #\tab))))
+                 (lp (fx1+ i))
+                 i)))
+         (hi (let lp ((j len))
+               (if (and (fx> j lo)
+                        (let ((c (string-ref str (fx1- j))))
+                          (or (char=? c #\space) (char=? c #\tab))))
+                 (lp (fx1- j))
+                 j))))
+    (if (and (fx= lo 0) (fx= hi len))
+      str
+      (substring str lo hi))))
+
+(def (header-has-token? (hdr : :string) (expected : :string))
+  => :boolean
+  (let loop ((parts (string-split hdr #\,)))
+    (and (pair? parts)
+         (or (string-ci=? (trim-ows (car parts)) expected)
+             (loop (cdr parts))))))
+
 (def (websocket-verify-headers! (url      : :t)
                                 (rheaders : :list))
   => :void
   (let ((Connection (aget "Connection" rheaders))
         (Upgrade (aget "Upgrade" rheaders))
         (Sec-Websocket-Version (aget "Sec-Websocket-Version" rheaders)))
-    (unless (and Connection (equal? (string-downcase Connection) "upgrade"))
+    (unless (and Connection (header-has-token? Connection "upgrade"))
       (raise-io-error websocket-connect
                       "bad server response; no connection upgrade"
                       url Connection))
-    (unless (and Upgrade (equal? (string-downcase Upgrade) "websocket"))
+    (unless (and Upgrade (header-has-token? Upgrade "websocket"))
       (raise-io-error websocket-connect
                       "bad server response; no websocket upgrade"
                       url Upgrade))

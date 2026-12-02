@@ -38,6 +38,53 @@
 (def http-connect
   (make-parameter #f))
 
+(def (parse-response-content-length (value : :string))
+  => :integer
+  (let ((end (string-length value)))
+    (when (fxzero? end)
+      (raise-io-error http-request "empty Content-Length" value))
+    (let loop ((i 0) (acc 0))
+      (if (fx= i end)
+        acc
+        (let ((d (fx- (char->integer (string-ref value i)) 48)))
+          (unless (fx<= 0 d 9)
+            (raise-io-error http-request "invalid Content-Length" value))
+          (loop (fx1+ i) (+ (* acc 10) d)))))))
+
+(def (string-contains-ci? (haystack : :string) (needle : :string))
+  => :boolean
+  (let ((hlen (string-length haystack))
+        (nlen (string-length needle)))
+    (cond
+     ((fx= nlen 0) #t)
+     ((fx> nlen hlen) #f)
+     (else
+      (let ((limit (fx- hlen nlen)))
+        (let outer ((i 0))
+          (and (fx<= i limit)
+               (or (let inner ((j 0))
+                     (or (fx= j nlen)
+                         (and (char-ci=? (string-ref haystack (fx+ i j))
+                                         (string-ref needle j))
+                              (inner (fx1+ j)))))
+                   (outer (fx1+ i))))))))))
+
+(def (same-origin? (a :- URL) (b :- URL))
+  => :boolean
+  (and (string-ci=? a.proto b.proto)
+       (string-ci=? a.host b.host)
+       (equal? a.address b.address)))
+
+(def (strip-sensitive-headers (headers : :list))
+  => :list
+  (filter (lambda (h)
+            (let ((k (car h)))
+              (not (and (string? k)
+                        (or (string-ci=? k "Authorization")
+                            (string-ci=? k "Cookie")
+                            (string-ci=? k "Proxy-Authorization"))))))
+          headers))
+
 (def (http-request (url :  URL)
                    method:           (method   : :string)
                    headers:          (user-headers : :list)      ; AList [string . string]; user supplied headers
@@ -45,7 +92,7 @@
                    follow-redirects: (follow?  :  :boolean)  ; follow redirects?
                    redirect-history: (history  :  :list)     ; List URL; redirect history
                    max-redirects:    (max-redirects : :fixnum)
-                   ssl-context:      (ssl-ctx :~ SSL_CTX? :- :foreign)) ; SSL context for https
+                   ssl-context:      (ssl-ctx :~ (lambda (x) (or (not x) (SSL_CTX? x))) :- :t := #f)) ; SSL context for https/wss
   => Request
   ;; first check for redirect loops
   (when (and follow? (member url history))
@@ -84,52 +131,63 @@
                 (write-newline! writer)
                 (__request-write-body! writer body)
                 (writer.flush)
-                ;; Consume interim 100 heads before selecting final response framing.
-                ;; A 101 response belongs to the WebSocket upgrade caller, not this loop.
+                ;; Consume interim 1xx (except 101 Switching Protocols) before selecting
+                ;; final response framing; cap interim heads to prevent infinite loops.
                 (let* (((values status status-line headers)
-                        (let read-head ()
+                        (let read-head ((interim 0))
                           => :values
                           (let* (((values status status-line)
                                   (read-status-line! reader (box max-status-line-length)))
                                  (headers (read-headers! reader (box max-headers-length))))
-                            (if (eqv? status 100)
-                              (read-head)
+                            (if (and (fx>= status 100) (fx< status 200) (not (fx= status 101)))
+                              (if (fx>= interim 16)
+                                (raise-io-error http-request "too many interim 1xx responses" status: status)
+                                (read-head (fx1+ interim)))
                               (values status status-line headers)))))
-                       (content-length
-                        (aget "Content-Length" headers))
-                       (r
-                        (if content-length
-                          (reader.delimit (: (string->number content-length) :integer))
-                          reader))
+                       (no-body?
+                        (or (string-ci=? method "HEAD")
+                            (fx= status 204)
+                            (fx= status 304)))
                        (transfer-encoding
                         (aget "Transfer-Encoding" headers))
+                       (chunked?
+                        (and (not no-body?)
+                             transfer-encoding
+                             (string-contains-ci? transfer-encoding "chunked")))
+                       (content-length
+                        (and (not no-body?) (not chunked?)
+                             (aget "Content-Length" headers)))
                        (r
-                        (if (and (not content-length)
-                                 transfer-encoding
-                                 (string-contains transfer-encoding "chunked"))
-                          (let ((cr (open-chunked-reader r)))
+                        (cond
+                         (no-body?
+                          (reader.delimit 0))
+                         (chunked?
+                          (let ((cr (open-chunked-reader reader)))
                             (set! active-reader cr)
-                            cr)
-                          r))
+                            cr))
+                         (content-length
+                          (reader.delimit (parse-response-content-length content-length)))
+                         (else reader)))
                        (content-encoding
-                        (aget "Content-Encoding" headers))
+                        (and (not no-body?) (aget "Content-Encoding" headers)))
                        (r
                         (if content-encoding
                           (cond-expand
                             (config-have-zlib
-                             (if (or (string-contains content-encoding "gzip")
-                                     (string-contains content-encoding "deflate"))
+                             (if (or (string-contains-ci? content-encoding "gzip")
+                                     (string-contains-ci? content-encoding "deflate"))
                                (let ((zr (open-inflate-reader r)))
                                  (set! active-reader zr)
                                  zr)
                                r))
                             (else r))
                           r))
-                       ;; rewrap buffer
-                       (wrapped-reader (open-buffered-reader r)))
+                       ;; rewrap buffer (avoid redundant buffer if r is already a BufferedReader)
+                       (wrapped-reader
+                        (if (BufferedReader? r) r (open-buffered-reader r))))
                   (set! active-reader wrapped-reader)
                   (set! reader wrapped-reader)
-                  (if (and follow? (memv status '(301 302 303 307)))
+                  (if (and follow? (memv status '(301 302 303 307 308)))
                     (let* (location (aget "Location" headers))
                       (unless location
                         (raise-io-error http-request "redirect without location"))
@@ -138,14 +196,20 @@
                       ;; Release this hop's buffers and socket before recursing.
                       (close-hop!)
                       (set! handed-off? #t)
-                      (http-request (URL-relative location url)
-                                    method: method
-                                    headers: user-headers
-                                    body: body
-                                    follow-redirects: #t
-                                    redirect-history: (cons url history)
-                                    max-redirects: (fx1- max-redirects)
-                                    ssl-context: ssl-ctx))
+                      (let* ((next-url (URL-relative location url))
+                             (next-headers
+                              (if (same-origin? url next-url)
+                                user-headers
+                                (strip-sensitive-headers user-headers)))
+                             (see-other? (fx= status 303)))
+                        (http-request next-url
+                                      method: (if see-other? "GET" method)
+                                      headers: next-headers
+                                      body: (if see-other? '#u8() body)
+                                      follow-redirects: #t
+                                      redirect-history: (cons url history)
+                                      max-redirects: (fx1- max-redirects)
+                                      ssl-context: ssl-ctx)))
                     (let ((req (Request
                                 url: url
                                 method: method
@@ -175,24 +239,25 @@
       (finally (Request-close req)))
      :u8vector))
 
-(def (__request-connect (url :- URL) (ssl-ctx :- :foreign))
+(def (__request-connect (url :- URL) ssl-ctx)
   => StreamSocket
   (unless (member url.proto '("http" "https" "ws" "wss"))
     (raise-bad-argument http-request "unknown protocol" url))
-  (cond
-   ((http-connect)
-    => (lambda ((proxy : :procedure))
-         (using (sock (proxy (resolve->endpoint url.address))
-                      : StreamSocket)
-           (if (equal? url.proto "https")
-             (ssl-client-upgrade sock
-                                 context: ssl-ctx
-                                 host: (resolve->host url.address))
-             sock))))
-   ((member url.proto '("https" "wss"))
-    (ssl-connect url.address context: ssl-ctx))
-   (else
-    (tcp-connect (resolve->endpoint url.address)))))
+  (let ((tls? (or (equal? url.proto "https") (equal? url.proto "wss"))))
+    (cond
+     ((http-connect)
+      => (lambda ((proxy : :procedure))
+           (using (sock (proxy (resolve->endpoint url.address))
+                        : StreamSocket)
+             (if tls?
+               (ssl-client-upgrade sock
+                                   context: (or ssl-ctx (default-client-ssl-context))
+                                   host: (resolve->host url.address))
+               sock))))
+     (tls?
+      (ssl-connect url.address context: (or ssl-ctx (default-client-ssl-context))))
+     (else
+      (tcp-connect (resolve->endpoint url.address))))))
 
 (def __std-headers
   `(("User-Agent" . "Mozilla/5.0 (compatible; gerbil/1.0)")
@@ -204,14 +269,28 @@
         (else
          '("Accept-Encoding" . "identity")))))
 
+(def (%has-header-ci? (headers : :list) (name : :string))
+  => :boolean
+  (let loop ((rest headers))
+    (and (pair? rest)
+         (let ((k (caar rest)))
+           (or (and (string? k) (string-ci=? k name))
+               (loop (cdr rest)))))))
+
 (def (__request-write-headers! (writer :- BufferedWriter)
                                (url    :- URL)
                                (user   :- :list)
                                (body   :- :u8vector))
   => :void
-  (write-header! writer "Host" url.host)
-  (write-headers! writer __std-headers)
-  (when (fx> (u8vector-length body) 0)
+  (unless (%has-header-ci? user "Host")
+    (write-header! writer "Host" url.host))
+  (for-each
+    (lambda (h)
+      (unless (%has-header-ci? user (car h))
+        (write-header! writer (car h) (cdr h))))
+    __std-headers)
+  (when (and (fx> (u8vector-length body) 0)
+             (not (%has-header-ci? user "Content-Length")))
     (write-header! writer "Content-Length" (number->string (u8vector-length body))))
   (write-headers! writer user))
 

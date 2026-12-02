@@ -60,6 +60,24 @@
       (check (utf8->string (read-all-from-reader chunked-reader))
              => "the quick brown fox."))
 
+    (test-case "reader multi-chunk need > remaining, empty chunk rejection, and trailer consumption"
+      ;; Read across a 4-byte + 6-byte chunk boundary with need=8 (> first chunk's remaining=4).
+      (let* ((mr (open-buffered-reader
+                  (string->utf8 "4\r\nABCD\r\n6\r\nEFGHIJ\r\n0\r\n\r\nNEXT")))
+             (cr (open-chunked-reader mr))
+             (buf (make-u8vector 10 0)))
+        (check (Reader-read cr buf 0 10 8) => 10)
+        (check (utf8->string buf) => "ABCDEFGHIJ")
+        (check (Reader-read cr buf 0 10 0) => 0)
+        ;; Terminating CRLF after 0\r\n must be consumed, leaving "NEXT" intact on underlying reader.
+        (let ((tail (make-u8vector 4 0)))
+          (check (BufferedReader-read mr tail 0 4 4) => 4)
+          (check (utf8->string tail) => "NEXT")))
+      ;; Empty chunk size line "\r\n" must raise IOError (no silent EOF / smuggling).
+      (let* ((mr (open-buffered-reader (string->utf8 "\r\n")))
+             (cr (open-chunked-reader mr)))
+        (check-exception (read-all-from-reader cr) IOError?)))
+
     (test-case "SMP concurrent chunked reader/writer close vs detach storm"
       (let* ((vm-cores (##current-vm-processor-count))
              (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))

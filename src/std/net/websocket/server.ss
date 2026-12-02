@@ -29,42 +29,73 @@
 (def (default-select-protocol (protocols : :list)) => :t
   (car protocols))
 
+(def (trim-ows (str :- :string))
+  => :string
+  (let* ((len (string-length str))
+         (lo (let lp ((i 0))
+               (if (and (fx< i len)
+                        (let ((c (string-ref str i)))
+                          (or (char=? c #\space) (char=? c #\tab))))
+                 (lp (fx1+ i))
+                 i)))
+         (hi (let lp ((j len))
+               (if (and (fx> j lo)
+                        (let ((c (string-ref str (fx1- j))))
+                          (or (char=? c #\space) (char=? c #\tab))))
+                 (lp (fx1- j))
+                 j))))
+    (if (and (fx= lo 0) (fx= hi len))
+      str
+      (substring str lo hi))))
+
+(def (split-header-tokens (str :- :string))
+  => :list
+  (let loop ((parts (string-split str #\,)) (acc []))
+    (if (pair? parts)
+      (let ((tok (trim-ows (car parts))))
+        (loop (cdr parts) (if (string-empty? tok) acc (cons tok acc))))
+      (reverse! acc))))
+
 (def (websocket-handle-request (req              :- Request)
                                (res              :- ResponseHandler)
                                (continue         :- :procedure)
                                (select-protocol  :- :procedure)
                                (max-frame-size   :- :fixnum))
-  (def (bad-request! message)
-    (res.write! Bad-Request
-                [["Sec-Websocket-Version" . +websocket-version+]]
-                (string->utf8 message))
-    (raise 'bad-request))
+  (let/cc return
+    (def (bad-request! message)
+      (res.write! Bad-Request
+                  [["Sec-Websocket-Version" . +websocket-version+]]
+                  (string->utf8 message))
+      (return (void)))
 
-  (let* ((request-headers req.headers)
-         (version (aget "Sec-Websocket-Version" request-headers))
-         (_ (unless (equal? version +websocket-version+)
-               (bad-request! "unsupported websocket protocol version")))
-         (request-proto (aget "Sec-Websocket-Protocol" request-headers))
-         (proto
-          (and request-proto
-               (or (select-protocol (string-split request-proto #\,))
-                   (bad-request! "unsupported websocket protocol"))))
-         (nonce64 (aget "Sec-Websocket-Key" request-headers))
-         (auth
-          (and nonce64
-               (base64-encode
-                (sha1 (string->utf8 (string-append nonce64 +websocket-magic+))))))
-         (upgrade-headers
-          (let (headers [["Upgrade" . "websocket"]])
-            (when auth
-              (set! headers (cons ["Sec-Websocket-Accept" . auth] headers)))
-            (when proto
-              (set! headers (cons ["Sec-Websocket-Protocol" . proto] headers)))
-            headers))
-         (ctx (res.upgrade! upgrade-headers)))
-    (using (ctx :- RequestContext)
-      (continue
-        (WebSocket (make-websocket ctx.sock ctx.reader ctx.writer
-                                   #t    ; server socket
-                                   proto
-                                   max-frame-size))))))
+    (let* ((request-headers req.headers)
+           (version (aget "Sec-Websocket-Version" request-headers))
+           (_ (unless (equal? version +websocket-version+)
+                (bad-request! "unsupported websocket protocol version")))
+           (nonce64 (aget "Sec-Websocket-Key" request-headers))
+           (_ (unless (and (string? nonce64) (not (string-empty? nonce64)))
+                (bad-request! "missing websocket key")))
+           (request-proto (aget "Sec-Websocket-Protocol" request-headers))
+           (proto
+            (and request-proto
+                 (let ((protos (split-header-tokens request-proto)))
+                   (if (null? protos)
+                     (bad-request! "empty websocket protocol list")
+                     (or (select-protocol protos)
+                         (bad-request! "unsupported websocket protocol"))))))
+           (auth
+            (base64-encode
+             (sha1 (string->utf8 (string-append nonce64 +websocket-magic+)))))
+           (upgrade-headers
+            (let (headers [["Upgrade" . "websocket"]
+                           ["Sec-Websocket-Accept" . auth]])
+              (when proto
+                (set! headers (cons ["Sec-Websocket-Protocol" . proto] headers)))
+              headers))
+           (ctx (res.upgrade! upgrade-headers)))
+      (using (ctx :- RequestContext)
+        (continue
+          (WebSocket (make-websocket ctx.sock ctx.reader ctx.writer
+                                     #t    ; server socket
+                                     proto
+                                     max-frame-size)))))))
