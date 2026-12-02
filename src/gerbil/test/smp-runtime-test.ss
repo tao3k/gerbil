@@ -17,7 +17,9 @@
         :gerbil/runtime/thread
         :gerbil/runtime/mop
         :gerbil/runtime/table
-        :gerbil/runtime/error)
+        :gerbil/runtime/error
+        :gerbil/runtime/eval
+        :gerbil/runtime/init)
 (export smp-runtime-test)
 
 (def (smp-core-count)
@@ -1355,4 +1357,111 @@
             (barrier-wait! bar)
             (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
           (set-load-path! saved))
-        (check (load-path) => saved)))))
+        (check (load-path) => saved)))
+
+    (test-case "M14: sharded non-actor thread-locals, atomic runtime globals, CoW __core, and DCLP once-init"
+      (let* ((cores (smp-core-count))
+             (nworkers (fx* 2 cores))
+             (bar (make-barrier (+ nworkers 1))))
+        ;; 1. Oversubscribed non-actor threads (spawn-thread, NOT actor-thread) hammering
+        ;;    256B-isolated sharded thread-local-ref/get/set!/delete!
+        (let ((workers
+               (let mk ((i 0) (acc []))
+                 (if (< i nworkers)
+                   (let ((wid i))
+                     (mk (+ i 1)
+                         (cons
+                          (spawn-thread
+                           (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (let lp ((k 0))
+                               (when (< k 300)
+                                 (let ((key (if (= (modulo k 2) 0) 'm14-k1 'm14-k2))
+                                       (val (+ (* wid 1000) k)))
+                                   (thread-local-set! key val)
+                                   (unless (eqv? (thread-local-get key) val)
+                                     (error "thread-local mismatch" wid k))
+                                   (when (= (modulo k 5) 0)
+                                     (thread-local-delete! key)
+                                     (unless (eq? (thread-local-ref key 'gone) 'gone)
+                                       (error "thread-local delete failed" wid k))))
+                                 (lp (+ k 1))))
+                             'ok))
+                          acc)))
+                   acc))))
+          (barrier-post! bar)
+          (barrier-wait! bar)
+          (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers))
+
+        ;; 2. Concurrent atomic hook updates (unhandled-actor-exception-hook-set!) vs
+        ;;    throwing actor threads + concurrent build-manifest/gerbil-greeting readers/writers
+        (let* ((saved-hook (unhandled-actor-exception-hook))
+               (saved-greeting (gerbil-greeting))
+               (saved-manifest (build-manifest))
+               (hook-hits (make-atomic-fxbox 0))
+               (stop (make-atomic-fxbox 0))
+               (bar2 (make-barrier (+ nworkers 2))))
+          (unwind-protect
+            (let* ((toggler
+                    (spawn/name 'm14-hook-toggler
+                      (lambda ()
+                        (barrier-post! bar2)
+                        (barrier-wait! bar2)
+                        (let lp ((k 0))
+                          (when (and (= (atomic-fxbox-ref stop (memory-order acquire)) 0)
+                                     (< k 400))
+                            (unhandled-actor-exception-hook-set!
+                             (if (= (modulo k 2) 0)
+                               (lambda (_cont _exn)
+                                 (atomic-fxbox-fetch-add! hook-hits 1 (memory-order relaxed)))
+                               #f))
+                            (gerbil-greeting-set!
+                             (if (= (modulo k 2) 0) saved-greeting "Gerbil SMP M14"))
+                            (build-manifest-set! saved-manifest)
+                            (lp (+ k 1))))
+                        'ok)))
+                   (workers
+                    (let mk ((i 0) (acc []))
+                      (if (< i nworkers)
+                        (mk (+ i 1)
+                            (cons
+                             (spawn/name `(m14-rt-globals ,i)
+                               (lambda ()
+                                 (barrier-post! bar2)
+                                 (barrier-wait! bar2)
+                                 ;; Exercise atomic DCLP idempotence on runtime/expander init
+                                 (gerbil-runtime-init! '())
+                                 (gerbil-load-expander!)
+                                 (let lp ((k 0))
+                                   (when (< k 40)
+                                     ;; Exercise wait-free CoW __core-resolve + serialized __core-bind-syntax!
+                                     (check (and (__core-resolve '%#begin) #t) => #t)
+                                     (check (string? (gerbil-greeting)) => #t)
+                                     (check (list? (build-manifest)) => #t)
+                                     (when (= (modulo (+ i k) 17) 0)
+                                       (let ((sym (string->symbol
+                                                   (string-append "__m14-core-test-"
+                                                                  (number->string i) "-"
+                                                                  (number->string k)))))
+                                         (__core-bind-syntax! sym (lambda (stx) stx))
+                                         (check (and (__core-resolve sym) #t) => #t)))
+                                     (when (= (modulo k 10) 0)
+                                       (let ((t (spawn/name 'm14-boom
+                                                  (lambda ()
+                                                    (parameterize ((dump-stack-trace? #f))
+                                                      (raise 'm14-expected-boom))))))
+                                         (with-catch void (lambda () (thread-join! t 5.0)))))
+                                     (lp (+ k 1))))
+                                 'ok))
+                             acc))
+                        acc))))
+              (barrier-post! bar2)
+              (barrier-wait! bar2)
+              (for-each (lambda (th) (check (thread-join! th 20.0) => 'ok)) workers)
+              (atomic-fxbox-set! stop 1 (memory-order release))
+              (check (thread-join! toggler 10.0) => 'ok))
+            (begin
+              (unhandled-actor-exception-hook-set! saved-hook)
+              (gerbil-greeting-set! saved-greeting)
+              (build-manifest-set! saved-manifest))))))))

@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; read-write lock test
 (import :std/test
+        :std/error
         :std/iter
         :std/sync/atomic
         :std/sync/threads
@@ -333,7 +334,58 @@
           (check (thread-join! attacker 10.0 'hung) => 'att-done)
           (check (:- (__atomic-fx-load violations 0 (__memory-order-code acquire)) :fixnum) => 0)
           (check (rwlock-test-state rw) => [0 #f 0])
-          (rwlock-test-progress! rw))))))
+          (rwlock-test-progress! rw))))
+
+    (test-case "3-bit lock-free uncontended write fast path & bit-2 reader_waiting wakeup race (Model 4)"
+      (let ((rw (make-rwlock 'fast-write-test)))
+        ;; Uncontended fast-path write acquire + unlock + unbalanced error detection
+        (check-exception (rwlock-write-unlock! rw) ContextError?)
+        (rwlock-write-lock! rw)
+        (check (rwlock-test-state rw) => [0 (current-thread) 0])
+        (rwlock-write-unlock! rw)
+        (check (rwlock-test-state rw) => [0 #f 0])
+        (check-exception (rwlock-write-unlock! rw) ContextError?)
+        ;; Concurrent fast-path writers vs slow parked readers verifying bit-2 wakeup
+        ;; never strands any reader and never violates mutual exclusion
+        (let* ((cores (max 4 (##current-vm-processor-count)))
+               (nwriters cores)
+               (nreaders cores)
+               (active-r (make-atomic-fxbox 0))
+               (active-w (make-atomic-fxbox 0))
+               (violations (make-atomic-fxbox 0))
+               (w-count (make-atomic-fxbox 0))
+               (r-count (make-atomic-fxbox 0))
+               (ws
+                (for/collect (_ (in-range nwriters))
+                  (spawn
+                   (lambda ()
+                     (for (_ (in-range 200))
+                       (with-write-lock rw
+                         (lambda ()
+                           (let ((w (fx+ 1 (atomic-fxbox-fetch-add! active-w 1 (memory-order acquire-release))))
+                                 (r (atomic-fxbox-ref active-r (memory-order acquire))))
+                             (when (or (fx> w 1) (fx> r 0))
+                               (atomic-fxbox-fetch-add! violations 1 (memory-order relaxed)))
+                             (atomic-fxbox-fetch-add! w-count 1 (memory-order relaxed))
+                             (atomic-fxbox-fetch-sub! active-w 1 (memory-order acquire-release))))))))))
+               (rs
+                (for/collect (_ (in-range nreaders))
+                  (spawn
+                   (lambda ()
+                     (for (_ (in-range 400))
+                       (with-read-lock rw
+                         (lambda ()
+                           (atomic-fxbox-fetch-add! active-r 1 (memory-order acquire-release))
+                           (when (fx> (atomic-fxbox-ref active-w (memory-order acquire)) 0)
+                             (atomic-fxbox-fetch-add! violations 1 (memory-order relaxed)))
+                           (atomic-fxbox-fetch-add! r-count 1 (memory-order relaxed))
+                           (atomic-fxbox-fetch-sub! active-r 1 (memory-order acquire-release))))))))))
+          (for-each (lambda (t) (check (thread-join! t 15.0 'hung) => (void))) ws)
+          (for-each (lambda (t) (check (thread-join! t 15.0 'hung) => (void))) rs)
+          (check (atomic-fxbox-ref violations (memory-order acquire)) => 0)
+          (check (atomic-fxbox-ref w-count (memory-order acquire)) => (fx* nwriters 200))
+          (check (atomic-fxbox-ref r-count (memory-order acquire)) => (fx* nreaders 400))
+          (check (rwlock-test-state rw) => [0 #f 0]))))))
 
 (cond-expand
   ;; this test is quite flaky on CI (it is a race condition after all)
