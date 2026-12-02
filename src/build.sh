@@ -351,7 +351,6 @@ build_tools () {
   if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
     (cd tools && gxi ./build-aot.ss) || die
   fi
-  gxi ./build/build-bundle.ss || die
   for tool in tools/gx*.ss; do
       # Test modules are run by gxtest, not installed as commands.
       case "${tool}" in *-test.ss) continue ;; esac

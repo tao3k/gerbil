@@ -164,7 +164,6 @@
     (gxc: "sync/wg" ,@(include-gambit-sharp))
 
     "make"
-    "build-script"
 
     "test/base"
     "test/unit"
@@ -472,4 +471,6 @@
     "make/broker"
     "make/compiler-graph"
     "make/test-engine"
+    "make/daemon"
+    "build-script"
     ))

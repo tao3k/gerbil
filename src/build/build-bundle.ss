@@ -88,8 +88,14 @@
     (let-values (((group rest) (split-at files (min (length files) 32))))
       (append (file-digests-batch group) (file-digests rest)))))
 
+;; Exclude standalone lang (`gerbil/polydactyl`) and tools (`gerbil/tools/`) from
+;; `libgerbil-std.o1`, matching `bundle-only-gerbil-rel?` in compiler/driver.ss so
+;; `./build.sh lang` and `./build.sh tools` remain independent and never re-link
+;; the 1,100+ module stdlib shared bundle a second time.
 (def bundle-exclude-prefixes
-  '("std/foreign-test-support"
+  '("gerbil/polydactyl"
+    "gerbil/tools/"
+    "std/foreign-test-support"
     "std/gambit-sharp"))
 
 (def (excluded-bundle-rel? rel)

@@ -602,6 +602,53 @@ So in order to run your tests, all you have to do is:
 $ gerbil pkg env gxtest ./...
 ```
 
+## CAS Builds, Hermetic Tests & Workspace Daemon via `defbuild-script`
+
+Every package using `(import :std/build-script)` and `(defbuild-script ...)` automatically gains content-addressed incremental builds, hermetic capability-isolated tests, and a warm workspace daemon with zero changes to existing `build.ss` files:
+
+```bash
+# Content-addressed pipelined build (reuses APFS clonefile CAS across clean rebuilds)
+$ ./build.ss compile --cas
+
+# Build module dependencies and run auto-discovered *-test.ss with capability isolation & pass-only CAS
+$ ./build.ss test
+$ ./build.ss test --no-cache -r math
+
+# Start single-owner warm workspace daemon (exclusive flock + kqueue/inotify speculative pre-warming + 30m idle TTL + 512MB post-GC high-watermark recycle + loopback RPC)
+$ ./build.ss daemon start                     # or: ./build.ss watch
+$ ./build.ss daemon start --max-heap-mb 256   # custom post-GC heap recycle ceiling (0 disables)
+
+# While a daemon is running, `./build.ss compile --cas` and `./build.ss test` automatically
+# attach via loopback RPC (< 1ms on 0-edit / pre-warmed builds; pass `--no-daemon` to bypass).
+$ ./build.ss daemon build-and-test
+$ ./build.ss daemon status
+$ ./build.ss daemon reclaim
+$ ./build.ss daemon stop
+```
+
+Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`):
+
+```scheme
+#!/usr/bin/env gxi
+(import :std/build-script)
+(defbuild-script
+  '("util"
+    (exe: "hello"))
+  cas: #t
+  fixtures: '("testdata"))
+```
+
+### Composable Build & Daemon Libraries (`:std/make/*`)
+
+Underneath `defbuild-script`, the underlying libraries are also directly composable for custom tooling:
+
+- **`:std/make/vfs`** (`open-snapshot-vfs`, `vfs-observe`, `vfs-advance-epoch!`, `vfs-canonicalize-path`): 16-shard content-addressed file/directory observation with monotonic epochs and Salsa-style durability tiers.
+- **`:std/make/memo`** (`make-memo-engine`, `memo-eval`, `memo-eval-batch`, `memo-need`, `memo-need-all`, `memo-observe-path`): Direct-style incremental memoization with single-flight deduplication, parallel fan-out, cycle detection, and Early Cutoff.
+- **`:std/make/cas`** (`open-cas-store`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-gc!`): 16-shard content-addressed artifact store with atomic `rename`, SHA-256 verification, lease-protected LRU GC, and zero-copy APFS `clonefile(2)` materialization on macOS.
+- **`:std/make/broker`** (`make-resource-broker`, `broker-memo-hooks`, `broker-run-process`): Single global CPU semaphore budget shared across Scheme fibers, native compiler jobs, and isolated test subprocesses (`gxexec: #t` process-group supervision and physical `waitpid` drain).
+- **`:std/make/compiler-graph`** (`make-compiler-graph`, `compiler-graph-build!`, `compiler-graph-advance-epoch!`, `compiler-graph-stats`): Two-phase pipelined Gerbil compiler graph separating `.ssi`/`.ssxi.ss` frontend emission from parallel native `gsc` compilation, with independent `interface-digest` and phase-1 `macro-digest` tracking.
+- **`:std/make/daemon`** (`open-workspace-daemon`, `workspace-daemon-build!`, `workspace-daemon-test!`, `workspace-daemon-build-and-test!`, `workspace-daemon-poll-watch!`, `workspace-daemon-start-rpc!`, `workspace-daemon-rpc-request`, `workspace-daemon-stop!`): Single-owner workspace daemon guarded by exclusive `flock(2)` (`LOCK_EX`), native kernel file watching (`kqueue` `EVFILT_VNODE` on BSD/macOS and `inotify` on Linux) with event coalescing and overflow full-stat rescan recovery, active-epoch cancellation/drain, and local loopback S-expression RPC.
+
 ## Where to go from here
 
 See the [Gerbil Universal Binary and Tools](bach.md) page for more

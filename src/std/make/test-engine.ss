@@ -61,11 +61,13 @@
   make-hermetic-test-engine
   hermetic-test-classify
   hermetic-test-run!
+  hermetic-test-cancel-active!
   hermetic-test-advance-epoch!
   hermetic-test-stats
   hermetic-test-vfs
   hermetic-test-cas
-  hermetic-test-broker)
+  hermetic-test-broker
+  hermetic-test-memo)
 
 ;;;----------------------------------------------------------------------------
 ;;; Defaults & Data Structures
@@ -133,6 +135,9 @@
    mod-res-box    ; box holding mod-id -> ModuleBuildResult hash-table for active run
    mod-keys-seen  ; eq? hash-table: mod-id -> last loaded action-key (for in-process ~0 reload)
    fail-gen-tbl   ; eq? hash-table: test-id -> retry generation (prevents Memo replay of failures!)
+   active-tgs-mx  ; mutex guarding active leaf user-test thread-groups for cooperative cancel
+   active-tgs     ; eq? hash-table: leaf thread-group -> #t
+   cancel-box     ; atomic-fxbox (1 = active run cancelled)
    passed-box     ; atomic-fxbox
    failed-box     ; atomic-fxbox
    cas-hits-box   ; atomic-fxbox
@@ -554,16 +559,26 @@
                     (set-box! res-box (if ok? 'pass 'fail)))))))
            (TestSpec-id spec)
            tg)))
+    (with-lock (HermeticTestEngine-active-tgs-mx eng)
+      (lambda () (hash-put! (HermeticTestEngine-active-tgs eng) tg #t)))
     (unwind-protect
       (begin
         (thread-start! worker)
-        (let* ((join-val (if timeout
-                           (thread-join! worker timeout 'timeout)
-                           (thread-join! worker)))
+        (let* ((join-val (with-catch
+                          (lambda (_) 'cancelled)
+                          (lambda ()
+                            (if timeout
+                              (thread-join! worker timeout 'timeout)
+                              (thread-join! worker)))))
                (timed-out? (eq? join-val 'timeout))
+               (cancelled? (or (eq? join-val 'cancelled)
+                               (fx= (atomic-fxbox-ref (HermeticTestEngine-cancel-box eng)
+                                                      (memory-order acquire))
+                                    1)))
                ;; Crash Quarantine: kill ALL surviving/orphan threads in this test's thread-group!
                (leaked (te-kill-thread-group! tg))
                (verdict (cond
+                         (cancelled? 'cancelled)
                          (timed-out? 'timeout)
                          ((unbox res-box) => values)
                          (else 'crash)))
@@ -571,6 +586,7 @@
                (dt (- (now-ms) t0))
                (out (get-output-string out-port))
                (emsg (cond
+                      (cancelled? "test cancelled by workspace daemon")
                       (timed-out? "test timed out and thread-group quarantined")
                       ((unbox err-box))
                       ((fx> leaked 0)
@@ -581,6 +597,8 @@
           (atomic-fxbox-fetch-add! (HermeticTestEngine-pure-runs-box eng) 1 (memory-order relaxed))
           (TestRunResult (TestSpec-id spec) action-key verdict 'pure #f quarantined? dt out emsg)))
       (begin
+        (with-lock (HermeticTestEngine-active-tgs-mx eng)
+          (lambda () (hash-remove! (HermeticTestEngine-active-tgs eng) tg)))
         (te-kill-thread-group! tg)
         (unless sroot
           (te-rm-rf! sandbox))))))
@@ -802,6 +820,9 @@
                    (box #f)
                    (make-hash-table-eq)
                    (make-hash-table-eq)
+                   (make-mutex 'te-active-tgs)
+                   (make-hash-table-eq)
+                   (make-atomic-fxbox 0)
                    (make-atomic-fxbox 0)
                    (make-atomic-fxbox 0)
                    (make-atomic-fxbox 0)
@@ -811,10 +832,20 @@
         (set-box! eng-box eng)
         eng))))
 
+;; Cooperatively cancel all currently running leaf user-test thread-groups WITHOUT
+;; terminating MemoEngine/Broker carrier threads, so every carrier unwind-protect
+;; releases its B4 CPU credit and B3 CAS lease cleanly!
+(def (hermetic-test-cancel-active! (eng :- HermeticTestEngine))
+  (atomic-fxbox-set! (HermeticTestEngine-cancel-box eng) 1 (memory-order release))
+  (let ((tgs (with-lock (HermeticTestEngine-active-tgs-mx eng)
+               (lambda () (hash-keys (HermeticTestEngine-active-tgs eng))))))
+    (for-each te-kill-thread-group! tgs)))
+
 ;; Run all tests (or a subset `target-ids`) concurrently under B4 Broker's unified budget!
 ;; IMPORTANT: Never serves stale failed verdicts from Memo across runs — if a previous
 ;; in-epoch run failed, we advance epoch automatically so failed tests always re-run!
 (def (hermetic-test-run! (eng :- HermeticTestEngine) (target-ids #f))
+  (atomic-fxbox-set! (HermeticTestEngine-cancel-box eng) 0 (memory-order release))
   (let* ((ids (or target-ids (HermeticTestEngine-spec-ids eng)))
          (cg (HermeticTestEngine-compiler-graph eng))
          (libdir (HermeticTestEngine-libdir eng))
@@ -919,3 +950,4 @@
 (def (hermetic-test-vfs (eng :- HermeticTestEngine)) (HermeticTestEngine-vfs eng))
 (def (hermetic-test-cas (eng :- HermeticTestEngine)) (HermeticTestEngine-cas eng))
 (def (hermetic-test-broker (eng :- HermeticTestEngine)) (HermeticTestEngine-broker eng))
+(def (hermetic-test-memo (eng :- HermeticTestEngine)) (HermeticTestEngine-memo eng))

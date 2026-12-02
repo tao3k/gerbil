@@ -123,6 +123,30 @@ $ echo $?
 0
 ```
 
+## Hermetic Capability-Isolated Testing (`./build.ss test` & `:std/make/test-engine`)
+
+Packages using `defbuild-script` (`:std/build-script`) can run hermetic, content-addressed tests directly with `./build.ss test` (powered by `:std/make/test-engine`, `:std/make/compiler-graph`, `:std/make/cas`, and `:std/make/broker`):
+
+```sh
+./build.ss test
+./build.ss test --no-cache --filter mylib
+```
+
+- **Automatic capability isolation**: Statically scans each test and its transitive in-package imports. Tests importing OS-process-global capabilities (`:std/os/signal`, `:std/os/process`, `:std/os/fd`, `:std/foreign`, `:std/misc/process`, `:gerbil/compiler`, `:std/make`) automatically run in an isolated OS subprocess via `broker-run-process` with a whitelisted environment and dedicated `TMPDIR`. Pure tests run in isolated thread groups with timeout and orphan-thread quarantine.
+- **Pass-only CAS receipts**: Only passing verdicts (`'pass`) are published to `:std/make/cas`; failing, crashing, or timed-out tests are never cached and always re-execute. Test Merkle keys bind runtime ABI, full transitive runtime (`~0`) module action keys, declared fixture files/directories, isolation mode, and whitelisted environment variables.
+
+```scheme
+(import :std/make/compiler-graph
+        :std/make/test-engine)
+
+(def cg (make-compiler-graph srcdir: "src" libdir: "lib" specs: '("mylib")))
+(def eng (make-hermetic-test-engine
+          specs: (list (make-test-spec 'mylib-test file: "mylib-test.ss" srcdir: "src"))
+          compiler-graph: cg))
+
+(hermetic-test-run! eng)
+```
+
 ## The standard testing library
 
 See [:std/test](/reference/std/test.md) for the api of the testing library.
