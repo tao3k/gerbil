@@ -15,13 +15,22 @@
   (,(compilation-target? C)
    (import :std/ffi)
    (C-ffi-macrology)
+   (C-include "<string.h>")
 
-   (def-C (__bytes->float32 (buf :- :u8vector))
+   (def-C (__u8vector-ref-f32 (buf :- :u8vector)
+                              (off :- :fixnum))
      => :flonum
-     "({double r = *(float*)___arg1; r;})")
-   (def-C (__bytes->float64 (buf :- :u8vector))
+     "({float f; memcpy(&f, ___arg1 + ___arg2, sizeof(float)); (double)f;})")
+   (def-C (__u8vector-ref-f64 (buf :- :u8vector)
+                              (off :- :fixnum))
      => :flonum
-     "({double r = *(double*)___arg1; r;})"))
+     "({double d; memcpy(&d, ___arg1 + ___arg2, sizeof(double)); d;})")
+   (def (__bytes->float32 (buf :- :u8vector))
+     => :flonum
+     (__u8vector-ref-f32 buf 0))
+   (def (__bytes->float64 (buf :- :u8vector))
+     => :flonum
+     (__u8vector-ref-f64 buf 0)))
   (else
    (syntax-error "unsupported target")))
 
@@ -108,25 +117,71 @@
   => :integer
   (reader.read-sint 8))
 
+(def (bio-read-f32 (bio : basic-input-buffer))
+  => :flonum
+  (let loop ()
+    => :flonum
+    (let* ((buf bio.buf)
+           (rlo bio.rlo)
+           (rhi bio.rhi)
+           (rlo+4 (fx+ rlo 4)))
+      (if (fx<= rlo+4 rhi)
+        (let ((val (__u8vector-ref-f32 buf rlo)))
+          (__bio-input-advance! bio rlo+4 rhi)
+          val)
+        (let* ((need (fx- rlo+4 rhi))
+               (nrhi (__bio-input-normalize! bio buf rlo rhi need)))
+          (__bio-input-buffer-fill! bio buf nrhi need)
+          (when (fx< (fx- bio.rhi bio.rlo) 4)
+            (raise-premature-end-of-input read-f32))
+          (loop))))))
+
+(def (bio-read-f64 (bio : basic-input-buffer))
+  => :flonum
+  (let loop ()
+    => :flonum
+    (let* ((buf bio.buf)
+           (rlo bio.rlo)
+           (rhi bio.rhi)
+           (rlo+8 (fx+ rlo 8)))
+      (if (fx<= rlo+8 rhi)
+        (let ((val (__u8vector-ref-f64 buf rlo)))
+          (__bio-input-advance! bio rlo+8 rhi)
+          val)
+        (let* ((need (fx- rlo+8 rhi))
+               (nrhi (__bio-input-normalize! bio buf rlo rhi need)))
+          (__bio-input-buffer-fill! bio buf nrhi need)
+          (when (fx< (fx- bio.rhi bio.rlo) 8)
+            (raise-premature-end-of-input read-f64))
+          (loop))))))
+
 (defreader-ext (read-f32 reader)
   => :flonum
-  (let ((buf (buffer-cache.get 4)))
-    (:- (unwind-protect
-          (begin
-            (reader.read buf 0 4 4)
-            (__bytes->float32 buf))
-          (buffer-cache.put! buf))
-        :flonum)))
+  (if (is-input-buffer-instance? reader)
+    (using (bio (&interface-instance-object reader) :- basic-input-buffer)
+      (__check-buffer-open! read-f32 bio)
+      (if (fx<= 4 (u8vector-length bio.buf))
+        (__bio-read-f32 bio)
+        (let ((buf (make-u8vector 4)))
+          (reader.read buf 0 4 4)
+          (__u8vector-ref-f32 buf 0))))
+    (let ((buf (make-u8vector 4)))
+      (reader.read buf 0 4 4)
+      (__u8vector-ref-f32 buf 0))))
 
 (defreader-ext (read-f64 reader)
   => :flonum
-  (let ((buf (buffer-cache.get 8)))
-    (:- (unwind-protect
-          (begin
-            (reader.read buf 0 8 8)
-            (__bytes->float64 buf))
-          (buffer-cache.put! buf))
-        :flonum)))
+  (if (is-input-buffer-instance? reader)
+    (using (bio (&interface-instance-object reader) :- basic-input-buffer)
+      (__check-buffer-open! read-f64 bio)
+      (if (fx<= 8 (u8vector-length bio.buf))
+        (__bio-read-f64 bio)
+        (let ((buf (make-u8vector 8)))
+          (reader.read buf 0 8 8)
+          (__u8vector-ref-f64 buf 0))))
+    (let ((buf (make-u8vector 8)))
+      (reader.read buf 0 8 8)
+      (__u8vector-ref-f64 buf 0))))
 
 (def (bio-read-varuint (bio : basic-input-buffer) (max-bits : :fixnum))
   => :integer
