@@ -13,7 +13,8 @@
 
 (import :std/error
         :gerbil/runtime/util
-        ./atomic)
+        ./atomic
+        ./mutex-guard)
 
 (export atom
         atom-deref
@@ -34,134 +35,226 @@
         increment-atomic-counter!
         increment-atomic-counter-by-1!)
 
-;; Inline atomic struct layout (zero mutex/hash-table allocation on fast path):
-;;   sync          = lazy `(mx . watchers)` pair; #f until slow path / watch / validator runs
-;;   val           = C23 atomic slot via struct-atomic-{ref,set!,swap!,cas!}
-;;   validator     = atomic acquire/release visibility
-;;   has-watchers? = 0 (lock-free fast path eligible) / 1 (mutex+notify)
-(defstruct Atom
-  (sync val validator (has-watchers? :- :fixnum))
+;; Linearizable Lock-Free-to-Managed Atom Architecture (verified by Model 30):
+;;   - Fast mode: `Atom.val` holds the raw user value directly (zero wrapper,
+;;     zero mutex, zero hash-table allocation). Every fast-path mutation
+;;     (`swap!`, `swap-values!`, `reset!`, `reset-values!`, `compare-and-set!`,
+;;     `atom-increment!`) updates `Atom.val` exclusively via single-word CAS
+;;     (`old -> new`).
+;;   - Monotonic promotion (`%atom-promote-managed!`): on first `add-watch!` or
+;;     non-#f `atom-validator-set!` (or construction with `validator:`), CAS
+;;     atomically replaces raw `Atom.val` with an unforgeable `%AtomManaged`
+;;     box. Once promoted, NO in-flight fast-path CAS can succeed because `old`
+;;     is never a `%AtomManaged`, eliminating validator-bypass TOCTOU,
+;;     watcher-bypass TOCTOU, and fast-vs-locked clobber races.
+;;   - Managed mode: all mutations serialize under owned `with-owned-mutex-wait`
+;;     (`box.mx`), validate before release-storing `box.val` (keeping
+;;     `atom-deref` wait-free), snapshot the immutable CoW `watchers` alist,
+;;     release `box.mx`, and invoke watchers outside the lock (re-entrant safe).
+(defstruct Atom (val)
   final: #t)
 
+(defstruct %AtomManaged
+  ((mx :- :mutex)
+   val
+   validator
+   watchers)
+  final: #t)
+
+;; 1-cycle inline tag check: rejects immediates/pairs/vectors/strings with zero
+;; call or memory load, and checks exact final type identity in one pointer eq?.
+(defrule (%atom-managed? v)
+  (let ((__v v))
+    (and (##structure? __v)
+         (##eq? (##structure-type __v) %AtomManaged::t))))
+
 (def (atom (initial-value (void)) validator: (validator #f))
-  (Atom #f initial-value validator 0))
+  (if validator
+    (Atom (%AtomManaged (make-mutex 'atom) initial-value validator '()))
+    (Atom initial-value)))
 
-(def (%atom-ensure-sync! (a :- Atom))
-  (let ((s (struct-atomic-ref Atom a sync acquire)))
-    (if s
-      s
-      (let* ((cand (cons (make-mutex 'atom) (make-hash-table)))
-             (prev (struct-atomic-cas! Atom a sync #f cand acquire-release)))
-        (if prev prev cand)))))
+(def (%atom-promote-managed! (a :- Atom))
+  => %AtomManaged
+  (let ((cur (struct-atomic-ref Atom a val acquire)))
+    (if (%atom-managed? cur)
+      (:- cur %AtomManaged)
+      (let ((cand (%AtomManaged (make-mutex 'atom) cur #f '())))
+        (let loop ((v cur))
+          (if (%atom-managed? v)
+            (:- v %AtomManaged)
+            (begin
+              (struct-atomic-set! %AtomManaged cand val v release)
+              (let ((prev (struct-atomic-cas! Atom a val v cand acquire-release)))
+                (if (##eq? prev v)
+                  cand
+                  (begin
+                    (__cpu-relax!)
+                    (loop prev)))))))))))
 
-;; Lock-free SRFI-230 acquire load ensures weak-memory SMP (ARM64) visibility
-;; of objects published by swap!/reset!/compare-and-set!.
-(def (atom-deref (a : Atom))
-  (struct-atomic-ref Atom a val acquire))
+;; Persistent CoW alist helpers for `%AtomManaged.watchers` (`equal?` keys).
+(def (%watchers-put ws key fn)
+  (let loop ((xs ws) (prefix '()))
+    (cond
+     ((##null? xs)
+      (cons (cons key fn) ws))
+     ((equal? (##caar xs) key)
+      (let rebuild ((p prefix) (res (cons (cons key fn) (##cdr xs))))
+        (if (##null? p)
+          res
+          (rebuild (##cdr p) (cons (##car p) res)))))
+     (else
+      (loop (##cdr xs) (cons (##car xs) prefix))))))
 
-(defrule (&deref a)
-  (struct-atomic-ref Atom a val acquire))
+(def (%watchers-remove ws key)
+  (let loop ((xs ws) (prefix '()))
+    (cond
+     ((##null? xs) ws)
+     ((equal? (##caar xs) key)
+      (let rebuild ((p prefix) (res (##cdr xs)))
+        (if (##null? p)
+          res
+          (rebuild (##cdr p) (cons (##car p) res)))))
+     (else
+      (loop (##cdr xs) (cons (##car xs) prefix))))))
 
-(def (atom-validator (a : Atom))
-  (struct-atomic-ref Atom a validator acquire))
+(def (%notify-watchers (a :- Atom) ws old new)
+  (let loop ((xs ws))
+    (when (##pair? xs)
+      (let ((entry (##car xs)))
+        ((##cdr entry) (##car entry) a old new))
+      (loop (##cdr xs)))))
 
-(def (atom-validator-set! (a : Atom) v)
-  (struct-atomic-set! Atom a validator v release))
-
-(defrule (%atom-lock-free? a)
-  (and (##not (struct-atomic-ref Atom a validator acquire))
-       (##fx= (:- (struct-atomic-ref Atom a has-watchers? acquire) :fixnum) 0)))
-
-;; Internal helper to ensure atomicity on validator/watcher slow path
-(defrule (with-atom-lock a ws-var body ...)
-  (let* ((sync (%atom-ensure-sync! a))
-         (ws-var (##cdr sync)))
-    (with-lock (##car sync) (lambda () body ...))))
-
-;; Internal helper to be called inside with-atom-lock
-(def (update-atom! a watchers new-val (values? #t))
-  (let ((validator (struct-atomic-ref Atom a validator acquire)))
+;; Commit `new-val` inside owned `box.mx`; caller notifies returned CoW `ws` outside lock.
+(def (%managed-commit-locked! (box :- %AtomManaged) new-val)
+  (let ((validator (&%AtomManaged-validator box)))
     (when validator
       (unless (validator new-val)
         (raise-bad-argument update-atom! "valid atom value" new-val)))
-    (let ((old-val (struct-atomic-swap! Atom a val new-val release)))
-      (when (##fx> (:- (struct-atomic-ref Atom a has-watchers? acquire) :fixnum) 0)
-        (hash-for-each (lambda (key watch) (watch key a old-val new-val))
-                       watchers))
-      (if values?
-        (values old-val new-val)
-        new-val))))
+    (let ((old (&%AtomManaged-val box))
+          (ws (&%AtomManaged-watchers box)))
+      (struct-atomic-set! %AtomManaged box val new-val release)
+      (values old new-val ws))))
+
+;; Wait-free SRFI-230 acquire load in both Fast and Managed modes.
+(def (atom-deref (a : Atom))
+  (let ((v (struct-atomic-ref Atom a val acquire)))
+    (if (%atom-managed? v)
+      (struct-atomic-ref %AtomManaged (:- v %AtomManaged) val acquire)
+      v)))
+
+(def (atom-validator (a : Atom))
+  (let ((v (struct-atomic-ref Atom a val acquire)))
+    (if (%atom-managed? v)
+      (struct-atomic-ref %AtomManaged (:- v %AtomManaged) validator acquire)
+      #f)))
+
+(def (atom-validator-set! (a : Atom) v)
+  (let ((cur (struct-atomic-ref Atom a val acquire)))
+    (cond
+     ((%atom-managed? cur)
+      (let ((box (:- cur %AtomManaged)))
+        (with-owned-mutex-wait (&%AtomManaged-mx box)
+          (struct-atomic-set! %AtomManaged box validator v release))))
+     (v
+      (let ((box (%atom-promote-managed! a)))
+        (with-owned-mutex-wait (&%AtomManaged-mx box)
+          (struct-atomic-set! %AtomManaged box validator v release))))
+     (else (void)))))
 
 ;; analog to Clojure swap-values!, but returning (values old-val new-val) rather than [old-val new-val]
 (def* swap-values!
   ((a f)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (f old)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             (values old new)
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (f (&deref a))))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (f (&%AtomManaged-val box))))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               (values ov nv)))
+           (let ((new (f old)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               (values old new)
+               (begin (__cpu-relax!) (loop)))))))))
   ((a f val)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (f old val)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             (values old new)
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (f (&deref a) val)))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (f (&%AtomManaged-val box) val)))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               (values ov nv)))
+           (let ((new (f old val)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               (values old new)
+               (begin (__cpu-relax!) (loop)))))))))
   ((a f val . rest)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (apply f old val rest)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             (values old new)
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (apply f (&deref a) val rest))))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (apply f (&%AtomManaged-val box) val rest)))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               (values ov nv)))
+           (let ((new (apply f old val rest)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               (values old new)
+               (begin (__cpu-relax!) (loop))))))))))
 
 (def* swap-value!
   ((a f)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (f old)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             new
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (f (&deref a)) #f))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (f (&%AtomManaged-val box))))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               nv))
+           (let ((new (f old)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               new
+               (begin (__cpu-relax!) (loop)))))))))
   ((a f val)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (f old val)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             new
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (f (&deref a) val) #f))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (f (&%AtomManaged-val box) val)))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               nv))
+           (let ((new (f old val)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               new
+               (begin (__cpu-relax!) (loop)))))))))
   ((a f val . rest)
    (let ((a (:- a Atom)))
      (let loop ()
-       (if (%atom-lock-free? a)
-         (let* ((old (struct-atomic-ref Atom a val acquire))
-                (new (apply f old val rest)))
-           (if (and (%atom-lock-free? a)
-                    (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-             new
-             (begin (__cpu-relax!) (loop))))
-         (with-atom-lock a ws (update-atom! a ws (apply f (&deref a) val rest) #f)))))))
+       (let ((old (struct-atomic-ref Atom a val acquire)))
+         (if (%atom-managed? old)
+           (let ((box (:- old %AtomManaged)))
+             (let-values (((ov nv ws)
+                           (with-owned-mutex-wait (&%AtomManaged-mx box)
+                             (%managed-commit-locked! box (apply f (&%AtomManaged-val box) val rest)))))
+               (when (##pair? ws) (%notify-watchers a ws ov nv))
+               nv))
+           (let ((new (apply f old val rest)))
+             (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+               new
+               (begin (__cpu-relax!) (loop))))))))))
 
 ;; same as Clojure swap!
 (def* swap!
@@ -175,60 +268,92 @@
 ;; analog to Clojure reset-values!, but returning (values old-val new-val) rather than [old-val new-val]
 (def (reset-values! a new-val)
   (let ((a (:- a Atom)))
-    (if (%atom-lock-free? a)
-      (let ((old (struct-atomic-swap! Atom a val new-val release)))
-        (values old new-val))
-      (with-atom-lock a ws (update-atom! a ws new-val)))))
+    (let loop ()
+      (let ((old (struct-atomic-ref Atom a val acquire)))
+        (if (%atom-managed? old)
+          (let ((box (:- old %AtomManaged)))
+            (let-values (((ov nv ws)
+                          (with-owned-mutex-wait (&%AtomManaged-mx box)
+                            (%managed-commit-locked! box new-val))))
+              (when (##pair? ws) (%notify-watchers a ws ov nv))
+              (values ov nv)))
+          (if (##eq? (struct-atomic-cas! Atom a val old new-val acquire-release) old)
+            (values old new-val)
+            (begin (__cpu-relax!) (loop))))))))
 
 ;; same as Clojure reset!
 (def (reset! a new-val)
   (let ((a (:- a Atom)))
-    (if (%atom-lock-free? a)
-      (begin
-        (struct-atomic-set! Atom a val new-val release)
-        new-val)
-      (with-atom-lock a ws (update-atom! a ws new-val #f)))))
+    (let loop ()
+      (let ((old (struct-atomic-ref Atom a val acquire)))
+        (if (%atom-managed? old)
+          (let ((box (:- old %AtomManaged)))
+            (let-values (((ov nv ws)
+                          (with-owned-mutex-wait (&%AtomManaged-mx box)
+                            (%managed-commit-locked! box new-val))))
+              (when (##pair? ws) (%notify-watchers a ws ov nv))
+              nv))
+          (if (##eq? (struct-atomic-cas! Atom a val old new-val acquire-release) old)
+            new-val
+            (begin (__cpu-relax!) (loop))))))))
 
 ;; same as Clojure compare-and-set!
 (def (compare-and-set! a old-val new-val)
   (let ((a (:- a Atom)))
-    (if (%atom-lock-free? a)
-      (##eq? (struct-atomic-cas! Atom a val old-val new-val acquire-release) old-val)
-      (with-atom-lock a ws
-        (and (eq? (&deref a) old-val)
-             (update-atom! a ws new-val #f)
-             #t)))))
+    (let loop ()
+      (let ((cur (struct-atomic-ref Atom a val acquire)))
+        (if (%atom-managed? cur)
+          (let ((box (:- cur %AtomManaged)))
+            (let-values (((ok? ov nv ws)
+                          (with-owned-mutex-wait (&%AtomManaged-mx box)
+                            (if (eq? (&%AtomManaged-val box) old-val)
+                              (let-values (((o n w) (%managed-commit-locked! box new-val)))
+                                (values #t o n w))
+                              (values #f #f #f '())))))
+              (when (and ok? (##pair? ws))
+                (%notify-watchers a ws ov nv))
+              ok?))
+          (if (##not (##eq? cur old-val))
+            #f
+            (let ((prev (struct-atomic-cas! Atom a val old-val new-val acquire-release)))
+              (cond
+               ((##eq? prev old-val) #t)
+               ((%atom-managed? prev) (loop))
+               (else #f)))))))))
 
 ;; same as Clojure add-watch
 (def (add-watch! a key fn)
-  (let ((a (:- a Atom)))
-    (with-atom-lock a ws
-      (hash-put! ws key fn)
-      (struct-atomic-set! Atom a has-watchers? 1 release))))
+  (let* ((a (:- a Atom))
+         (box (%atom-promote-managed! a)))
+    (with-owned-mutex-wait (&%AtomManaged-mx box)
+      (set! (&%AtomManaged-watchers box)
+        (%watchers-put (&%AtomManaged-watchers box) key fn)))))
 
-;; same as Clojure remove-watch
+;; same as Clojure remove-watch (monotonic: never demotes %AtomManaged!)
 (def (remove-watch! a key)
-  (let ((a (:- a Atom)))
-    (let ((sync (struct-atomic-ref Atom a sync acquire)))
-      (when sync
-        (with-lock (##car sync)
-          (lambda ()
-            (let ((ws (##cdr sync)))
-              (hash-remove! ws key)
-              (when (##fx= (hash-length ws) 0)
-                (struct-atomic-set! Atom a has-watchers? 0 release)))))))))
+  (let* ((a (:- a Atom))
+         (cur (struct-atomic-ref Atom a val acquire)))
+    (when (%atom-managed? cur)
+      (let ((box (:- cur %AtomManaged)))
+        (with-owned-mutex-wait (&%AtomManaged-mx box)
+          (set! (&%AtomManaged-watchers box)
+            (%watchers-remove (&%AtomManaged-watchers box) key)))))))
 
 (def (atom-increment! a (increment 1))
   (let ((a (:- a Atom)))
     (let loop ()
-      (if (%atom-lock-free? a)
-        (let* ((old (struct-atomic-ref Atom a val acquire))
-               (new (+ old increment)))
-          (if (and (%atom-lock-free? a)
-                   (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old))
-            new
-            (begin (__cpu-relax!) (loop))))
-        (swap! a + increment)))))
+      (let ((old (struct-atomic-ref Atom a val acquire)))
+        (if (%atom-managed? old)
+          (let ((box (:- old %AtomManaged)))
+            (let-values (((ov nv ws)
+                          (with-owned-mutex-wait (&%AtomManaged-mx box)
+                            (%managed-commit-locked! box (+ (&%AtomManaged-val box) increment)))))
+              (when (##pair? ws) (%notify-watchers a ws ov nv))
+              nv))
+          (let ((new (+ old increment)))
+            (if (##eq? (struct-atomic-cas! Atom a val old new acquire-release) old)
+              new
+              (begin (__cpu-relax!) (loop)))))))))
 
 (defstruct AtomicCounter (v) final: #t constructor: :init!)
 (defmethod {:init! AtomicCounter}
