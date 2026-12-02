@@ -542,7 +542,11 @@ namespace: gxc
         ;; Emit non-prebuilt module C/object files into a private temp directory
         ;; so parallel executable builds do not race and installed static .scm
         ;; files (such as tools modules) can be compiled from read-only prefixes.
-        (let* ((private (create-temporary-directory
+        (let* ((obj-cache (pgetq exe-obj-cache: opts))
+               (obj-cc-sig (and obj-cache
+                                (let (gsc-cc-opts (gsc-cc-options static: #f))
+                                  [gsc-cc-opts ... gsc-static-opts ...])))
+               (private (create-temporary-directory
                          [path: (string-append output-scm ".objects") permissions: #o700]))
                (plan
                 (map (lambda (scm)
@@ -550,17 +554,26 @@ namespace: gxc
                                                (replace-extension-with-c scm))
                                               private))
                               (o (replace-extension-with-object c))
-                              (ref (path-strip-directory (path-strip-extension scm))))
-                         [scm c o ref]))
+                              (ref (path-strip-directory (path-strip-extension scm)))
+                              (cached? (and obj-cache
+                                            ((car obj-cache) scm ref gsc-link-opts obj-cc-sig c o))))
+                         [scm c o ref cached?]))
                      (append src-deps-scm [src-bin-scm])))
+               (miss-plan (filter (lambda (e) (not (list-ref e 4))) plan))
                (plan-c (map cadr plan))
                (plan-o (map caddr plan)))
           (def (generate-c entry)
             (match entry
-              ([scm c _ ref]
+              ([scm c _ ref _]
                (gsc-compile-to-c (gerbil-gsc)
                                  ["-c" "-o" c "-module-ref" ref "-linker-name" ref
                                   gsc-link-opts ... scm]))))
+          (def (compile-and-commit-obj entry)
+            (match entry
+              ([scm c o ref _]
+               (compile-obj #f c)
+               (when obj-cache
+                 ((cdr obj-cache) scm ref gsc-link-opts obj-cc-sig c o)))))
           (def (prepare-link)
             ;; Pass pre-generated .c files so gsc -link only reads link metadata
             ;; and emits the executable stub. Under --enable-shared, link
@@ -597,11 +610,11 @@ namespace: gxc
                                    (add-compile-job! (cut generate-c entry)
                                                      `(generate-executable-c ,c)))
                                   (object
-                                   (add-compile-job! (cut compile-obj #f c)
+                                   (add-compile-job! (cut compile-and-commit-obj entry)
                                                      `(compile-executable-object ,c)
                                                      [generation])))
                              [generation object]))
-                         plan))
+                         miss-plan))
                    (preparation
                     (add-compile-job! prepare-link
                                       `(prepare-executable-link ,output-bin)
@@ -617,9 +630,9 @@ namespace: gxc
                                 (append (map cadr entries) stub-objects)))
             (unwind-protect
               (begin
-                (for-each generate-c plan)
+                (for-each generate-c miss-plan)
                 (prepare-link)
-                (for-each (cut compile-obj #f <>) plan-c)
+                (for-each compile-and-commit-obj miss-plan)
                 (compile-obj output-scm output-c)
                 (compile-obj #f output_-c)
                 (link-executable))

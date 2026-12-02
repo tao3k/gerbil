@@ -54,7 +54,9 @@
   workspace-graph-cas
   workspace-graph-broker
   workspace-graph-memo
-  workspace-graph-package-roots)
+  workspace-graph-package-roots
+  workspace-discover-packages
+  open-discovered-workspace)
 
 ;;;----------------------------------------------------------------------------
 ;;; Errors & Data Structures
@@ -295,6 +297,8 @@
                            libdir: (libdir #f)
                            bindir: (bindir #f)
                            cas-dir: (cas-dir #f)
+                           remote-cas: (remote-cas #f)
+                           write-through-cas?: (write-through-cas? #f)
                            vfs: (vfs #f)
                            cas: (cas #f)
                            broker: (broker #f))
@@ -302,7 +306,9 @@
          (abs-lib (vfs-canonicalize-path (path-expand (or libdir ".gerbil/lib") abs-root)))
          (abs-bin (vfs-canonicalize-path (path-expand (or bindir ".gerbil/bin") abs-root)))
          (eff-vfs (or vfs (open-snapshot-vfs)))
-         (eff-cas (or cas (open-cas-store (or cas-dir (path-expand ".gerbil/cache/cas" abs-root)))))
+         (eff-cas (or cas (open-cas-store (or cas-dir (path-expand ".gerbil/cache/cas" abs-root))
+                                          remote: remote-cas
+                                          write-through?: write-through-cas?)))
          (eff-broker (or broker (make-resource-broker)))
          (pkg-order (map WorkspacePackage-id packages))
          (pkgs-by-id (make-hash-table-eq))
@@ -399,20 +405,26 @@
 (def (workspace-graph-stats (wg :- WorkspaceGraph))
   (let ((cutoffs 0)
         (total-compiled 0)
-        (total-cas-hits 0))
+        (total-cas-hits 0)
+        (total-obj-hits 0)
+        (total-obj-misses 0))
     (for-each
      (lambda (id)
        (let ((st (memo-entry-stats (WorkspaceGraph-memo wg) (cons 'pkg-iface id))))
          (when st (set! cutoffs (fx+ cutoffs (pgetq cutoff-count: st)))))
        (let ((cgst (compiler-graph-stats (hash-get (WorkspaceGraph-cgs-by-id wg) id))))
          (set! total-compiled (fx+ total-compiled (pgetq compiled: cgst)))
-         (set! total-cas-hits (fx+ total-cas-hits (pgetq cas-hits: cgst)))))
+         (set! total-cas-hits (fx+ total-cas-hits (pgetq cas-hits: cgst)))
+         (set! total-obj-hits (fx+ total-obj-hits (pgetq exe-obj-cas-hits: cgst)))
+         (set! total-obj-misses (fx+ total-obj-misses (pgetq exe-obj-cas-misses: cgst)))))
      (WorkspaceGraph-pkg-order wg))
     (list packages: (length (WorkspaceGraph-pkg-order wg))
           pkg-builds: (atomic-fxbox-ref (WorkspaceGraph-pkgs-built-box wg) (memory-order acquire))
           cross-pkg-cutoffs: cutoffs
           modules-compiled: total-compiled
           cas-hits: total-cas-hits
+          exe-obj-cas-hits: total-obj-hits
+          exe-obj-cas-misses: total-obj-misses
           broker: (broker-stats (WorkspaceGraph-broker wg))
           cas: (cas-stats (WorkspaceGraph-cas wg)))))
 
@@ -423,3 +435,204 @@
 (def (workspace-graph-package-roots (wg :- WorkspaceGraph))
   (map (lambda (id) (WorkspacePackage-root (hash-get (WorkspaceGraph-pkgs-by-id wg) id)))
        (WorkspaceGraph-pkg-order wg)))
+
+;;;----------------------------------------------------------------------------
+;;; Zero-Config Multi-Package Monorepo Auto-Discovery (Model 42)
+;;;   - inv_AutoDiscoveredWorkspaceAcyclicAndComplete:
+;;;     Discovers every subdirectory containing `gerbil.pkg`, parses `package:` &
+;;;     `depend:` plus static `defbuild-script` module/exe specs and `*-test.ss`,
+;;;     wires in-workspace peer dependencies, and validates acyclicity via Kahn's
+;;;     algorithm (`WorkspaceCycleError` on any cycle).
+
+(def (wg-read-sexps-skipping-shebang path)
+  (let ((has-shebang?
+         (call-with-input-file path
+           (lambda (p)
+             (and (eqv? (read-char p) #\#)
+                  (eqv? (read-char p) #\!))))))
+    (call-with-input-file path
+      (lambda (port)
+        (when has-shebang?
+          (read-line port))
+        (let lp ((acc '()))
+          (let ((form (read port)))
+            (if (eof-object? form)
+              (reverse acc)
+              (lp (cons form acc)))))))))
+
+(def (wg-discover-files-under root pred)
+  (let ((acc '()))
+    (def (walk dir rel-prefix)
+      (when (file-exists? dir)
+        (for-each
+         (lambda (name)
+           (unless (or (string=? name ".")
+                       (string=? name "..")
+                       (string-prefix? "." name))
+             (let ((p (vfs-canonicalize-path (path-expand name dir)))
+                   (rel (if (string=? rel-prefix "") name (string-append rel-prefix "/" name))))
+               (when (file-exists? p)
+                 (case (file-info-type (file-info p #f))
+                   ((directory) (walk p rel))
+                   ((regular)
+                    (when (pred name rel p)
+                      (set! acc (cons (cons rel p) acc)))))))))
+         (directory-files dir))))
+    (walk root "")
+    (list-sort (lambda (a b) (string<? (car a) (car b))) acc)))
+
+(def (wg-module-spec? sp)
+  (or (string? sp)
+      (and (pair? sp) (eq? (car sp) gxc:) (pair? (cdr sp)) (string? (cadr sp)))))
+
+(def (wg-exe-spec? sp)
+  (and (pair? sp)
+       (memq (car sp) '(exe: optimized-exe: static-exe: optimized-static-exe:))
+       (pair? (cdr sp))
+       (string? (cadr sp))))
+
+;; Statically inspect `build.ss` for a literal `(defbuild-script '(...) keys ...)`.
+;; Returns `(values mod-specs exe-specs keys)` or `(values #f '() '())` when absent/dynamic.
+(def (wg-parse-build-script-static pkg-dir)
+  (let ((bs (path-expand "build.ss" pkg-dir)))
+    (if (not (file-exists? bs))
+      (values #f '() '())
+      (let ((forms (wg-read-sexps-skipping-shebang bs)))
+        (let lp ((rest forms))
+          (if (null? rest)
+            (values #f '() '())
+            (match (car rest)
+              (['defbuild-script ['quote (? list? specs)] . keys]
+               (values (filter wg-module-spec? specs) (filter wg-exe-spec? specs) keys))
+              (['defbuild-script (? (lambda (s) (and (list? s) (or (null? s) (wg-module-spec? (car s)) (wg-exe-spec? (car s))))) specs) . keys]
+               (values (filter wg-module-spec? specs) (filter wg-exe-spec? specs) keys))
+              (_ (lp (cdr rest))))))))))
+
+(def (wg-normalize-dep-name d)
+  (cond
+   ((symbol? d) (symbol->string d))
+   ((string? d) d)
+   (else #f)))
+
+;; Scan `root-dir` (or explicit `dirs:`) for Gerbil packages (`gerbil.pkg`),
+;; wire in-workspace `depend:` edges, and return a list of `WorkspacePackage` structs.
+(def (workspace-discover-packages root-dir dirs: (dirs #f))
+  (let* ((abs-root (vfs-canonicalize-path (path-expand root-dir)))
+         (cand-dirs
+          (if (list? dirs)
+            (map (lambda (d) (vfs-canonicalize-path (path-expand d abs-root))) dirs)
+            (let ((subs (if (file-exists? abs-root) (directory-files abs-root) '())))
+              (filter
+               (lambda (p)
+                 (and (file-exists? p)
+                      (eq? (file-info-type (file-info p #f)) 'directory)
+                      (file-exists? (path-expand "gerbil.pkg" p))))
+               (map (lambda (nm) (vfs-canonicalize-path (path-expand nm abs-root)))
+                    (list-sort string<?
+                               (filter (lambda (nm)
+                                         (not (or (string=? nm ".")
+                                                  (string=? nm "..")
+                                                  (string-prefix? "." nm))))
+                                       subs)))))))
+         (raw-pkgs '())
+         (name->id (make-hash-table-string)))
+    ;; Pass 1: Read gerbil.pkg + build.ss + *-test.ss for every discovered package.
+    (for-each
+     (lambda (pdir)
+       (let ((pkg-file (path-expand "gerbil.pkg" pdir)))
+         (when (file-exists? pkg-file)
+           (let* ((plist (call-with-input-file pkg-file read))
+                  (plist (if (list? plist) plist '()))
+                  (base-nm (path-strip-directory pdir))
+                  (raw-pkg (pgetq package: plist))
+                  (pkg-id (cond
+                           ((symbol? raw-pkg) raw-pkg)
+                           ((string? raw-pkg) (string->symbol raw-pkg))
+                           (else (string->symbol base-nm))))
+                  (raw-deps (let ((d (pgetq depend: plist)))
+                              (if (list? d) d '())))
+                  (test-files (wg-discover-files-under
+                               pdir
+                               (lambda (name _rel _p) (string-suffix? "-test.ss" name))))
+                  (test-specs (map (lambda (pair)
+                                     (let ((fp (cdr pair)))
+                                       (make-test-spec
+                                        (string->symbol (path-strip-extension (path-strip-directory fp)))
+                                        file: fp srcdir: pdir)))
+                                   test-files)))
+             (let-values (((mods exes keys) (wg-parse-build-script-static pdir)))
+               (let* ((eff-mods
+                       (or mods
+                           (map (lambda (pair) (path-strip-extension (car pair)))
+                                (wg-discover-files-under
+                                 pdir
+                                 (lambda (name _rel _p)
+                                   (and (string-suffix? ".ss" name)
+                                        (not (string=? name "build.ss"))
+                                        (not (string-suffix? "-test.ss" name))))))))
+                      (opt? (if (memq optimize: keys) (and (pgetq optimize: keys) #t) #t))
+                      (bopt? (and (pgetq build-optimized: keys) #t))
+                      (dbg? (and (pgetq debug: keys) #t))
+                      (rel? (and (pgetq release: keys) #t)))
+                 (hash-put! name->id (symbol->string pkg-id) pkg-id)
+                 (hash-put! name->id base-nm pkg-id)
+                 (set! raw-pkgs
+                   (cons (vector pkg-id pdir raw-deps eff-mods exes test-specs opt? bopt? dbg? rel?)
+                         raw-pkgs))))))))
+     cand-dirs)
+    ;; Pass 2: Resolve in-workspace `depend:` entries to peer package IDs.
+    (map
+     (lambda (rec)
+       (let* ((pkg-id (vector-ref rec 0))
+              (pdir (vector-ref rec 1))
+              (raw-deps (vector-ref rec 2))
+              (seen (make-hash-table-eq))
+              (deps '()))
+         (for-each
+          (lambda (d)
+            (let ((ds (wg-normalize-dep-name d)))
+              (when ds
+                (let ((target (or (hash-get name->id ds)
+                                  (hash-get name->id (path-strip-directory ds)))))
+                  (when (and target (not (hash-get seen target)))
+                    (hash-put! seen target #t)
+                    (set! deps (cons target deps)))))))
+          raw-deps)
+         (make-workspace-package
+          id: pkg-id
+          root: pdir
+          deps: (reverse deps)
+          module-specs: (vector-ref rec 3)
+          exe-specs: (vector-ref rec 4)
+          test-specs: (vector-ref rec 5)
+          optimize: (vector-ref rec 6)
+          build-optimized: (vector-ref rec 7)
+          debug: (vector-ref rec 8)
+          release: (vector-ref rec 9))))
+     (reverse raw-pkgs))))
+
+;; Zero-config monorepo loader: discovers all Gerbil packages under `root`, constructs
+;; a single shared B1/B3/B4 WorkspaceGraph, and validates acyclicity immediately!
+(def (open-discovered-workspace root: root
+                                dirs: (dirs #f)
+                                libdir: (libdir #f)
+                                bindir: (bindir #f)
+                                cas-dir: (cas-dir #f)
+                                remote-cas: (remote-cas #f)
+                                write-through-cas?: (write-through-cas? #f)
+                                vfs: (vfs #f)
+                                cas: (cas #f)
+                                broker: (broker #f))
+  (let* ((abs-root (vfs-canonicalize-path (path-expand root)))
+         (pkgs (workspace-discover-packages abs-root dirs: dirs)))
+    (make-workspace-graph
+     root: abs-root
+     packages: pkgs
+     libdir: libdir
+     bindir: bindir
+     cas-dir: cas-dir
+     remote-cas: remote-cas
+     write-through-cas?: write-through-cas?
+     vfs: vfs
+     cas: cas
+     broker: broker)))

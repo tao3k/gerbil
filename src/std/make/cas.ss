@@ -35,6 +35,7 @@
   CasLease CasLease?
   open-cas-store
   cas-store-root
+  cas-store-remote
   cas-blob-path
   cas-manifest-path
   cas-has-blob?
@@ -166,7 +167,11 @@ END-C
    link-box           ; atomic-fxbox (hardlink hits)
    copy-box           ; atomic-fxbox (copy fallbacks)
    gc-blobs-box       ; atomic-fxbox
-   gc-bytes-box)      ; atomic-fxbox
+   gc-bytes-box       ; atomic-fxbox
+   remote-store       ; #f or backing remote CasStore (Model 42 read-through/write-through mirror)
+   write-through?     ; boolean (#t pushes committed manifests to remote-store automatically)
+   remote-hits-box    ; atomic-fxbox (transparent read-through pulls from remote-store)
+   remote-pushes-box) ; atomic-fxbox (transparent write-through pushes to remote-store)
   final: #t)
 
 ;;;----------------------------------------------------------------------------
@@ -241,12 +246,22 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Store Initialization
 
-(def (open-cas-store (root #f))
+(def (open-cas-store (root #f)
+                     remote: (remote #f)
+                     write-through?: (write-through? #f))
   (let* ((base (path-expand (or root (path-expand "cache/cas" (gerbil-path)))))
          (blobs-dir (path-expand "blobs" base))
          (manifests-dir (path-expand "manifests" base))
          (tmp-dir (path-expand "tmp" base))
-         (shards (make-vector +cas-shards+)))
+         (shards (make-vector +cas-shards+))
+         (rem (cond
+               ((not remote) #f)
+               ((CasStore? remote) remote)
+               ((string? remote)
+                (let ((rbase (path-expand remote)))
+                  (if (string=? rbase base) #f (open-cas-store rbase))))
+               (else
+                (raise-bad-argument open-cas-store "CasStore, directory path, or #f" remote)))))
     (create-directory* blobs-dir)
     (create-directory* manifests-dir)
     (create-directory* tmp-dir)
@@ -269,10 +284,17 @@ END-C
               (make-atomic-fxbox 0)
               (make-atomic-fxbox 0)
               (make-atomic-fxbox 0)
+              (make-atomic-fxbox 0)
+              rem
+              (and rem write-through? #t)
+              (make-atomic-fxbox 0)
               (make-atomic-fxbox 0))))
 
 (def (cas-store-root (store :- CasStore))
   (CasStore-root store))
+
+(def (cas-store-remote (store :- CasStore))
+  (CasStore-remote-store store))
 
 ;;;----------------------------------------------------------------------------
 ;;; Leases (Model 35 inv_LeaseProtectedGC)
@@ -425,7 +447,8 @@ END-C
                             (action-key : :string)
                             outputs
                             meta: (meta '())
-                            lease: (lease #f))
+                            lease: (lease #f)
+                            write-through?: (write-through? #t))
   (unless (cas-valid-hex-key? action-key)
     (raise-bad-argument cas-publish-manifest! "valid hex action key" action-key))
   (when lease (cas-lease-pin! store lease action-key))
@@ -467,13 +490,20 @@ END-C
           (set! committed? #t)
           (with-lock (CasShard-mx sh)
             (lambda () (hash-put! (CasShard-man-cache sh) action-key manifest)))
+          ;; Model 42 optional write-through push to configured remote mirror AFTER local commit!
+          (when (and write-through?
+                     (CasStore-write-through? store)
+                     (CasStore-remote-store store))
+            (let-values (((did? _n) (cas-push-manifest! store (CasStore-remote-store store) action-key)))
+              (when did?
+                (atomic-fxbox-fetch-add! (CasStore-remote-pushes-box store) 1 (memory-order relaxed)))))
           manifest)
         (unless committed?
           (cas-safe-unlink! tmp))))))
 
-(def (cas-lookup-manifest (store :- CasStore)
-                          (action-key : :string)
-                          lease: (lease #f))
+(def (cas-lookup-manifest-local (store :- CasStore)
+                                (action-key : :string)
+                                lease: (lease #f))
   (unless (cas-valid-hex-key? action-key)
     (raise-bad-argument cas-lookup-manifest "valid hex action key" action-key))
   (when lease (cas-lease-pin! store lease action-key))
@@ -512,6 +542,23 @@ END-C
             (if (cas-has-blob? store dig)
               (loop (cdr outs))
               #f)))))))
+
+;; Model 42 (`inv_ReadThroughVerifiesBeforeLocalCommit`, `inv_TamperedRemoteNeverPoisonsLocal`):
+;; Looks up `action-key` in local CAS; on local miss, if `remote-store` is configured,
+;; transparently pulls & SHA-256-verifies all blobs into local CAS before publishing manifest!
+(def (cas-lookup-manifest (store :- CasStore)
+                          (action-key : :string)
+                          lease: (lease #f))
+  (or (cas-lookup-manifest-local store action-key lease: lease)
+      (let ((remote (CasStore-remote-store store)))
+        (if (not remote)
+          #f
+          (let-values (((pulled? _n) (cas-pull-manifest! store remote action-key lease: lease)))
+            (if pulled?
+              (begin
+                (atomic-fxbox-fetch-add! (CasStore-remote-hits-box store) 1 (memory-order relaxed))
+                (cas-lookup-manifest-local store action-key lease: lease))
+              #f))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Zero-Copy Materialization (clonefile -> read-only hardlink -> copy, atomic tmp+rename)
@@ -737,16 +784,16 @@ END-C
                              (dst :- CasStore)
                              (action-key : :string)
                              lease: (dst-lease #f))
-  (if (cas-lookup-manifest dst action-key lease: dst-lease)
+  (if (cas-lookup-manifest-local dst action-key lease: dst-lease)
     (values #f 0)
     (cas-with-lease
      src
      (lambda (src-lease)
-       (let ((man (cas-lookup-manifest src action-key lease: src-lease)))
+       (let ((man (cas-lookup-manifest-local src action-key lease: src-lease)))
          (if (not man)
            (values #f 0)
            (let ((copied 0))
-             ;; Phase 1 (Model 41): Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
+             ;; Phase 1 (Model 41/42): Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
              (for-each
               (lambda (entry)
                 (let ((dig (vector-ref entry 1))
@@ -754,11 +801,12 @@ END-C
                   (when (cas-copy-verified-blob! src dst dig executable?: exec? lease: dst-lease)
                     (set! copied (fx+ copied 1)))))
               (CasManifest-outputs man))
-             ;; Phase 2 (Model 41): Atomically publish manifest LAST!
+             ;; Phase 2 (Model 41/42): Atomically publish manifest LAST (write-through?: #f)!
              (cas-publish-manifest! dst action-key
                                     (CasManifest-outputs man)
                                     meta: (CasManifest-meta man)
-                                    lease: dst-lease)
+                                    lease: dst-lease
+                                    write-through?: #f)
              (values #t copied))))))))
 
 (def (cas-ensure-store store-or-dir)
@@ -830,4 +878,6 @@ END-C
         hardlink-hits: (atomic-fxbox-ref (CasStore-link-box store) (memory-order acquire))
         copy-fallbacks: (atomic-fxbox-ref (CasStore-copy-box store) (memory-order acquire))
         gc-reclaimed-blobs: (atomic-fxbox-ref (CasStore-gc-blobs-box store) (memory-order acquire))
-        gc-reclaimed-bytes: (atomic-fxbox-ref (CasStore-gc-bytes-box store) (memory-order acquire))))
+        gc-reclaimed-bytes: (atomic-fxbox-ref (CasStore-gc-bytes-box store) (memory-order acquire))
+        remote-hits: (atomic-fxbox-ref (CasStore-remote-hits-box store) (memory-order acquire))
+        remote-pushes: (atomic-fxbox-ref (CasStore-remote-pushes-box store) (memory-order acquire))))

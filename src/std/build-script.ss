@@ -18,7 +18,7 @@
 (export defbuild-script build-main)
 
 (def +bs-extended-keys+
-  '(cas: cas-dir: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
+  '(cas: cas-dir: remote-cas: write-through-cas: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
 
 ;; Strip B1-B7 extension keywords before forwarding legacy keys to `:std/make`.
 (def (bs-strip-extended-keys plist)
@@ -90,6 +90,13 @@
         (and (string? c) c))
       (path-expand "cache/cas" (gerbil-path))))
 
+(def (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)
+  (let ((rem (or cli-remote-dir (pgetq remote-cas: keys)))
+        (wt? (or cli-push? (and (pgetq write-through-cas: keys) #t))))
+    (open-cas-store (bs-default-cas-dir keys cli-cas-dir)
+                    remote: rem
+                    write-through?: wt?)))
+
 (def (bs-default-daemon-dir srcdir keys)
   (vfs-canonicalize-path
    (path-expand (or (pgetq daemon-dir: keys) ".gerbil/daemon") srcdir)))
@@ -138,40 +145,54 @@
 
 (def (build-main args build-spec keys that-file)
   (def (parse-compile-options opts)
-    (let lp ((rest opts) (legacy []) (use-cas? (and (pgetq cas: keys) #t)) (cas-dir #f) (no-daemon? #f))
+    (let lp ((rest opts)
+             (legacy [])
+             (use-cas? (or (and (pgetq cas: keys) #t) (and (pgetq remote-cas: keys) #t)))
+             (cas-dir #f)
+             (remote-dir #f)
+             (push? #f)
+             (no-daemon? #f))
       (match rest
-        ([] (values legacy use-cas? cas-dir no-daemon?))
+        ([] (values legacy use-cas? cas-dir remote-dir push? no-daemon?))
         (["--release" . rest]
-         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir no-daemon?))
+         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
         (["--optimized" . rest]
-         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir no-daemon?))
+         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
         (["--debug" . rest]
-         (lp rest (cons* debug: #t legacy) use-cas? cas-dir no-daemon?))
+         (lp rest (cons* debug: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
         (["--cas" . rest]
-         (lp rest legacy #t cas-dir no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir push? no-daemon?))
         (["--cas-dir" dir . rest]
-         (lp rest legacy #t dir no-daemon?))
+         (lp rest legacy #t dir remote-dir push? no-daemon?))
+        (["--remote-cas" dir . rest]
+         (lp rest legacy #t cas-dir dir push? no-daemon?))
+        (["--push-cas" . rest]
+         (lp rest legacy #t cas-dir remote-dir #t no-daemon?))
         (["--no-daemon" . rest]
-         (lp rest legacy use-cas? cas-dir #t))
+         (lp rest legacy use-cas? cas-dir remote-dir push? #t))
         (else
          (error "Unexpected " rest)))))
 
   (def (parse-test-options opts)
-    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (no-daemon? #f) (ids []))
+    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (remote-dir #f) (push? #f) (no-daemon? #f) (ids []))
       (match rest
-        ([] (values no-cache? filter-rx cas-dir no-daemon? (reverse ids)))
+        ([] (values no-cache? filter-rx cas-dir remote-dir push? no-daemon? (reverse ids)))
         (["--no-cache" . rest]
-         (lp rest #t filter-rx cas-dir no-daemon? ids))
+         (lp rest #t filter-rx cas-dir remote-dir push? no-daemon? ids))
         (["--no-daemon" . rest]
-         (lp rest no-cache? filter-rx cas-dir #t ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? #t ids))
         (["-r" rx . rest]
-         (lp rest no-cache? rx cas-dir no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? no-daemon? ids))
         (["--filter" rx . rest]
-         (lp rest no-cache? rx cas-dir no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? no-daemon? ids))
         (["--cas-dir" dir . rest]
-         (lp rest no-cache? filter-rx dir no-daemon? ids))
+         (lp rest no-cache? filter-rx dir remote-dir push? no-daemon? ids))
+        (["--remote-cas" dir . rest]
+         (lp rest no-cache? filter-rx cas-dir dir push? no-daemon? ids))
+        (["--push-cas" . rest]
+         (lp rest no-cache? filter-rx cas-dir remote-dir #t no-daemon? ids))
         ([arg . rest]
-         (lp rest no-cache? filter-rx cas-dir no-daemon? (cons (string->symbol arg) ids))))))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? no-daemon? (cons (string->symbol arg) ids))))))
 
   (def srcdir
     (path-normalize (path-directory that-file)))
@@ -183,11 +204,12 @@
   (def (build-legacy options)
     (apply make build-spec srcdir: srcdir (append options legacy-keys)))
 
-  (def (build-with-cas options cli-cas-dir no-daemon?)
+  (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? no-daemon?)
     (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs build-spec)))
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
-      ;; workspace and no custom --cas-dir/--no-daemon override was given, delegate in < 1ms!
-      (let ((dport (and (not no-daemon?) (not cli-cas-dir) (null? options) (null? exe-specs)
+      ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon override was given, delegate in < 1ms!
+      (let ((dport (and (not no-daemon?) (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
+                        (null? options) (null? exe-specs)
                         (bs-try-daemon-port state-dir))))
         (if (and dport (pair? mod-specs))
           (let ((reply (workspace-daemon-rpc-request dport '(build))))
@@ -204,7 +226,7 @@
                  (build-opt? (and (pgetq build-optimized: all-opts) #t))
                  (build-rel? (and (pgetq build-release: all-opts) #t))
                  (dbg? (and (pgetq debug: all-opts) #t))
-                 (cas (open-cas-store (bs-default-cas-dir keys cli-cas-dir))))
+                 (cas (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)))
             (when (or (pair? mod-specs) (pair? exe-specs))
               (let ((cg (make-compiler-graph
                          srcdir: srcdir
@@ -226,18 +248,19 @@
           (apply make other-specs srcdir: srcdir (append options legacy-keys))))))
 
   (def (build options)
-    (let-values (((legacy-opts use-cas? cli-cas-dir no-daemon?) (parse-compile-options options)))
+    (let-values (((legacy-opts use-cas? cli-cas-dir cli-remote-dir cli-push? no-daemon?) (parse-compile-options options)))
       (if use-cas?
-        (build-with-cas legacy-opts cli-cas-dir no-daemon?)
+        (build-with-cas legacy-opts cli-cas-dir cli-remote-dir cli-push? no-daemon?)
         (build-legacy legacy-opts))))
 
   (def (clean)
     (apply make-clean build-spec srcdir: srcdir legacy-keys))
 
   (def (run-tests opts)
-    (let-values (((no-cache? filter-rx cli-cas-dir no-daemon? target-ids) (parse-test-options opts)))
+    (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? no-daemon? target-ids) (parse-test-options opts)))
       ;; Transparent Auto-Attach to warm resident daemon when running default `./build.ss test`!
-      (let ((dport (and (not no-daemon?) (not no-cache?) (not filter-rx) (not cli-cas-dir)
+      (let ((dport (and (not no-daemon?) (not no-cache?) (not filter-rx)
+                        (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
                         (bs-try-daemon-port state-dir))))
         (if dport
           (let ((reply (workspace-daemon-rpc-request dport (cons 'test target-ids))))
@@ -259,12 +282,12 @@
               (_ (error "unexpected daemon reply" reply))))
           (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
             (let* ((libdir (bs-default-libdir legacy-keys))
-                   (cas-dir (if no-cache?
-                              (path-expand
-                               (string-append "gerbil-bs-nocache-" (number->string (getpid)))
-                               (getenv "TMPDIR" "/tmp"))
-                              (bs-default-cas-dir keys cli-cas-dir)))
-                   (cas (open-cas-store cas-dir))
+                   (cas (if no-cache?
+                          (open-cas-store
+                           (path-expand
+                            (string-append "gerbil-bs-nocache-" (number->string (getpid)))
+                            (getenv "TMPDIR" "/tmp")))
+                          (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)))
                    (opt? (if (memq optimize: legacy-keys) (and (pgetq optimize: legacy-keys) #t) #t))
                    (cg (and (pair? mod-specs)
                             (make-compiler-graph
@@ -308,7 +331,7 @@
   (def (start-daemon-loop max-heap-mb)
     (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
       (let* ((libdir (bs-default-libdir legacy-keys))
-             (cas (open-cas-store (bs-default-cas-dir keys #f)))
+             (cas (bs-open-cas keys #f #f #f))
              (tspecs (bs-build-test-specs srcdir keys))
              (cap-bytes (and max-heap-mb (> max-heap-mb 0)
                              (* max-heap-mb 1024 1024)))

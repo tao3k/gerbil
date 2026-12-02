@@ -610,6 +610,10 @@ Every package using `(import :std/build-script)` and `(defbuild-script ...)` aut
 # Content-addressed pipelined build (reuses APFS clonefile CAS across clean rebuilds)
 $ ./build.ss compile --cas
 
+# Transparent read-through (and optional --push-cas write-through) remote CAS mirror
+$ ./build.ss compile --cas --remote-cas /path/to/shared-cas
+$ ./build.ss compile --cas --remote-cas /path/to/shared-cas --push-cas
+
 # Build module dependencies and run auto-discovered *-test.ss with capability isolation & pass-only CAS
 $ ./build.ss test
 $ ./build.ss test --no-cache -r math
@@ -632,7 +636,7 @@ $ ./build.ss cas push /path/to/shared-cas
 $ ./build.ss cas pull /path/to/shared-cas
 ```
 
-Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`):
+Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`):
 
 ```scheme
 #!/usr/bin/env gxi
@@ -650,11 +654,11 @@ Underneath `defbuild-script`, the underlying libraries are also directly composa
 
 - **`:std/make/vfs`** (`open-snapshot-vfs`, `vfs-observe`, `vfs-advance-epoch!`, `vfs-canonicalize-path`): 16-shard content-addressed file/directory observation with monotonic epochs and Salsa-style durability tiers.
 - **`:std/make/memo`** (`make-memo-engine`, `memo-eval`, `memo-eval-batch`, `memo-need`, `memo-need-all`, `memo-observe-path`): Direct-style incremental memoization with single-flight deduplication, parallel fan-out, cycle detection, and Early Cutoff.
-- **`:std/make/cas`** (`open-cas-store`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-gc!`): 16-shard content-addressed artifact store with atomic `rename`, SHA-256 verification, lease-protected LRU GC, and zero-copy APFS `clonefile(2)` materialization on macOS.
+- **`:std/make/cas`** (`open-cas-store`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-sync-push!`, `cas-sync-pull!`, `cas-gc!`): 16-shard content-addressed artifact store with atomic `rename`, SHA-256 verification, optional transparent `remote:` read-through / `write-through?:` mirror sync, lease-protected LRU GC, and zero-copy APFS `clonefile(2)` materialization on macOS.
 - **`:std/make/broker`** (`make-resource-broker`, `broker-memo-hooks`, `broker-run-process`): Single global CPU semaphore budget shared across Scheme fibers, native compiler jobs, and isolated test subprocesses (`gxexec: #t` process-group supervision and physical `waitpid` drain).
-- **`:std/make/compiler-graph`** (`make-compiler-graph`, `compiler-graph-build!`, `compiler-graph-build-exes!`, `compiler-graph-pkg-digests`, `compiler-graph-advance-epoch!`, `compiler-graph-stats`): Two-phase pipelined Gerbil compiler graph separating `.ssi`/`.ssxi.ss` frontend emission from parallel native `gsc` compilation, with independent `interface-digest` and phase-1 `macro-digest` tracking plus content-addressed executable CAS (`exe:`, `optimized-exe:`, `static-exe:`).
+- **`:std/make/compiler-graph`** (`make-compiler-graph`, `compiler-graph-build!`, `compiler-graph-build-exes!`, `compiler-graph-pkg-digests`, `compiler-graph-advance-epoch!`, `compiler-graph-stats`): Two-phase pipelined Gerbil compiler graph separating `.ssi`/`.ssxi.ss` frontend emission from parallel native `gsc` compilation, with independent `interface-digest` and phase-1 `macro-digest` tracking plus full-binary and per-object (`.c`/`.o`) content-addressed executable CAS (`exe:`, `optimized-exe:`, `static-exe:`).
 - **`:std/make/daemon`** (`open-workspace-daemon`, `workspace-daemon-build!`, `workspace-daemon-test!`, `workspace-daemon-build-and-test!`, `workspace-daemon-poll-watch!`, `workspace-daemon-reclaim-memory!`, `workspace-daemon-start-rpc!`, `workspace-daemon-rpc-request`, `workspace-daemon-stop!`): Single-owner workspace daemon guarded by exclusive `flock(2)` (`LOCK_EX`), native kernel file watching (`kqueue` `EVFILT_VNODE` on BSD/macOS and `inotify` on Linux) with event coalescing and overflow full-stat rescan recovery, `O(1)` clean-epoch RPC fast-path, post-epoch GC page reclamation + high-watermark self-recycle, active-epoch cancellation/drain, and local loopback S-expression RPC.
-- **`:std/make/workspace`** (`make-workspace-package`, `make-workspace-graph`, `workspace-graph-validate!`, `workspace-graph-topo-layers`, `workspace-graph-build!`, `workspace-graph-test!`, `workspace-graph-advance-epoch!`, `workspace-graph-stats`): Multi-package parallel DAG build and test orchestrator sharing a single global `B1` VFS, `B3` CAS, and `B4` Broker across packages with deterministic Kahn cycle detection, cross-package interface Early Cutoff, and transitive runtime-digest executable CAS. (`gerbil pkg build --cas all` also builds independent topological package layers in parallel.)
+- **`:std/make/workspace`** (`make-workspace-package`, `make-workspace-graph`, `workspace-discover-packages`, `open-discovered-workspace`, `workspace-graph-validate!`, `workspace-graph-topo-layers`, `workspace-graph-build!`, `workspace-graph-test!`, `workspace-graph-advance-epoch!`, `workspace-graph-stats`): Multi-package parallel DAG build and test orchestrator with zero-config `gerbil.pkg`/`build.ss` monorepo discovery, sharing a single global `B1` VFS, `B3` CAS, and `B4` Broker across packages with deterministic Kahn cycle detection, cross-package interface Early Cutoff, and transitive runtime-digest executable CAS. (`gerbil pkg build --cas all` also builds independent topological package layers in parallel.)
 
 ## Where to go from here
 

@@ -126,9 +126,11 @@
    broker         ; SMPResourceBroker
    memo           ; MemoEngine
    lease-box      ; box holding active batch CasLease during compiler-graph-build!
-   compiled-box   ; atomic-fxbox
-   cas-hits-box   ; atomic-fxbox
-   mat-files-box) ; atomic-fxbox
+   compiled-box       ; atomic-fxbox
+   cas-hits-box       ; atomic-fxbox
+   mat-files-box      ; atomic-fxbox
+   exe-obj-hits-box   ; atomic-fxbox (Model 42 per-object .c/.o CAS hits)
+   exe-obj-misses-box) ; atomic-fxbox (Model 42 per-object .c/.o CAS misses)
   final: #t)
 
 ;;;----------------------------------------------------------------------------
@@ -717,6 +719,8 @@
                                 (box #f)
                                 (make-atomic-fxbox 0)
                                 (make-atomic-fxbox 0)
+                                (make-atomic-fxbox 0)
+                                (make-atomic-fxbox 0)
                                 (make-atomic-fxbox 0))))
         (set-box! cg-box cg)
         cg))))
@@ -784,6 +788,8 @@
      (CompilerGraph-spec-ids cg))
     (list compiled: (atomic-fxbox-ref (CompilerGraph-compiled-box cg) (memory-order acquire))
           cas-hits: (atomic-fxbox-ref (CompilerGraph-cas-hits-box cg) (memory-order acquire))
+          exe-obj-cas-hits: (atomic-fxbox-ref (CompilerGraph-exe-obj-hits-box cg) (memory-order acquire))
+          exe-obj-cas-misses: (atomic-fxbox-ref (CompilerGraph-exe-obj-misses-box cg) (memory-order acquire))
           memo-cutoffs: cutoffs
           salsa-skips: skips
           materialized-files: (atomic-fxbox-ref (CompilerGraph-mat-files-box cg) (memory-order acquire))
@@ -831,8 +837,12 @@
          (let ((out-digs
                 (map (lambda (rel)
                        (let* ((p (path-expand rel libdir))
-                              (obs (vfs-observe vfs p)))
-                         (cons rel (VfsObservation-digest obs))))
+                              ;; Hash freshly emitted build outputs directly (not via epoch-cached
+                              ;; source VFS) so incremental epochs match cold CAS keys bit-for-bit!
+                              (dig (if (file-exists? p)
+                                     (hex-encode (sha256 (read-file-u8vector p)))
+                                     "missing")))
+                         (cons rel dig)))
                      (list-sort string<? (ModuleBuildResult-outputs r)))))
            (set! rt-parts
              (cons (list id-s
@@ -846,6 +856,50 @@
            (rt-str (call-with-output-string (lambda (p) (write (reverse rt-parts) p)))))
       (values (hex-encode (sha256 (string->utf8 if-str)))
               (hex-encode (sha256 (string->utf8 rt-str)))))))
+
+;; Model 42 (`inv_ExeObjKeyIncludesScmAndFlagsAndAbi`, `inv_ExeObjAtomicPairCommit`,
+;; `inv_ExeObjCacheIsolatedFromTempCleanup`):
+;; Per-object (.c, .o) B3 CAS hook passed to `compile-exe` (`exe-obj-cache:`).
+;; On incremental executable edits, unchanged transitive modules materialize both
+;; `.c` and `.o` into `private/` via zero-copy APFS clonefile(2) (0 gsc -c, 0 gcc -c!).
+(def (cg-make-exe-obj-cache-hook (cg :- CompilerGraph) lease)
+  (let ((cas (CompilerGraph-cas cg))
+        (abi (CompilerGraph-abi-sig cg)))
+    (def (obj-key scm ref gsc-link-opts cc-sig)
+      (let* ((abs-scm (vfs-canonicalize-path (path-expand scm)))
+             ;; Hash generated .scm bytes directly (not via epoch-cached VFS) so freshly
+             ;; re-emitted module .scm outputs always produce exact content digests!
+             (scm-dig (hex-encode (sha256 (read-file-u8vector abs-scm))))
+             (key-obj (list 'gerbil-exe-obj-cas-v1
+                            abi ref scm-dig
+                            gsc-link-opts cc-sig)))
+        (hex-encode (sha256 (string->utf8 (call-with-output-string (lambda (p) (write key-obj p))))))))
+    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
+      (let* ((k (obj-key scm ref gsc-link-opts cc-sig))
+             (man (cas-lookup-manifest cas k lease: lease)))
+        (if (and man (fx= (length (CasManifest-outputs man)) 2))
+          (let* ((outs (CasManifest-outputs man))
+                 (c-entry (car outs))
+                 (o-entry (cadr outs)))
+            ;; Zero-copy APFS clonefile into private temp dir (isolated from CAS blobs!)
+            (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
+            (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
+            (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-hits-box cg) 1 (memory-order relaxed))
+            (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
+            (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) 2 (memory-order relaxed))
+            #t)
+          (begin
+            (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-misses-box cg) 1 (memory-order relaxed))
+            #f))))
+    (def (commit-fn scm ref gsc-link-opts cc-sig c-path o-path)
+      (let ((k (obj-key scm ref gsc-link-opts cc-sig)))
+        ;; Atomic pair commit: BOTH .c and .o blobs committed before manifest publish!
+        (cas-publish-manifest! cas k
+                               (list (cons "obj.c" c-path)
+                                     (cons "obj.o" o-path))
+                               meta: (list kind: 'exe-obj ref: ref)
+                               lease: lease)))
+    (cons lookup-fn commit-fn)))
 
 ;; Model 40 (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
 ;; Build & content-address executable specs (`exe:`, `optimized-exe:`, `static-exe:`,
@@ -957,6 +1011,7 @@
                                                         debug: debug?
                                                         full-program-optimization: eff-opt?
                                                         parallel: par?
+                                                        exe-obj-cache: (cg-make-exe-obj-cache-hook cg lease)
                                                         (if (pair? eff-gsc-opts) [gsc-options: eff-gsc-opts] []) ...]))
                                          (compile-module src-path mod-opts)
                                          (unwind-protect
