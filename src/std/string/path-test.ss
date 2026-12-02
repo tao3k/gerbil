@@ -188,4 +188,7 @@
         (check (path-parent "does/not/exist") => "does/not/")))
     (test-case "path-simplify"
       (check (path-simplify-directory "/foo/./..///.../../bar/../baz////")
-             => "/baz/"))))
+             => "/baz/")
+      (check (path-simplify "/foo/../../bar") => "/bar")
+      (check (path-simplify "/a/b/../../../c") => "/c")
+      (check (path-simplify "/a/b/../../../") => "/"))))

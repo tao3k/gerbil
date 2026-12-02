@@ -105,7 +105,12 @@
                       (if (= -1 i2) (write-char (read-char in) out) #f)
                       (lp i3))))))))))))))
 
-(define skip-whitespace (lambda x (apply read-while char-whitespace? x)))
+(define (skip-whitespace . o)
+  (let ((in (if (pair? o) (car o) (current-input-port))))
+    (let lp ()
+      (let ((c (peek-char in)))
+        (if (and (char? c) (char-whitespace? c))
+            (begin (read-char in) (lp)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; html-specific readers
@@ -125,32 +130,39 @@
 
 (define (read-entity in)
   (read-char in)
-  (cond
-   ((eqv? (peek-char in) #\#)
-    (read-char in)
+  (let ((c (peek-char in)))
     (cond
-     ((char-numeric? (peek-char in))
-      (let* ((str (read-integer in))
-             (num (string->number str)))
-        (cond ((eqv? (peek-char in) #\;)
-               (read-char in)))
-        (cons 'entity num)))
-     ((memv (peek-char in) '(#\x #\X))
+     ((eqv? c #\#)
       (read-char in)
-      (let* ((str (read-hex-integer in))
-             (num (string->number str 16)))
+      (let ((c2 (peek-char in)))
+        (cond
+         ((and (char? c2) (char-numeric? c2))
+          (let* ((str (read-integer in))
+                 (num (string->number str)))
+            (cond ((eqv? (peek-char in) #\;)
+                   (read-char in)))
+            (if num
+                (cons 'entity num)
+                (cons 'text (string-append "&#" str)))))
+         ((memv c2 '(#\x #\X))
+          (read-char in)
+          (let* ((str (read-hex-integer in))
+                 (num (and (> (string-length str) 0) (string->number str 16))))
+            (if num
+                (begin
+                  (cond ((eqv? (peek-char in) #\;)
+                         (read-char in)))
+                  (cons 'entity num))
+                (cons 'text (string-append "&#" (string c2))))))
+         (else
+          (cons 'text "&#")))))
+     ((and (char? c) (char-alphabetic? c))
+      (let ((name (read-identifier in)))
         (cond ((eqv? (peek-char in) #\;)
                (read-char in)))
-        (cons 'entity num)))
+        (cons 'entity name)))
      (else
-      (cons 'text "&#"))))
-   ((char-alphabetic? (peek-char in))
-    (let ((name (read-identifier in)))
-      (cond ((eqv? (peek-char in) #\;)
-             (read-char in)))
-      (cons 'entity name)))
-   (else
-    (cons 'text "&"))))
+      (cons 'text "&")))))
 
 (define (read-quoted in entities)
   (let ((terminator (read-char in)))

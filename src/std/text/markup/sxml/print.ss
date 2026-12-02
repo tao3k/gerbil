@@ -30,9 +30,10 @@
 
   (match sxml
     ([(? symbol? sym) _ ...]
-     (if (eqv? (string-ref (symbol->string sym) 0) #\*)
-       (apply write-sxml-special-tag sxml args)
-       (apply write-sxml-element sxml args)))
+     (let ((s (symbol->string sym)))
+       (if (and (fx> (string-length s) 0) (eqv? (string-ref s 0) #\*))
+         (apply write-sxml-special-tag sxml args)
+         (apply write-sxml-element sxml args))))
     ((? pair?) (for-each (cut apply write-sxml <> args) sxml))
     ((? (or null? not)) (void))
     ((? procedure?) (apply write-sxml (sxml) args))
@@ -146,7 +147,9 @@
 ; *** Write Special Elements
 (def (sxml-special-tag? t)
   (and (pair? t) (symbol? (car t))
-       (eqv? #\* (string-ref (symbol->string (car t)) 0))))
+       (let ((s (symbol->string (car t))))
+         (and (fx> (string-length s) 0)
+              (eqv? #\* (string-ref s 0))))))
 
 (def (write-sxml-special-tag sxml
       port: (port (current-sxml-output-port))
@@ -161,9 +164,10 @@
   (def html-special? (member tag html-specials))
 
   (def (display-pi-or-decl bdy)
-    (when (car bdy) (display (car bdy) port))
-    (for-each (lambda (x) (display " " port) (display x port))
-	      (cdr bdy)))
+    (when (pair? bdy)
+      (when (car bdy) (display (car bdy) port))
+      (for-each (lambda (x) (display " " port) (display x port))
+                (cdr bdy))))
 
 
   (unless (or (and xml? xml-special?) (and (not xml?) html-special?))
@@ -171,7 +175,7 @@
 	(error "Invalid HTML tag" tag)))
 
   (let* ((name (car sxml))
-	 (attributes (and (pair? (cadr sxml)) (eq? '@ (caadr sxml))
+	 (attributes (and (pair? (cdr sxml)) (pair? (cadr sxml)) (eq? '@ (caadr sxml))
 			  (sxml-element-attributes sxml)))
 	 (body (if (not attributes) (cdr sxml) (cddr sxml))))
 

@@ -637,31 +637,61 @@
       (let ((backrefs (map cdr backrefs)))
         (and (car backrefs) backrefs)))))
 
+;; Join a reversed list of strings into a single freshly allocated string in O(N).
+(define pregexp-join-reverse
+  (lambda (chunks total-len)
+    (let ((out (make-string total-len)))
+      (let lp ((cs chunks) (pos total-len))
+        (if (null? cs)
+            out
+            (let* ((s (car cs))
+                   (slen (string-length s))
+                   (start (- pos slen)))
+              (if (> slen 0)
+                  (substring-move! s 0 slen out start))
+              (lp (cdr cs) start)))))))
+
 (define pregexp-replace-aux
   (lambda (str ins n backrefs)
-    (let loop ((i 0) (r ""))
-      (if (>= i n) r
-          (let ((c (string-ref ins i)))
-            (if (char=? c #\\ )
-                (let* ((br-i (pregexp-read-escaped-number ins i n))
-                       (br (if br-i (car br-i)
-                               (if (char=? (string-ref ins (+ i 1)) #\&) 0
-                                   #f)))
-                       (i (if br-i (cadr br-i)
-                              (if br (+ i 2)
-                                  (+ i 1)))))
-                  (if (not br)
-                      (let ((c2 (string-ref ins i)))
-                        (loop (+ i 1)
-                          (if (char=? c2 #\$) r
-                              (string-append r (string c2)))))
-                      (loop i
-                        (let ((backref (pregexp-list-ref backrefs br)))
-                          (if backref
-                              (string-append r
-                                (substring str (car backref) (cdr backref)))
-                              r)))))
-                (loop (+ i 1) (string-append r (string c)))))))))
+    ;; Fast path: if replacement contains no backslash escapes, return ins directly.
+    (let has-esc ((k 0))
+      (cond
+       ((>= k n) ins)
+       ((char=? (string-ref ins k) #\\)
+        (let loop ((i 0) (run-start 0) (chunks '()) (tlen 0))
+          (if (>= i n)
+              (let ((rem (- n run-start)))
+                (if (> rem 0)
+                    (pregexp-join-reverse (cons (substring ins run-start n) chunks) (+ tlen rem))
+                    (pregexp-join-reverse chunks tlen)))
+              (let ((c (string-ref ins i)))
+                (if (char=? c #\\)
+                    (let* ((rem (- i run-start))
+                           (chunks (if (> rem 0) (cons (substring ins run-start i) chunks) chunks))
+                           (tlen (+ tlen rem)))
+                      (if (>= (+ i 1) n)
+                          (pregexp-join-reverse (cons "\\" chunks) (+ tlen 1))
+                          (let* ((br-i (pregexp-read-escaped-number ins i n))
+                                 (br (if br-i (car br-i)
+                                         (if (char=? (string-ref ins (+ i 1)) #\&) 0
+                                             #f)))
+                                 (next-i (if br-i (cadr br-i)
+                                             (if br (+ i 2)
+                                                 (+ i 1)))))
+                            (if (not br)
+                                (let ((c2 (string-ref ins next-i)))
+                                  (if (char=? c2 #\$)
+                                      (loop (+ next-i 1) (+ next-i 1) chunks tlen)
+                                      (let ((cs (string c2)))
+                                        (loop (+ next-i 1) (+ next-i 1) (cons cs chunks) (+ tlen 1)))))
+                                (let ((backref (pregexp-list-ref backrefs br)))
+                                  (if backref
+                                      (let* ((s (substring str (car backref) (cdr backref)))
+                                             (slen (string-length s)))
+                                        (loop next-i next-i (cons s chunks) (+ tlen slen)))
+                                      (loop next-i next-i chunks tlen)))))))
+                    (loop (+ i 1) run-start chunks tlen))))))
+       (else (has-esc (+ k 1)))))))
 
 (define pregexp
   (lambda (s)
@@ -734,7 +764,8 @@
 (define pregexp-split
   (lambda (pat str)
     ;split str into substrings, using pat as delimiter
-    (let ((n (string-length str)))
+    (let ((pat (if (string? pat) (pregexp pat) pat))
+          (n (string-length str)))
       (let loop ((i 0) (r '()) (picked-up-one-undelimited-char? #f))
         (cond ((>= i n) (pregexp-reverse! r))
               ((pregexp-match-positions pat str i n)
@@ -767,33 +798,55 @@
               (pregexp-replace-aux str ins ins-len pp)
               (substring str m-n n)))))))
 
+(define pregexp-match-positions-from
+  (lambda (pat str n from)
+    (let loop ((pos from))
+      (and (<= pos n)
+           (or (pregexp-match-positions-aux pat str n 0 n pos)
+               (loop (+ pos 1)))))))
+
 (define pregexp-replace*
   (lambda (pat str ins)
-    ;return str with every occurrence of pat
-    ;replaced by ins
-    (let ((pat (if (string? pat) (pregexp pat) pat))
+    ;return str with every occurrence of pat replaced by ins in O(N) time
+    (let ((pat (cond ((string? pat) (pregexp pat))
+                     ((pair? pat) pat)
+                     (else (pregexp-error 'pregexp-replace*
+                                          'pattern-must-be-compiled-or-string-regexp
+                                          pat))))
           (n (string-length str))
           (ins-len (string-length ins)))
-      (let loop ((i 0) (r ""))
-        ;i = index in str to start replacing from
-        ;r = already calculated prefix of answer
-        (if (>= i n) r
-            (let ((pp (pregexp-match-positions pat str i n)))
+      (let loop ((i 0) (chunks '()) (tlen 0) (matched? #f) (allow-empty-at-end? #f))
+        (if (or (> i n) (and (= i n) (not allow-empty-at-end?)))
+            (if (not matched?) str (pregexp-join-reverse chunks tlen))
+            (let ((pp (pregexp-match-positions-from pat str n i)))
               (if (not pp)
-                  (if (= i 0)
-                      ;this implies pat didn't match str at
-                      ;all, so let's return original str
+                  (if (not matched?)
                       str
-                      ;else: all matches already found and
-                      ;replaced in r, so let's just
-                      ;append the rest of str
-                      (string-append
-                       r (substring str i n)))
-                  (loop (cdar pp)
-                        (string-append
-                         r
-                         (substring str i (caar pp))
-                         (pregexp-replace-aux str ins ins-len pp))))))))))
+                      (let ((rem (- n i)))
+                        (if (> rem 0)
+                            (pregexp-join-reverse (cons (substring str i n) chunks) (+ tlen rem))
+                            (pregexp-join-reverse chunks tlen))))
+                  (let* ((m-i (caar pp))
+                         (m-n (cdar pp))
+                         (prefix-len (- m-i i))
+                         (chunks (if (> prefix-len 0)
+                                     (cons (substring str i m-i) chunks)
+                                     chunks))
+                         (tlen (+ tlen prefix-len))
+                         (rep (pregexp-replace-aux str ins ins-len pp))
+                         (rep-len (string-length rep))
+                         (chunks (if (> rep-len 0) (cons rep chunks) chunks))
+                         (tlen (+ tlen rep-len)))
+                    (if (= m-i m-n)
+                        ;; Zero-length match: advance past 1 char so we never loop infinitely
+                        (if (< m-n n)
+                            (loop (+ m-n 1)
+                                  (cons (substring str m-n (+ m-n 1)) chunks)
+                                  (+ tlen 1)
+                                  #t
+                                  #t)
+                            (pregexp-join-reverse chunks tlen))
+                        (loop m-n chunks tlen #t #f))))))))))
 
 (define pregexp-quote
   (lambda (s)
