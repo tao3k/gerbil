@@ -54,7 +54,11 @@
   compiler-graph-vfs
   compiler-graph-cas
   compiler-graph-broker
-  compiler-graph-memo)
+  compiler-graph-memo
+  compiler-graph-srcdir
+  compiler-graph-libdir
+  compiler-graph-module-src-path
+  compiler-graph-src-path->mod-id)
 
 ;;;----------------------------------------------------------------------------
 ;;; Data Structures
@@ -768,3 +772,10 @@
 (def (compiler-graph-cas (cg :- CompilerGraph)) (CompilerGraph-cas cg))
 (def (compiler-graph-broker (cg :- CompilerGraph)) (CompilerGraph-broker cg))
 (def (compiler-graph-memo (cg :- CompilerGraph)) (CompilerGraph-memo cg))
+(def (compiler-graph-srcdir (cg :- CompilerGraph)) (CompilerGraph-srcdir cg))
+(def (compiler-graph-libdir (cg :- CompilerGraph)) (CompilerGraph-libdir cg))
+(def (compiler-graph-module-src-path (cg :- CompilerGraph) mod-id)
+  (let ((sp (hash-get (CompilerGraph-specs-by-id cg) mod-id)))
+    (and sp (ModuleSpec-src-path sp))))
+(def (compiler-graph-src-path->mod-id (cg :- CompilerGraph) abs-src)
+  (hash-get (CompilerGraph-specs-by-src cg) abs-src))

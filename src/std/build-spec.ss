@@ -471,4 +471,5 @@
     "make/cas"
     "make/broker"
     "make/compiler-graph"
+    "make/test-engine"
     ))

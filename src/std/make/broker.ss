@@ -230,8 +230,11 @@
                          timeout: (timeout #f)
                          grace: (grace 2)
                          gxexec: (gxexec? #t)
-                         stderr-to-stdout: (merged? #f))
-  (let ((lease (broker-acquire! broker credits: credits tier: tier))
+                         stderr-to-stdout: (merged? #f)
+                         inherit-credit?: (inherit-credit? #f))
+  (let ((lease (if inherit-credit?
+                 (begin (broker-bump-tier! broker tier) #f)
+                 (broker-acquire! broker credits: credits tier: tier)))
         (t0 (* 1000.0 (time->seconds (current-time)))))
     (unwind-protect
       (let* ((now-phys (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-physical-running broker)
@@ -306,7 +309,8 @@
             (atomic-fxbox-fetch-sub! (SMPResourceBroker-physical-running broker)
                                      1 (memory-order acquire-release)))))
       ;; Credit released strictly AFTER physical OS process termination!
-      (broker-release! broker lease))))
+      (when lease
+        (broker-release! broker lease)))))
 
 (def (broker-stats (broker :- SMPResourceBroker))
   (list max-cpu: (SMPResourceBroker-max-cpu broker)
