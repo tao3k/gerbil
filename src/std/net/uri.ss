@@ -88,23 +88,24 @@
             (write-hex (fxand byte #xf))))
           (loop (fx+ i 1)))))))
 
-;; uri-decoding
+;; uri-decoding (flat 256-slot ASCII nibble lookup vector: O(1) wait-free, zero gc-table)
 (def hex-bytes
-  (let (ht (make-hash-table-eq))
+  (let (v (make-vector 256 -1))
     (for (i (in-range 0 16))
       (let (char (string-ref "0123456789ABCDEF" i))
-        (hash-put! ht char i)
-        (hash-put! ht (char-downcase char) i)))
-    ht))
+        (vector-set! v (char->integer char) i)
+        (vector-set! v (char->integer (char-downcase char)) i)))
+    v))
 
 (def (uri-decode (str : :string) (encoding #f :? :vector))
   => :string
-  (def (hex-byte byte)
-    (let (char (integer->char byte))
-      (cond
-       ((hash-get hex-bytes char))
-       (else
-        (raise-bad-argument uri-decode "uri encoded string: unexpected character" str char)))))
+  (def (hex-byte (byte :- :fixnum))
+    => :fixnum
+    (let ((val (:- (##vector-ref hex-bytes byte) :fixnum)))
+      (if (fx>= val 0)
+        val
+        (raise-bad-argument uri-decode "uri encoded string: unexpected character"
+                            str (integer->char byte)))))
 
   (let* ((utf8 (string->utf8 str))
          (len  (u8vector-length utf8))

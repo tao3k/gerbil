@@ -431,8 +431,8 @@ namespace: gxc
                       (compile-e self #'body)))))
                #'((hd body) ...)))))
 
-;;; apply-basic-expression-type
-(def basic-expression-type-annotations (make-hash-table-eq))
+;;; apply-basic-expression-type (pure read-only symbolic table for parallel SMP workers)
+(def basic-expression-type-annotations (make-hash-table-symbolic))
 (defrules defbasic-expression-type-annotations ()
   ((_ (id type-e) ...)
    (begin
@@ -614,7 +614,7 @@ namespace: gxc
                          (alet (return-type (optimizer-type-expression return))
                           (make-!signature return: return-type))))))))
 
-(def basic-expression-type-special (make-hash-table-eq))
+(def basic-expression-type-special (make-hash-table-symbolic))
 (defrules defbasic-expression-type-special ()
   ((_ (id type-e) ...)
    (begin

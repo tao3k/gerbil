@@ -89,6 +89,17 @@ namespace: #f
          ___EXT(___gc_write_barrier_slow), ___EXT(___gc_satb_barrier_val));"
       obj idx expected desired code))
 
+   ;; Zero-barrier hardware atomic store for immediate fixnum-only structure slots
+   ;; (no heap pointers: neither generational card mark nor SATB barrier is needed).
+   (def (__atomic-struct-fx-store! obj idx val code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tSTRUCTURE), ___ARG2);
+       ___atomic_word_store(___CAST(___VOLATILE ___WORD*, ___s),
+                            ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4));
+       ___RESULT = ___VOID;"
+      obj idx val code))
+
    (def (__atomic-fx-load vec idx code)
      (declare (not interrupts-enabled))
      (##c-code
@@ -190,6 +201,9 @@ namespace: #f
        (when (eq? old expected)
          (##unchecked-structure-set! obj desired idx #f #f))
        old))
+   (def (__atomic-struct-fx-store! obj idx val code)
+     (##unchecked-structure-set! obj val idx #f #f)
+     (void))
    (def (__atomic-fx-load vec idx code) (##vector-cas! vec idx #!unbound #!unbound))
    (def (__atomic-fx-store! vec idx val code)
      (__atomic-slot-exchange! vec idx val code)

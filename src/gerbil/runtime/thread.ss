@@ -225,3 +225,40 @@ namespace: #f
     id: actor::t
     state
     locals))
+
+;; Dynamically probe the 1-based structure slot index and runtime type descriptor
+;; of `actor-thread.state` once at module init (zero hardcoded Gambit thread-struct
+;; offsets), backing lock-free cross-thread acquire/release publication of ActorState.
+(def __actor-thread-state-probe
+  (let* ((sentinel (##cons 'actor-state-probe '()))
+         (probe (construct-actor-thread sentinel #f))
+         (len (##structure-length probe)))
+    (let lp ((i 1))
+      (cond
+       ((##fx>= i len)
+        (error "unable to locate actor-thread state slot"))
+       ((##eq? (##unchecked-structure-ref probe i #f #f) sentinel)
+        (##cons (##structure-type probe) i))
+       (else (lp (##fx+ i 1)))))))
+
+(def __actor-thread-type (##car __actor-thread-state-probe))
+(def __actor-thread-state-slot (##cdr __actor-thread-state-probe))
+
+(def (actor-thread-state-acquire thr)
+  (declare (not interrupts-enabled))
+  (if (and (##structure? thr)
+           (or (##eq? (##structure-type thr) __actor-thread-type)
+               (##structure-instance-of? thr 'actor::t)))
+    (__atomic-struct-ref thr __actor-thread-state-slot (__memory-order-code acquire))
+    #f))
+
+(def (actor-thread-state-release-set! thr val)
+  (unless (and (##structure? thr)
+               (or (##eq? (##structure-type thr) __actor-thread-type)
+                   (##structure-instance-of? thr 'actor::t)))
+    (raise-contract-violation-error "expected actor-thread"
+      context: 'actor-thread-state-release-set!
+      contract: 'actor-thread?
+      value: thr))
+  (__atomic-struct-set! thr __actor-thread-state-slot val (__memory-order-code release))
+  (void))

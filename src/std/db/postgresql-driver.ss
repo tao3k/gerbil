@@ -824,7 +824,7 @@
 (def +backend-messages+
   (make-vector 256 #f))
 (def +frontend-messages+
-  (make-hash-table-eq))
+  (make-hash-table-symbolic))
 
 (defrules defmessage-backend ()
   ((_ (id char unmarshal) ...)

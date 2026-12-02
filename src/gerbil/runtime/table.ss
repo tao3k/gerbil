@@ -535,13 +535,28 @@ namespace: #f
 (defrule (do-gc-table-lock tab expr)
   (__do-inline-lock! (&gc-table-lock tab) expr))
 
+(defrule (+gc-table-slot-gcht+) 1)
+(defrule (+gc-table-slot-immediate+) 2)
+
+;; Verify named slot macros against __gc-table::t's runtime field descriptor vector.
+(let ((fields (##type-fields __gc-table::t)))
+  (unless (and (eq? (vector-ref fields (fx* (fx- (+gc-table-slot-gcht+) 1) 3)) 'gcht)
+               (eq? (vector-ref fields (fx* (fx- (+gc-table-slot-immediate+) 1) 3)) 'immediate))
+    (error "gc-table slot offset mismatch" fields)))
+
+(def (__gc-table-gcht-acquire tab)
+  (__atomic-struct-ref tab (+gc-table-slot-gcht+) (__memory-order-code acquire)))
+
+(def (__gc-table-immediate-acquire tab)
+  (__atomic-struct-ref tab (+gc-table-slot-immediate+) (__memory-order-code acquire)))
+
 (def (__gc-table-immediate tab)
-  (cond
-   ((&gc-table-immediate tab))
-   (else
-    (let (immediate (make-immediate-table #f 0))
-      (set! (&gc-table-immediate tab) immediate)
-      immediate))))
+  (let ((cur (__gc-table-immediate-acquire tab)))
+    (if cur
+      cur
+      (let* ((cand (make-immediate-table #f 0))
+             (prev (__atomic-struct-cas! tab (+gc-table-slot-immediate+) #f cand (__memory-order-code acquire-release))))
+        (if prev prev cand)))))
 
 (def (__gc-table-new size flags)
   (let* ((flags
@@ -554,21 +569,22 @@ namespace: #f
 
 (def (__gc-table-e tab)
   (declare (not interrupts-enabled))
-  (let (gcht (&gc-table-gcht tab))
-    (if (fx= 0
-             (fxand
-              (macro-gc-hash-table-flags gcht)
-              (macro-gc-hash-table-flag-need-rehash)))
-      gcht
-      (begin
-        (__gc-table-rehash! tab)
-        (&gc-table-gcht tab)))))
+  (let loop ()
+    (let ((gcht (__gc-table-gcht-acquire tab)))
+      (if (fx= 0
+               (fxand
+                (macro-gc-hash-table-flags gcht)
+                (macro-gc-hash-table-flag-need-rehash)))
+        gcht
+        (begin
+          (__gc-table-rehash! tab gcht)
+          (loop))))))
 
-(def (__gc-table-rehash! tab)
-  (let* ((old-table (&gc-table-gcht tab))
-         (new-table (##gc-hash-table-resize! old-table __gc-table-loads))
+(def (__gc-table-rehash! tab (old-table (__gc-table-gcht-acquire tab)))
+  (let* ((new-table (##gc-hash-table-resize! old-table __gc-table-loads))
          (gcht (##gc-hash-table-rehash! old-table new-table)))
-    (set! (&gc-table-gcht tab) gcht)))
+    (__atomic-struct-cas! tab (+gc-table-slot-gcht+) old-table gcht (__memory-order-code acquire-release))
+    (__gc-table-gcht-acquire tab)))
 
 (def (gc-table-ref tab key default)
   (declare (not interrupts-enabled))
@@ -579,7 +595,7 @@ namespace: #f
         (if (eq? value (macro-unused-obj))
           default
           value))))
-   ((&gc-table-immediate tab)
+   ((__gc-table-immediate-acquire tab)
     => (lambda (immediate)
          (immediate-table-ref immediate key default)))
    (else default)))
@@ -619,7 +635,7 @@ namespace: #f
       (when (##gc-hash-table-set! gcht key (macro-absent-obj))
         (__gc-table-rehash! tab)
         (gc-table-delete! tab key))))
-   ((&gc-table-immediate tab)
+   ((__gc-table-immediate-acquire tab)
     => (lambda (immediate)
          (immediate-table-delete! immediate key)))))
 
@@ -634,7 +650,7 @@ namespace: #f
     (##gc-hash-table-for-each proc gcht))
   ;; immediates next
   (cond
-   ((&gc-table-immediate tab) =>
+   ((__gc-table-immediate-acquire tab) =>
     (lambda (immediate)
       (raw-table-for-each immediate proc)))))
 
@@ -661,7 +677,7 @@ namespace: #f
                    (macro-gc-hash-table-count (__gc-table-e tab))
                    size-hint)
                  (##structure-type tab)
-                 (macro-gc-hash-table-flags (&gc-table-gcht tab))
+                 (macro-gc-hash-table-flags (__gc-table-gcht-acquire tab))
                  (and (&gc-table-lock tab) #t)))
 
 (def (gc-table-copy tab)
@@ -677,8 +693,8 @@ namespace: #f
   (let* ((gcht (__gc-table-e tab))
          (new-table
           (__gc-table-new 16 (macro-gc-hash-table-flags gcht))))
-    (set! (&gc-table-gcht tab) new-table)
-    (set! (&gc-table-immediate tab) #f)))
+    (__atomic-struct-set! tab (+gc-table-slot-gcht+) new-table (__memory-order-code release))
+    (__atomic-struct-set! tab (+gc-table-slot-immediate+) #f (__memory-order-code release))))
 
 (def (gc-table-clear!/lock tab)
   (do-gc-table-lock tab
@@ -688,7 +704,7 @@ namespace: #f
   (let (gcht (__gc-table-e tab))
     (fx+ (macro-gc-hash-table-count gcht)
          (cond
-          ((&gc-table-immediate tab) => &raw-table-count)
+          ((__gc-table-immediate-acquire tab) => &raw-table-count)
           (else 0)))))
 
 (def (gc-table-length/lock tab)

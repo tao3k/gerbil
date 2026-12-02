@@ -48,6 +48,7 @@
   atomic-fence!
   struct-atomic-ref
   struct-atomic-set!
+  struct-atomic-fx-set!
   struct-atomic-swap!
   struct-atomic-cas!
   vector-atomic-ref
@@ -401,6 +402,16 @@
      (with-syntax ((idx (atomic-struct-slot-offset #'type #'field stx))
                    (code (atomic-memory-order-code #'order 'store stx)))
        #'(begin (__atomic-struct-set! obj idx val code) (void))))))
+
+(defsyntax (struct-atomic-fx-set! stx)
+  (syntax-case stx ()
+    ((_ type obj field val)
+     (with-syntax ((idx (atomic-struct-slot-offset #'type #'field stx)))
+       #'(begin (__atomic-struct-fx-store! obj idx val (__memory-order-code sequentially-consistent)) (void))))
+    ((_ type obj field val order)
+     (with-syntax ((idx (atomic-struct-slot-offset #'type #'field stx))
+                   (code (atomic-memory-order-code #'order 'store stx)))
+       #'(begin (__atomic-struct-fx-store! obj idx val code) (void))))))
 
 (defsyntax (struct-atomic-swap! stx)
   (syntax-case stx ()

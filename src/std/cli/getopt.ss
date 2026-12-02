@@ -214,7 +214,11 @@
 
 ;; Delay lookup so a handler can be defined after the dispatch table.
 (defrule (defgetopt-dispatch name (key target ...) ...)
-  (def name (delay-atomic (hash-eq (key (dispatch-target target ...)) ...))))
+  (def name
+    (delay-atomic
+     (let ((ht (make-hash-table-symbolic)))
+       (hash-put! ht 'key (dispatch-target target ...)) ...
+       ht))))
 
 (defrules dispatch-target (=>)
   ((_ => handler) handler)

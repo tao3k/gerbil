@@ -221,8 +221,8 @@
          (lambda () (set! parent-res (proc n))))
         ;; Release parent scope token
         (%nursery-active-add! n -1)
-        ;; Brief spin catches empty / fast-completing nurseries with zero mutex allocation
-        (let spin ((k 32))
+        ;; Brief SMP-gated spin catches empty / fast-completing nurseries with zero mutex allocation
+        (let spin ((k (if (fx> (##current-vm-processor-count) 1) 32 0)))
           (cond
            ((or (fx> (:- (struct-atomic-ref Nursery n cancelled sequentially-consistent) :fixnum) 0)
                 (fx> (:- (struct-atomic-ref Nursery n err-state sequentially-consistent) :fixnum) 0)
@@ -309,8 +309,8 @@
         #f))))
 
 (def (%pfor-wait-helpers! (ctrl :- :vector) (sync-box :- :vector))
-  ;; Brief spin avoids mutex/condvar allocation on balanced parallel loops
-  (let spin ((k 128))
+  ;; Brief SMP-gated spin avoids mutex/condvar allocation on balanced parallel loops
+  (let spin ((k (if (fx> (##current-vm-processor-count) 1) 128 0)))
     (cond
      ((or (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0)
           (fx<= (:- (__atomic-fx-load ctrl 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
@@ -391,10 +391,11 @@
                            (grab)))))))))
              (helper-thunk
               (lambda ()
-                (run-worker)
-                (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
-                           (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                  (%pfor-wake! sync-box)))))
+                (unwind-protect
+                  (run-worker)
+                  (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
+                             (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+                    (%pfor-wake! sync-box))))))
         (##vector-set! ctrl 48 (fx- nw 1))
         (unwind-protect
           (begin
@@ -492,10 +493,11 @@
                 (let ((wid w))
                   (spawn-thread
                    (lambda ()
-                     (run-slice wid)
-                     (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
-                                (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                       (%pfor-wake! sync-box)))
+                     (unwind-protect
+                       (run-slice wid)
+                       (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
+                                  (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+                         (%pfor-wake! sync-box))))
                    'parallel-reduce
                    tgroup)
                   (spawn-loop (fx+ w 1)))))

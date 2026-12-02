@@ -183,8 +183,9 @@ namespace: gxc
      (raise-compile-error "illegal cast; arity mismatch" stx))))
 
 (def special-procedure-optimizers
-  (hash-eq
-   (cast optimize-special-cast)))
+  (let ((ht (make-hash-table-symbolic)))
+    (hash-put! ht 'cast optimize-special-cast)
+    ht))
 
 (defmethod {optimize-call !procedure}
   (lambda (self ctx stx args)

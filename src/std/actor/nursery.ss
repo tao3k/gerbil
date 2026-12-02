@@ -242,7 +242,7 @@
          (lambda () (set! parent-res (proc n))))
         ;; Decrement parent scope count
         (%actor-nursery-active-add! n -1)
-        (let spin ((k 32))
+        (let spin ((k (if (fx> (##current-vm-processor-count) 1) 32 0)))
           (cond
            ((or (fx> (:- (struct-atomic-ref ActorNursery n cancelled sequentially-consistent) :fixnum) 0)
                 (fx> (:- (struct-atomic-ref ActorNursery n err-state sequentially-consistent) :fixnum) 0)
