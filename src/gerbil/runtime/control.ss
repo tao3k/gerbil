@@ -38,7 +38,7 @@ namespace: #f
     (let ((p
            (make-promise
             (lambda ()
-              (let ((cached (__atomic-slot-load cell 0 1)))
+              (let ((cached (__atomic-slot-load cell 0 (__memory-order-code acquire))))
                 (if (not (eq? cached __atomic-promise-pending))
                   cached
                   (let ((once (vector 0))
@@ -47,7 +47,7 @@ namespace: #f
                     (dynamic-wind
                         (lambda ()
                           (declare (not interrupts-enabled))
-                          (unless (##fx= (__atomic-fx-cas! once 0 0 1 3) 0)
+                          (unless (##fx= (__atomic-fx-cas! once 0 0 1 (__memory-order-code acquire-release)) 0)
                             (error "Cannot reenter atomic block"))
                           (let ((eh (##current-exception-handler)))
                             (##vector-set! state 0 0)
@@ -60,7 +60,7 @@ namespace: #f
                                (declare (not interrupts-enabled))
                                (__runtime-mx-lock-into! mx self state)))))
                         (lambda ()
-                          (let ((v (__atomic-slot-load cell 0 1)))
+                          (let ((v (__atomic-slot-load cell 0 (__memory-order-code acquire))))
                             (if (not (eq? v __atomic-promise-pending))
                               v
                               (let* ((fn (##vector-ref thunk-box 0))
@@ -111,7 +111,7 @@ namespace: #f
     (dynamic-wind
         (lambda ()
           (declare (not interrupts-enabled))
-          (unless (##fx= (__atomic-fx-cas! once 0 0 1 3) 0)
+          (unless (##fx= (__atomic-fx-cas! once 0 0 1 (__memory-order-code acquire-release)) 0)
             (error "Cannot re-enter unwind protected block")))
         (cut __call-with-runtime-barrier K)
         fini)))

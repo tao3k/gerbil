@@ -31,13 +31,11 @@ namespace: #f
   print: (type index)
   constructor: :init!)
 
-(def __next-interface-index 0)
-(def __next-interface-index-lock (__make-inline-lock))
+(def __next-interface-index-cell (vector 0))
 (def (__get-next-interface-index)
-  (__do-inline-lock! __next-interface-index-lock
-    (let (index __next-interface-index)
-      (set! __next-interface-index (fx+ index 1))
-      index)))
+  (:- (__atomic-fx-fetch-add! __next-interface-index-cell 0 1 (__memory-order-code acquire-release)) :fixnum))
+(def (__current-interface-index-count)
+  (:- (__atomic-fx-load __next-interface-index-cell 0 (__memory-order-code acquire)) :fixnum))
 
 (defmethod {:init! interface-descriptor}
   (lambda (self type methods)
@@ -56,7 +54,7 @@ namespace: #f
 (defmethod {:init! prototype-table}
   (lambda (self)
     (set! self.lock  (__make-inline-lock))
-    (set! self.table (make-vector __next-interface-index #f))))
+    (set! self.table (make-vector (__current-interface-index-count) #f))))
 
 (def (__prototype-table-get (prototable :- prototype-table)
                             (descriptor :- interface-descriptor))
@@ -76,10 +74,10 @@ namespace: #f
   (let ((lock  prototable.lock)
         (index descriptor.index))
     (__do-inline-lock! lock
-      (let (tab prototable.table)
+      (let (tab (__atomic-struct-ref prototable (+prototype-table-slot-table+) (__memory-order-code acquire)))
         (if (fx< index (vector-length tab))
           (__atomic-slot-exchange! tab index prototype (__memory-order-code release))
-          (let (new-size __next-interface-index)
+          (let (new-size (__current-interface-index-count))
             (if (fx< index new-size)
               (let (new-tab (make-vector new-size #f))
                 (subvector-move! tab 0 (vector-length tab) new-tab 0)
@@ -94,7 +92,8 @@ namespace: #f
 (def __class-type-interface-lock (__make-inline-lock))
 
 (def (class-type-interface-table klass)
-  ;; Acquire load pairs with release publication under __class-type-interface-lock.
+  ;; Acquire load pairs with release publication under __class-type-interface-lock
+  ;; and cross-lock flush in mop.ss:bind-method!.
   (cond
    ((__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire)))
    (else
@@ -102,7 +101,7 @@ namespace: #f
     ;; concurrent SMP interface casts from clobbering or seeing half-init tables.
     (let (candidate (make-prototype-table))
       (__do-inline-lock! __class-type-interface-lock
-        (or (&class-type-interface klass)
+        (or (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
             (begin
               (__atomic-struct-set! klass (+class-slot-interface+) candidate (__memory-order-code release))
               candidate)))))))

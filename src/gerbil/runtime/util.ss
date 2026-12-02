@@ -234,7 +234,7 @@ namespace: #f
   ;; cleanly and exited before the contender ran this slow-path check.
   (and (macro-thread? owner)
        (##not (macro-thread-end-condvar owner))
-       (##eq? (__atomic-slot-cas! mx 0 owner owner 3) owner)))
+       (##eq? (__atomic-slot-cas! mx 0 owner owner (__memory-order-code acquire-release)) owner)))
 
 (defrules __make-inline-lock ()
   ((_) (vector #f)))
@@ -247,29 +247,32 @@ namespace: #f
   (declare (interrupts-enabled))
   (##thread-yield!))
 
-;; Zero-___POLL uncontended fast-path acquire recording ownership into `held-box`.
+;; Zero-___POLL uncontended fast-path acquire; when `held-box` is non-#f, records
+;; ownership into `held-box[0] = #t` atomically inside the non-interruptible region.
 (def (__inline-trylock-into! mx held-box)
   (declare (not safe) (not interrupts-enabled))
-  (if (and (##not (__atomic-slot-load mx 0 1))
-           (##not (__atomic-slot-cas! mx 0 #f (##current-thread) 1)))
+  (if (and (##not (__atomic-slot-load mx 0 (__memory-order-code acquire)))
+           (##not (__atomic-slot-cas! mx 0 #f (##current-thread) (__memory-order-code acquire))))
     (begin
-      (##vector-set! held-box 0 #t)
+      (when held-box
+        (##vector-set! held-box 0 #t))
       #t)
     #f))
 
-;; Zero-___POLL bounded TTAS spin burst; returns #t with `held-box[0] = #t` on
-;; acquisition, or #f when the burst expires so caller hits `__inline-safepoint!`.
+;; Zero-___POLL bounded TTAS spin burst; returns #t (setting `held-box[0] = #t` if
+;; provided) on acquisition, or #f when the burst expires so caller hits `__inline-safepoint!`.
 (def (__inline-burst-into! mx held-box max-spin)
   (declare (not safe) (not interrupts-enabled))
   (let ((self (##current-thread)))
     (let again ((spin 0))
-      (let ((cur (__atomic-slot-load mx 0 1)))
+      (let ((cur (__atomic-slot-load mx 0 (__memory-order-code acquire))))
         (cond
          ((##not cur)
-          (let ((owner (__atomic-slot-cas! mx 0 #f self 1)))
+          (let ((owner (__atomic-slot-cas! mx 0 #f self (__memory-order-code acquire))))
             (if (##not owner)
               (begin
-                (##vector-set! held-box 0 #t)
+                (when held-box
+                  (##vector-set! held-box 0 #t))
                 #t)
               (if (##fx< spin max-spin)
                 (begin
@@ -308,14 +311,13 @@ namespace: #f
   (declare (not safe) (not interrupts-enabled))
   (when (##vector-ref held-box 0)
     (##vector-set! held-box 0 #f)
-    (__atomic-slot-cas! mx 0 (##current-thread) #f 2)
+    (__atomic-slot-cas! mx 0 (##current-thread) #f (__memory-order-code release))
     #!void))
 
 (def (__inline-lock-direct! mx max-spin)
   (declare (not safe) (not interrupts-enabled))
-  (let ((held-box (##vector #f)))
-    (unless (__inline-trylock-into! mx held-box)
-      (__inline-lock-slow! mx held-box max-spin))))
+  (unless (__inline-trylock-into! mx #f)
+    (__inline-lock-slow! mx #f max-spin)))
 
 (defrules __lock-inline! ()
   ((_ mx max-spin)
@@ -327,7 +329,7 @@ namespace: #f
   ((_ mx)
    (let ()
      (declare (not interrupts-enabled))
-     (__atomic-slot-cas! mx 0 (##current-thread) #f 2))))
+     (__atomic-slot-cas! mx 0 (##current-thread) #f (__memory-order-code release)))))
 
 ;; Handler-first atomic-scoped inline lock: prevents both STW-GC AB-BA deadlock
 ;; and async ##thread-intr! lock leaks or post-unlock double-unlocks.

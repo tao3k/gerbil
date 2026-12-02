@@ -140,6 +140,42 @@ namespace: #f
 ;; class::t mixes in t::t as all classes except itself
 (##structure-type-set! t::t class::t)
 
+;; Named compile-time slot indices for class::t atomic cache/metadata fields,
+;; verified at load time against class::t's own slot-vector below.
+(defrule (+class-slot-flags+) 3)
+(defrule (+class-slot-properties+) 9)
+(defrule (+class-slot-methods+) 11)
+(defrule (+class-slot-specializer+) 12)
+(defrule (+class-slot-interface+) 13)
+
+(def (__class-type-properties-ref klass)
+  (__atomic-struct-ref klass (+class-slot-properties+) (__memory-order-code acquire)))
+
+;; Persistent copy-on-write alist update so lock-free readers traversing
+;; class-type-properties never observe in-place set-cdr! mutation under SMP.
+(def (__alist-replace-or-cons key val props)
+  (let loop ((rest props) (prefix []))
+    (match rest
+      ([hd . tail]
+       (if (eq? (car hd) key)
+         (foldl cons (cons (cons key val) tail) prefix)
+         (loop tail (cons hd prefix))))
+      (else
+       (cons (cons key val) props)))))
+
+(def (__class-type-update-flags! klass bit set?)
+  (let loop ()
+    (let* ((old (:- (__atomic-struct-ref klass (+class-slot-flags+) (__memory-order-code acquire)) :fixnum))
+           (new (if set?
+                  (##fxior bit old)
+                  (##fxand (##fxnot bit) old))))
+      (unless (or (##fx= old new)
+                  (##eq? (__atomic-struct-cas! klass (+class-slot-flags+) old new
+                                               (__memory-order-code acquire-release))
+                         old))
+        (__cpu-relax!)
+        (loop)))))
+
 ;; standard objects
 (def object::t
   (begin-annotation (@mop.system object (t::t))
@@ -197,7 +233,8 @@ namespace: #f
 (def (class-type-struct? (klass : :class)) => :boolean
   (fxflag-set? (##type-flags klass) class-type-flag-struct))
 (def (class-type-sealed? (klass : :class)) => :boolean
-  (fxflag-set? (##type-flags klass) class-type-flag-sealed))
+  (fxflag-set? (:- (__atomic-struct-ref klass (+class-slot-flags+) (__memory-order-code acquire)) :fixnum)
+               class-type-flag-sealed))
 (def (class-type-metaclass? (klass : :class)) => :boolean
   (fxflag-set? (##type-flags klass) class-type-flag-metaclass))
 (def (class-type-system? (klass : :class)) => :boolean
@@ -234,7 +271,7 @@ namespace: #f
                  (put-slots! ht v))))))
     (put-alist! ht key properties)
     (for-each (lambda (mixin)
-                (let (alist (class-type-properties mixin))
+                (let (alist (__class-type-properties-ref mixin))
                   (if (eq? #t (agetq key alist transparent?))
                     (put-slots! ht (class-type-slot-list mixin))
                     (put-alist! ht key alist))))
@@ -337,19 +374,15 @@ namespace: #f
 			     ;; specializer/interface tables
 			     #f #f)
 	        :class))))
-    ;; track the subclass in super properties
+    ;; track the subclass in super properties via persistent copy-on-write
+    ;; alist + release store so lock-free readers never see torn mutations.
     (for-each
       (lambda (super)
         (__do-inline-lock! __class-type-properties-lock
-			   (let (props (&class-type-properties super))
-			     (cond
-			      ((assq subclasses: props)
-			       => (lambda (subclasses)
-				    (set-cdr! subclasses
-					      (cons klass (cdr subclasses)))))
-			      (else
-			       (set! (&class-type-properties super)
-			         (cons [subclasses: klass] props)))))))
+          (let* ((props (__class-type-properties-ref super))
+                 (old-subs (agetq subclasses: props []))
+                 (new-props (__alist-replace-or-cons subclasses: (cons klass old-subs) props)))
+            (__atomic-struct-set! super (+class-slot-properties+) new-props (__memory-order-code release)))))
       (agetq direct-supers: properties []))
     klass))
 
@@ -424,14 +457,20 @@ namespace: #f
         (fields->list (##type-fields type)))))
      (else []))))
 
+(let ((sv (&class-type-slot-vector class::t)))
+  (unless (and (eq? (vector-ref sv (+class-slot-flags+)) 'flags)
+               (eq? (vector-ref sv (+class-slot-properties+)) 'properties)
+               (eq? (vector-ref sv (+class-slot-methods+)) 'methods)
+               (eq? (vector-ref sv (+class-slot-specializer+)) 'specializer)
+               (eq? (vector-ref sv (+class-slot-interface+)) 'interface))
+    (error "class::t atomic slot layout mismatch")))
+
 (def (class-type-field-list (klass : :class)) => :list
   (def (get-fields! klass type)
     (let (fields (type-field-list type))
-      (set! (class-type-properties klass)
-        (cons (cons fields: fields)
-              (class-type-properties klass)))
+      (class-type-properties-put! klass fields: fields)
       fields))
-  (let (props (class-type-properties klass))
+  (let (props (__class-type-properties-ref klass))
     (:- (cond
          ((agetq fields: props))
          ((agetq system-type: props)
@@ -446,8 +485,7 @@ namespace: #f
   (:- (##fx- (##vector-length (class-type-slot-vector klass)) 1)
       :fixnum))
 (def (class-type-seal! (klass : :class)) => :void
-  (##unchecked-structure-set! klass (##fxior class-type-flag-sealed (##type-flags klass))
-                              3 class::t class-type-seal!)
+  (__class-type-update-flags! klass class-type-flag-sealed #t)
   (void))
 
 ;; TODO this should be per class lock; ok for now, but not SMP scalable
@@ -455,10 +493,12 @@ namespace: #f
 
 (def (class-type-properties-put! (klass : :class) (key : :keyword) val)
   (__do-inline-lock! __class-type-properties-lock
-    (let (props (&class-type-properties klass))
+    (let (props (__class-type-properties-ref klass))
       (unless (assq key props)
-	(set! (&class-type-properties klass)
-	  (cons (cons key val) props))))))
+        (__atomic-struct-set! klass
+                              (+class-slot-properties+)
+                              (cons (cons key val) props)
+                              (__memory-order-code release))))))
 
 ;; extract an alist of (symbol . index) for the printable slots of a class descriptor,
 ;; sorted by increasing index.
@@ -495,7 +535,7 @@ namespace: #f
       (class-type-properties-put! klass printable-slots: printable)
       printable))
 
-  (let (props (class-type-properties klass))
+  (let (props (__class-type-properties-ref klass))
     (:- (cond
          ((agetq printable-slots: props))
          ((agetq system-type: props)
@@ -576,7 +616,7 @@ namespace: #f
 (def (compute-class-slots class-precedence-list direct-slots)
   (c4-compute-class-slots class-precedence-list direct-slots
     (lambda (mixin)
-      (agetq direct-slots: (&class-type-properties mixin) []))
+      (agetq direct-slots: (__class-type-properties-ref mixin) []))
     (lambda (slot-list slot-table)
       (values (list->vector slot-list) slot-table))))
 
@@ -1070,12 +1110,16 @@ namespace: #f
 
   (def (metaclass-resolve-method!)
     (let (method (metaclass-resolve-method))
-      (symbolic-table-set! (&class-type-methods klass) id
-                           (if method 'resolved 'unknown))
+      (__do-inline-lock! __class-type-methods-lock
+        (let (ht (or (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))
+                     (let (tab (make-symbolic-table #f 0))
+                       (__atomic-struct-set! klass (+class-slot-methods+) tab (__memory-order-code release))
+                       tab)))
+          (symbolic-table-set! ht id (if method 'resolved 'unknown))))
       method))
 
   (cond
-   ((&class-type-methods klass)
+   ((__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))
     => (lambda (ht)
          (let (method (symbolic-table-ref ht id #f))
            (cond
@@ -1089,9 +1133,7 @@ namespace: #f
                 (metaclass-resolve-method!))))
             (else #f)))))
    ((class-type-metaclass? klass)
-    (let (tab (make-symbolic-table #f 0))
-      (&class-type-methods-set! klass tab)
-      (metaclass-resolve-method!)))
+    (metaclass-resolve-method!))
    (else #f)))
 
 (def (mixin-method-ref (klass : :class) obj (id : :symbol))
@@ -1100,25 +1142,14 @@ namespace: #f
 (def __class-type-methods-lock (__make-inline-lock))
 (def __class-type-specializer-lock (__make-inline-lock))
 
-;; Named compile-time slot indices for class::t atomic cache fields, verified at load time
-;; against class::t's own slot-vector so layout drift fails immediately instead of silently.
-(defrule (+class-slot-methods+) 11)
-(defrule (+class-slot-specializer+) 12)
-(defrule (+class-slot-interface+) 13)
-
-(let ((sv (&class-type-slot-vector class::t)))
-  (unless (and (eq? (vector-ref sv (+class-slot-methods+)) 'methods)
-               (eq? (vector-ref sv (+class-slot-specializer+)) 'specializer)
-               (eq? (vector-ref sv (+class-slot-interface+)) 'interface))
-    (error "class::t atomic slot layout mismatch")))
-
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
   (def (flush-caches! klass)
     (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
-      (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release))
+      ;; Unseal flags atomically BEFORE clearing specializer so concurrent readers
+      ;; drop out of the sealed dispatch path prior to invalidation.
       (when (class-type-sealed? klass)
-	(##unchecked-structure-set! klass (##fxand (##fxnot class-type-flag-sealed) (##type-flags klass))
-				    3 class::t bind-method!)))
+        (__class-type-update-flags! klass class-type-flag-sealed #f))
+      (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release)))
     ;; NOTE: we don't drop interface tables to avoid clobbering
     ;;       existing implements declarations, except when
     ;;       rebinding (to support repl development)
@@ -1127,13 +1158,13 @@ namespace: #f
 
     ;; subclasses also need to be flushed
     (cond
-     ((&class-type-properties klass)
+     ((__class-type-properties-ref klass)
       => (lambda (props)
-	   (cond
-	    ((agetq subclasses: props)
-	     =>
-	     (lambda (subclasses)
-	       (for-each flush-caches! subclasses))))))))
+           (cond
+            ((agetq subclasses: props)
+             =>
+             (lambda (subclasses)
+               (for-each flush-caches! subclasses))))))))
 
   (def (bind! ht)
     (if (and (not rebind?) (symbolic-table-ref ht id #f))
@@ -1231,7 +1262,7 @@ namespace: #f
       (let loop ((rest (class-precedence-list klass)))
         (match rest
           ([xklass . rest]
-           (alet (xmethod-table (&class-type-methods xklass))
+           (alet (xmethod-table (__atomic-struct-ref xklass (+class-slot-methods+) (__memory-order-code acquire)))
              (raw-table-for-each
               xmethod-table
               (cut __specialize-method klass method-table <> <>)))
@@ -1392,60 +1423,40 @@ END-C
    (def __subtype-class
      (make-vector 32 #f))
 
-   (def __char-class #f)
+   (def __char-class
+     (make-vector 1 #f))
 
    (def __special-class
      (make-vector 16 #f))
 
+   ;; Wait-free acquire fast path + single-winner GC-barriered CAS publication
+   ;; eliminates SMP data races and ARM64/SATB write-barrier races on first class-of.
+   (defrule (@atomic-cache-slot vec idx klass-expr)
+     (let ((__vec vec) (__idx idx))
+       (or (__atomic-slot-load __vec __idx (__memory-order-code acquire))
+           (let* ((__klass klass-expr)
+                  (__prev (__atomic-slot-cas! __vec __idx #f __klass (__memory-order-code release))))
+             (if __prev __prev __klass)))))
+
    (defrule (@primclass i klass-expr)
-     (cond
-      ((##vector-ref __primitive-class i))
-      (else
-       (let (klass klass-expr)
-         (##vector-set! __primitive-class i klass)
-         klass))))
+     (@atomic-cache-slot __primitive-class i klass-expr))
 
    (defrule (@boxvalues obj box-klass-espr values-klass-espr)
      (if (fx= (##values-length obj) 1)
-       (cond
-        ((##vector-ref __boxvalues-class 0))
-        (else
-         (let (klass box-klass-espr)
-           (##vector-set! __boxvalues-class 0 klass)
-           klass)))
-       (cond
-        ((##vector-ref __boxvalues-class 1))
-        (else
-         (let (klass values-klass-espr)
-           (##vector-set! __boxvalues-class 1 klass)
-           klass)))))
+       (@atomic-cache-slot __boxvalues-class 0 box-klass-espr)
+       (@atomic-cache-slot __boxvalues-class 1 values-klass-espr)))
 
    (defrule (@subclass st klass-expr)
-     (cond
-      ((##vector-ref __subtype-class st))
-      (else
-       (let (klass klass-expr)
-         (##vector-set! __subtype-class st klass)
-         klass))))
+     (@atomic-cache-slot __subtype-class st klass-expr))
 
    (defrule (@special obj char-klass-expr special-klass-expr)
      (let (x (##type-cast obj 0))
        (if (fx> x 0)
          ;; char
-         (cond
-          (__char-class)
-          (else
-           (let (klass char-klass-expr)
-             (set! __char-class klass)
-             klass)))
+         (@atomic-cache-slot __char-class 0 char-klass-expr)
          ;; atom
          (let (t (fx- x))
-           (cond
-            ((##vector-ref __special-class t))
-            (else
-             (let (klass special-klass-expr)
-               (##vector-set! __special-class t klass)
-               klass)))))))
+           (@atomic-cache-slot __special-class t special-klass-expr)))))
 
    (def __class-of
      (let* ((len (vector-length __type))
@@ -1482,7 +1493,7 @@ END-C
                             (cond
                              ((##vector-ref __subtype-id st)
                               => (lambda (subtype-t)
-                                   (@subclass st (__system-class subtype-t))))
+                                   (__system-class subtype-t)))
                              (else
                               (error "unknown class" object: obj subtype: st)))))))))
                     ((eq? t 'special)
