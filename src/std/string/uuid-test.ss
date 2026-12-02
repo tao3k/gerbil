@@ -3,6 +3,7 @@
 (import
   :std/error
   :std/string/uuid
+  :std/sync/barrier
   :std/test)
 
 (def +test-str+   "550e8400-e29b-41d4-a716-446655440000")
@@ -125,4 +126,70 @@
         (check (bitwise-and (u8vector-ref bytes 8) #xc0)              => #x80)))
 
     (test-case "random-uuid distinct"
-      (check (equal? (random-uuid) (random-uuid)) => #f))))
+      (check (equal? (random-uuid) (random-uuid)) => #f))
+
+    (test-case "uuid-hash returns fixnum and strict hex/hyphen rejection"
+      (let ((u (string->uuid +test-str+)))
+        (check (fixnum? (uuid-hash u)) => #t))
+      (for-each
+        (lambda (bad)
+          (check-exception (string->uuid bad) ContractViolation?))
+        '("550e8400xe29b-41d4-a716-446655440000"
+          "550e8400-e29bx41d4-a716-446655440000"
+          "550e8400-e29b-41d4xa716-446655440000"
+          "550e8400-e29b-41d4-a716x446655440000"
+          "g50e8400-e29b-41d4-a716-446655440000"
+          "G50e8400-e29b-41d4-a716-446655440000"
+          "/50e8400-e29b-41d4-a716-446655440000"
+          ":50e8400-e29b-41d4-a716-446655440000"
+          "@50e8400-e29b-41d4-a716-446655440000"
+          "[50e8400-e29b-41d4-a716-446655440000"
+          "550e8400-e29b-41d4-a716-44665544000\x00e9;"))
+      (let* ((ts 1700000000123)
+             (u7 (uuid-v7 ts))
+             (u6 (uuid-v6 12345678901234)))
+        (check (uuid-version u7) => 7)
+        (check (uuid-v7-timestamp u7) => ts)
+        (check (uuid-version u6) => 6)
+        (check (uuid-v6-timestamp u6) => (+ 12345678901234 122192928000000000))))
+
+    (test-case "SMP concurrent uuid->string atomic publication storm"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (nworkers (fx* 2 cores)))
+        (let round-lp ((r 0))
+          (when (fx< r 32)
+            (let* ((shared (u8vector->uuid +test-bytes+))
+                   (bar (make-barrier (fx+ nworkers 1)))
+                   (workers
+                    (let mk ((i 0) (acc '()))
+                      (if (fx< i nworkers)
+                        (mk (fx+ i 1)
+                            (cons
+                             (spawn/name `(smp-uuid-w ,r ,i)
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (let ((s (uuid->string shared)))
+                                   (unless (string=? s +test-str+)
+                                     (error "uuid->string mismatch" s))
+                                   (let lp ((k 0))
+                                     (when (fx< k 64)
+                                       (unless (equal? (string->uuid +test-str+) shared)
+                                         (error "string->uuid mismatch"))
+                                       (lp (fx+ k 1))))
+                                   s)))
+                             acc))
+                        acc))))
+              (barrier-post! bar)
+              (barrier-wait! bar)
+              (let* ((results (map (lambda (th) (thread-join! th 10.0)) workers))
+                     (canon (car results)))
+                (for-each (lambda (s)
+                            (check (eq? s canon) => #t)
+                            (check s => +test-str+))
+                          results)))
+            (round-lp (fx+ r 1))))))))
