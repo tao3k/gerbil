@@ -4,6 +4,7 @@
 (import :std/error
         :std/interface
         :std/io
+        :std/io/bio/buffer
         :std/net/address
         :std/os/sockopt
         :std/time/timeout
@@ -11,6 +12,7 @@
         ./data)
 (export (struct-out session)
         session-put-socket!
+        session-close!
         session-read-all
         session-read-lines
         send-command
@@ -25,9 +27,34 @@
 
 (def (session-put-socket! (self : session) (sock : StreamSocket))
   => :void
-  (set! self.sock sock)
-  (set! self.reader (open-buffered-reader (sock.reader)))
-  (set! self.writer (smtp-data-writer (open-buffered-writer (sock.writer)))))
+  (let ((old-reader self.reader)
+        (old-writer self.writer)
+        (new-reader (open-buffered-reader (sock.reader)))
+        (new-writer #f)
+        (ok? #f))
+    (unwind-protect
+      (begin
+        (set! new-writer (smtp-data-writer (open-buffered-writer (sock.writer))))
+        (set! self.sock sock)
+        (set! self.reader new-reader)
+        (set! self.writer new-writer)
+        (set! ok? #t))
+      (if ok?
+        (begin
+          (when old-reader (ignore-errors (buffer-detach! old-reader)))
+          (when old-writer (ignore-errors (buffer-detach! old-writer))))
+        (begin
+          (ignore-errors (buffer-detach! new-reader))
+          (when new-writer (ignore-errors (buffer-detach! new-writer))))))))
+
+(def (session-close! (self : session))
+  => :void
+  (unwind-protect
+    (unwind-protect
+      (ignore-errors (buffer-detach! self.reader))
+      (ignore-errors (buffer-detach! self.writer)))
+    (ignore-errors (Socket-close self.sock)))
+  #!void)
 
 (defmethod {socket session}
   (lambda (self) self.sock)
@@ -39,12 +66,15 @@
   (lambda (self) self.writer)
   interface: SMTP)
 
+(defmethod {close session}
+  (lambda (self) (session-close! self))
+  interface: Closer)
+
 (defrule (defsocket-forward iface method proc (arg ...))
   (defmethod {method session}
     (lambda (self arg ...) (proc self.sock arg ...))
     interface: iface))
 
-(defsocket-forward Closer close Socket-close ())
 (defsocket-forward Socket domain Socket-domain ())
 (defsocket-forward Socket address Socket-address ())
 (defsocket-forward Socket peer-address Socket-peer-address ())

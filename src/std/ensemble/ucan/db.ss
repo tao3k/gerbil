@@ -179,10 +179,13 @@
     (ucan-db-exec! self ucan-db-sql-clear-expired [now])
     (for (kind ucan-db-kinds)
       (using (cache (##vector-ref self.token-caches kind) :- HashTable)
-        (cache.for-each
-         (lambda (bytes token)
-           (using (token :- Token)
-             (when (<= token.expire now) (cache.delete! bytes)))))))))
+        (let ((expired []))
+          (cache.for-each
+           (lambda (bytes token)
+             (using (token :- Token)
+               (when (<= token.expire now)
+                 (set! expired (cons bytes expired))))))
+          (for-each (lambda (bytes) (cache.delete! bytes)) expired))))))
 
 ;; Wait for either the next cleanup interval or an explicit close notification.
 ;; Report transient cleanup failures and retry next interval rather than losing

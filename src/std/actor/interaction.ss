@@ -185,7 +185,9 @@
     (<- continue: seqno
         protocol: @protocol
         continue ...
-        timeout: (seconds->time (Options-expire (Envelope-options @envelope))))))
+        timeout: (alet* ((opts (Envelope-options @envelope))
+                         (exp (Options-expire opts)))
+                   (seconds->time exp)))))
 
 ;; sends a message starting a reply continuation thread
 (defrule (---> dest msg protocol continue ...)
@@ -905,11 +907,11 @@
                                            (when (##not (##pair? nxt))
                                              (macro-fifo-tail-set! fifo prev))
                                            (scan prev nxt csec refreshed?))
-                                         ;; Lazily refresh clock only for earlier-deadline envelopes after wakeup
+                                         ;; Lazily refresh clock for envelopes expiring on or before dl-sec after wakeup
                                          (if (and (##not refreshed?)
                                                   (##fixnum? exp)
                                                   (##fixnum? dl-sec)
-                                                  (##fx< exp dl-sec))
+                                                  (##fx<= exp dl-sec))
                                            (let ((ns (%fl->fixnum-floor (##current-time-point))))
                                              (if (and (##fixnum? ns) (##fx<= exp ns))
                                                (begin
@@ -975,7 +977,10 @@
                    ((##eq? res spin)
                     (loop cur-sec tm woke? #t))
                    ((##eq? res retry)
-                    (loop cur-sec dl-fl #t #f))
+                    (loop cur-sec
+                          (if (##fl< (##current-time-point) dl-fl) dl-fl #f)
+                          #t
+                          #f))
                    ((##eq? res tmout)
                     (with-internal-mutex-uninterruptible! mutex
                       (macro-mailbox-cursor-set! mb #f)

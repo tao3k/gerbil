@@ -2,7 +2,8 @@
 ;;; © gerbil contributors
 ;;; SMTP DATA encoding
 (import :std/interface
-        :std/io/interface)
+        :std/io/interface
+        :std/io/bio/buffer)
 (export smtp-data-writer
         write-data
         end-data)
@@ -13,7 +14,7 @@
 
 (interface (SMTPDataWriter BufferedWriter)
   (write-data (bytes : :u8vector)
-              (start :~ (in-range? 0 (fxmax 1 (u8vector-length bytes)))
+              (start :~ (in-range-inclusive? 0 (u8vector-length bytes))
                      :- :fixnum := 0)
               (end :~ (in-range-inclusive? start (u8vector-length bytes))
                    :- :fixnum := (u8vector-length bytes)))
@@ -56,10 +57,17 @@
   (lambda (self) (self.writer.close))
   interface: Closer)
 
-;; Permit start=end=0 for an empty chunk; the end contract bounds all reads.
+(defmethod {detach! smtp-output}
+  (lambda (self)
+    (when (DetachableBuffer? self.writer)
+      (buffer-detach! self.writer))
+    (void))
+  interface: DetachableBuffer)
+
+;; Permit start=end for any empty slice; the end contract bounds all reads.
 (def (write-data (writer : SMTPDataWriter)
                  (bytes : :u8vector)
-                 (start :~ (in-range? 0 (fxmax 1 (u8vector-length bytes)))
+                 (start :~ (in-range-inclusive? 0 (u8vector-length bytes))
                         :- :fixnum := 0)
                  (end :~ (in-range-inclusive? start (u8vector-length bytes))
                       :- :fixnum := (u8vector-length bytes)))
@@ -68,26 +76,40 @@
 
 (defmethod {write-data smtp-output}
   (lambda (self bytes start end)
-    (let loop ((i start))
-      (when (fx< i end)
-        (let (byte (u8vector-ref bytes i))
+    (let loop ((i start) (prev self.previous))
+      (if (fx< i end)
+        (let ((byte (u8vector-ref bytes i)))
           ;; Complete a bare CR before processing the next input byte.
-          (when (and (fx= self.previous CR)
-                     (not (fx= byte LF)))
-            (self.writer.write-u8 LF)
-            (set! self.previous LF))
-          (cond
-           ((fx= byte LF)
-            (unless (fx= self.previous CR)
-              (self.writer.write-u8 CR))
-            (self.writer.write-u8 LF))
-           (else
-            (when (and (fx= byte FULLSTOP)
-                       (fx= self.previous LF))
-              (self.writer.write-u8 FULLSTOP))
-            (self.writer.write-u8 byte)))
-          (set! self.previous byte)
-          (loop (fx+ i 1)))))
+          (let ((prev (if (and (fx= prev CR) (not (fx= byte LF)))
+                        (begin
+                          (self.writer.write-u8 LF)
+                          LF)
+                        prev)))
+            (cond
+             ((fx= byte LF)
+              (unless (fx= prev CR)
+                (self.writer.write-u8 CR))
+              (self.writer.write-u8 LF)
+              (loop (fx+ i 1) LF))
+             ((fx= byte CR)
+              (self.writer.write-u8 CR)
+              (loop (fx+ i 1) CR))
+             (else
+              (when (and (fx= byte FULLSTOP) (fx= prev LF))
+                (self.writer.write-u8 FULLSTOP))
+              ;; Batch contiguous ordinary bytes (neither CR nor LF) in one write.
+              (let scan ((j (fx+ i 1)))
+                (if (fx< j end)
+                  (let ((b (u8vector-ref bytes j)))
+                    (if (or (fx= b CR) (fx= b LF))
+                      (begin
+                        (self.writer.write bytes i j)
+                        (loop j (u8vector-ref bytes (fx- j 1))))
+                      (scan (fx+ j 1))))
+                  (begin
+                    (self.writer.write bytes i end)
+                    (set! self.previous (u8vector-ref bytes (fx- end 1))))))))))
+        (set! self.previous prev)))
     (void))
   interface: SMTPDataWriter)
 
@@ -110,4 +132,5 @@
   interface: SMTPDataWriter)
 
 (@implement BufferedWriter smtp-output)
+(@implement DetachableBuffer smtp-output)
 (@implement SMTPDataWriter smtp-output)

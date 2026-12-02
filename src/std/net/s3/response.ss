@@ -9,6 +9,8 @@
 (export s3-response-root
         s3-bucket-names
         s3-object-keys
+        s3-list-truncated?
+        s3-next-marker
         s3-response-error-code)
 
 ;;; S3 responses use either namespace; the client accepts both.
@@ -52,16 +54,30 @@
          (find rest)))
       (else #f))))
 
-;;; The text of el's first child, the value the SXML client read with cadr;
-;;; an element without text is a malformed response.
+;;; Concatenated text of el's text/CDATA children; an element without text is a
+;;; malformed response.
 (def (element-text (el : XMLElement)) => :string
-  (match el.children
-    ([(? XMLText? text) . _]
-     (using (text :- XMLText)
-       text.data))
-    (else
-     (raise-io-error element-text "S3 response element without text"
-                     el.name.local))))
+  (let loop ((nodes el.children) (parts []))
+    (match nodes
+      ([node . rest]
+       (cond
+        ((XMLText? node)
+         (using (t node :- XMLText)
+           (loop rest (cons t.data parts))))
+        ((XMLCData? node)
+         (using (c node :- XMLCData)
+           (loop rest (cons c.data parts))))
+        (else
+         (loop rest parts))))
+      (else
+       (cond
+        ((null? parts)
+         (raise-io-error element-text "S3 response element without text"
+                         el.name.local))
+        ((null? (cdr parts))
+         (car parts))
+        (else
+         (apply string-append (reverse parts))))))))
 
 ;;; The Name of each Bucket in the first Buckets element; #f for a Bucket
 ;;; without a Name.
@@ -92,6 +108,22 @@
               (collect rest (collect el.children keys))))
           (collect rest keys)))
        (else keys)))))
+
+;;; Whether a ListBucketResult indicates more pages follow.
+(def (s3-list-truncated? (root : XMLElement)) => :boolean
+  (let ((el (find-element [root] s3-name? "IsTruncated")))
+    (if el
+      (with-catch (lambda (_) #f)
+        (lambda () (string-ci=? (element-text el) "true")))
+      #f)))
+
+;;; NextMarker / NextContinuationToken from a truncated ListBucketResult, or #f.
+(def (s3-next-marker (root : XMLElement)) => (Maybe :string)
+  (let ((el (or (find-element [root] s3-name? "NextMarker")
+                (find-element [root] s3-name? "NextContinuationToken"))))
+    (and el
+         (with-catch (lambda (_) #f)
+           (lambda () (element-text el))))))
 
 ;;; The Code of the response's Error element, or "Unknown" when it has none;
 ;;; #f without an Error element. Unqualified Error and Code elements come

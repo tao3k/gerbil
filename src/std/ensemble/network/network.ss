@@ -1056,7 +1056,7 @@
         (catch (e) (set! failed? #t) (set! failure e))
         (finally
           (unwind-protect
-            (unless handed? (socket.close))
+            (unless handed? (ignore-errors (socket.close)))
             (unwind-protect
               (network-setup-cleanup! setup)
               (network-session-finished! setup failed? failure)))))

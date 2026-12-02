@@ -48,22 +48,21 @@
 
 (def (actor-local-host)
   => ActorHost
-  (using (state (actor-local-state) : ActorState)
-    (cond
-     (state.host)
-     ((current-actor-host)
-      => (lambda (host)
-           (set! state.host (: host ActorHost))
-           state.host))
-     (else
-      (raise-contract-violation actor-local-host "actor host not set")))))
+  (cond
+   ((current-actor-host)
+    => (lambda (host) (: host ActorHost)))
+   ((ActorState-host (actor-local-state))
+    => (lambda (host) (:- host ActorHost)))
+   (else
+    (raise-contract-violation actor-local-host "actor host not set"))))
 
 (def (actor-local-host?)
   => (Maybe ActorHost)
-  (using (state (actor-local-state) : ActorState)
-    (or state.host
-        (current-actor-host)
-        #f)))
+  (cond
+   ((current-actor-host)
+    => (lambda (host) (: host ActorHost)))
+   (else
+    (ActorState-host (actor-local-state)))))
 
 (def (actor-local-peer)
   => LocalActor

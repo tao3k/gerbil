@@ -409,4 +409,22 @@
     (test-case "non-success responses raise S3ClientError"
       (using (client (test-client) : S3Client)
         (check-exception (client.bucket-exists? "forbidden") s3-client-error?)
-        (check-exception (client.create-bucket! "forbidden") s3-client-error?)))))
+        (check-exception (client.create-bucket! "forbidden") s3-client-error?)))
+
+    (test-case "M20 key percent-encoding, bucket validation, and non-XML copy-to! errors"
+      (using ((client (test-client) : S3Client))
+        (check-exception (client.create-bucket! "bad/bucket") s3-client-error?)
+        (check-exception (client.create-bucket! "") s3-client-error?)
+        (using (bucket (client.create-bucket! "enc-test") : S3Bucket)
+          (unwind-protect
+            (begin
+              (bucket.put! "dir/hello world#1?x=y" (string->utf8 "encoded") content-type: "text/plain")
+              (check (vector-ref (last-request) 1) => "/enc-test/dir/hello%20world%231%3Fx%3Dy")
+              (check (bucket.get "dir/hello world#1?x=y") => (string->utf8 "encoded"))
+              (bucket.delete! "dir/hello world#1?x=y"))
+            (ignore-errors (client.delete-bucket! "enc-test")))))
+      ;; copy-to! with non-2xx empty body raises S3ClientError cleanly (not XML parse crash)
+      (with-s3-response
+       (s3-test-response "" "500 Internal Server Error")
+       (lambda (client (bucket : S3Bucket))
+         (check-exception (bucket.copy-to! "test/source" "dest") s3-client-error?))))))

@@ -192,7 +192,7 @@
     (set! self.phase 'closed))
   (self.socket.close))
 
-(def (handshake-check-live! (self : Handshake))
+(def (handshake-check-live-locked! (self : Handshake))
   => :void
   (when (eq? self.phase 'closed)
     (raise-io-closed handshake-check-live! "Candidate closed"))
@@ -203,18 +203,23 @@
               (and (> self.expire 0) (>= now self.expire)))
       (raise-io-closed handshake-check-live! "Candidate authorization expired"))))
 
+(def (handshake-check-live! (self : Handshake))
+  => :void
+  (do-with-lock self.mutex
+    (handshake-check-live-locked! self)))
+
 ;; No exception classification: failure aborts the candidate and propagates.
 (defrule (with-handshake-step self before after body ...)
   (using (candidate self :- Handshake)
     (try
      (do-with-lock candidate.mutex
-       (handshake-check-live! candidate)
+       (handshake-check-live-locked! candidate)
        (unless (eq? candidate.phase before)
          (raise-context-error handshake "Invalid local handshake phase" candidate.phase before)))
      (let (success? (begin body ...))
        (when success?
          (do-with-lock candidate.mutex
-           (handshake-check-live! candidate)
+           (handshake-check-live-locked! candidate)
            (set! candidate.phase after)))
        success?)
      (catch (e)
@@ -232,7 +237,7 @@
                 limits: self.output-limits))
     (when commit?
       (do-with-lock self.mutex
-        (handshake-check-live! self)
+        (handshake-check-live-locked! self)
         (set! self.committed? #t)))
     (self.writer.write header)
     (unless (fxzero? (u8vector-length payload))

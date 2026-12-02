@@ -119,7 +119,7 @@
 ;;
 
 (defstruct socks-proxy
-  ((sock     :- StreamSocket)
+  ((sock     :- :t)
    (address  :  Address)
    (protocol :  :symbol)))
 (defstruct (socks4-proxy socks-proxy) () final: #t
@@ -129,9 +129,28 @@
 (defstruct (socks5-proxy socks-proxy) ()  final: #t
   constructor: :init!)
 
-(defstruct socks-server-socket ((sock :- StreamSocket)))
+;; Two-phase lifecycle for proxy ServerSocket (open -> accepting -> accepted | closed)
+;; so concurrent close() always interrupts a blocked accept() without closing an
+;; already handed-off StreamSocket.
+(defstruct socks-server-socket
+  ((sock  :- :t)
+   (mx    :- :mutex)
+   (state :- :symbol)))
 (defstruct (socks4-server-socket socks-server-socket) () final: #t)
 (defstruct (socks5-server-socket socks-server-socket) () final: #t)
+
+(def (make-socks4-server-socket* (sock : StreamSocket))
+  (make-socks4-server-socket sock (make-mutex 'socks-server-socket) 'open))
+
+(def (make-socks5-server-socket* (sock : StreamSocket))
+  (make-socks5-server-socket sock (make-mutex 'socks-server-socket) 'open))
+
+(def (socks-proxy-claim-socket! (self : socks-proxy) who)
+  => StreamSocket
+  (let ((sock (struct-atomic-swap! socks-proxy self sock #f acquire-release)))
+    (unless sock
+      (raise-io-closed who "proxy socket already consumed or closed"))
+    (:- sock StreamSocket)))
 
 (defmethod {:init! socks4-proxy}
   (cut socks-proxy-init! <> <> <> 'SOCKS4))
@@ -150,20 +169,29 @@
   &socks-proxy-address
   interface: SOCKS)
 
+(defmethod {close socks-proxy}
+  (lambda (self)
+    (let ((sock (struct-atomic-swap! socks-proxy self sock #f acquire-release)))
+      (when sock
+        (ignore-errors (StreamSocket-close (:- sock StreamSocket)))))
+    #!void)
+  interface: Closer)
+
 (defrule (defconnect-method proxy-type connect-e)
   (defmethod {connect proxy-type}
     (lambda (self (address : Address))
-      (:-
-       (try
-        (let (bind-address (connect-e self.sock address))
-          (using (bsock (&interface-instance-object self.sock) : basic-socket)
-            (set! bsock.local bind-address)
-            (set! bsock.remote address)))
-        self.sock
-        (catch (e)
-          (self.sock.close)
-          (raise e)))
-       StreamSocket))
+      (let ((sock (socks-proxy-claim-socket! self 'connect)))
+        (:-
+         (try
+          (let (bind-address (connect-e sock address))
+            (using (bsock (&interface-instance-object sock) : basic-socket)
+              (set! bsock.local bind-address)
+              (set! bsock.remote address)))
+          sock
+          (catch (e)
+            (ignore-errors (StreamSocket-close sock))
+            (raise e)))
+         StreamSocket)))
     interface: SOCKS))
 
 (defconnect-method socks4-proxy socks4-connect)
@@ -173,27 +201,36 @@
 (defrule (defbind-method proxy-type bind-e make-server-socket)
   (defmethod {bind proxy-type}
     (lambda (self maybe-address)
-      (:-
-       (try
-        (let (bind-address (bind-e self.sock maybe-address))
-          (using (bsock (&interface-instance-object self.sock) : basic-socket)
-            (set! bsock.local bind-address)))
-        (ServerSocket (make-server-socket self.sock))
-        (catch (e)
-          (self.sock.close)
-          (raise e)))
-       ServerSocket))
+      (let ((sock (socks-proxy-claim-socket! self 'bind)))
+        (:-
+         (try
+          (let (bind-address (bind-e sock maybe-address))
+            (using (bsock (&interface-instance-object sock) : basic-socket)
+              (set! bsock.local bind-address)))
+          (ServerSocket (make-server-socket sock))
+          (catch (e)
+            (ignore-errors (StreamSocket-close sock))
+            (raise e)))
+         ServerSocket)))
     interface: SOCKS))
 
-(defbind-method socks4-proxy socks4-bind make-socks4-server-socket)
-(defbind-method socks4a-proxy socks4-bind make-socks4-server-socket)
-(defbind-method socks5-proxy socks5-bind make-socks5-server-socket)
+(defbind-method socks4-proxy socks4-bind make-socks4-server-socket*)
+(defbind-method socks4a-proxy socks4-bind make-socks4-server-socket*)
+(defbind-method socks5-proxy socks5-bind make-socks5-server-socket*)
 
 (defmethod {close socks-server-socket}
   (lambda (self)
-    (let ((sock (struct-atomic-swap! socks-server-socket self sock #f acquire-release)))
+    (let ((sock
+           (do-with-lock self.mx
+             (case self.state
+               ((open accepting)
+                (let ((s self.sock))
+                  (set! self.state 'closed)
+                  (set! self.sock #f)
+                  s))
+               (else #f)))))
       (when sock
-        (StreamSocket-close sock)))
+        (ignore-errors (StreamSocket-close (:- sock StreamSocket)))))
     #!void)
   interface: Closer)
 
@@ -206,10 +243,14 @@
                      (make-symbol (symbol->string (stx-e #'Interface)) "-" (symbol->string (stx-e #'method))))))
        #'(defmethod {method socks-server-socket}
            (lambda (self arg ...)
-             (let ((sock (struct-atomic-ref socks-server-socket self sock acquire)))
+             (let ((sock
+                    (do-with-lock (&socks-server-socket-mx self)
+                      (and (or (eq? (&socks-server-socket-state self) 'open)
+                               (eq? (&socks-server-socket-state self) 'accepting))
+                           (&socks-server-socket-sock self)))))
                (unless sock
                  (raise-io-closed method "proxy server socket closed"))
-               (iface-method sock arg ...)))
+               (iface-method (:- sock StreamSocket) arg ...)))
            interface: Interface)))))
 
 (defserver-dispatch-method (domain) Socket)
@@ -227,19 +268,45 @@
 (defrule (defserver-accept-method server-type receive-e)
   (defmethod {accept server-type}
     (lambda (self)
-      (let ((sock (struct-atomic-swap! server-type self sock #f acquire-release)))
-        (if sock
-          (:- (with-catch
-               (lambda (e)
-                 (ignore-errors (StreamSocket-close sock))
-                 (raise e))
-               (lambda ()
-                 (let (peer-address (receive-e sock))
-                   (using (bsock (&interface-instance-object sock) : basic-socket)
-                     (set! bsock.remote peer-address))
-                   sock)))
-              StreamSocket)
-          (raise-context-error accept "proxy client has already accepted a connection"))))
+      (let ((sock
+             (do-with-lock (&socks-server-socket-mx self)
+               (case (&socks-server-socket-state self)
+                 ((open)
+                  (set! (&socks-server-socket-state self) 'accepting)
+                  (&socks-server-socket-sock self))
+                 ((closed)
+                  (raise-io-closed accept "proxy server socket closed"))
+                 (else
+                  (raise-context-error accept "proxy client has already accepted a connection"))))))
+        (:- (with-catch
+             (lambda (e)
+               (let ((to-close
+                      (do-with-lock (&socks-server-socket-mx self)
+                        (let ((s (&socks-server-socket-sock self)))
+                          (set! (&socks-server-socket-state self) 'closed)
+                          (set! (&socks-server-socket-sock self) #f)
+                          s))))
+                 (when to-close
+                   (ignore-errors (StreamSocket-close (:- to-close StreamSocket)))))
+               (raise e))
+             (lambda ()
+               (let* ((s (:- sock StreamSocket))
+                      (peer-address (receive-e s))
+                      (accepted?
+                       (do-with-lock (&socks-server-socket-mx self)
+                         (if (eq? (&socks-server-socket-state self) 'accepting)
+                           (begin
+                             (set! (&socks-server-socket-state self) 'accepted)
+                             (set! (&socks-server-socket-sock self) #f)
+                             #t)
+                           #f))))
+                 (unless accepted?
+                   (ignore-errors (StreamSocket-close s))
+                   (raise-io-closed accept "proxy server socket closed"))
+                 (using (bsock (&interface-instance-object s) : basic-socket)
+                   (set! bsock.remote peer-address))
+                 s)))
+            StreamSocket)))
     interface: ServerSocket))
 
 (defserver-accept-method socks4-server-socket socks4-recv-reply)
@@ -276,12 +343,22 @@
   (let (sock (socks-open proxy socks5-handshake))
     (SOCKS (make-socks5-proxy sock proxy))))
 
+(def (socks-recv-exact! (sock : StreamSocket)
+                        (buf  : :u8vector)
+                        (start : :fixnum)
+                        (end   : :fixnum))
+  => :void
+  (let loop ((off start))
+    (when (fx< off end)
+      (let ((rd (sock.recv buf off end)))
+        (when (fx<= rd 0)
+          (raise-premature-end-of-input socks-recv-exact! (fx- end off)))
+        (loop (fx+ off rd))))))
+
 (def (socks5-handshake (sock : StreamSocket))
   (sock.send '#u8(5 1 0))
-  (let* ((response (make-u8vector 2 0))
-         (rd (sock.recv response)))
-    (unless (fx= rd 2)
-      (raise-io-error socks5-handshake "incomplete handshake"))
+  (let ((response (make-u8vector 2 0)))
+    (socks-recv-exact! sock response 0 2)
     (unless (fx= (u8vector-ref response 0) 5)
       (raise-io-error socks5-handshake "bad protocol version" (u8vector-ref response 0)))
     (unless (fx= (u8vector-ref response 1) 0)
@@ -355,27 +432,38 @@
 
 (def (socks4-send-request (sock : StreamSocket) cmd host port (4a? #f))
   (using (pkt (open-buffered-writer (sock.writer) 384) :- BufferedWriter)
-    (pkt.write-u8 #x04)                 ; VERSION
-    (pkt.write-u8 cmd)                  ; CMD
-    (pkt.write-u16 port)                ; PORT
-    (cond
-     ((and 4a? (string? host))
-      (pkt.write '#u8(0 0 0 1))         ; SOCKS4a bit
-      (pkt.write-u8 0)                  ; userid NULL terminator
-      (pkt.write-string-utf8 host)      ; hostname
-      (pkt.write-u8 0))                 ; hostname NULL terminator
-     ((ip4-u8vector? host)
-      (pkt.write host)                  ; host ip4
-      (pkt.write-u8 0))                 ; userid NULL terminator
-     (else
-      (raise-bad-argument socks4-send-request "bad host address" host)))
-    (pkt.flush)
-    (buffer-detach! pkt)))
+    (unwind-protect
+      (begin
+        (pkt.write-u8 #x04)             ; VERSION
+        (pkt.write-u8 cmd)              ; CMD
+        (pkt.write-u16 port)            ; PORT
+        (cond
+         ((and 4a? (string? host))
+          (let* ((fqdn (string->utf8 host))
+                 (len (u8vector-length fqdn)))
+            (when (or (fx= len 0) (fx> len 255))
+              (raise-bad-argument socks4-send-request "bad domain name length" host len))
+            (let lp ((i 0))
+              (when (fx< i len)
+                (when (fx= (u8vector-ref fqdn i) 0)
+                  (raise-bad-argument socks4-send-request "domain name contains NUL byte" host))
+                (lp (fx+ i 1))))
+            (pkt.write '#u8(0 0 0 1))   ; SOCKS4a bit
+            (pkt.write-u8 0)            ; userid NULL terminator
+            (pkt.write fqdn)            ; hostname
+            (pkt.write-u8 0)))          ; hostname NULL terminator
+         ((ip4-u8vector? host)
+          (pkt.write host)              ; host ip4
+          (pkt.write-u8 0))             ; userid NULL terminator
+         (else
+          (raise-bad-argument socks4-send-request "bad host address" host)))
+        (pkt.flush))
+      (ignore-errors (buffer-detach! pkt)))))
 
 (def (socks4-recv-reply (sock : StreamSocket))
   => Address
-  (let (msg (make-u8vector 8 0))
-    (sock.recv msg)
+  (let ((msg (make-u8vector 8 0)))
+    (socks-recv-exact! sock msg 0 8)
     (let (vn (u8vector-ref msg 0))
       (unless (fx= vn 0)
         (raise-io-error socks4-recv-reply "version mismatch" vn)))
@@ -388,66 +476,70 @@
 
 (def (socks5-send-request (sock : StreamSocket) cmd host port)
   (using (pkt (open-buffered-writer (sock.writer) 384) :- BufferedWriter)
-    (pkt.write-u8 5)                    ; VER
-    (pkt.write-u8 cmd)                  ; CMD
-    (pkt.write-u8 0)                    ; RSV
-    (cond
-     ((string? host)
-      (pkt.write-u8 3) ; ATYP: DOMAINNAME
-      (let* ((fqdn (string->utf8 host))
-             (len (u8vector-length fqdn)))
-        (when (fx> len 255)
-          (raise-bad-argument socks5-send-request "domain name: too long" host len))
-        (pkt.write-u8 len)
-        (pkt.write fqdn)))
-     ((ip4-u8vector? host)
-      (pkt.write-u8 1) ; ATYP: IPv4
-      (pkt.write host))
-     ((ip6-u8vector? host)
-      (pkt.write-u8 4) ; ATYP: IPv6
-      (pkt.write host))
-     (else
-      (raise-bad-argument socks5-send-request "host address; ip4, ip6, or domain name" host)))
-    (pkt.write-u16 port)
-    (pkt.flush)
-    (buffer-detach! pkt)))
+    (unwind-protect
+      (begin
+        (pkt.write-u8 5)                ; VER
+        (pkt.write-u8 cmd)              ; CMD
+        (pkt.write-u8 0)                ; RSV
+        (cond
+         ((string? host)
+          (pkt.write-u8 3) ; ATYP: DOMAINNAME
+          (let* ((fqdn (string->utf8 host))
+                 (len (u8vector-length fqdn)))
+            (when (or (fx= len 0) (fx> len 255))
+              (raise-bad-argument socks5-send-request "domain name: invalid length" host len))
+            (pkt.write-u8 len)
+            (pkt.write fqdn)))
+         ((ip4-u8vector? host)
+          (pkt.write-u8 1) ; ATYP: IPv4
+          (pkt.write host))
+         ((ip6-u8vector? host)
+          (pkt.write-u8 4) ; ATYP: IPv6
+          (pkt.write host))
+         (else
+          (raise-bad-argument socks5-send-request "host address; ip4, ip6, or domain name" host)))
+        (pkt.write-u16 port)
+        (pkt.flush))
+      (ignore-errors (buffer-detach! pkt)))))
 
 (def (socks5-recv-reply (sock : StreamSocket))
   => Address
-  (let* ((msg (make-u8vector 384))
-         (len  (sock.recv msg)))
-    (let (vn (u8vector-ref msg 0))
+  ;; Read exact 4-byte RFC 1928 header first so neither fragmented replies nor
+  ;; pipelined application data corrupt framing.
+  (let ((hdr (make-u8vector 4 0)))
+    (socks-recv-exact! sock hdr 0 4)
+    (let ((vn (u8vector-ref hdr 0)))
       (unless (fx= vn 5)
         (raise-io-error socks5-recv-reply "version mismatch" vn)))
-    (let (res (u8vector-ref msg 1))
+    (let ((res (u8vector-ref hdr 1)))
       (unless (fx= res 0)
         (raise-io-error socks5-recv-reply "request failed" (socks5-reply-text res) res)))
-    (let (atyp (u8vector-ref msg 3))
+    (let ((atyp (u8vector-ref hdr 3)))
       (case atyp
-        ((1)                            ; IPv4
-         (unless (fx= len 10)
-           (raise-io-error socks5-recv-reply "bad response length" len 10))
-         (let* ((host (subu8vector msg 4 8))
-                (porthi (u8vector-ref msg 8))
-                (portlo (u8vector-ref msg 9))
-                (port  (fxior (fxarithmetic-shift porthi 8) portlo)))
-           (InetAddress (IP4Address host) port)))
-        ((3)                            ; DOMAINNAME
-         (unless (fx> len 6)
-           (raise-io-error socks5-recv-reply "bad response length" len '(> 6)))
-         (let* ((host (subu8vector msg 4 (fx- len 3))) ; skip NUL terminator
-                (porthi (u8vector-ref msg (fx- len 2)))
-                (portlo (u8vector-ref msg (fx- len 1)))
-                (port  (fxior (fxarithmetic-shift porthi 8) portlo)))
-           (DNSAddress (utf8->string host) port)))
-        ((4)                            ; IPv6
-         (unless (fx= len 22)
-           (raise-io-error socks5-recv-reply "bad response length" len 22))
-         (let* ((host (subu8vector msg 4 20))
-                (porthi (u8vector-ref msg 20))
-                (portlo (u8vector-ref msg 21))
-                (port  (fxior (fxarithmetic-shift porthi 8) portlo)))
-           (InetAddress (IP6Address host) port)))
+        ((1)                            ; IPv4: 4 bytes addr + 2 bytes port
+         (let ((body (make-u8vector 6 0)))
+           (socks-recv-exact! sock body 0 6)
+           (let ((host (subu8vector body 0 4))
+                 (port (fxior (fxarithmetic-shift (u8vector-ref body 4) 8)
+                              (u8vector-ref body 5))))
+             (InetAddress (IP4Address host) port))))
+        ((3)                            ; DOMAINNAME: 1-byte len + len bytes + 2 bytes port (no NUL)
+         (let ((len-buf (make-u8vector 1 0)))
+           (socks-recv-exact! sock len-buf 0 1)
+           (let* ((dlen (u8vector-ref len-buf 0))
+                  (body (make-u8vector (fx+ dlen 2) 0)))
+             (socks-recv-exact! sock body 0 (fx+ dlen 2))
+             (let ((host (subu8vector body 0 dlen))
+                   (port (fxior (fxarithmetic-shift (u8vector-ref body dlen) 8)
+                                (u8vector-ref body (fx+ dlen 1)))))
+               (DNSAddress (utf8->string host) port)))))
+        ((4)                            ; IPv6: 16 bytes addr + 2 bytes port
+         (let ((body (make-u8vector 18 0)))
+           (socks-recv-exact! sock body 0 18)
+           (let ((host (subu8vector body 0 16))
+                 (port (fxior (fxarithmetic-shift (u8vector-ref body 16) 8)
+                              (u8vector-ref body 17))))
+             (InetAddress (IP6Address host) port))))
         (else
          (raise-io-error socks5-recv-reply "unknown address type" atyp))))))
 

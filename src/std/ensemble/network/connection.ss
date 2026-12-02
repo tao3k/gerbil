@@ -78,6 +78,8 @@
    (control-limit  :  :integer)
    (controls       :  Queue := (make-Queue))
    (streams        :  Queue := (make-Queue))
+   (stream-map     :  HashTable := (make-hash-table-eqv))
+   (stream-io-map  :  HashTable := (make-hash-table-eq))
    (control-frames :  :fixnum := 0)
    (control-bytes  :  :fixnum := 0)
    (control-run    :  :fixnum := 0)
@@ -264,22 +266,19 @@
     (raise-io-error connection-scheduler-register! "Invalid stream ID" id))
   (when (fx>= (Queue-length self.streams) self.limits.total-streams)
     (raise-io-error connection-scheduler-register! "Stream registry full"))
-  (for (entry (in-queue self.streams))
-       (using (entry :- ConnectionStream)
-         (when (or (= entry.id id) (eq? entry.io stream))
-           (raise-io-error connection-scheduler-register! "Duplicate stream" id))))
-  (enqueue! self.streams (ConnectionStream id: id io: stream)))
+  (when (or (hash-key? self.stream-map id)
+            (hash-key? self.stream-io-map stream))
+    (raise-io-error connection-scheduler-register! "Duplicate stream" id))
+  (let ((entry (ConnectionStream id: id io: stream)))
+    (enqueue! self.streams entry)
+    (hash-put! self.stream-map id entry)
+    (hash-put! self.stream-io-map stream #t)))
 
-;; Only explicit progress hooks search by ID; selection rotates the registry and
-;; follows existing control references without a pending-ready registry scan.
+;; O(1) lookup by stream ID (avoids linear queue scan and let/cc capture).
 (def (connection-scheduler-find (self : ConnectionScheduler)
                                 (id   : :integer))
   => (Maybe ConnectionStream)
-  (let/cc return
-    (for (entry (in-queue self.streams))
-      (using (entry :- ConnectionStream)
-        (when (= entry.id id) (return entry))))
-    #f))
+  (hash-get self.stream-map id))
 
 ;; The parent calls after Reader progress or Writer.close/DATA release. Reserve
 ;; mandatory capacity before encoding or granting credit. Repeated reads coalesce
@@ -382,7 +381,9 @@
           (raise-io-error connection-scheduler-remove! "Stream not retired" id)))
       (set! self.streams
             (connection-queue-remove self.streams
-                                     (lambda ((entry :- ConnectionStream)) (= entry.id id)))))))
+                                     (lambda ((entry :- ConnectionStream)) (= entry.id id))))
+      (hash-remove! self.stream-map id)
+      (hash-remove! self.stream-io-map (ConnectionStream-io entry)))))
 
 ;; Prepare a bounded FIFO replacement without touching the owning queue. Install
 ;; only after success; allocation/predicate failure leaves every entry reachable.
@@ -739,16 +740,18 @@
   (try
     (let loop ((deadline #f))
       (stream-wake-take! self.wake #t deadline)
-      (when self.connection (connection-renewal-reap! self.connection))
-      (let ((next #f) (closed? #f))
+      (let ((conn (with-stream-io-lock self.mx self.connection)))
+        (when conn (connection-renewal-reap! conn)))
+      (let ((next #f) (closed? #f) (conn #f))
         (with-stream-io-lock self.mx
           (set! closed? self.scheduler.closed?)
+          (set! conn self.connection)
           (unless closed?
             (connection-parent-check-live! self)
             (set! next (and self.expire (seconds->time self.expire)))
-            (when self.connection
-              (set! next (connection-service-openings! self.connection next))
-              (set! next (connection-renewal-service! self.connection next)))
+            (when conn
+              (set! next (connection-service-openings! conn next))
+              (set! next (connection-renewal-service! conn next)))
             (for (entry (in-queue self.scheduler.streams))
               (using (entry :- ConnectionStream)
                 (let-values (((aborted? active) (stream-io-status entry.io)))
@@ -766,7 +769,7 @@
             (stream-wake-signal! self.wake #f)))
         ;; Service may cancel the last stale credit/FIN retaining a completed
         ;; opening. Reap after that scan rather than wait for unrelated traffic.
-        (when self.connection (connection-reap-openings! self.connection))
+        (when conn (connection-reap-openings! conn))
         (unless closed? (loop next))))
     (catch (failure)
       (connection-parent-close! self failure)
@@ -878,32 +881,34 @@
 (def (connection-parent-close! (self    : ConnectionParent)
                                (failure : :t := (Closed "Connection parent closed" where: 'connection-parent-close!)))
   => :void
-  (try
-    (with-stream-io-lock self.mx
-      ;; Failure values need not be truthy or even exception objects.
-      ;; A fatal scheduler transition already won over this explicit close.
-      (unless self.closed?
-        (set! self.error (if self.scheduler.closed? self.scheduler.error failure))
-        (set! self.closed? #t))
-      (set! self.scheduler.error self.error)
-      (set! self.scheduler.closed? #t)
-      (void))
-    (finally
-      ;; Preserve socket-before-abort ordering even when native close or wake fails.
-      (try
-        (when self.socket (connection-transport-close! self.socket))
-        (finally
-          (try
-            (stream-wake-signal! self.wake)
-            (finally
-              (with-stream-io-lock self.mx
-                (connection-scheduler-close! self.scheduler)
-                (when self.connection
-                  (for-each
-                    (lambda ((opening :- ConnectionOpening))
-                      (connection-opening-cancel! opening self.error reason-closed #f))
-                    self.connection.openings)
-                  (connection-renewal-close! self.connection self.error))))))))))
+  (let ((sock #f))
+    (try
+      (with-stream-io-lock self.mx
+        ;; Failure values need not be truthy or even exception objects.
+        ;; A fatal scheduler transition already won over this explicit close.
+        (unless self.closed?
+          (set! self.error (if self.scheduler.closed? self.scheduler.error failure))
+          (set! self.closed? #t))
+        (set! self.scheduler.error self.error)
+        (set! self.scheduler.closed? #t)
+        (set! sock self.socket)
+        (void))
+      (finally
+        ;; Preserve socket-before-abort ordering even when native close or wake fails.
+        (try
+          (when sock (connection-transport-close! (:- sock StreamSocket)))
+          (finally
+            (try
+              (stream-wake-signal! self.wake)
+              (finally
+                (with-stream-io-lock self.mx
+                  (connection-scheduler-close! self.scheduler)
+                  (when self.connection
+                    (for-each
+                      (lambda ((opening :- ConnectionOpening))
+                        (connection-opening-cancel! opening self.error reason-closed #f))
+                      self.connection.openings)
+                    (connection-renewal-close! self.connection self.error)))))))))))
 
 ;; The retained high-level view owns native close; never close a raw pre-TLS alias.
 (def (connection-transport-close! (socket : StreamSocket))
@@ -1024,16 +1029,18 @@
 (def (connection-parent-reader-thread (self : ConnectionParent))
   => :void
   (try
-    (using (socket (with-stream-io-lock self.mx
-                     (connection-parent-check-live! self)
-                     self.socket) :- StreamSocket)
-      (using (reader (socket.reader) :- Reader)
+    (let-values (((socket has-conn?)
+                  (with-stream-io-lock self.mx
+                    (connection-parent-check-live! self)
+                    (values self.socket (and self.connection #t)))))
+      (using ((socket :- StreamSocket)
+              (reader (socket.reader) :- Reader))
         (let ((bytes (make-u8vector frame-header-size)) (limits self.scheduler.limits))
           (let loop ()
             (reader.read bytes 0 frame-header-size frame-header-size)
             (using (header (decode-frame-header bytes limits: limits) :- FrameHeader)
-              (unless (or (fx<= (if self.connection frame-open frame-open-accept) header.type frame-reset)
-                          (and self.connection (renewal-frame? header.type)))
+              (unless (or (fx<= (if has-conn? frame-open frame-open-accept) header.type frame-reset)
+                          (and has-conn? (renewal-frame? header.type)))
                 (raise-io-error connection-parent-reader-thread "Unexpected established frame type" header.type))
               (unless (fixnum? header.payload-length)
                 (raise-io-error connection-parent-reader-thread "Frame exceeds native buffer capacity" header.payload-length))

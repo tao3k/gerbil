@@ -7,6 +7,7 @@
         :std/error
         :std/interface
         :std/net/http/client
+        :std/net/uri
         :std/net/url
         :std/time/date
         ./interface
@@ -48,10 +49,35 @@
                       endpoint))
     url))
 
+(def (s3-encode-key (key : :string))
+  => :string
+  (string-join (map uri-encode (string-split key #\/)) "/"))
+
+(def (s3-validate-bucket-name! (name : :string))
+  => :void
+  (let ((len (string-length name)))
+    (when (fx= len 0)
+      (raise-s3-error s3-client "Bucket name must not be empty" name))
+    (let lp ((i 0))
+      (when (fx< i len)
+        (let ((ch (string-ref name i)))
+          (when (or (char=? ch #\/) (char=? ch #\?) (char=? ch #\#)
+                    (char=? ch #\return) (char=? ch #\newline) (char=? ch #\space))
+            (raise-s3-error s3-client "Invalid character in bucket name" name)))
+        (lp (fx+ i 1)))))
+  (void))
+
+(defrule (with-s3-request (var expr) body ...)
+  (let ((var expr))
+    (unwind-protect
+      (begin body ...)
+      (ignore-errors (Request-close var)))))
+
 (def (s3-client
       endpoint: (endpoint : :string := "https://s3.amazonaws.com")
       access-key: (access-key :? :string := (getenv "AWS_ACCESS_KEY_ID" #f))
-      secret-key: (secret-key :? :string := (getenv "AWS_SECRET_KEY" #f))
+      secret-key: (secret-key :? :string := (or (getenv "AWS_SECRET_ACCESS_KEY" #f)
+                                                (getenv "AWS_SECRET_KEY" #f)))
       region: (region : :string := (getenv "AWS_DEFAULT_REGION" "us-east-1"))
       path-style: (path-style? : :boolean := #f))
   => S3Client
@@ -67,25 +93,28 @@
 
 (def (make-client-bucket (client : s3-client-impl) (name : :string))
   => S3Bucket
+  (s3-validate-bucket-name! name)
   (S3Bucket (make-bucket client name client.region)))
 
 (defmethod {list-buckets s3-client-impl}
   (lambda (self)
-    (let (request (s3-request/error self verb: 'GET))
-      (map (lambda (name) (make-client-bucket self name))
-           (s3-bucket-names (s3-response-root (Request-content request))))))
+    (:- (with-s3-request (request (s3-request/error self verb: 'GET))
+          (map (lambda (name) (make-client-bucket self name))
+               (s3-bucket-names (s3-response-root (Request-content request)))))
+        :list))
   interface: S3Client)
 
 (defmethod {create-bucket! s3-client-impl}
   (lambda (self bucket-name)
-    (let (request
-          (s3-request/error self verb: 'PUT bucket: bucket-name))
-      (Request-close request)
-      (make-client-bucket self bucket-name)))
+    (s3-validate-bucket-name! bucket-name)
+    (:- (with-s3-request (request (s3-request/error self verb: 'PUT bucket: bucket-name))
+          (make-client-bucket self bucket-name))
+        S3Bucket))
   interface: S3Client)
 
 (defmethod {get-bucket s3-client-impl}
   (lambda (self bucket-name)
+    (s3-validate-bucket-name! bucket-name)
     (if (self.this.bucket-exists? bucket-name)
       (make-client-bucket self bucket-name)
       (raise-s3-error s3-client-impl::get-bucket
@@ -95,114 +124,128 @@
 
 (defmethod {delete-bucket! s3-client-impl}
   (lambda (self bucket-name)
+    (s3-validate-bucket-name! bucket-name)
     (when (self.this.bucket-exists? bucket-name)
-      (let (request
-            (s3-request/error self verb: 'DELETE bucket: bucket-name))
-        (Request-close request)))
+      (with-s3-request (request (s3-request/error self verb: 'DELETE bucket: bucket-name))
+        (void)))
     (void))
   interface: S3Client)
 
 (defmethod {bucket-exists? s3-client-impl}
   (lambda (self bucket-name)
-    (let* ((request (s3-request self verb: 'HEAD bucket: bucket-name))
-           (status (Request-status request)))
-      (cond
-       ((fx= status 200)
-        (Request-close request)
-        #t)
-       ((fx= status 404)
-        (Request-close request)
-        #f)
-       (else
-        (with-request-error request)
-        #f))))
+    (s3-validate-bucket-name! bucket-name)
+    (:- (with-s3-request (request (s3-request self verb: 'HEAD bucket: bucket-name))
+          (let ((status (Request-status request)))
+            (cond
+             ((fx= status 200) #t)
+             ((fx= status 404) #f)
+             (else
+              (with-request-error request)
+              #f))))
+        :boolean))
   interface: S3Client)
 
 (defmethod {list-objects bucket}
   (lambda (self)
-    (let (request
-          (s3-request/error self.client verb: 'GET bucket: self.name))
-      (s3-object-keys (s3-response-root (Request-content request)))))
+    (:- (let loop ((marker #f) (acc []))
+          (let-values (((keys truncated? next-marker)
+                        (with-s3-request
+                          (request (s3-request/error self.client
+                                     verb: 'GET
+                                     bucket: self.name
+                                     query: (if marker (list (cons "marker" marker)) [])))
+                          (let* ((root (s3-response-root (Request-content request)))
+                                 (page-keys (s3-object-keys root))
+                                 (trunc? (s3-list-truncated? root))
+                                 (nxt (and trunc?
+                                           (or (s3-next-marker root)
+                                               (and (pair? page-keys) (last page-keys))))))
+                            (values page-keys trunc? nxt)))))
+            (let ((merged (foldl cons acc keys)))
+              (if (and truncated? next-marker (not (equal? next-marker marker)))
+                (loop next-marker merged)
+                (reverse merged)))))
+        :list))
   interface: S3Bucket)
 
 (defmethod {get bucket}
   (lambda (self key)
-    (let (request
-          (s3-request/error self.client
-            verb: 'GET
-            bucket: self.name
-            path: (string-append "/" key)))
-      (Request-content request)))
+    (:- (with-s3-request (request (s3-request/error self.client
+                                    verb: 'GET
+                                    bucket: self.name
+                                    path: (string-append "/" (s3-encode-key key))))
+          (Request-content request))
+        :u8vector))
   interface: S3Bucket)
 
 (defmethod {exists? bucket}
   (lambda (self key)
-    (let* ((request
-            (s3-request self.client
-             verb: 'HEAD
-             bucket: self.name
-             path: (string-append "/" key)))
-           (status (Request-status request)))
-      (cond
-       ((fx= status 200)
-        (Request-close request)
-        #t)
-       ((fx= status 404)
-        (Request-close request)
-        #f)
-       (else
-        (with-request-error request)
-        #f))))
+    (:- (with-s3-request (request (s3-request self.client
+                                    verb: 'HEAD
+                                    bucket: self.name
+                                    path: (string-append "/" (s3-encode-key key))))
+          (let ((status (Request-status request)))
+            (cond
+             ((fx= status 200) #t)
+             ((fx= status 404) #f)
+             (else
+              (with-request-error request)
+              #f))))
+        :boolean))
   interface: S3Bucket)
 
 (defmethod {put! bucket}
   (lambda (self key data
                 content-type: content-type)
-    (let (request
-          (s3-request/error self.client
-            verb: 'PUT
-            bucket: self.name
-            path: (string-append "/" key)
-            body: data
-            content-type: content-type))
-      (Request-close request)
-      (void)))
+    (with-s3-request (request (s3-request/error self.client
+                                verb: 'PUT
+                                bucket: self.name
+                                path: (string-append "/" (s3-encode-key key))
+                                body: data
+                                content-type: content-type))
+      (void))
+    (void))
   interface: S3Bucket)
 
 (defmethod {delete! bucket}
   (lambda (self key)
-    (let (request
-          (s3-request/error self.client
-            verb: 'DELETE
-            bucket: self.name
-            path: (string-append "/" key)))
-      (Request-close request)
-      (void)))
+    (with-s3-request (request (s3-request/error self.client
+                                verb: 'DELETE
+                                bucket: self.name
+                                path: (string-append "/" (s3-encode-key key))))
+      (void))
+    (void))
   interface: S3Bucket)
 
 (defmethod {copy-to! bucket}
   (lambda (self source destination)
-    (let* ((request
-            (s3-request self.client
-             verb: 'PUT
-             bucket: self.name
-             path: (string-append "/" destination)
-             extra-headers: (list (cons "x-amz-copy-source" source))))
-           (status (Request-status request))
-           (status-line (Request-status-line request))
-           (error-code
-            (s3-response-error-code
-             (s3-response-root (Request-content request)))))
-      (cond
-       (error-code
-        (raise-s3-error bucket::copy-to!
-                        "Unable to perform server-side copy"
-                        error-code
-                        status-line))
-       ((or (fx< status 200) (fx>= status 300))
-        (raise-s3-error bucket::copy-to! status-line status))
-       (else
-        (void)))))
+    (with-s3-request
+      (request (s3-request self.client
+                 verb: 'PUT
+                 bucket: self.name
+                 path: (string-append "/" (s3-encode-key destination))
+                 extra-headers: (list (cons "x-amz-copy-source" (s3-encode-key source)))))
+      (let* ((status (Request-status request))
+             (status-line (Request-status-line request))
+             (body (Request-content request))
+             (error-code
+              (if (fx> (u8vector-length body) 0)
+                (if (and (fx>= status 200) (fx< status 300))
+                  (s3-response-error-code (s3-response-root body))
+                  (with-catch (lambda (_) #f)
+                    (lambda () (s3-response-error-code (s3-response-root body)))))
+                #f)))
+        (cond
+         (error-code
+          (raise-s3-error bucket::copy-to!
+                          "Unable to perform server-side copy"
+                          error-code
+                          status-line))
+         ((or (fx< status 200) (fx>= status 300))
+          (raise-s3-error bucket::copy-to! status-line status))
+         (else
+          (void)))))
+    (void))
   interface: S3Bucket)
 
 (@implement S3Client s3-client-impl)
