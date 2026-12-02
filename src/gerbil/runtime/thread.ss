@@ -5,7 +5,7 @@ prelude: "../core"
 package: gerbil/runtime
 namespace: #f
 
-(import "gambit" "util" "control" "error" "hash")
+(import "gambit" "util" "control" "error" "table" "hash")
 (export #t)
 
 ;; the system thread group
@@ -70,8 +70,9 @@ namespace: #f
    (lambda (exn)
      (##continuation-capture
       (lambda (cont)
-        (when (procedure? __unhandled-actor-exception-hook)
-          (with-catch void (cut __unhandled-actor-exception-hook cont exn)))
+        (let ((hook (unhandled-actor-exception-hook)))
+          (when (procedure? hook)
+            (with-catch void (cut hook cont exn))))
         (##thread-control-state-set! #f)
         ;; unwind stack and continue with the primordial exception handler
         ;; see discussion in gambit#295 about ##continuation-last
@@ -113,24 +114,50 @@ namespace: #f
      ((eq? thr ##primordial-thread)
       __primordial-thread-locals)
      (else
-      (with-lock __thread-locals-mutex
-        (lambda ()
-          (cond
-           ((hash-get __thread-locals thr))
-           (else
-            (let (tab (make-hash-table-eq))
-              (hash-put! __thread-locals thr tab)
-              tab)))))))))
+      (let* ((idx (##fxand (eq-hash thr) 15))
+             (lk (##vector-ref __thread-locals-locks idx))
+             (shard (##vector-ref __thread-locals-shards idx))
+             (hit (__do-inline-lock! lk (hash-get shard thr))))
+        (or hit
+            (let ((tab (make-hash-table-eq)))
+              (__do-inline-lock! lk
+                (or (hash-get shard thr)
+                    (begin
+                      (hash-put! shard thr tab)
+                      tab))))))))))
 
 (def __primordial-thread-locals
   (make-hash-table-eq))
-(def __thread-locals
-  (make-hash-table-eq weak-keys: #t))
-(def __thread-locals-mutex
-  (make-mutex 'thread-locals))
+(def __thread-locals-shard-count 16)
+(def __thread-locals-shards
+  (let ((v (make-vector __thread-locals-shard-count #f)))
+    (let lp ((i 0))
+      (when (##fx< i __thread-locals-shard-count)
+        (##vector-set! v i (make-hash-table-eq weak-keys: #t))
+        (lp (##fx+ i 1))))
+    v))
+;; Pad each shard inline lock to 256 bytes (32 words on 64-bit) to prevent
+;; inter-core false sharing when non-actor threads access thread-local state.
+(def __thread-locals-locks
+  (let ((v (make-vector __thread-locals-shard-count #f)))
+    (let lp ((i 0))
+      (when (##fx< i __thread-locals-shard-count)
+        (##vector-set! v i (make-vector 32 #f))
+        (lp (##fx+ i 1))))
+    v))
 
 ;;; actor debug hooks
-(defmutable* unhandled-actor-exception-hook #f :? :procedure)
+;; Atomic cell avoids weak-memory data races and check-then-call TOCTOU
+;; between unhandled-actor-exception-hook-set! and concurrent thread-main unwind.
+(def __unhandled-actor-exception-hook-cell
+  (vector #f))
+
+(def (unhandled-actor-exception-hook)
+  (__atomic-slot-load __unhandled-actor-exception-hook-cell 0 (__memory-order-code acquire)))
+
+(def/c (unhandled-actor-exception-hook-set! (new-value :? :procedure))
+  (__atomic-slot-exchange! __unhandled-actor-exception-hook-cell 0 new-value (__memory-order-code release))
+  (void))
 
 ;;; utitilities
 (def (current-thread-group)

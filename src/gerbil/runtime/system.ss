@@ -13,9 +13,17 @@ namespace: #f
   [["Gerbil" :: (gerbil-version-string)]
    ["Gambit" :: (system-version-string)]])
 
-(defmutable* build-manifest gerbil-system-manifest : :list)
+(def __build-manifest-cell
+  (vector gerbil-system-manifest))
 
-(def (display-build-manifest (manifest : :list := __build-manifest)
+(def (build-manifest)
+  (__atomic-slot-load __build-manifest-cell 0 (__memory-order-code acquire)))
+
+(def/c (build-manifest-set! (new-value : :list))
+  (__atomic-slot-exchange! __build-manifest-cell 0 new-value (__memory-order-code release))
+  (void))
+
+(def (display-build-manifest (manifest : :list := (build-manifest))
                              (port     : :port := (current-output-port)))
   (let ((p (cut display <> port))
         (l (length manifest))
@@ -31,13 +39,13 @@ namespace: #f
       manifest)))
 
 (def (build-manifest/layer layer)
-  (let (l (assoc layer __build-manifest))
+  (let (l (assoc layer (build-manifest)))
     (if l [l] [])))
 
 (def (build-manifest/head)
-  [(car __build-manifest)])
+  [(car (build-manifest))])
 
-(def (build-manifest-string (manifest : :list := __build-manifest))
+(def (build-manifest-string (manifest : :list := (build-manifest)))
   => :string
   (call-with-output-string [] (lambda (p) (display-build-manifest manifest p))))
 
@@ -45,7 +53,15 @@ namespace: #f
   => :string
   (build-manifest-string gerbil-system-manifest))
 
-(defmutable* gerbil-greeting (gerbil-system-version-string) : :string)
+(def __gerbil-greeting-cell
+  (vector (gerbil-system-version-string)))
+
+(def (gerbil-greeting)
+  (__atomic-slot-load __gerbil-greeting-cell 0 (__memory-order-code acquire)))
+
+(def/c (gerbil-greeting-set! (new-value : :string))
+  (__atomic-slot-exchange! __gerbil-greeting-cell 0 new-value (__memory-order-code release))
+  (void))
 
 (def (gerbil-system)
   'gerbil-gambit)

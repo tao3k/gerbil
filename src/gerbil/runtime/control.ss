@@ -14,15 +14,22 @@ namespace: #f
 
 ;; Optional SRFI-226 continuation-barrier hook installed by :std/control.
 ;; Fast path checks Gambit's native per-thread ##thread-control-state slot
-;; in a single load with zero allocation when no delimited control is active.
-(def __continuation-barrier-hook #f)
+;; FIRST in a single thread-local load with zero shared cache-line access
+;; when no delimited control is active; when active, acquire-loads the
+;; release-published hook cell to remain 100% DRF on weak-memory SMP.
+(def __continuation-barrier-hook-cell
+  (vector #f))
 
 (def (__set-continuation-barrier-hook! (proc :? :procedure))
-  (set! __continuation-barrier-hook proc))
+  (__atomic-slot-exchange! __continuation-barrier-hook-cell 0 proc (__memory-order-code release))
+  (void))
 
 (def (__call-with-runtime-barrier (thunk : :procedure))
-  (if (and __continuation-barrier-hook (##thread-control-state))
-    (__continuation-barrier-hook thunk)
+  (if (##thread-control-state)
+    (let ((hook (__atomic-slot-load __continuation-barrier-hook-cell 0 (__memory-order-code acquire))))
+      (if hook
+        (hook thunk)
+        (thunk)))
     (thunk)))
 
 (def (make-promise (thunk : :procedure))

@@ -15,7 +15,7 @@ namespace: #f
 (def (__load-gxi)
   (__current-compiler __compile-top)
   (__current-expander  gx#core-expand)
-  (set! __eval-module gx#core-eval-module)
+  (__atomic-slot-exchange! __eval-module-cell 0 gx#core-eval-module (__memory-order-code release))
 
   (def +readtable+ __*readtable*)
   ;; do this here so that import failures can report friendly error messages
@@ -225,8 +225,13 @@ namespace: #f
     (for-each (lambda (in) (import1 in 0)) in)
     (import1 in 0)))
 
+(def __eval-module-cell (vector #f))
+
 (def (__eval-module obj)
-  (gx#core-eval-module obj))
+  (let ((fn (__atomic-slot-load __eval-module-cell 0 (__memory-order-code acquire))))
+    (if fn
+      (fn obj)
+      (gx#core-eval-module obj))))
 
 (def (__interrupt-handler)
   (when __DEBUG
@@ -241,56 +246,71 @@ namespace: #f
          (display-continuation-backtrace cont (current-error-port) 1 1 0 stack-trace-head)))))
   (##default-user-interrupt-handler))
 
-(def (gerbil-runtime-init! builtin-modules)
-  (unless __runtime-initialized
-    ;; set this to true, we want those stack traces in our programs
-    (dump-stack-trace? #t)
-    ;; initialize the load path
-    (let* ((home (gerbil-home))
-           (libdir (path-expand "lib" home))
-           (userpath
-            (path-expand "lib" (gerbil-path)))
-           (loadpath
-            (if (getenv "GERBIL_BUILD_PREFIX" #f)
-              [libdir]
-              [userpath libdir]))
-           (loadpath
-            (cond
-             ((getenv "GERBIL_LOADPATH" #f)
-              => (lambda (envvar)
-                   (append
-                    (filter (lambda (x) (not (string-empty? x)))
-                            (string-split envvar #\:))
-                    loadpath)))
-             (else loadpath))))
-      (set-load-path! loadpath))
-
-    ;; initialize the modue registry
-    (for-each
-      (lambda (mod)
-        (hash-put! __modules mod 'builtin)
-        (hash-put! __modules (string-append mod "~0") 'builtin))
-      builtin-modules)
-
-    ;; set the interrupt-handler
-    (current-user-interrupt-handler __interrupt-handler)
-
-    ;; et the readtable
-    (current-readtable __*readtable*)
-
-    ;; randomize the default random source
-    (random-source-randomize! default-random-source)
-    ;; all done
-    (set! __runtime-initialized #t)))
-
-;; expander loading hook
+;; Atomic double-checked once-initialization guards for runtime and expander init.
+;; Release-publishes 1 strictly AFTER init completes under __init-mx so concurrent
+;; callers either wait for completion or safely retry after a transient failure.
+(def __init-mx (make-mutex 'gerbil-init))
+(def __runtime-initialized-cell (vector 0))
+(def __expander-loaded-cell (vector 0))
 (def __expander-loaded #f)
 (def __runtime-initialized #f)
 
+(def (gerbil-runtime-init! builtin-modules)
+  (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
+    (with-lock __init-mx
+      (lambda ()
+        (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
+          ;; set this to true, we want those stack traces in our programs
+          (dump-stack-trace? #t)
+          ;; initialize the load path
+          (let* ((home (gerbil-home))
+                 (libdir (path-expand "lib" home))
+                 (userpath
+                  (path-expand "lib" (gerbil-path)))
+                 (loadpath
+                  (if (getenv "GERBIL_BUILD_PREFIX" #f)
+                    [libdir]
+                    [userpath libdir]))
+                 (loadpath
+                  (cond
+                   ((getenv "GERBIL_LOADPATH" #f)
+                    => (lambda (envvar)
+                         (append
+                          (filter (lambda (x) (not (string-empty? x)))
+                                  (string-split envvar #\:))
+                          loadpath)))
+                   (else loadpath))))
+            (set-load-path! loadpath))
+
+          ;; initialize the module registry under __load-mx
+          (with-lock __load-mx
+            (lambda ()
+              (for-each
+                (lambda (mod)
+                  (hash-put! __modules mod 'builtin)
+                  (hash-put! __modules (string-append mod "~0") 'builtin))
+                builtin-modules)))
+
+          ;; set the interrupt-handler
+          (current-user-interrupt-handler __interrupt-handler)
+
+          ;; set the readtable
+          (current-readtable __*readtable*)
+
+          ;; randomize the default random source
+          (random-source-randomize! default-random-source)
+          ;; publish initialized strictly AFTER all side effects complete
+          (set! __runtime-initialized #t)
+          (__atomic-fx-store! __runtime-initialized-cell 0 1 (__memory-order-code release)))))))
+
 (def (gerbil-load-expander!)
-  (unless __runtime-initialized
+  (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
     (error "runtime has not been initialized"))
-  (unless __expander-loaded
-    (__load-gxi)
-    ;; and make it idempotent
-    (set! __expander-loaded #t)))
+  (when (##fx= (__atomic-fx-load __expander-loaded-cell 0 (__memory-order-code acquire)) 0)
+    (with-lock __init-mx
+      (lambda ()
+        (when (##fx= (__atomic-fx-load __expander-loaded-cell 0 (__memory-order-code acquire)) 0)
+          (__load-gxi)
+          ;; publish loaded strictly AFTER __load-gxi succeeds (idempotent & retryable)
+          (set! __expander-loaded #t)
+          (__atomic-fx-store! __expander-loaded-cell 0 1 (__memory-order-code release)))))))

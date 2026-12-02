@@ -13,14 +13,15 @@ namespace: #f
 (def __load-cv (make-condition-variable 'loader))
 (def __load-path-mx (make-mutex 'load-path))
 (def __load-path [])
+(def __load-path-cell (vector []))
 (def __load-order (make-hash-table))
 (def __load-order-next 1)
 (def __shared-bundle-mx (make-mutex 'shared-bundle))
 (def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime) | 'absent
 (def __shared-bundle-state 'uninitialized) ; reflects <home>/lib bundle for introspection
 (def __pending-shared-bundle #f)
-(def __bundle-file-matches? #f)
-(def __load-scheme load)
+(def __bundle-file-matches?-cell (vector #f))
+(def __load-scheme-cell (vector load))
 (def __norm-dir-mx (make-mutex 'norm-dir))
 (def __norm-dir-cache (make-hash-table)) ; absolute dir -> normalized dir with trailing sep
 
@@ -53,17 +54,20 @@ namespace: #f
     (lambda () (hash-clear! __norm-dir-cache))))
 
 (def (__set-bundle-file-matches?! fn)
-  (set! __bundle-file-matches? fn))
+  (__atomic-slot-exchange! __bundle-file-matches?-cell 0 fn (__memory-order-code release))
+  (void))
 
 (def (__set-load-scheme! fn)
-  (set! __load-scheme fn))
+  (__atomic-slot-exchange! __load-scheme-cell 0 fn (__memory-order-code release))
+  (void))
 
 (def (__shared-bundle-file-matches? path hex)
-  (unless __bundle-file-matches?
-    (let (libdir (__shared-bundle-libdir))
-      (when libdir (__get-dir-bundle libdir))))
-  (and __bundle-file-matches?
-       (__bundle-file-matches? path hex)))
+  (let ((fn (or (__atomic-slot-load __bundle-file-matches?-cell 0 (__memory-order-code acquire))
+                (begin
+                  (let (libdir (__shared-bundle-libdir))
+                    (when libdir (__get-dir-bundle libdir)))
+                  (__atomic-slot-load __bundle-file-matches?-cell 0 (__memory-order-code acquire))))))
+    (and fn (fn path hex))))
 
 (def (__register-shared-bundle! has-mod? load-bundle! load-disk!)
   (set! __pending-shared-bundle (vector #f has-mod? load-bundle! load-disk! 0.0)))
@@ -158,26 +162,29 @@ namespace: #f
      ((##vector-ref entry 2) modpath)
      (##string-append dir modpath ".bundle"))
     (['source path]
-     (__load-scheme path))))
+     ((__atomic-slot-load __load-scheme-cell 0 (__memory-order-code acquire)) path))))
 
 (def (load-path) => :list
-  (:- (with-lock __load-path-mx (lambda () __load-path)) :list))
+  (:- (__atomic-slot-load __load-path-cell 0 (__memory-order-code acquire)) :list))
 
 (def (add-load-path! . paths)
   (unless (andmap string? paths)
     (error "bad load path; expected list of paths" paths))
-  (__clear-norm-dir-cache!)
   (with-lock __load-path-mx
     (lambda ()
-      (set! __load-path (append paths __load-path)))))
+      (let ((next (append paths __load-path)))
+        (set! __load-path next)
+        (__atomic-slot-exchange! __load-path-cell 0 next (__memory-order-code release)))))
+  (__clear-norm-dir-cache!))
 
 (def (set-load-path! (paths : :list))
   (unless (andmap string? paths)
     (error "bad load path; expected list of paths" paths))
-  (__clear-norm-dir-cache!)
   (with-lock __load-path-mx
     (lambda ()
-      (set! __load-path paths))))
+      (set! __load-path paths)
+      (__atomic-slot-exchange! __load-path-cell 0 paths (__memory-order-code release))))
+  (__clear-norm-dir-cache!))
 
 (def (load-module (modpath : :string))
   (let loop ()
