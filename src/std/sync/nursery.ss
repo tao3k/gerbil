@@ -158,7 +158,7 @@
   (let loop ()
     (let ((cur (:- (struct-atomic-ref Nursery n active sequentially-consistent) :fixnum)))
       (if (##fx= (:- (struct-atomic-cas! Nursery n active cur (##fx+ cur 1) sequentially-consistent) :fixnum) cur)
-        (__atomic-fx-store! done-box 0 0 2)
+        (__atomic-fx-store! done-box 0 0 (__memory-order-code release))
         (begin
           (__cpu-relax!)
           (loop))))))
@@ -173,7 +173,7 @@
 ;; 0 (active incremented) -> 2 (decremented once), eliminating both spawn-failure
 ;; active leaks and double-decrement on async interrupt during child exit.
 (def (%nursery-child-done-once! (n :- Nursery) (done-box :- :vector))
-  (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 3) :fixnum) 0)
+  (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%nursery-child-done! n)))
 
 (def (nursery-spawn/name (n : Nursery) name (f : :procedure) . args)
@@ -281,15 +281,15 @@
 ;;   ctrl[48] = remaining helpers count (nw - 1 -> 0, SeqCst FAA)
 ;;   ctrl[64] = waiter flag (0=not parked, 1=parking/parked, SeqCst)
 (def (%pfor-ensure-sync! (sync-box :- :vector))
-  (let ((s (__atomic-slot-load sync-box 0 1)))
+  (let ((s (__atomic-slot-load sync-box 0 (__memory-order-code acquire))))
     (if s
       s
       (let* ((cand (cons (make-mutex 'parallel-for) (make-condition-variable 'parallel-for)))
-             (prev (__atomic-slot-cas! sync-box 0 #f cand 3)))
+             (prev (__atomic-slot-cas! sync-box 0 #f cand (__memory-order-code acquire-release))))
         (if prev prev cand)))))
 
 (def (%pfor-wake! (sync-box :- :vector))
-  (let ((sync (__atomic-slot-load sync-box 0 1)))
+  (let ((sync (__atomic-slot-load sync-box 0 (__memory-order-code acquire))))
     (when sync
       (let ((mx (##car sync))
             (cv (##cdr sync)))
@@ -299,8 +299,8 @@
 
 (def (%pfor-park-step! (ctrl :- :vector) mx cv)
   (with-internal-mutex-cancellable! mx
-    (if (or (##fx> (:- (__atomic-fx-load ctrl 16 4) :fixnum) 0)
-            (##fx<= (:- (__atomic-fx-load ctrl 48 4) :fixnum) 0))
+    (if (or (##fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+            (##fx<= (:- (__atomic-fx-load ctrl 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
       (begin
         (%mx-unlock! mx)
         #t)
@@ -312,8 +312,8 @@
   ;; Brief spin avoids mutex/condvar allocation on balanced parallel loops
   (let spin ((k 128))
     (cond
-     ((or (fx> (:- (__atomic-fx-load ctrl 16 4) :fixnum) 0)
-          (fx<= (:- (__atomic-fx-load ctrl 48 4) :fixnum) 0))
+     ((or (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+          (fx<= (:- (__atomic-fx-load ctrl 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
       (void))
      ((fx> k 0)
       (__cpu-relax!)
@@ -322,28 +322,28 @@
       (let* ((sync (%pfor-ensure-sync! sync-box))
              (mx (##car sync))
              (cv (##cdr sync)))
-        (__atomic-fx-store! ctrl 64 1 4)
+        (__atomic-fx-store! ctrl 64 1 (__memory-order-code sequentially-consistent))
         (let wait-loop ()
           (unless (%pfor-park-step! ctrl mx cv)
             (wait-loop)))
-        (__atomic-fx-store! ctrl 64 0 2))))))
+        (__atomic-fx-store! ctrl 64 0 (__memory-order-code release)))))))
 
 (def (%pfor-record-error! (ctrl :- :vector) (err-box :- :vector) (sync-box :- :vector) exc)
   (let ()
     (declare (not interrupts-enabled))
-    (when (##fx= (:- (__atomic-fx-cas! ctrl 32 0 1 3) :fixnum) 0)
+    (when (##fx= (:- (__atomic-fx-cas! ctrl 32 0 1 (__memory-order-code acquire-release)) :fixnum) 0)
       (##vector-set! err-box 0 exc)
-      (__atomic-fx-store! ctrl 32 2 4)))
-  (__atomic-fx-store! ctrl 16 1 4)
-  (when (fx> (:- (__atomic-fx-load ctrl 64 4) :fixnum) 0)
+      (__atomic-fx-store! ctrl 32 2 (__memory-order-code sequentially-consistent))))
+  (__atomic-fx-store! ctrl 16 1 (__memory-order-code sequentially-consistent))
+  (when (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0)
     (%pfor-wake! sync-box)))
 
 (def (%pfor-check-error! (ctrl :- :vector) (err-box :- :vector))
   (let spin-err ()
-    (when (fx= (:- (__atomic-fx-load ctrl 32 1) :fixnum) 1)
+    (when (fx= (:- (__atomic-fx-load ctrl 32 (__memory-order-code acquire)) :fixnum) 1)
       (__cpu-relax!)
       (spin-err)))
-  (when (fx= (:- (__atomic-fx-load ctrl 32 1) :fixnum) 2)
+  (when (fx= (:- (__atomic-fx-load ctrl 32 (__memory-order-code acquire)) :fixnum) 2)
     (raise (##vector-ref err-box 0))))
 
 ;; Lock-free dynamic chunk-stealing range loop [start, end).
@@ -379,21 +379,21 @@
                    (%pfor-record-error! ctrl err-box sync-box e))
                  (lambda ()
                    (let grab ()
-                     (when (fx= (:- (__atomic-fx-load ctrl 16 1) :fixnum) 0)
-                       (let ((lo (:- (__atomic-fx-fetch-add! ctrl 0 chunk 0) :fixnum)))
+                     (when (fx= (:- (__atomic-fx-load ctrl 16 (__memory-order-code acquire)) :fixnum) 0)
+                       (let ((lo (:- (__atomic-fx-fetch-add! ctrl 0 chunk (__memory-order-code relaxed)) :fixnum)))
                          (when (fx< lo len)
                            (let ((hi (min len (fx+ lo chunk))))
                              (let inner ((i lo))
                                (when (and (fx< i hi)
-                                          (fx= (:- (__atomic-fx-load ctrl 16 0) :fixnum) 0))
+                                          (fx= (:- (__atomic-fx-load ctrl 16 (__memory-order-code relaxed)) :fixnum) 0))
                                  (f (fx+ start i))
                                  (inner (fx+ i 1)))))
                            (grab)))))))))
              (helper-thunk
               (lambda ()
                 (run-worker)
-                (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 4) :fixnum) 1)
-                           (fx> (:- (__atomic-fx-load ctrl 64 4) :fixnum) 0))
+                (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
+                           (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                   (%pfor-wake! sync-box)))))
         (##vector-set! ctrl 48 (fx- nw 1))
         (unwind-protect
@@ -408,7 +408,7 @@
             (set! waited? #t))
           (unwind-protect
             (when (or (not waited?)
-                      (fx> (:- (__atomic-fx-load ctrl 16 4) :fixnum) 0))
+                      (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
               (thread-group-kill! tgroup))
             (%tgroup-detach-from-parent! tgroup parent-tg)))
         (%pfor-check-error! ctrl err-box)
@@ -479,7 +479,7 @@
                        (let loop ((i (fx+ lo 1))
                                   (acc (f (##vector-ref items lo))))
                          (if (and (fx< i hi)
-                                  (fx= (:- (__atomic-fx-load ctrl 16 0) :fixnum) 0))
+                                  (fx= (:- (__atomic-fx-load ctrl 16 (__memory-order-code relaxed)) :fixnum) 0))
                            (loop (fx+ i 1) (combine acc (f (##vector-ref items i))))
                            (begin
                              (vector-set! partials wid acc)
@@ -493,8 +493,8 @@
                   (spawn-thread
                    (lambda ()
                      (run-slice wid)
-                     (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 4) :fixnum) 1)
-                                (fx> (:- (__atomic-fx-load ctrl 64 4) :fixnum) 0))
+                     (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
+                                (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                        (%pfor-wake! sync-box)))
                    'parallel-reduce
                    tgroup)
@@ -504,7 +504,7 @@
             (set! waited? #t))
           (unwind-protect
             (when (or (not waited?)
-                      (fx> (:- (__atomic-fx-load ctrl 16 4) :fixnum) 0))
+                      (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
               (thread-group-kill! tgroup))
             (%tgroup-detach-from-parent! tgroup parent-tg)))
         (%pfor-check-error! ctrl err-box)

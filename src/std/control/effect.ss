@@ -4,6 +4,7 @@
 ;;; Gambit C-Runtime One-Shot Stack Rewind + Lexa O(1) Capabilities)
 
 (import :std/error
+        :std/sync/atomic
         :gerbil/runtime/gambit
         :gerbil/runtime/util
         ./state)
@@ -40,8 +41,8 @@
 
 (defstruct %HandlerFrame (tag entries eh dw) final: #t)
 
-;; IMPORTANT: EffectContinuation slot 8 MUST remain `state` (inline fixnum:
-;; 0=LIVE, 1=CONSUMED, 2=MULTISHOT_COW) for zero-box __atomic-struct-cas!.
+;; EffectContinuation `state` slot uses compile-time MOP-resolved `struct-atomic-cas!`
+;; (0=LIVE, 1=CONSUMED, 2=MULTISHOT_COW) with zero hardcoded slot offsets.
 (defstruct EffectContinuation
   (sub-k    ; slot 1: native Gambit continuation
    pframe   ; slot 2: saved prompt frame for zero-alloc tail-resume
@@ -494,7 +495,7 @@
               (eq? (##vector-ref sub-denv 6) (##vector-ref cur-denv 6))))))
 
 (def (%resume-1 (ek :- EffectContinuation) v1)
-  (let ((prev (:- (__atomic-struct-cas! ek 8 %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED 3) :fixnum)))
+  (let ((prev (:- (struct-atomic-cas! EffectContinuation ek state %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED acquire-release) :fixnum)))
     (unless (or (fx= prev %CONT-ONE-SHOT-LIVE)
                 (fx= prev %CONT-MULTISHOT-COW))
       (%raise-consumed-continuation! 'resume "effect continuation already consumed" ek))
@@ -525,7 +526,7 @@
       (%resume-checked ek v1 %ABSENT '() (fx= prev %CONT-ONE-SHOT-LIVE)))))
 
 (def (%resume-multi (ek :- EffectContinuation) v1 v2 more)
-  (let ((prev (:- (__atomic-struct-cas! ek 8 %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED 3) :fixnum)))
+  (let ((prev (:- (struct-atomic-cas! EffectContinuation ek state %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED acquire-release) :fixnum)))
     (unless (or (fx= prev %CONT-ONE-SHOT-LIVE)
                 (fx= prev %CONT-MULTISHOT-COW))
       (%raise-consumed-continuation! 'resume "effect continuation already consumed" ek))
@@ -543,7 +544,7 @@
    (%resume-multi ek v1 v2 more)))
 
 (def (%resume-multishot-dispatch (ek :- EffectContinuation) v1 v2 more)
-  (let ((prev (:- (__atomic-struct-cas! ek 8 %CONT-ONE-SHOT-LIVE %CONT-MULTISHOT-COW 3) :fixnum)))
+  (let ((prev (:- (struct-atomic-cas! EffectContinuation ek state %CONT-ONE-SHOT-LIVE %CONT-MULTISHOT-COW acquire-release) :fixnum)))
     (unless (or (fx= prev %CONT-ONE-SHOT-LIVE)
                 (fx= prev %CONT-MULTISHOT-COW))
       (%raise-consumed-continuation! 'resume-multishot "cannot promote consumed one-shot continuation" ek))
@@ -607,7 +608,7 @@
          (##continuation-graft rsub-k thunk))))))
 
 (def (resume-with-thunk (ek : EffectContinuation) (thunk : :procedure))
-  (let ((prev (:- (__atomic-struct-cas! ek 8 %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED 3) :fixnum)))
+  (let ((prev (:- (struct-atomic-cas! EffectContinuation ek state %CONT-ONE-SHOT-LIVE %CONT-ONE-SHOT-CONSUMED acquire-release) :fixnum)))
     (unless (or (fx= prev %CONT-ONE-SHOT-LIVE)
                 (fx= prev %CONT-MULTISHOT-COW))
       (%raise-consumed-continuation! 'resume-with-thunk "effect continuation already consumed" ek))

@@ -236,15 +236,15 @@
     (struct-instance-init! self (vector initial-value))))
 
 (def (atomic-counter-ref (counter : AtomicCounter)) => :fixnum
-  (:- (__atomic-fx-load (AtomicCounter-v counter) 0 1) :fixnum))
+  (:- (__atomic-fx-load (AtomicCounter-v counter) 0 (__memory-order-code acquire)) :fixnum))
 
 (def (atomic-counter-set! (counter : AtomicCounter) (val : :fixnum)) => :void
-  (__atomic-fx-store! (AtomicCounter-v counter) 0 val 2)
+  (__atomic-fx-store! (AtomicCounter-v counter) 0 val (__memory-order-code release))
   (void))
 
 ;; Single-instruction hardware atomic fetch-add (ldaddal / lock xadd) via C23 SRFI-230.
 (def (increment-atomic-counter! (counter : AtomicCounter) (increment : :fixnum := 1)) => :fixnum
-  (:- (__atomic-fx-fetch-add! (AtomicCounter-v counter) 0 increment 3) :fixnum))
+  (:- (__atomic-fx-fetch-add! (AtomicCounter-v counter) 0 increment (__memory-order-code acquire-release)) :fixnum))
 
 (def (increment-atomic-counter-by-1! (counter : AtomicCounter)) => :fixnum
-  (:- (__atomic-fx-fetch-add! (AtomicCounter-v counter) 0 1 3) :fixnum))
+  (:- (__atomic-fx-fetch-add! (AtomicCounter-v counter) 0 1 (__memory-order-code acquire-release)) :fixnum))

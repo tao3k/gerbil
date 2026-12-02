@@ -262,13 +262,13 @@
                                 (do-with-read-lock rw
                                   (using (r rw :- RWLock)
                                     (when r.writer
-                                      (__atomic-fx-fetch-add! violations 0 1 0))
+                                      (__atomic-fx-fetch-add! violations 0 1 (__memory-order-code relaxed)))
                                     (do-with-rwlock rw
                                       (thread-yield!)
                                       rwlock-read-unlock!
                                       rwlock-read-lock!)
                                     (when r.writer
-                                      (__atomic-fx-fetch-add! violations 0 1 0))))
+                                      (__atomic-fx-fetch-add! violations 0 1 (__memory-order-code relaxed)))))
                                 (lp)))))))
                      'r-done))))
                (writers
@@ -289,9 +289,9 @@
                                     (vector-set! w-witness 0 self)
                                     (thread-yield!)
                                     (unless (eq? (vector-ref w-witness 0) self)
-                                      (__atomic-fx-fetch-add! violations 0 1 0))
+                                      (__atomic-fx-fetch-add! violations 0 1 (__memory-order-code relaxed)))
                                     (when (not (fx= (rwlock-readers rw) 0))
-                                      (__atomic-fx-fetch-add! violations 0 1 0))))
+                                      (__atomic-fx-fetch-add! violations 0 1 (__memory-order-code relaxed)))))
                                 (lp)))))))
                      'w-done))))
                (all-threads (append readers writers))
@@ -331,7 +331,7 @@
                     writers)
           (atomic-fxbox-set! stop 1 (memory-order release))
           (check (thread-join! attacker 10.0 'hung) => 'att-done)
-          (check (:- (__atomic-fx-load violations 0 1) :fixnum) => 0)
+          (check (:- (__atomic-fx-load violations 0 (__memory-order-code acquire)) :fixnum) => 0)
           (check (rwlock-test-state rw) => [0 #f 0])
           (rwlock-test-progress! rw))))))
 

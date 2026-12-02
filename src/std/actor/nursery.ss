@@ -175,7 +175,7 @@
   (let loop ()
     (let ((cur (:- (struct-atomic-ref ActorNursery n active sequentially-consistent) :fixnum)))
       (if (##fx= (:- (struct-atomic-cas! ActorNursery n active cur (##fx+ cur 1) sequentially-consistent) :fixnum) cur)
-        (__atomic-fx-store! done-box 0 0 2)
+        (__atomic-fx-store! done-box 0 0 (__memory-order-code release))
         (begin
           (__cpu-relax!)
           (loop))))))
@@ -190,7 +190,7 @@
 ;; 0 (active incremented) -> 2 (decremented once), eliminating both spawn-failure
 ;; active leaks and double-decrement on async interrupt during actor exit.
 (def (%actor-nursery-child-done-once! (n :- ActorNursery) (done-box :- :vector))
-  (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 3) :fixnum) 0)
+  (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%actor-nursery-child-done! n)))
 
 (def (nursery-spawn-actor/name (n : ActorNursery) name (f : :procedure) . args)

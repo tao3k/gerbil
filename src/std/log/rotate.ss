@@ -60,17 +60,17 @@
 (defmethod {start! LogRotateSink}
   (lambda (self)
     (do-with-lock self.mx
-      (unless (__atomic-slot-load self.thread-box 0 1)
+      (unless (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))
         {self.__start}
         (let ((th (spawn-thread (lambda () {self.__background})
                                 'system/log/rotate)))
-          (__atomic-slot-exchange! self.thread-box 0 th 4)))))
+          (__atomic-slot-exchange! self.thread-box 0 th (__memory-order-code sequentially-consistent))))))
   interface: LogSink)
 
 (defmethod {stop! LogRotateSink}
   (lambda (self)
     (let ((th (do-with-lock self.mx
-                (__atomic-slot-exchange! self.thread-box 0 #f 4))))
+                (__atomic-slot-exchange! self.thread-box 0 #f (__memory-order-code sequentially-consistent)))))
       (when th
         (ignore-errors (thread-send th !STOP!))
         (ignore-errors (thread-join! th)))))
@@ -78,7 +78,7 @@
 
 (defmethod {log LogRotateSink}
   (lambda (self record)
-    (let ((th (__atomic-slot-load self.thread-box 0 1)))
+    (let ((th (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))))
       (when (and th (self.opt.accept record))
         (ignore-errors (thread-send th record)))))
   interface: Logger)

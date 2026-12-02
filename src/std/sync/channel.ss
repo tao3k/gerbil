@@ -181,34 +181,34 @@
       ___WORD ___res = 2;
       int ___tries;
       for (___tries = 0; ___tries < 64; ___tries++) {
-        ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, 0));
+        ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_RELAXED));
         if ((___tw & 3) != 0) {
           ___res = ((___tw & 2) != 0) ? 4 : 3;
           break;
         }
         ___WORD ___pos = ___tw >> 2;
         ___WORD ___idx = (___mask >= 0) ? (___pos & ___mask) : (___pos % ___cap);
-        ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, 1));
+        ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, ___SRFI230_ORDER_ACQUIRE));
         ___WORD ___exp = ___pos << 1;
         ___WORD ___dif = ___s - ___exp;
         if (___dif == 0) {
-          if (___atomic_word_cas(___tail_p, ___FIX(___tw), ___FIX(___tw + 4), 0) == ___FIX(___tw)) {
+          if (___atomic_word_cas(___tail_p, ___FIX(___tw), ___FIX(___tw + 4), ___SRFI230_ORDER_RELAXED) == ___FIX(___tw)) {
             ___WORD *___slot = ___buf_p + ___idx;
             ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___ARG2);
             ___WORD_STORE_RELAXED(___slot, ___ARG2);
-            ___atomic_word_store(___seq_p + ___idx, ___FIX(___exp + 1), 4);
+            ___atomic_word_store(___seq_p + ___idx, ___FIX(___exp + 1), ___SRFI230_ORDER_SEQ_CST);
             ___res = 0;
             break;
           }
           ___CPU_RELAX();
         } else if (___dif < 0) {
-          ___WORD ___tw2 = ___INT(___atomic_word_load(___tail_p, 1));
+          ___WORD ___tw2 = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_ACQUIRE));
           if ((___tw2 & 3) != 0) {
             ___res = ((___tw2 & 2) != 0) ? 4 : 3;
             break;
           }
           /* Only report FULL when ring truly has no in-flight consumer pop at slot (pos - cap). */
-          ___WORD ___h = ___INT(___atomic_word_load(___head_p, 1));
+          ___WORD ___h = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_ACQUIRE));
           if (___pos - ___h >= ___cap) {
             ___res = 1;
             break;
@@ -231,7 +231,7 @@
      "___WORD *___p = ___BODY_AS(___ARG1, ___tVECTOR);
       ___WORD *___meta = ___BODY_AS(___p[4], ___tVECTOR);
       ___VOLATILE ___WORD *___prom_p = ___CAST(___VOLATILE ___WORD*, ___meta + 56);
-      if (___INT(___atomic_word_load(___prom_p, 1)) != 0) {
+      if (___INT(___atomic_word_load(___prom_p, ___SRFI230_ORDER_ACQUIRE)) != 0) {
         ___RESULT = ___ARG5;
       } else {
         ___WORD ___cap  = ___INT(___p[0]);
@@ -244,24 +244,24 @@
         ___SCMOBJ ___res = ___ARG3;
         int ___tries;
         for (___tries = 0; ___tries < 64; ___tries++) {
-          ___WORD ___pos = ___INT(___atomic_word_load(___head_p, 0));
+          ___WORD ___pos = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_RELAXED));
           ___WORD ___idx = (___mask >= 0) ? (___pos & ___mask) : (___pos % ___cap);
-          ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, 1));
+          ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, ___SRFI230_ORDER_ACQUIRE));
           ___WORD ___exp = (___pos << 1) + 1;
           ___WORD ___dif = ___s - ___exp;
           if (___dif == 0) {
-            if (___atomic_word_cas(___head_p, ___FIX(___pos), ___FIX(___pos + 1), 0) == ___FIX(___pos)) {
+            if (___atomic_word_cas(___head_p, ___FIX(___pos), ___FIX(___pos + 1), ___SRFI230_ORDER_RELAXED) == ___FIX(___pos)) {
               ___WORD *___slot = ___buf_p + ___idx;
               ___SCMOBJ ___item = ___WORD_LOAD_RELAXED(___slot);
               ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___FAL);
               ___WORD_STORE_RELAXED(___slot, ___FAL);
-              ___atomic_word_store(___seq_p + ___idx, ___FIX((___pos + ___cap) << 1), 4);
+              ___atomic_word_store(___seq_p + ___idx, ___FIX((___pos + ___cap) << 1), ___SRFI230_ORDER_SEQ_CST);
               ___res = ___item;
               break;
             }
             ___CPU_RELAX();
           } else if (___dif < 0) {
-            ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, 1));
+            ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_ACQUIRE));
             if ((___tw & 2) != 0) {
               ___res = ___ARG5;
               break;
@@ -298,22 +298,22 @@
       ___SCMOBJ ___res = ___ARG4;
       int ___tries;
       for (___tries = 0; ___tries < 64; ___tries++) {
-        ___WORD ___pos = ___INT(___atomic_word_load(___head_p, 0));
+        ___WORD ___pos = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_RELAXED));
         if (___pos >= ___ftail) {
           ___res = ___ARG3;
           break;
         }
         ___WORD ___idx = (___mask >= 0) ? (___pos & ___mask) : (___pos % ___cap);
-        ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, 1));
+        ___WORD ___s   = ___INT(___atomic_word_load(___seq_p + ___idx, ___SRFI230_ORDER_ACQUIRE));
         ___WORD ___exp = (___pos << 1) + 1;
         ___WORD ___dif = ___s - ___exp;
         if (___dif == 0) {
-          if (___atomic_word_cas(___head_p, ___FIX(___pos), ___FIX(___pos + 1), 0) == ___FIX(___pos)) {
+          if (___atomic_word_cas(___head_p, ___FIX(___pos), ___FIX(___pos + 1), ___SRFI230_ORDER_RELAXED) == ___FIX(___pos)) {
             ___WORD *___slot = ___buf_p + ___idx;
             ___SCMOBJ ___item = ___WORD_LOAD_RELAXED(___slot);
             ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___FAL);
             ___WORD_STORE_RELAXED(___slot, ___FAL);
-            ___atomic_word_store(___seq_p + ___idx, ___FIX((___pos + ___cap) << 1), 4);
+            ___atomic_word_store(___seq_p + ___idx, ___FIX((___pos + ___cap) << 1), ___SRFI230_ORDER_SEQ_CST);
             ___res = ___item;
             break;
           }
@@ -340,7 +340,7 @@
       ___WORD ___res = 2;
       int ___tries;
       for (___tries = 0; ___tries < 64; ___tries++) {
-        ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, 0));
+        ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_RELAXED));
         if ((___tw & 3) != 0) {
           ___res = ((___tw & 2) != 0) ? 4 : 3;
           break;
@@ -350,11 +350,11 @@
           ___res = 1;
           break;
         }
-        if (___atomic_word_cas(___tail_p, ___FIX(___tw), ___FIX(___tw + 4), 0) == ___FIX(___tw)) {
+        if (___atomic_word_cas(___tail_p, ___FIX(___tw), ___FIX(___tw + 4), ___SRFI230_ORDER_RELAXED) == ___FIX(___tw)) {
           ___WORD *___slot = ___buf_p + ___pos;
           ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___ARG2);
           ___WORD_STORE_RELAXED(___slot, ___ARG2);
-          ___atomic_word_store(___seq_p + ___pos, ___FIX(1), 4);
+          ___atomic_word_store(___seq_p + ___pos, ___FIX(1), ___SRFI230_ORDER_SEQ_CST);
           ___res = 0;
           break;
         }
@@ -379,7 +379,7 @@
      "___WORD *___tags = ___BODY_AS(___ARG3, ___tVECTOR);
       ___WORD *___meta = ___BODY_AS(___ARG2, ___tVECTOR);
       ___VOLATILE ___WORD *___fl_p = ___CAST(___VOLATILE ___WORD*, ___meta + 0);
-      if ((___INT(___atomic_word_load(___fl_p, 1)) & 2) != 0) {
+      if ((___INT(___atomic_word_load(___fl_p, ___SRFI230_ORDER_ACQUIRE)) & 2) != 0) {
         ___RESULT = ___tags[4];
       } else {
         ___WORD *___sp = ___BODY_AS(___ARG1, ___tVECTOR);
@@ -392,14 +392,14 @@
         ___SCMOBJ ___res = ___tags[3];
         int ___tries;
         for (___tries = 0; ___tries < 64; ___tries++) {
-          ___WORD ___h = ___INT(___atomic_word_load(___head_p, 0));
+          ___WORD ___h = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_RELAXED));
           if (___h >= 128) {
             ___res = ___tags[1];
             break;
           }
-          ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, 1));
+          ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, ___SRFI230_ORDER_ACQUIRE));
           if (___s != 0) {
-            if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), 0) == ___FIX(___h)) {
+            if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), ___SRFI230_ORDER_RELAXED) == ___FIX(___h)) {
               ___WORD *___slot = ___buf_p + ___h;
               ___SCMOBJ ___item = ___WORD_LOAD_RELAXED(___slot);
               ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___FAL);
@@ -409,7 +409,7 @@
             }
             ___CPU_RELAX();
           } else {
-            ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, 1));
+            ___WORD ___tw = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_ACQUIRE));
             if ((___tw & 2) != 0) {
               ___res = ___tags[4];
               break;
@@ -440,14 +440,14 @@
       ___SCMOBJ ___res = ___ARG4;
       int ___tries;
       for (___tries = 0; ___tries < 64; ___tries++) {
-        ___WORD ___h = ___INT(___atomic_word_load(___head_p, 0));
+        ___WORD ___h = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_RELAXED));
         if (___h >= ___ftail) {
           ___res = ___ARG3;
           break;
         }
-        ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, 1));
+        ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, ___SRFI230_ORDER_ACQUIRE));
         if (___s != 0) {
-          if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), 0) == ___FIX(___h)) {
+          if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), ___SRFI230_ORDER_RELAXED) == ___FIX(___h)) {
             ___WORD *___slot = ___buf_p + ___h;
             ___SCMOBJ ___item = ___WORD_LOAD_RELAXED(___slot);
             ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___FAL);
@@ -469,7 +469,7 @@
     (let ((cells (##vector-ref pack 0))
           (meta (##vector-ref pack 1)))
       (let loop ()
-        (let* ((seg (__atomic-slot-load cells 16 1))
+        (let* ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire)))
                (st (:- (%ch-useg-try-push! seg val) :fixnum)))
           (cond
            ((##fx= st 0) 0)
@@ -481,31 +481,31 @@
            (else
             ;; Current tail segment full (128 slots): link or advance unless sealed!
             (let* ((smeta (##vector-ref seg 2))
-                   (nxt (__atomic-slot-load smeta 32 1)))
+                   (nxt (__atomic-slot-load smeta 32 (__memory-order-code acquire))))
               (cond
                ((##eq? nxt %ch-useg-sealed)
-                (let ((fl (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                (let ((fl (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                   (if (##not (##fx= (##fxand fl 2) 0)) 4 3)))
                (nxt
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop))
                (else
-                (let ((fl (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                (let ((fl (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                   (cond
                    ((##not (##fx= (##fxand fl 2) 0)) 4)
                    ((##not (##fx= (##fxand fl 1) 0)) 3)
                    (else
                     (let* ((fresh (%make-useg))
-                           (prev (__atomic-slot-cas! smeta 32 #f fresh 3)))
+                           (prev (__atomic-slot-cas! smeta 32 #f fresh (__memory-order-code acquire-release))))
                       (cond
                        ((##not prev)
-                        (__atomic-slot-cas! cells 16 seg fresh 2)
+                        (__atomic-slot-cas! cells 16 seg fresh (__memory-order-code release))
                         (loop))
                        ((##eq? prev %ch-useg-sealed)
-                        (let ((fl2 (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                        (let ((fl2 (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                           (if (##not (##fx= (##fxand fl2 2) 0)) 4 3)))
                        (else
-                        (__atomic-slot-cas! cells 16 seg prev 2)
+                        (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
                         (loop))))))))))))))))
 
   ;; Non-interruptible, strictly non-spinning unbounded segment pop for callers holding
@@ -524,36 +524,36 @@
            (retry (##vector-ref tags 3))
            (promoted (##vector-ref tags 4)))
       (let loop ()
-        (let* ((seg (__atomic-slot-load cells 0 1))
+        (let* ((seg (__atomic-slot-load cells 0 (__memory-order-code acquire)))
                (r (%ch-useg-try-pop! seg meta tags)))
           (cond
            ((##eq? r %ch-useg-full-sentinel)
             (let* ((smeta (##vector-ref seg 2))
-                   (nxt (__atomic-slot-load smeta 32 1)))
+                   (nxt (__atomic-slot-load smeta 32 (__memory-order-code acquire))))
               (cond
                ((##eq? nxt %ch-useg-sealed)
-                (let ((fl (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                (let ((fl (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                   (if (##not (##fx= (##fxand fl 2) 0))
                     promoted
                     #!eof)))
                (nxt
-                (__atomic-slot-cas! cells 0 seg nxt 3)
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 0 seg nxt (__memory-order-code acquire-release))
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop))
                (else
                 empty))))
            ((##eq? r %ch-useg-closed-sentinel)
             (let* ((smeta (##vector-ref seg 2))
-                   (nxt (__atomic-slot-load smeta 32 1)))
+                   (nxt (__atomic-slot-load smeta 32 (__memory-order-code acquire))))
               (cond
                ((##eq? nxt %ch-useg-sealed)
-                (let ((fl (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                (let ((fl (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                   (if (##not (##fx= (##fxand fl 2) 0))
                     promoted
                     #!eof)))
                (nxt
-                (__atomic-slot-cas! cells 0 seg nxt 3)
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 0 seg nxt (__memory-order-code acquire-release))
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop))
                (else
                 ;; Producer is still allocating/linking next segment; return retry
@@ -579,13 +579,13 @@
     (declare (not interrupts-enabled))
     (let ((cells (##vector-ref pack 0))
           (meta (##vector-ref pack 1)))
-      (__atomic-fx-fetch-ior! meta 0 1 4)
-      (let freeze ((seg (__atomic-slot-load cells 16 1)))
+      (__atomic-fx-fetch-ior! meta 0 1 (__memory-order-code sequentially-consistent))
+      (let freeze ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire))))
         (let ((smeta (##vector-ref seg 2)))
-          (__atomic-fx-fetch-ior! smeta 16 1 4)
-          (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed 3)))
+          (__atomic-fx-fetch-ior! smeta 16 1 (__memory-order-code sequentially-consistent))
+          (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code acquire-release))))
             (unless (or (##not prev) (##eq? prev %ch-useg-sealed))
-              (__atomic-slot-cas! cells 16 seg prev 2)
+              (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
               (freeze prev)))))))
 
   ;; Dekker SeqCst blocking step for unbounded lock-free segmented channel-get.
@@ -619,29 +619,29 @@
                     %ch-timedout-sentinel)
                   (begin
                     ;; Dekker SeqCst: publish rx-waiters += 1 BEFORE final ring re-check
-                    (__atomic-fx-fetch-add! meta 32 1 4)
+                    (__atomic-fx-fetch-add! meta 32 1 (__memory-order-code sequentially-consistent))
                     (##vector-set! state 0 #t)
                     (atomic-fence! sequentially-consistent)
                     (let ((r1 (%ch-u-try-pop-ni! pack)))
                       (cond
                        ((##eq? r1 %ch-promoted-sentinel)
-                        (__atomic-fx-fetch-sub! meta 32 1 4)
+                        (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (%mx-unlock! mx)
                         promoted)
                        ((##eq? r1 %ch-retry-sentinel)
-                        (__atomic-fx-fetch-sub! meta 32 1 4)
+                        (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (%mx-unlock! mx)
                         retry)
                        ((##not (##eq? r1 %ch-empty-sentinel))
-                        (__atomic-fx-fetch-sub! meta 32 1 4)
+                        (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (%mx-unlock! mx)
                         r1)
                        (else
                         (let ((woke? (%cv-wait! mx ch.rcv wait-tm)))
-                          (__atomic-fx-fetch-sub! meta 32 1 4)
+                          (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                           (##vector-set! state 0 #f)
                           (if woke?
                             (let ((r2 (%ch-u-try-pop-ni! pack)))
@@ -656,9 +656,9 @@
       (with-internal-mutex-uninterruptible! mx
         (when (##vector-ref state 0)
           (##vector-set! state 0 #f)
-          (__atomic-fx-fetch-sub! meta 32 1 4))
+          (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent)))
         ;; Always forward wakeup to a remaining reader even if state[0] was already cleared on wake
-        (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)))
+        (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)))
           (%mx-unlock! mx)
           (when wake?
             (%cv-signal! ch.rcv))))
@@ -688,12 +688,12 @@
         (if (##fx= (##vector-length pack) 5)
           ;; Bounded Vyukov promotion
           (let ((meta (##vector-ref pack 4)))
-            (when (##fx= (:- (__atomic-fx-load meta 56 1) :fixnum) 0)
-              (__atomic-fx-store! meta 56 1 4)
-              (let* ((old-tw (:- (__atomic-fx-fetch-ior! meta 16 2 4) :fixnum))
+            (when (##fx= (:- (__atomic-fx-load meta 56 (__memory-order-code acquire)) :fixnum) 0)
+              (__atomic-fx-store! meta 56 1 (__memory-order-code sequentially-consistent))
+              (let* ((old-tw (:- (__atomic-fx-fetch-ior! meta 16 2 (__memory-order-code sequentially-consistent)) :fixnum))
                      (final-tail (##fxarithmetic-shift-right old-tw 2)))
                 (let drain ()
-                  (let ((head (:- (__atomic-fx-load meta 0 1) :fixnum)))
+                  (let ((head (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
                     (when (##fx< head final-tail)
                       (let ((item (%ch-vyukov-drain-one! pack final-tail %ch-empty-sentinel %ch-retry-sentinel)))
                         (cond
@@ -709,15 +709,15 @@
           ;; Unbounded segmented promotion
           (let ((cells (##vector-ref pack 0))
                 (meta (##vector-ref pack 1)))
-            (when (##fx= (##fxand (:- (__atomic-fx-load meta 0 1) :fixnum) 2) 0)
-              (__atomic-fx-fetch-ior! meta 0 2 4)
-              (let walk ((seg (__atomic-slot-load cells 0 1)))
+            (when (##fx= (##fxand (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum) 2) 0)
+              (__atomic-fx-fetch-ior! meta 0 2 (__memory-order-code sequentially-consistent))
+              (let walk ((seg (__atomic-slot-load cells 0 (__memory-order-code acquire))))
                 (let* ((smeta (##vector-ref seg 2))
-                       (old-tw (:- (__atomic-fx-fetch-ior! smeta 16 2 4) :fixnum))
+                       (old-tw (:- (__atomic-fx-fetch-ior! smeta 16 2 (__memory-order-code sequentially-consistent)) :fixnum))
                        (raw-tail (##fxarithmetic-shift-right old-tw 2))
                        (ftail (if (##fx> raw-tail 128) 128 raw-tail)))
                   (let drain ()
-                    (let ((head (:- (__atomic-fx-load smeta 0 1) :fixnum)))
+                    (let ((head (:- (__atomic-fx-load smeta 0 (__memory-order-code acquire)) :fixnum)))
                       (when (##fx< head ftail)
                         (let ((item (%ch-useg-drain-one! seg ftail %ch-empty-sentinel %ch-retry-sentinel)))
                           (cond
@@ -726,12 +726,12 @@
                            (else
                             (%ch-push! ch item)
                             (drain)))))))
-                  (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed 3)))
+                  (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code acquire-release))))
                     (unless (or (##not prev) (##eq? prev %ch-useg-sealed))
-                      (__atomic-slot-cas! cells 0 seg prev 3)
-                      (__atomic-slot-cas! cells 16 seg prev 2)
+                      (__atomic-slot-cas! cells 0 seg prev (__memory-order-code acquire-release))
+                      (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
                       (walk prev)))))
-              (when (##not (##fx= (##fxand (:- (__atomic-fx-load meta 0 1) :fixnum) 1) 0))
+              (when (##not (##fx= (##fxand (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum) 1) 0))
                 (set! ch.eof #t))
               (%cv-broadcast! ch.rcv)))))))
 
@@ -745,7 +745,7 @@
         (let ((st0 (:- (%ch-vyukov-try-push! pack val) :fixnum)))
           (cond
            ((##fx= st0 0)
-            (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)))
+            (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)))
               (%mx-unlock! mx)
               (when wake?
                 (%cv-signal! ch.rcv)))
@@ -769,45 +769,45 @@
                   'timeout)
                 (begin
                   ;; Dekker SeqCst: publish tx-waiters += 1 BEFORE final ring re-check
-                  (__atomic-fx-fetch-add! meta 48 1 4)
+                  (__atomic-fx-fetch-add! meta 48 1 (__memory-order-code sequentially-consistent))
                   (##vector-set! state 0 #t)
                   (atomic-fence! sequentially-consistent)
                   (let ((st1 (:- (%ch-vyukov-try-push! pack val) :fixnum)))
                     (cond
                      ((##fx= st1 0)
-                      (__atomic-fx-fetch-sub! meta 48 1 4)
+                      (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
-                      (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)))
+                      (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)))
                         (%mx-unlock! mx)
                         (when wake?
                           (%cv-signal! ch.rcv)))
                       'ok)
                      ((##fx= st1 3)
-                      (__atomic-fx-fetch-sub! meta 48 1 4)
+                      (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (%mx-unlock! mx)
                       'closed)
                      ((##fx= st1 4)
-                      (__atomic-fx-fetch-sub! meta 48 1 4)
+                      (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (%mx-unlock! mx)
                       'promoted)
                      ((##fx= st1 2)
                       ;; Release ch.mx and retry at an interruptible GC safepoint instead of spinning under lock
-                      (__atomic-fx-fetch-sub! meta 48 1 4)
+                      (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (%mx-unlock! mx)
                       'retry)
                      (else
                       (let ((woke? (%cv-wait! mx ch.wcv wait-tm)))
-                        (__atomic-fx-fetch-sub! meta 48 1 4)
+                        (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (if (##not woke?)
                           'timeout
                           (let ((st2 (:- (%ch-vyukov-try-push! pack val) :fixnum)))
                             (cond
                              ((##fx= st2 0)
-                              (when (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)
+                              (when (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
                                 (%ch-signal-rcv! ch))
                               'ok)
                              ((##fx= st2 3) 'closed)
@@ -821,9 +821,9 @@
       (with-internal-mutex-uninterruptible! mx
         (when (##vector-ref state 0)
           (##vector-set! state 0 #f)
-          (__atomic-fx-fetch-sub! meta 48 1 4))
+          (__atomic-fx-fetch-sub! meta 48 1 (__memory-order-code sequentially-consistent)))
         ;; Always forward wakeup to a remaining sibling writer even if state[0] was cleared on wake
-        (let ((wake? (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0)))
+        (let ((wake? (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0)))
           (%mx-unlock! mx)
           (when wake?
             (%cv-signal! ch.wcv))))
@@ -845,7 +845,7 @@
             (##vector-ref %ch-useg-pop-tags 3))
            ((##not (##eq? r0 %ch-empty-sentinel))
             (let ((wake? (and (##not (##eq? r0 #!eof))
-                              (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0))))
+                              (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))))
               (%mx-unlock! mx)
               (when wake?
                 (%cv-signal! ch.wcv)))
@@ -860,34 +860,34 @@
                   %ch-timedout-sentinel)
                 (begin
                   ;; Dekker SeqCst: publish rx-waiters += 1 BEFORE final ring re-check
-                  (__atomic-fx-fetch-add! meta 32 1 4)
+                  (__atomic-fx-fetch-add! meta 32 1 (__memory-order-code sequentially-consistent))
                   (##vector-set! state 0 #t)
                   (atomic-fence! sequentially-consistent)
                   (let ((r1 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
                     (cond
                      ((##eq? r1 %ch-promoted-sentinel)
-                      (__atomic-fx-fetch-sub! meta 32 1 4)
+                      (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (%mx-unlock! mx)
                       (##vector-ref %ch-useg-pop-tags 4))
                      ((##eq? r1 %ch-retry-sentinel)
                       ;; Release ch.mx and retry at an interruptible GC safepoint instead of spinning under lock
-                      (__atomic-fx-fetch-sub! meta 32 1 4)
+                      (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (%mx-unlock! mx)
                       (##vector-ref %ch-useg-pop-tags 3))
                      ((##not (##eq? r1 %ch-empty-sentinel))
-                      (__atomic-fx-fetch-sub! meta 32 1 4)
+                      (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
                       (let ((wake? (and (##not (##eq? r1 #!eof))
-                                        (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0))))
+                                        (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))))
                         (%mx-unlock! mx)
                         (when wake?
                           (%cv-signal! ch.wcv)))
                       r1)
                      (else
                       (let ((woke? (%cv-wait! mx ch.rcv wait-tm)))
-                        (__atomic-fx-fetch-sub! meta 32 1 4)
+                        (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (if (##not woke?)
                           %ch-timedout-sentinel
@@ -898,7 +898,7 @@
                              ((##eq? r2 %ch-empty-sentinel) %ch-woke-sentinel)
                              (else
                               (when (and (##not (##eq? r2 #!eof))
-                                         (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0))
+                                         (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                                 (%ch-signal-wcv! ch))
                               r2)))))))))))))))))
 
@@ -908,9 +908,9 @@
       (with-internal-mutex-uninterruptible! mx
         (when (##vector-ref state 0)
           (##vector-set! state 0 #f)
-          (__atomic-fx-fetch-sub! meta 32 1 4))
+          (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent)))
         ;; Always forward wakeup to a remaining sibling reader even if state[0] was cleared on wake
-        (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)))
+        (let ((wake? (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)))
           (%mx-unlock! mx)
           (when wake?
             (%cv-signal! ch.rcv))))
@@ -1032,7 +1032,7 @@
               (let ((st (:- (%ch-vyukov-try-push! pack val) :fixnum)))
                 (cond
                  ((##fx= st 0)
-                  (when (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)
+                  (when (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
                     (%ch-signal-rcv! ch))
                   #t)
                  ((##fx= st 2)
@@ -1083,7 +1083,7 @@
           (let ((st (:- (%ch-u-try-push! pack val) :fixnum)))
             (cond
              ((##fx= st 0)
-              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 4) :fixnum) 0)
+              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
                 (%ch-signal-rcv! ch))
               #t)
              ((##fx= st 3)
@@ -1101,7 +1101,7 @@
               (let ((st (:- (%ch-vyukov-try-push! pack val) :fixnum)))
                 (cond
                  ((##fx= st 0)
-                  (when (##fx> (:- (__atomic-fx-load meta 32 4) :fixnum) 0)
+                  (when (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
                     (%ch-signal-rcv! ch))
                   #t)
                  ((##fx= st 2)
@@ -1120,7 +1120,7 @@
           (let ((st (:- (%ch-u-try-push! pack val) :fixnum)))
             (cond
              ((##fx= st 0)
-              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 4) :fixnum) 0)
+              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
                 (%ch-signal-rcv! ch))
               #t)
              ((##fx= st 3)
@@ -1284,7 +1284,7 @@
                   (fast-loop spins))
                  ((##not (##eq? r %ch-empty-sentinel))
                   (when (and (##not (##eq? r #!eof))
-                             (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0))
+                             (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                     (%ch-signal-wcv! ch))
                   r)
                  ((and (##not timeo) (##fx> spins 0))
@@ -1381,7 +1381,7 @@
                  ((##eq? r %ch-empty-sentinel) default)
                  (else
                   (when (and (##not (##eq? r #!eof))
-                             (##fx> (:- (__atomic-fx-load meta 48 4) :fixnum) 0))
+                             (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                     (%ch-signal-wcv! ch))
                   r)))))
           (let ((r (%ch-u-try-pop! pack)))
@@ -1401,7 +1401,7 @@
       (with-internal-mutex-uninterruptible! mx
         (when pack
           (if (##fx= (##vector-length pack) 5)
-            (__atomic-fx-fetch-ior! (##vector-ref pack 4) 16 1 4)
+            (__atomic-fx-fetch-ior! (##vector-ref pack 4) 16 1 (__memory-order-code sequentially-consistent))
             (%ch-u-close-locked! pack)))
         (let ((wake? (##not ch.eof)))
           (when wake?
@@ -1416,8 +1416,8 @@
     (let ((pack ch.lf-pack))
       (if pack
         (if (##fx= (##vector-length pack) 5)
-          (##not (##fx= (##fxand (:- (__atomic-fx-load (##vector-ref pack 4) 16 1) :fixnum) 1) 0))
-          (##not (##fx= (##fxand (:- (__atomic-fx-load (##vector-ref pack 1) 0 1) :fixnum) 1) 0)))
+          (##not (##fx= (##fxand (:- (__atomic-fx-load (##vector-ref pack 4) 16 (__memory-order-code acquire)) :fixnum) 1) 0))
+          (##not (##fx= (##fxand (:- (__atomic-fx-load (##vector-ref pack 1) 0 (__memory-order-code acquire)) :fixnum) 1) 0)))
         (let ((mx ch.mx))
           (with-internal-mutex-uninterruptible! mx
             (let ((eof ch.eof))

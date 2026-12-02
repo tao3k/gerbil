@@ -43,18 +43,18 @@
   ;; SeqCst fence orders prior enqueue before observing packed park-state.
   (atomic-fence! sequentially-consistent)
   (let* ((state wg.state)
-         (ps (:- (__atomic-fx-load state 16 0) :fixnum)))
+         (ps (:- (__atomic-fx-load state 16 (__memory-order-code relaxed)) :fixnum)))
     (when (and (fx> (fxand ps %WG-SLEEP-MASK) 0)
                (fx= (fxand ps %WG-ACTIVE-MASK) 0))
       (let ((mx wg.mx) (cv wg.cv))
         (with-internal-mutex-uninterruptible! mx
           (let ((wake?
-                 (and (##fx= (:- (__atomic-fx-load state 0 1) :fixnum) 0)
-                      (let ((ps2 (:- (__atomic-fx-load state 16 1) :fixnum)))
+                 (and (##fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+                      (let ((ps2 (:- (__atomic-fx-load state 16 (__memory-order-code acquire)) :fixnum)))
                         (and (##fx> (##fxand ps2 %WG-SLEEP-MASK) 0)
                              (##fx= (##fxand ps2 %WG-ACTIVE-MASK) 0)
                              (begin
-                               (__atomic-fx-fetch-ior! state 16 %WG-WAKING-BIT 2)
+                               (__atomic-fx-fetch-ior! state 16 %WG-WAKING-BIT (__memory-order-code release))
                                #t))))))
             (%mx-unlock! mx)
             (when wake?
@@ -65,9 +65,9 @@
 (def (%wg-wake-to-spinning! (state :- :vector))
   (declare (not interrupts-enabled))
   (let loop ()
-    (let* ((cur (:- (__atomic-fx-load state 16 0) :fixnum))
+    (let* ((cur (:- (__atomic-fx-load state 16 (__memory-order-code relaxed)) :fixnum))
            (nxt (##fxand (##fx+ cur (##fx- 1 %WG-SLEEP-UNIT)) (##fxnot %WG-WAKING-BIT))))
-      (unless (##fx= (:- (__atomic-fx-cas! state 16 cur nxt 4) :fixnum) cur)
+      (unless (##fx= (:- (__atomic-fx-cas! state 16 cur nxt (__memory-order-code sequentially-consistent)) :fixnum) cur)
         (__cpu-relax!)
         (loop)))))
 
@@ -76,19 +76,19 @@
 ;; Uses %lf-queue-try-dequeue-ni! so wg.mx is never held across an interruptible call or thread-yield!.
 (def (%wg-park-step! (q :- LFQueue) (state :- :vector) mx cv)
   (with-internal-mutex-cancellable! mx
-    (__atomic-fx-fetch-add! state 16 %WG-SLEEP-UNIT 4)
+    (__atomic-fx-fetch-add! state 16 %WG-SLEEP-UNIT (__memory-order-code sequentially-consistent))
     (let-values (((dq-rc thunk2) (%lf-queue-try-dequeue-ni! q)))
       (cond
        ((##fx= dq-rc 1)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT 2)
+        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
         (%mx-unlock! mx)
         (values 1 thunk2))
        ((##fx= dq-rc 2)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT 2)
+        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
         (%mx-unlock! mx)
         (values 3 #f))
-       ((##fx> (:- (__atomic-fx-load state 0 1) :fixnum) 0)
-        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT 2)
+       ((##fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+        (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
         (%mx-unlock! mx)
         (values 2 #f))
        (else
@@ -98,7 +98,7 @@
 (def (%wg-spin-enter! (state :- :vector) spin-box)
   (declare (not interrupts-enabled))
   (unless (##vector-ref spin-box 0)
-    (__atomic-fx-fetch-add! state 16 1 3)
+    (__atomic-fx-fetch-add! state 16 1 (__memory-order-code acquire-release))
     (##vector-set! spin-box 0 #t)))
 
 (def (%wg-spin-leave! (state :- :vector) spin-box)
@@ -106,7 +106,7 @@
   (if (##vector-ref spin-box 0)
     (begin
       (##vector-set! spin-box 0 #f)
-      (:- (__atomic-fx-fetch-sub! state 16 1 4) :fixnum))
+      (:- (__atomic-fx-fetch-sub! state 16 1 (__memory-order-code sequentially-consistent)) :fixnum))
     0))
 
 (def (%wg-wake-to-spinning-record! (state :- :vector) spin-box)
@@ -136,7 +136,7 @@
               (thunk)
               (loop 0))
             (cond
-             ((fx> (:- (__atomic-fx-load state 0 1) :fixnum) 0)
+             ((fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
               (when (##vector-ref spin-box 0)
                 (%wg-spin-leave! state spin-box))
               ;; Drain any final item enqueued concurrently before close
@@ -177,7 +177,7 @@
 (def (wg-add! wg thunk)
   (if (WG? wg)
     (using (wg :- WG)
-      (when (fx> (:- (__atomic-fx-load wg.state 0 1) :fixnum) 0)
+      (when (fx> (:- (__atomic-fx-load wg.state 0 (__memory-order-code acquire)) :fixnum) 0)
         (raise-io-closed wg-add! "workgroup is closed" wg))
       (lf-queue-enqueue! wg.q thunk)
       (wg-wake-one! wg))
@@ -186,7 +186,7 @@
 (def (wg-wait! wg)
   (if (WG? wg)
     (using (wg :- WG)
-      (__atomic-fx-store! wg.state 0 1 4)
+      (__atomic-fx-store! wg.state 0 1 (__memory-order-code sequentially-consistent))
       (let ((mx wg.mx) (cv wg.cv))
         (with-internal-mutex-uninterruptible! mx
           (%mx-unlock! mx)

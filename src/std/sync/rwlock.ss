@@ -75,8 +75,7 @@
 (definline (%rwlock-stripe-slot (mask :- :fixnum))
   (fx+ 16 (fxarithmetic-shift-left (fxand (##current-processor-id) mask) 4)))
 
-;; Sum all per-processor reader stripes using the specified memory order code
-;; (1 = acquire, 4 = sequentially-consistent).
+;; Sum all per-processor reader stripes using the specified memory order code.
 ;; Declared (not interrupts-enabled) because it is invoked while holding anonymous rw.mx.
 (def (%rwlock-sum-stripes (cells :- :vector) (nstripes :- :fixnum) (order-code :- :fixnum))
   => :fixnum
@@ -90,14 +89,14 @@
 
 (def (rwlock-readers (rw : RWLock))
   => :fixnum
-  (let ((total (%rwlock-sum-stripes rw.cells rw.nstripes 1)))
+  (let ((total (%rwlock-sum-stripes rw.cells rw.nstripes (__memory-order-code acquire))))
     (if (fx> total 0) total 0)))
 
 (def (%rwlock-maybe-wake-writer! (rw :- RWLock))
   (let ((mx rw.mx) (wcv rw.wcv) (cells rw.cells) (nstripes rw.nstripes))
     (with-internal-mutex-uninterruptible! mx
       (let ((wake? (and (##fx> rw.writers-waiting 0)
-                        (##fx= (%rwlock-sum-stripes cells nstripes 4) 0))))
+                        (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))))
         (%mx-unlock! mx)
         (when wake?
           (%cv-signal! wcv))))))
@@ -109,19 +108,19 @@
   (declare (not interrupts-enabled))
   ;; Relaxed pre-check avoids dirtying stripe while writer is active/waiting;
   ;; formal Dekker synchronization happens on the SeqCst fetch-add + SeqCst load below.
-  (if (##fx= (:- (__atomic-fx-load cells 0 0) :fixnum) 0)
+  (if (##fx= (:- (__atomic-fx-load cells 0 (__memory-order-code relaxed)) :fixnum) 0)
     (let ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##current-processor-id) mask) 4))))
       ;; SeqCst fetch-add + SeqCst load pairs with writer's SeqCst fetch-ior of writer-waiting (2)
       ;; or uncontended writer-active (1).
-      (__atomic-fx-fetch-add! cells slot 1 4)
-      (if (##fx= (:- (__atomic-fx-load cells 0 4) :fixnum) 0)
+      (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code sequentially-consistent))
+      (if (##fx= (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum) 0)
         (begin
           (when flag-box (##vector-set! flag-box 0 flag-val))
           0)
         (begin
           ;; A writer became active or waiting concurrently: roll back on the
           ;; exact same stripe atomically without interrupt escape.
-          (__atomic-fx-fetch-sub! cells slot 1 4)
+          (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent))
           1)))
     2))
 
@@ -148,9 +147,9 @@
       (let slow-loop ()
         (let ((acquired?
                (with-internal-mutex-cancellable! mx
-                 (if (##fx= (:- (__atomic-fx-load cells 0 1) :fixnum) 0)
+                 (if (##fx= (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 0)
                    (let ((slot (%rwlock-stripe-slot mask)))
-                     (__atomic-fx-fetch-add! cells slot 1 3)
+                     (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code acquire-release))
                      (when flag-box (##vector-set! flag-box 0 flag-val))
                      (when waiting?
                        (set! rw.readers-waiting (##fx- rw.readers-waiting 1))
@@ -184,20 +183,20 @@
         (rcv rw.rcv)
         (unbalanced? #f))
     (with-internal-mutex-uninterruptible! mx
-      (let* ((set-bit? (##fx= (##fxand (:- (__atomic-fx-load cells 0 1) :fixnum) 2) 0))
+      (let* ((set-bit? (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 2) 0))
              (_ (when set-bit?
-                  (__atomic-fx-fetch-ior! cells 0 2 4)))
-             (total (%rwlock-sum-stripes cells nstripes 4))
+                  (__atomic-fx-fetch-ior! cells 0 2 (__memory-order-code sequentially-consistent))))
+             (total (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)))
              (wake-w? #f)
              (wake-r? #f))
         (cond
          ((##fx< total 0)
-          (__atomic-fx-fetch-add! cells slot 1 0)
+          (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code relaxed))
           (set! unbalanced? #t))
          ((and (##fx= total 0) (##fx> rw.writers-waiting 0))
           (set! wake-w? #t)))
         (when (and set-bit? (##fx= rw.writers-waiting 0))
-          (__atomic-fx-fetch-and! cells 0 -3 2)
+          (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release))
           (when (and (##not rw.writer) (##fx> rw.readers-waiting 0))
             (set! wake-r? #t)))
         (%mx-unlock! mx)
@@ -212,8 +211,8 @@
   (let* ((cells rw.cells)
          (slot (%rwlock-stripe-slot rw.mask))
          ;; SeqCst fetch-sub + SeqCst load pairs with writer's SeqCst fetch-ior of writer-waiting (2).
-         (prev (:- (__atomic-fx-fetch-sub! cells slot 1 4) :fixnum))
-         (ws (:- (__atomic-fx-load cells 0 4) :fixnum)))
+         (prev (:- (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)) :fixnum))
+         (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
     (cond
      ((and (fx= ws 0) (fx>= prev 1))
       ;; Zero-contention fast path: own cache line only, no writer waiting!
@@ -225,11 +224,11 @@
             (wcv rw.wcv)
             (nstripes rw.nstripes))
         (with-internal-mutex-uninterruptible! mx
-          (let* ((total (%rwlock-sum-stripes cells nstripes 4))
+          (let* ((total (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)))
                  (wake-w? #f))
             (cond
              ((##fx< total 0)
-              (__atomic-fx-fetch-add! cells slot 1 0)
+              (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code relaxed))
               (set! unbalanced? #t))
              ((and (##fx= total 0) (##fx> rw.writers-waiting 0))
               (set! wake-w? #t)))
@@ -242,7 +241,7 @@
      (else
       ;; ws has no waiting writer (ws=0 or ws=1), and prev <= 0 (either migrated
       ;; reader or unbalanced unlock): check lock-free sum before slow freeze.
-      (when (fx< (%rwlock-sum-stripes cells rw.nstripes 4) 0)
+      (when (fx< (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0)
         (%rwlock-verify-unbalanced-unlock! rw slot))
       (void)))))
 
@@ -262,17 +261,17 @@
                    (set! registered? #t)
                    (when (##fx= rw.writers-waiting 1)
                      ;; Publish writer-waiting bit (2) with SeqCst before observing reader stripes.
-                     (__atomic-fx-fetch-ior! cells 0 2 4)))
+                     (__atomic-fx-fetch-ior! cells 0 2 (__memory-order-code sequentially-consistent))))
                  (if (and (##not rw.writer)
-                          (##fx= (%rwlock-sum-stripes cells nstripes 4) 0))
+                          (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))
                    (begin
                      (set! rw.writers-waiting (##fx- rw.writers-waiting 1))
                      (set! registered? #f)
                      ;; Set writer-active (1) BEFORE clearing writer-waiting (2) so bits 0..1
                      ;; are never both 0 during handoff and no reader can sneak in.
-                     (__atomic-fx-fetch-ior! cells 0 1 3)
+                     (__atomic-fx-fetch-ior! cells 0 1 (__memory-order-code acquire-release))
                      (when (##fx= rw.writers-waiting 0)
-                       (__atomic-fx-fetch-and! cells 0 -3 2))
+                       (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release)))
                      (set! rw.writer (##current-thread))
                      (when held-box (##vector-set! held-box 0 #t))
                      (%mx-unlock! mx)
@@ -294,10 +293,10 @@
               (let ((wake
                      (cond
                       ((##fx= rw.writers-waiting 0)
-                       (__atomic-fx-fetch-and! cells 0 -3 2)
+                       (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release))
                        (if (and (##not rw.writer) (##fx> rw.readers-waiting 0)) 2 0))
                       ((and (##not rw.writer)
-                            (##fx= (%rwlock-sum-stripes cells nstripes 4) 0))
+                            (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))
                        1)
                       (else 0))))
                 (%mx-unlock! mx)
@@ -316,8 +315,8 @@
            (with-internal-mutex-cancellable! mx
              (if (and (##not rw.writer) (##fx= rw.writers-waiting 0))
                (begin
-                 (__atomic-fx-fetch-ior! cells 0 1 4)
-                 (if (##fx= (%rwlock-sum-stripes cells nstripes 4) 0)
+                 (__atomic-fx-fetch-ior! cells 0 1 (__memory-order-code sequentially-consistent))
+                 (if (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0)
                    (begin
                      (set! rw.writer (##current-thread))
                      (when held-box (##vector-set! held-box 0 #t))
@@ -325,7 +324,7 @@
                      #t)
                    (let ((wake-r?
                           (begin
-                            (__atomic-fx-fetch-and! cells 0 -2 2)
+                            (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release))
                             (##fx> rw.readers-waiting 0))))
                      (%mx-unlock! mx)
                      (when wake-r?
@@ -351,7 +350,7 @@
         (let ((wake
                (begin
                  (set! rw.writer #f)
-                 (__atomic-fx-fetch-and! rw.cells 0 -2 2)
+                 (__atomic-fx-fetch-and! rw.cells 0 -2 (__memory-order-code release))
                  (cond
                   ((##fx> rw.writers-waiting 0) 1)
                   ((##fx> rw.readers-waiting 0) 2)
@@ -433,11 +432,11 @@
     (when (##vector-ref held-box 0)
       (##vector-set! held-box 0 #f)
       (let* ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##current-processor-id) mask) 4)))
-             (_ (__atomic-fx-fetch-sub! cells slot 1 4))
-             (ws (:- (__atomic-fx-load cells 0 4) :fixnum)))
+             (_ (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)))
+             (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
         (when (##fx> (##fxand ws 2) 0)
           (with-internal-mutex-uninterruptible! mx
-            (let ((wake-w? (and (##fx= (%rwlock-sum-stripes cells nstripes 4) 0)
+            (let ((wake-w? (and (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0)
                                 (##fx> rw.writers-waiting 0))))
               (%mx-unlock! mx)
               (when wake-w?
@@ -459,7 +458,7 @@
                    (if rw.writer
                      (begin
                        (set! rw.writer #f)
-                       (__atomic-fx-fetch-and! rw.cells 0 -2 2)
+                       (__atomic-fx-fetch-and! rw.cells 0 -2 (__memory-order-code release))
                        (cond
                         ((##fx> rw.writers-waiting 0) 1)
                         ((##fx> rw.readers-waiting 0) 2)
@@ -512,11 +511,11 @@
     (declare (not interrupts-enabled))
     (##vector-set! rel-box 0 #t)
     (let* ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##current-processor-id) mask) 4)))
-           (_ (__atomic-fx-fetch-sub! cells slot 1 4))
-           (ws (:- (__atomic-fx-load cells 0 4) :fixnum)))
+           (_ (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)))
+           (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
       (when (##fx> (##fxand ws 2) 0)
         (with-internal-mutex-uninterruptible! mx
-          (let ((wake-w? (and (##fx= (%rwlock-sum-stripes cells nstripes 4) 0)
+          (let ((wake-w? (and (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0)
                               (##fx> rw.writers-waiting 0))))
             (%mx-unlock! mx)
             (when wake-w?

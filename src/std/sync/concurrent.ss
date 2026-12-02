@@ -128,14 +128,14 @@
   (let* ((buf (##vector-ref seg 0))
          (seq (##vector-ref seg 1))
          (meta (##vector-ref seg 2))
-         (cur (:- (__atomic-fx-load meta 16 0) :fixnum)))
+         (cur (:- (__atomic-fx-load meta 16 (__memory-order-code relaxed)) :fixnum)))
     (if (fx>= cur %LFQ-SEG-CAP)
       #f
-      (let ((t (:- (__atomic-fx-fetch-add! meta 16 1 2) :fixnum)))
+      (let ((t (:- (__atomic-fx-fetch-add! meta 16 1 (__memory-order-code release)) :fixnum)))
         (if (fx< t %LFQ-SEG-CAP)
           (begin
-            (__atomic-slot-exchange! buf t val 0)
-            (__atomic-fx-store! seq t 1 2)
+            (__atomic-slot-exchange! buf t val (__memory-order-code relaxed))
+            (__atomic-fx-store! seq t 1 (__memory-order-code release))
             #t)
           #f)))))
 
@@ -150,16 +150,16 @@
       ___VOLATILE ___WORD *___seq_p = ___CAST(___VOLATILE ___WORD*, ___BODY_AS(___sp[1], ___tVECTOR));
       ___WORD *___meta = ___BODY_AS(___sp[2], ___tVECTOR);
       ___VOLATILE ___WORD *___tail_p = ___CAST(___VOLATILE ___WORD*, ___meta + 16);
-      ___WORD ___cur = ___INT(___atomic_word_load(___tail_p, 0));
+      ___WORD ___cur = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_RELAXED));
       if (___cur >= 128) {
         ___RESULT = ___FAL;
       } else {
-        ___WORD ___t = ___INT(___atomic_uword_fetch_add(___tail_p, ___CAST(___WORD, ___FIX(1)), 2));
+        ___WORD ___t = ___INT(___atomic_uword_fetch_add(___tail_p, ___CAST(___WORD, ___FIX(1)), ___SRFI230_ORDER_RELEASE));
         if (___t < 128) {
           ___WORD *___slot = ___buf_p + ___t;
           ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___ARG2);
           ___WORD_STORE_RELAXED(___slot, ___ARG2);
-          ___atomic_word_store(___seq_p + ___t, ___FIX(1), 2);
+          ___atomic_word_store(___seq_p + ___t, ___FIX(1), ___SRFI230_ORDER_RELEASE);
           ___RESULT = ___TRU;
         } else {
           ___RESULT = ___FAL;
@@ -182,16 +182,16 @@
     (let loop ((tries 0))
       (if (fx>= tries 64)
         retry-tag
-        (let ((h (:- (__atomic-fx-load meta 0 0) :fixnum)))
+        (let ((h (:- (__atomic-fx-load meta 0 (__memory-order-code relaxed)) :fixnum)))
           (if (fx>= h %LFQ-SEG-CAP)
             full-tag
-            (if (not (fx= (:- (__atomic-fx-load seq h 1) :fixnum) 0))
-              (if (fx= (:- (__atomic-fx-cas! meta 0 h (fx+ h 1) 0) :fixnum) h)
-                (let ((val (__atomic-slot-load buf h 0)))
-                  (__atomic-slot-exchange! buf h #f 0)
+            (if (not (fx= (:- (__atomic-fx-load seq h (__memory-order-code acquire)) :fixnum) 0))
+              (if (fx= (:- (__atomic-fx-cas! meta 0 h (fx+ h 1) (__memory-order-code relaxed)) :fixnum) h)
+                (let ((val (__atomic-slot-load buf h (__memory-order-code relaxed))))
+                  (__atomic-slot-exchange! buf h #f (__memory-order-code relaxed))
                   val)
                 (loop (fx+ tries 1)))
-              (if (fx>= h (:- (__atomic-fx-load meta 16 1) :fixnum))
+              (if (fx>= h (:- (__atomic-fx-load meta 16 (__memory-order-code acquire)) :fixnum))
                 empty-tag
                 (begin
                   (__cpu-relax!)
@@ -212,14 +212,14 @@
       ___SCMOBJ ___res = ___ARG4;
       int ___tries;
       for (___tries = 0; ___tries < 64; ___tries++) {
-        ___WORD ___h = ___INT(___atomic_word_load(___head_p, 0));
+        ___WORD ___h = ___INT(___atomic_word_load(___head_p, ___SRFI230_ORDER_RELAXED));
         if (___h >= 128) {
           ___res = ___ARG3;
           break;
         }
-        ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, 1));
+        ___WORD ___s = ___INT(___atomic_word_load(___seq_p + ___h, ___SRFI230_ORDER_ACQUIRE));
         if (___s != 0) {
-          if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), 0) == ___FIX(___h)) {
+          if (___atomic_word_cas(___head_p, ___FIX(___h), ___FIX(___h + 1), ___SRFI230_ORDER_RELAXED) == ___FIX(___h)) {
             ___WORD *___slot = ___buf_p + ___h;
             ___SCMOBJ ___item = ___WORD_LOAD_RELAXED(___slot);
             ___GC_WRITE_BARRIER(___ps, ___buf, ___slot, ___FAL);
@@ -229,7 +229,7 @@
           }
           ___CPU_RELAX();
         } else {
-          ___WORD ___t = ___INT(___atomic_word_load(___tail_p, 1));
+          ___WORD ___t = ___INT(___atomic_word_load(___tail_p, ___SRFI230_ORDER_ACQUIRE));
           if (___h >= ___t) {
             ___res = ___ARG2;
             break;
@@ -261,12 +261,12 @@
 
 (def (lf-queue-empty? (q : LFQueue))
   => :boolean
-  (let loop ((seg (__atomic-slot-load q.cells 0 1)))
+  (let loop ((seg (__atomic-slot-load q.cells 0 (__memory-order-code acquire))))
     (let* ((meta (##vector-ref seg 2))
-           (h (:- (__atomic-fx-load meta 0 1) :fixnum)))
+           (h (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
       (if (fx< h %LFQ-SEG-CAP)
-        (fx>= h (:- (__atomic-fx-load meta 16 1) :fixnum))
-        (let ((nxt (__atomic-slot-load meta 32 1)))
+        (fx>= h (:- (__atomic-fx-load meta 16 (__memory-order-code acquire)) :fixnum))
+        (let ((nxt (__atomic-slot-load meta 32 (__memory-order-code acquire))))
           (if nxt
             (loop nxt)
             #t))))))
@@ -275,20 +275,20 @@
   => :boolean
   (let ((cells q.cells))
     (let loop ()
-      (let ((seg (__atomic-slot-load cells 16 1)))
+      (let ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire))))
         (if (%lfq-seg-try-push! seg val)
           #t
           (let* ((meta (##vector-ref seg 2))
-                 (nxt (__atomic-slot-load meta 32 1)))
+                 (nxt (__atomic-slot-load meta 32 (__memory-order-code acquire))))
             (if nxt
               (begin
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop))
               (let* ((fresh (%make-lfq-seg))
-                     (prev (__atomic-slot-cas! meta 32 #f fresh 3)))
+                     (prev (__atomic-slot-cas! meta 32 #f fresh (__memory-order-code acquire-release))))
                 (if (##not prev)
-                  (__atomic-slot-cas! cells 16 seg fresh 2)
-                  (__atomic-slot-cas! cells 16 seg prev 2))
+                  (__atomic-slot-cas! cells 16 seg fresh (__memory-order-code release))
+                  (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release)))
                 (loop)))))))))
 
 ;; Non-interruptible, non-yielding bounded-probe dequeue safe inside anonymous-mutex
@@ -298,18 +298,18 @@
   (declare (not interrupts-enabled))
   (let ((cells q.cells))
     (let loop ((adv 0))
-      (let* ((seg (__atomic-slot-load cells 0 1))
+      (let* ((seg (__atomic-slot-load cells 0 (__memory-order-code acquire)))
              (r (%lfq-seg-try-pop! seg %LFQ-EMPTY %LFQ-FULL %LFQ-RETRY)))
         (cond
          ((##eq? r %LFQ-EMPTY)
           (values 0 #f))
          ((##eq? r %LFQ-FULL)
           (let* ((meta (##vector-ref seg 2))
-                 (nxt (__atomic-slot-load meta 32 1)))
+                 (nxt (__atomic-slot-load meta 32 (__memory-order-code acquire))))
             (if (and nxt (##fx< adv 8))
               (begin
-                (__atomic-slot-cas! cells 0 seg nxt 3)
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 0 seg nxt (__memory-order-code acquire-release))
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop (##fx+ adv 1)))
               (if nxt (values 2 #f) (values 0 #f)))))
          ((##eq? r %LFQ-RETRY)
@@ -321,18 +321,18 @@
 (def (lf-queue-try-dequeue! (q : LFQueue))
   (let ((cells q.cells))
     (let loop ((retries 0))
-      (let* ((seg (__atomic-slot-load cells 0 1))
+      (let* ((seg (__atomic-slot-load cells 0 (__memory-order-code acquire)))
              (r (%lfq-seg-try-pop! seg %LFQ-EMPTY %LFQ-FULL %LFQ-RETRY)))
         (cond
          ((##eq? r %LFQ-EMPTY)
           (values #f #f))
          ((##eq? r %LFQ-FULL)
           (let* ((meta (##vector-ref seg 2))
-                 (nxt (__atomic-slot-load meta 32 1)))
+                 (nxt (__atomic-slot-load meta 32 (__memory-order-code acquire))))
             (if nxt
               (begin
-                (__atomic-slot-cas! cells 0 seg nxt 3)
-                (__atomic-slot-cas! cells 16 seg nxt 2)
+                (__atomic-slot-cas! cells 0 seg nxt (__memory-order-code acquire-release))
+                (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop 0))
               (values #f #f))))
          ((##eq? r %LFQ-RETRY)
@@ -371,26 +371,26 @@
 (def (ws-deque-size (dq : WSDeque))
   => :fixnum
   (let* ((meta dq.meta)
-         (b (:- (__atomic-fx-load meta 16 1) :fixnum))
-         (t (:- (__atomic-fx-load meta 0 1) :fixnum))
+         (b (:- (__atomic-fx-load meta 16 (__memory-order-code acquire)) :fixnum))
+         (t (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum))
          (d (fx- b t)))
     (if (fx> d 0) d 0)))
 
 (def (%wsd-push-interp! (slots :- :vector) (meta :- :vector) (cap :- :fixnum) (mask :- :fixnum) val)
-  (let ((b (:- (__atomic-fx-load meta 16 0) :fixnum))
+  (let ((b (:- (__atomic-fx-load meta 16 (__memory-order-code relaxed)) :fixnum))
         (ct (:- (##vector-ref meta 17) :fixnum)))
     (if (fx< (fx- b ct) cap)
       (begin
-        (__atomic-slot-exchange! slots (fxand b mask) val 0)
-        (__atomic-fx-store! meta 16 (fx+ b 1) 2)
+        (__atomic-slot-exchange! slots (fxand b mask) val (__memory-order-code relaxed))
+        (__atomic-fx-store! meta 16 (fx+ b 1) (__memory-order-code release))
         #t)
-      (let ((t (:- (__atomic-fx-load meta 0 1) :fixnum)))
+      (let ((t (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
         (##vector-set! meta 17 t)
         (if (fx>= (fx- b t) cap)
           #f
           (begin
-            (__atomic-slot-exchange! slots (fxand b mask) val 0)
-            (__atomic-fx-store! meta 16 (fx+ b 1) 2)
+            (__atomic-slot-exchange! slots (fxand b mask) val (__memory-order-code relaxed))
+            (__atomic-fx-store! meta 16 (fx+ b 1) (__memory-order-code release))
             #t))))))
 
 (def (%wsd-push-c! (slots :- :vector) (meta :- :vector) (cap :- :fixnum) (mask :- :fixnum) val)
@@ -405,11 +405,11 @@
       ___WORD ___mask = ___INT(___ARG4);
       ___VOLATILE ___WORD *___top_p = ___CAST(___VOLATILE ___WORD*, ___meta + 0);
       ___VOLATILE ___WORD *___bot_p = ___CAST(___VOLATILE ___WORD*, ___meta + 16);
-      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, 0));
+      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, ___SRFI230_ORDER_RELAXED));
       ___WORD ___ct = ___INT(___meta[17]);
       int ___full = 0;
       if (___b - ___ct >= ___cap) {
-        ___WORD ___t = ___INT(___atomic_word_load(___top_p, 1));
+        ___WORD ___t = ___INT(___atomic_word_load(___top_p, ___SRFI230_ORDER_ACQUIRE));
         ___meta[17] = ___FIX(___t);
         if (___b - ___t >= ___cap) {
           ___full = 1;
@@ -420,8 +420,8 @@
       } else {
         ___WORD *___s = ___slots_p + (___b & ___mask);
         ___GC_WRITE_BARRIER(___ps, ___slots, ___s, ___ARG5);
-        ___atomic_word_store(___CAST(___VOLATILE ___WORD*, ___s), ___CAST(___WORD, ___ARG5), 0);
-        ___atomic_word_store(___bot_p, ___FIX(___b + 1), 2);
+        ___atomic_word_store(___CAST(___VOLATILE ___WORD*, ___s), ___CAST(___WORD, ___ARG5), ___SRFI230_ORDER_RELAXED);
+        ___atomic_word_store(___bot_p, ___FIX(___b + 1), ___SRFI230_ORDER_RELEASE);
         ___RESULT = ___TRU;
       }"
      slots meta cap mask val))
@@ -434,23 +434,23 @@
     (%wsd-push-interp! slots meta cap mask val)))
 
 (def (%wsd-pop-interp! (slots :- :vector) (meta :- :vector) (mask :- :fixnum) empty-tag)
-  (let* ((b (fx- (:- (__atomic-fx-load meta 16 0) :fixnum) 1))
+  (let* ((b (fx- (:- (__atomic-fx-load meta 16 (__memory-order-code relaxed)) :fixnum) 1))
          (idx (fxand b mask)))
-    (__atomic-fx-store! meta 16 b 0)
+    (__atomic-fx-store! meta 16 b (__memory-order-code relaxed))
     (atomic-fence! sequentially-consistent)
-    (let ((t (:- (__atomic-fx-load meta 0 0) :fixnum)))
+    (let ((t (:- (__atomic-fx-load meta 0 (__memory-order-code relaxed)) :fixnum)))
       (##vector-set! meta 17 t)
       (cond
        ((fx< t b)
-        (__atomic-slot-load slots idx 1))
+        (__atomic-slot-load slots idx (__memory-order-code acquire)))
        ((fx= t b)
-        (let* ((val (__atomic-slot-load slots idx 1))
-               (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) 4) :fixnum)))
-          (__atomic-fx-store! meta 16 (fx+ b 1) 0)
+        (let* ((val (__atomic-slot-load slots idx (__memory-order-code acquire)))
+               (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) (__memory-order-code sequentially-consistent)) :fixnum)))
+          (__atomic-fx-store! meta 16 (fx+ b 1) (__memory-order-code relaxed))
           (##vector-set! meta 17 (fx+ t 1))
           (if (fx= prev t) val empty-tag)))
        (else
-        (__atomic-fx-store! meta 16 (fx+ b 1) 0)
+        (__atomic-fx-store! meta 16 (fx+ b 1) (__memory-order-code relaxed))
         empty-tag)))))
 
 (def (%wsd-pop-c! (slots :- :vector) (meta :- :vector) (mask :- :fixnum) empty-tag)
@@ -463,21 +463,21 @@
       ___WORD ___mask = ___INT(___ARG3);
       ___VOLATILE ___WORD *___top_p = ___CAST(___VOLATILE ___WORD*, ___meta + 0);
       ___VOLATILE ___WORD *___bot_p = ___CAST(___VOLATILE ___WORD*, ___meta + 16);
-      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, 0)) - 1;
-      ___atomic_word_store(___bot_p, ___FIX(___b), 0);
-      ___atomic_fence_order(4);
-      ___WORD ___t = ___INT(___atomic_word_load(___top_p, 0));
+      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, ___SRFI230_ORDER_RELAXED)) - 1;
+      ___atomic_word_store(___bot_p, ___FIX(___b), ___SRFI230_ORDER_RELAXED);
+      ___atomic_fence_order(___SRFI230_ORDER_SEQ_CST);
+      ___WORD ___t = ___INT(___atomic_word_load(___top_p, ___SRFI230_ORDER_RELAXED));
       ___meta[17] = ___FIX(___t);
       if (___t < ___b) {
-        ___RESULT = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), 1);
+        ___RESULT = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), ___SRFI230_ORDER_ACQUIRE);
       } else if (___t == ___b) {
-        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), 1);
-        ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), 4));
-        ___atomic_word_store(___bot_p, ___FIX(___b + 1), 0);
+        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), ___SRFI230_ORDER_ACQUIRE);
+        ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), ___SRFI230_ORDER_SEQ_CST));
+        ___atomic_word_store(___bot_p, ___FIX(___b + 1), ___SRFI230_ORDER_RELAXED);
         ___meta[17] = ___FIX(___t + 1);
         ___RESULT = (___prev == ___t) ? ___val : ___ARG4;
       } else {
-        ___atomic_word_store(___bot_p, ___FIX(___b + 1), 0);
+        ___atomic_word_store(___bot_p, ___FIX(___b + 1), ___SRFI230_ORDER_RELAXED);
         ___RESULT = ___ARG4;
       }"
      slots meta mask empty-tag))
@@ -490,12 +490,12 @@
     (%wsd-pop-interp! slots meta mask empty-tag)))
 
 (def (%wsd-steal-interp! (slots :- :vector) (meta :- :vector) (mask :- :fixnum) empty-tag)
-  (let ((t (:- (__atomic-fx-load meta 0 1) :fixnum)))
+  (let ((t (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
     (atomic-fence! sequentially-consistent)
-    (let ((b (:- (__atomic-fx-load meta 16 1) :fixnum)))
+    (let ((b (:- (__atomic-fx-load meta 16 (__memory-order-code acquire)) :fixnum)))
       (if (fx< t b)
-        (let* ((val (__atomic-slot-load slots (fxand t mask) 1))
-               (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) 4) :fixnum)))
+        (let* ((val (__atomic-slot-load slots (fxand t mask) (__memory-order-code acquire)))
+               (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) (__memory-order-code sequentially-consistent)) :fixnum)))
           (if (fx= prev t) val empty-tag))
         empty-tag))))
 
@@ -509,12 +509,12 @@
       ___WORD ___mask = ___INT(___ARG3);
       ___VOLATILE ___WORD *___top_p = ___CAST(___VOLATILE ___WORD*, ___meta + 0);
       ___VOLATILE ___WORD *___bot_p = ___CAST(___VOLATILE ___WORD*, ___meta + 16);
-      ___WORD ___t = ___INT(___atomic_word_load(___top_p, 1));
-      ___atomic_fence_order(4);
-      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, 1));
+      ___WORD ___t = ___INT(___atomic_word_load(___top_p, ___SRFI230_ORDER_ACQUIRE));
+      ___atomic_fence_order(___SRFI230_ORDER_SEQ_CST);
+      ___WORD ___b = ___INT(___atomic_word_load(___bot_p, ___SRFI230_ORDER_ACQUIRE));
       if (___t < ___b) {
-        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___t & ___mask), 1);
-        ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), 4));
+        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___t & ___mask), ___SRFI230_ORDER_ACQUIRE);
+        ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), ___SRFI230_ORDER_SEQ_CST));
         ___RESULT = (___prev == ___t) ? ___val : ___ARG4;
       } else {
         ___RESULT = ___ARG4;
@@ -657,12 +657,12 @@
       (if (fx< i n)
         (loop (fx+ i 1)
               (fx+ slot 16)
-              (fx+ acc (:- (__atomic-fx-load counts slot 1) :fixnum)))
+              (fx+ acc (:- (__atomic-fx-load counts slot (__memory-order-code acquire)) :fixnum)))
         (if (fx> acc 0) acc 0)))))
 
 ;; Wait-free read: single acquire load + immutable bucket scan.
 (def (concurrent-table-ref (ct : ConcurrentTable) key (default : :t := #f))
-  (let* ((alist (__atomic-slot-load ct.buckets (%ct-bucket-idx ct key) 1))
+  (let* ((alist (__atomic-slot-load ct.buckets (%ct-bucket-idx ct key) (__memory-order-code acquire)))
          (entry (if ct.eq-fast?
                   (%alist-find-eq alist key)
                   (%alist-find alist key ct.eq-fn))))
@@ -674,16 +674,16 @@
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
-      (let ((cur (__atomic-slot-load buckets idx 1)))
+      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
         (let-values (((nxt existed)
                       (if eq-fast?
                         (%alist-replace-eq cur key val)
                         (%alist-replace cur key val eq-fn))))
-          (let ((prev (__atomic-slot-cas! buckets idx cur nxt 3)))
+          (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
             (if (##eq? prev cur)
               (begin
                 (unless existed
-                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 0))
+                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed)))
                 val)
               (loop))))))))
 
@@ -693,7 +693,7 @@
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
-      (let* ((cur (__atomic-slot-load buckets idx 1))
+      (let* ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire)))
              (entry (if eq-fast?
                       (%alist-find-eq cur key)
                       (%alist-find cur key eq-fn)))
@@ -702,11 +702,11 @@
                       (if eq-fast?
                         (%alist-replace-eq cur key new-val)
                         (%alist-replace cur key new-val eq-fn))))
-          (let ((prev (__atomic-slot-cas! buckets idx cur nxt 3)))
+          (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
             (if (##eq? prev cur)
               (begin
                 (unless existed
-                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 0))
+                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed)))
                 new-val)
               (loop))))))))
 
@@ -717,16 +717,16 @@
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
-      (let ((cur (__atomic-slot-load buckets idx 1)))
+      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
         (let-values (((nxt found)
                       (if eq-fast?
                         (%alist-delete-eq cur key)
                         (%alist-delete cur key eq-fn))))
           (if (not found)
             #f
-            (let ((prev (__atomic-slot-cas! buckets idx cur nxt 3)))
+            (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
               (if (##eq? prev cur)
                 (begin
-                  (__atomic-fx-fetch-sub! ct.counts (%ct-count-slot ct) 1 0)
+                  (__atomic-fx-fetch-sub! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed))
                   #t)
                 (loop)))))))))
