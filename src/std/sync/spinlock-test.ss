@@ -6,6 +6,7 @@
         :std/test
         :std/sync/atomic
         :gerbil/runtime/util
+        ./rwlock
         ./spinlock)
 (export spinlock-test)
 
@@ -151,4 +152,72 @@
         (check (thread-join! attacker 10.0 'hung) => 'done)
         (check (:- (__atomic-fx-load violations 0 (__memory-order-code acquire)) :fixnum) => 0)
         (check (fx>= (atomic-fxbox-ref done (memory-order acquire)) (fx- nworkers nvictims)) => #t)
-        (check (do-with-spin-lock lk 'post-storm-ok) => 'post-storm-ok)))))
+        (check (do-with-spin-lock lk 'post-storm-ok) => 'post-storm-ok)))
+
+    (test-case "LockedHashTable with SpinLock and RWLock under 2x async-abort storm"
+      (for (mode '(spinlock rwlock))
+        (let* ((pcount (smp-core-count))
+               (nworkers (fx* pcount 2))
+               (nvictims (fxquotient nworkers 2))
+               (lk (if (eq? mode 'spinlock) (SpinLock 6) (make-rwlock 'ht-abort-rw)))
+               (ht (make-hash-table lock: lk))
+               (stop (make-atomic-fxbox 0))
+               (done (make-atomic-fxbox 0)))
+          (for (k (in-range 64))
+            (hash-put! ht k k))
+          (let* ((workers
+                  (for/collect (wid (in-range nworkers))
+                    (spawn
+                     (lambda ()
+                       (let ((i 0))
+                         (let outer ()
+                           (with-catch
+                            (lambda (_) (outer))
+                            (lambda ()
+                              (let lp ()
+                                (when (fx< i 160)
+                                  (let ((cur i)
+                                        (key (fxand (fx+ i wid) 63)))
+                                    (set! i (fx+ cur 1))
+                                    (if (fx= (fxand cur 7) 0)
+                                      (hash-put! ht key (fx+ key cur))
+                                      (let ((v (hash-ref ht key #f)))
+                                        (unless (fixnum? v)
+                                          (error "corrupt locked hash-table read" mode key v)))))
+                                  (lp))))))
+                         (atomic-fxbox-fetch-add! done 1 (memory-order release))
+                         'ok)))))
+                 (attacker
+                  (spawn
+                   (lambda ()
+                     (let lp ((k 0))
+                       (when (and (fx< k 120)
+                                  (fx= (atomic-fxbox-ref stop (memory-order acquire)) 0))
+                         (let ((target (list-ref workers (fxmodulo k nvictims))))
+                           (with-catch void
+                             (lambda ()
+                               (##thread-intr! target #t (lambda () (raise 'ht-aborted))))))
+                         (thread-sleep! 0.0002)
+                         (lp (fx+ k 1))))
+                     'done))))
+            (let lp ((idx 0) (ws workers))
+              (when (pair? ws)
+                (let ((r (with-catch
+                          (lambda (e)
+                            (if (and (fx< idx nvictims)
+                                     (uncaught-exception? e)
+                                     (eq? (uncaught-exception-reason e) 'ht-aborted))
+                              'aborted
+                              (raise e)))
+                          (lambda () (thread-join! (car ws) 30.0 'hung)))))
+                  (if (fx< idx nvictims)
+                    (check (or (eq? r 'ok) (eq? r 'aborted)) => #t)
+                    (check r => 'ok)))
+                (lp (fx+ idx 1) (cdr ws))))
+            (atomic-fxbox-set! stop 1 (memory-order release))
+            (check (thread-join! attacker 10.0 'hung) => 'done)
+            (check (fx>= (atomic-fxbox-ref done (memory-order acquire)) (fx- nworkers nvictims)) => #t)
+            ;; Post-storm liveness: lock must not be leaked or corrupted
+            (hash-put! ht 'post-storm mode)
+            (check (hash-ref ht 'post-storm #f) => mode)
+            (check (fx>= (hash-length ht) 65) => #t)))))))

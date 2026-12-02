@@ -6,10 +6,14 @@
         :std/error
         :std/iter
         :std/cache
+        :std/interface
         :std/sync/spinlock
         :std/sync/atomic
         :std/sync/atom)
 (export atomic-test)
+
+(interface M13Ping
+  (ping) => :fixnum)
 
 (defstruct atomic-base-box (tag payload))
 (defstruct (atomic-mid-box atomic-base-box) (state))
@@ -292,4 +296,64 @@
       (for (t workers)
         (check (thread-join! t 30.0 'hung) => 'ok))
       (check (class-type-field-list base-cls) => '(a b))
-      (check (length (class-type-printable-slots base-cls)) => 2))))
+      (check (length (class-type-printable-slots base-cls)) => 2))
+
+    (test-case "runtime MOP CoW methods, epoch-guarded specializer and interface rebind SMP torture"
+      ;; Exercises Milestone 13 runtime invariants under concurrent SMP load:
+      ;;   - CoW class-type-methods publication while lock-free direct-method-ref &
+      ;;     specialize-class scan concurrently across multiple symbolic-table rehashes
+      ;;   - Epoch-guarded specialize-class, seal-class!, and do-create-prototype
+      ;;     racing against bind-method! (rebind?: #t) without stale specializer or
+      ;;     stale negative (#!void) interface prototype caching
+      (def nthr (smp-nthreads))
+      (def cls (make-class-type 'm13-cow-cls::t 'm13-cow-cls [] '(v) [] #f))
+      (bind-method! cls 'ping (lambda (self) 0))
+      (def inst (make-object cls 2))
+      (##unchecked-structure-set! inst 1 1 cls #f)
+      (def stop (make-atomic-fxbox 0))
+      (def writer
+        (spawn
+         (lambda ()
+           (let loop ((i 1))
+             (when (fx<= i 64)
+               ;; Bind fresh methods to force multiple symbolic-table rehashes on cls
+               (let ((extra-sym (string->symbol (string-append "m13-extra-" (number->string i)))))
+                 (bind-method! cls extra-sym (lambda (self) i)))
+               ;; Rebind 'ping with rebind?: #t to flush specializer & interface caches
+               (bind-method! cls 'ping (lambda (self) i) #t)
+               (when (fx= (fxand i 3) 0)
+                 (seal-class! cls))
+               (loop (fx+ i 1))))
+           (atomic-fxbox-set! stop 1 (memory-order release))
+           'writer-ok)))
+      (def readers
+        (for/collect (tid (in-range (max 3 (fx- nthr 1))))
+          (spawn
+           (lambda ()
+             (let loop ((k 0))
+               (when (or (fx< k 200)
+                         (fx= (atomic-fxbox-ref stop (memory-order acquire)) 0))
+                 (let ((m (direct-method-ref cls inst 'ping)))
+                   (unless (procedure? m)
+                     (error "corrupt direct-method-ref under CoW bind-method!" m))
+                   (let ((r (m inst)))
+                     (unless (and (fixnum? r) (fx>= r 0) (fx<= r 64))
+                       (error "bad ping result" r))))
+                 (let ((sp (specialize-class cls)))
+                   (unless (procedure? (symbolic-table-ref sp 'ping #f))
+                     (error "missing ping in specialized table" sp)))
+                 (let ((iface (try-M13Ping inst)))
+                   (unless iface
+                     (error "stale negative interface cache for M13Ping"))
+                   (let ((r (&M13Ping-ping iface)))
+                     (unless (and (fixnum? r) (fx>= r 0) (fx<= r 64))
+                       (error "bad interface ping result" r))))
+                 (loop (fx+ k 1))))
+             'reader-ok))))
+      (check (thread-join! writer 30.0 'hung) => 'writer-ok)
+      (for (t readers)
+        (check (thread-join! t 30.0 'hung) => 'reader-ok))
+      ;; Final state must reflect the last rebind (64), never a stale cached prototype/specializer
+      (seal-class! cls)
+      (check ((find-method cls inst 'ping) inst) => 64)
+      (check (&M13Ping-ping (M13Ping inst)) => 64))))
