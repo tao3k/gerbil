@@ -16,6 +16,7 @@
 ;;;   - inv_FailedPkgBlocksDependentsNoPartialPublish:  Failed upstream package blocks all dependents
 
 (import :gerbil/expander
+        (only-in :gerbil/runtime/init load-scheme)
         :std/crypto/digest
         :std/encoding/hex
         :std/error
@@ -27,7 +28,8 @@
         :std/make/compiler-graph
         :std/make/test-engine
         :std/string/path
-        :std/sync/atomic)
+        :std/sync/atomic
+        :std/sync/nursery)
 (export
   WorkspaceCycleError WorkspaceCycleError?
   WorkspacePackage WorkspacePackage?
@@ -48,6 +50,7 @@
   workspace-graph-topo-layers
   workspace-graph-build!
   workspace-graph-test!
+  workspace-graph-cancel-active!
   workspace-graph-advance-epoch!
   workspace-graph-stats
   workspace-graph-vfs
@@ -120,7 +123,9 @@
    broker         ; SINGLE shared SMPResourceBroker (Model 40 inv_GlobalBrokerBudgetRespectedAcrossPkgs!)
    memo           ; workspace-level MemoEngine orchestrating cross-pkg DAG & Early Cutoff
    pkgs-built-box ; atomic-fxbox count of actual package builds executed
-   cutoffs-box)   ; atomic-fxbox count of cross-package Early Cutoffs
+   cutoffs-box    ; atomic-fxbox count of cross-package Early Cutoffs
+   mod-keys-mx    ; mutex protecting in-process ~0.scm reload tracker
+   mod-keys-seen) ; eq? hash-table: mod-id -> last action-key loaded in-process
   final: #t)
 
 ;;;----------------------------------------------------------------------------
@@ -356,7 +361,9 @@
                                pkg-order pkgs-by-id cgs-by-id tes-by-id last-ifaces
                                eff-vfs eff-cas eff-broker memo
                                (make-atomic-fxbox 0)
-                               (make-atomic-fxbox 0))))
+                               (make-atomic-fxbox 0)
+                               (make-mutex 'wg-mod-keys)
+                               (make-hash-table-eq))))
       (set-box! wg-box wg)
       ;; Validate acyclicity immediately on construction (Model 40 inv_CycleDetectedNoDeadlock)!
       (workspace-graph-validate! wg)
@@ -375,22 +382,104 @@
         (memo-eval-batch (WorkspaceGraph-memo wg) keys))
       (set-load-path! saved-lp))))
 
-;; Build dependencies and run hermetic tests across all packages (or `target-pkg-ids`) in parallel!
+;; Reload any ~0.scm modules whose action-key changed across epochs so pure in-process
+;; cross-package tests inside a warm B7 Monorepo Daemon never run stale dlopen .o1 code!
+(def (wg-reload-changed-runtime-modules! (wg :- WorkspaceGraph) built-results)
+  (let ((libdir (WorkspaceGraph-libdir wg))
+        (seen (WorkspaceGraph-mod-keys-seen wg))
+        (loaded #f))
+    (with-lock (WorkspaceGraph-mod-keys-mx wg)
+      (lambda ()
+        (for-each
+         (lambda (pkg-res)
+           (for-each
+            (lambda (mr)
+              (let* ((mid (ModuleBuildResult-mod-id mr))
+                     (ak (ModuleBuildResult-action-key mr))
+                     (prev (hash-get seen mid)))
+                (when (and prev (not (equal? prev ak)))
+                  (unless loaded (set! loaded (list-modules)))
+                  (for-each
+                   (lambda (rel)
+                     (when (string-suffix? "~0.scm" rel)
+                       (let ((modpath (substring rel 0 (fx- (string-length rel) 4))))
+                         (when (assoc modpath loaded)
+                           (load-scheme (path-expand rel libdir))))))
+                   (ModuleBuildResult-outputs mr)))
+                (hash-put! seen mid ak)))
+            (WorkspacePkgResult-mod-results pkg-res)))
+         built-results)))))
+
+;; Cooperatively cancel all active package test-engine thread-groups in this workspace.
+(def (workspace-graph-cancel-active! (wg :- WorkspaceGraph))
+  (let ((tes (WorkspaceGraph-tes-by-id wg)))
+    (for-each
+     (lambda (id)
+       (let ((te (hash-get tes id)))
+         (when te (hermetic-test-cancel-active! te))))
+     (WorkspaceGraph-pkg-order wg))))
+
+;; Collect the transitive dependency closure (including `ids`) in declaration order.
+(def (wg-transitive-closure (wg :- WorkspaceGraph) ids)
+  (let ((pkgs (WorkspaceGraph-pkgs-by-id wg))
+        (seen (make-hash-table-eq)))
+    (def (visit id)
+      (unless (hash-get seen id)
+        (hash-put! seen id #t)
+        (let ((p (hash-get pkgs id)))
+          (when p
+            (for-each visit (WorkspacePackage-deps p))))))
+    (for-each visit ids)
+    (filter (lambda (id) (hash-get seen id)) (WorkspaceGraph-pkg-order wg))))
+
+;; Build dependencies and run hermetic tests across all packages (or `target-pkg-ids`)
+;; IN PARALLEL over ONE global B4 Broker, binding each package's transitive runtime digest
+;; into its test CAS key (Model 43 inv_CrossPkgTestKeyIncludesTransitiveRuntime)!
 (def (workspace-graph-test! (wg :- WorkspaceGraph) (target-pkg-ids #f))
-  (workspace-graph-build! wg target-pkg-ids)
   (let* ((ids (or target-pkg-ids (WorkspaceGraph-pkg-order wg)))
+         (all-needed (wg-transitive-closure wg ids))
+         ;; Build transitive closure to obtain every upstream runtime digest AND reload
+         ;; any modified upstream ~0.scm modules in-process before running pure tests!
+         (built (workspace-graph-build! wg all-needed))
+         (rt-by-id (make-hash-table-eq))
          (tes (WorkspaceGraph-tes-by-id wg))
          (libdir (WorkspaceGraph-libdir wg))
          (saved-lp (load-path)))
-    (unwind-protect
-      (begin
-        (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp)))
-        (apply append
-               (map (lambda (id)
-                      (let ((te (hash-get tes id)))
-                        (if te (hermetic-test-run! te) '())))
-                    ids)))
-      (set-load-path! saved-lp))))
+    (for-each
+     (lambda (r)
+       (hash-put! rt-by-id (WorkspacePkgResult-id r) (WorkspacePkgResult-runtime-digest r)))
+     built)
+    (wg-reload-changed-runtime-modules! wg built)
+    (let* ((test-targets (filter (lambda (id) (hash-get tes id)) ids))
+           (n (length test-targets))
+           (slots (make-vector n '())))
+      (if (fx= n 0)
+        '()
+        (unwind-protect
+          (begin
+            (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp)))
+            (if (fx= n 1)
+              (let* ((id (car test-targets))
+                     (te (hash-get tes id))
+                     (rtd (or (hash-get rt-by-id id) "")))
+                (hermetic-test-run! te extra-dep-digest: rtd))
+              (begin
+                (with-nursery
+                 (lambda (nursery)
+                   (let lp ((rest test-targets) (i 0))
+                     (unless (null? rest)
+                       (let* ((id (car rest))
+                              (idx i)
+                              (te (hash-get tes id))
+                              (rtd (or (hash-get rt-by-id id) "")))
+                         (nursery-spawn
+                          nursery
+                          (lambda ()
+                            (vector-set! slots idx
+                                         (hermetic-test-run! te extra-dep-digest: rtd))))
+                         (lp (cdr rest) (fx+ i 1)))))))
+                (apply append (vector->list slots)))))
+          (set-load-path! saved-lp))))))
 
 (def (workspace-graph-advance-epoch! (wg :- WorkspaceGraph) (dirty-paths #f))
   (when (list? dirty-paths)

@@ -444,6 +444,9 @@
     ;; Phase 1: Cooperative leaf cancellation (releases broker credits cleanly!)
     (when te
       (hermetic-test-cancel-active! te))
+    (let ((wg (WorkspaceDaemon-workspace-graph d)))
+      (when wg
+        (workspace-graph-cancel-active! wg)))
     ;; Phase 2: Wait for epoch thread to unwind its unwind-protect handlers naturally
     (let ((joined (if th
                     (with-catch (lambda (_) 'done) (lambda () (thread-join! th 2.0 'timeout)))

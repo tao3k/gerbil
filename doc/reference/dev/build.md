@@ -610,9 +610,15 @@ Every package using `(import :std/build-script)` and `(defbuild-script ...)` aut
 # Content-addressed pipelined build (reuses APFS clonefile CAS across clean rebuilds)
 $ ./build.ss compile --cas
 
-# Transparent read-through (and optional --push-cas write-through) remote CAS mirror
+# Transparent read-through (and optional --push-cas write-through) remote CAS mirror (local dir or HTTP/1.1 REST URL)
 $ ./build.ss compile --cas --remote-cas /path/to/shared-cas
-$ ./build.ss compile --cas --remote-cas /path/to/shared-cas --push-cas
+$ ./build.ss compile --cas --remote-cas http://127.0.0.1:8989 --push-cas
+
+# Zero-config multi-package monorepo workspace commands via gxpkg
+$ gerbil pkg workspace status
+$ gerbil pkg workspace build --remote-cas http://127.0.0.1:8989 --push-cas
+$ gerbil pkg workspace test
+$ gerbil pkg workspace watch --max-heap-mb 512
 
 # Build module dependencies and run auto-discovered *-test.ss with capability isolation & pass-only CAS
 $ ./build.ss test
@@ -654,7 +660,8 @@ Underneath `defbuild-script`, the underlying libraries are also directly composa
 
 - **`:std/make/vfs`** (`open-snapshot-vfs`, `vfs-observe`, `vfs-advance-epoch!`, `vfs-canonicalize-path`): 16-shard content-addressed file/directory observation with monotonic epochs and Salsa-style durability tiers.
 - **`:std/make/memo`** (`make-memo-engine`, `memo-eval`, `memo-eval-batch`, `memo-need`, `memo-need-all`, `memo-observe-path`): Direct-style incremental memoization with single-flight deduplication, parallel fan-out, cycle detection, and Early Cutoff.
-- **`:std/make/cas`** (`open-cas-store`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-sync-push!`, `cas-sync-pull!`, `cas-gc!`): 16-shard content-addressed artifact store with atomic `rename`, SHA-256 verification, optional transparent `remote:` read-through / `write-through?:` mirror sync, lease-protected LRU GC, and zero-copy APFS `clonefile(2)` materialization on macOS.
+- **`:std/make/cas`** (`open-cas-store`, `make-cas-http-remote`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-sync-push!`, `cas-sync-pull!`, `cas-gc!`): 16-shard content-addressed artifact store with atomic `rename`, SHA-256 verification, optional transparent `remote:` read-through / `write-through?:` mirror sync over local directories or zero-trust HTTP/1.1 REST endpoints, lease-protected LRU GC, and zero-copy APFS `clonefile(2)` materialization on macOS.
+- **`:std/make/cas-http`** (`start-cas-http-server!`, `stop-cas-http-server!`, `cas-http-server-url`, `cas-http-server-stats`): Zero-trust HTTP/1.1 REST Remote CAS server (`/cas/blobs/<digest>`, `/cas/manifests/<action-key>`) enforcing SHA-256 upload validation (`400`) and anti-dangling manifest checks (`412`).
 - **`:std/make/broker`** (`make-resource-broker`, `broker-memo-hooks`, `broker-run-process`): Single global CPU semaphore budget shared across Scheme fibers, native compiler jobs, and isolated test subprocesses (`gxexec: #t` process-group supervision and physical `waitpid` drain).
 - **`:std/make/compiler-graph`** (`make-compiler-graph`, `compiler-graph-build!`, `compiler-graph-build-exes!`, `compiler-graph-pkg-digests`, `compiler-graph-advance-epoch!`, `compiler-graph-stats`): Two-phase pipelined Gerbil compiler graph separating `.ssi`/`.ssxi.ss` frontend emission from parallel native `gsc` compilation, with independent `interface-digest` and phase-1 `macro-digest` tracking plus full-binary and per-object (`.c`/`.o`) content-addressed executable CAS (`exe:`, `optimized-exe:`, `static-exe:`).
 - **`:std/make/daemon`** (`open-workspace-daemon`, `workspace-daemon-build!`, `workspace-daemon-test!`, `workspace-daemon-build-and-test!`, `workspace-daemon-poll-watch!`, `workspace-daemon-reclaim-memory!`, `workspace-daemon-start-rpc!`, `workspace-daemon-rpc-request`, `workspace-daemon-stop!`): Single-owner workspace daemon guarded by exclusive `flock(2)` (`LOCK_EX`), native kernel file watching (`kqueue` `EVFILT_VNODE` on BSD/macOS and `inotify` on Linux) with event coalescing and overflow full-stat rescan recovery, `O(1)` clean-epoch RPC fast-path, post-epoch GC page reclamation + high-watermark self-recycle, active-epoch cancellation/drain, and local loopback S-expression RPC.

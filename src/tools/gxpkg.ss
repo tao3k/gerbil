@@ -28,6 +28,9 @@
         :std/hash/misc
         :std/iter
         :std/make/broker
+        :std/make/daemon
+        :std/make/test-engine
+        :std/make/workspace
         :std/misc/process
         (only-in :gerbil/expander current-expander-context make-top-context eval-syntax)
         :std/string/misc
@@ -142,6 +145,15 @@
       (argument 'command help: "the command to execute")
       (rest-arguments 'command-args help: "the command arguments")))
 
+  (def workspace-cmd
+    (command 'workspace help: "zero-config multi-package monorepo build, test, status & watch"
+      (option 'root "--root" help: "workspace root directory (defaults to current directory)")
+      (option 'remote-cas "--remote-cas" help: "remote CAS directory or http(s):// URL mirror")
+      (flag 'push-cas "--push-cas" help: "enable write-through push to --remote-cas")
+      (option 'max-heap-mb "--max-heap-mb" help: "daemon post-GC heap recycle ceiling in MB (default 512)")
+      (argument 'action help: "workspace action: status, build, test, or watch")
+      (rest-arguments 'pkgs help: "optional subset of workspace package IDs")))
+
   (call-with-getopt gxpkg-main args
     program: "gxpkg"
     help: "The Gerbil Package Manager"
@@ -159,6 +171,7 @@
     search-cmd
     dir-cmd
     env-cmd
+    workspace-cmd
     version-cmd))
 
 (def (gxpkg-main cmd opt)
@@ -195,7 +208,9 @@
       ((dir)
        (manage-dirs .directories .?add .?remove .?global))
       ((env)
-       (env-exec .command .command-args .?global)))))
+       (env-exec .command .command-args .?global))
+      ((workspace)
+       (workspace-cmd-run .action .pkgs .?root .?remote-cas .?push-cas .?max-heap-mb)))))
 
 ;;; commands
 (def (env-exec command args global?)
@@ -1318,3 +1333,62 @@ build-deps
 
 END
 )
+
+;;; Zero-config multi-package monorepo workspace CLI (`gerbil pkg workspace ...`)
+(def (workspace-cmd-run action pkgs root remote-cas push-cas? max-heap-mb-str)
+  (let* ((ws-root (or root (current-directory)))
+         (target-ids (and (pair? pkgs) (map string->symbol pkgs)))
+         (wg (open-discovered-workspace
+              root: ws-root
+              remote-cas: remote-cas
+              write-through-cas?: (and push-cas? #t))))
+    (cond
+     ((string=? action "status")
+      (let ((layers (workspace-graph-topo-layers wg)))
+        (displayln "Workspace: " ws-root)
+        (displayln "Topological layers (" (length layers) "):")
+        (let lp ((rest layers) (i 0))
+          (unless (null? rest)
+            (displayln "  layer " i ": " (car rest))
+            (lp (cdr rest) (fx+ i 1))))))
+     ((string=? action "build")
+      (let ((res (workspace-graph-build! wg target-ids)))
+        (displayln "Built " (length res) " workspace package(s): "
+                   (map WorkspacePkgResult-id res))))
+     ((string=? action "test")
+      (let* ((res (workspace-graph-test! wg target-ids))
+             (failed (filter (lambda (r) (not (eq? (TestRunResult-verdict r) 'pass))) res))
+             (cached (length (filter TestRunResult-cas-hit? res))))
+        (for-each
+         (lambda (r)
+           (displayln "FAIL " (TestRunResult-id r) " [" (TestRunResult-verdict r) "]"))
+         failed)
+        (displayln (if (null? failed) "OK" "FAILED")
+                   " (" (length res) " workspace tests: "
+                   (- (length res) (length failed)) " passed, "
+                   (length failed) " failed, "
+                   cached " cached)")
+        (unless (null? failed)
+          (error "workspace test suite failed" (map TestRunResult-id failed)))))
+     ((string=? action "watch")
+      (let* ((mb (if max-heap-mb-str (string->number max-heap-mb-str) 512))
+             (cap-bytes (and mb (> mb 0) (* mb 1024 1024)))
+             (d (open-workspace-daemon
+                 workspace-root: ws-root
+                 workspace-graph: wg
+                 start-rpc?: #t
+                 speculative-build?: #t
+                 idle-timeout: 1800.0
+                 max-heap-bytes: cap-bytes)))
+        (displayln "Monorepo workspace daemon listening on 127.0.0.1:"
+                   (workspace-daemon-rpc-port d)
+                   " (" (length (workspace-graph-package-roots wg)) " package roots)")
+        (force-output)
+        (unwind-protect
+          (let loop ()
+            (when (workspace-daemon-running? d)
+              (thread-sleep! 0.1)
+              (loop)))
+          (workspace-daemon-stop! d))))
+     (else
+      (error "Unknown workspace action (expected: status, build, test, or watch)" action)))))

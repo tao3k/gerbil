@@ -468,6 +468,7 @@
     "make/vfs"
     "make/memo"
     "make/cas"
+    "make/cas-http"
     "make/broker"
     "make/compiler-graph"
     "make/test-engine"

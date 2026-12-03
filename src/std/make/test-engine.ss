@@ -461,20 +461,27 @@
                             inc-obs
                             dep-results
                             fixture-obs
-                            env-pairs)
+                            env-pairs
+                            (extra-dep-digest ""))
   (let ((key-form
-         (list 'gerbil-hermetic-test-v1
-               (HermeticTestEngine-abi-sig eng)
-               (TestSpec-id spec)
-               isolation-mode
-               (and src-obs (cons (VfsObservation-kind src-obs) (VfsObservation-digest src-obs)))
-               (map (lambda (o) (cons (VfsObservation-kind o) (VfsObservation-digest o))) inc-obs)
-               ;; CRITICAL (Model 37 Red-Team #6): bind to FULL ModuleBuildResult-action-key
-               ;; (includes ~0 runtime body + transitive runtime deps, NOT interface-digest only!)
-               (map (lambda (r) (cons (ModuleBuildResult-mod-id r) (ModuleBuildResult-action-key r)))
-                    dep-results)
-               fixture-obs
-               env-pairs)))
+         (append
+          (list 'gerbil-hermetic-test-v1
+                (HermeticTestEngine-abi-sig eng)
+                (TestSpec-id spec)
+                isolation-mode
+                (and src-obs (cons (VfsObservation-kind src-obs) (VfsObservation-digest src-obs)))
+                (map (lambda (o) (cons (VfsObservation-kind o) (VfsObservation-digest o))) inc-obs)
+                ;; CRITICAL (Model 37 Red-Team #6): bind to FULL ModuleBuildResult-action-key
+                ;; (includes ~0 runtime body + transitive runtime deps, NOT interface-digest only!)
+                (map (lambda (r) (cons (ModuleBuildResult-mod-id r) (ModuleBuildResult-action-key r)))
+                     dep-results)
+                fixture-obs
+                env-pairs)
+          ;; Model 43 inv_CrossPkgTestKeyIncludesTransitiveRuntime:
+          ;; Bind cross-package transitive runtime digest into test CAS key!
+          (if (and (string? extra-dep-digest) (fx> (string-length extra-dep-digest) 0))
+            (list extra-dep-digest)
+            '()))))
     (hex-encode (sha256 (string->utf8 (object->string key-form))))))
 
 ;;;----------------------------------------------------------------------------
@@ -677,8 +684,8 @@
       (proc lease)
       (cas-with-lease (HermeticTestEngine-cas eng) proc))))
 
-;; First-class Memo test action rule over B1-B5 (Model 37).
-(def (te-run-test-rule (eng :- HermeticTestEngine) test-id)
+;; First-class Memo test action rule over B1-B5 (Model 37 & Model 43).
+(def (te-run-test-rule (eng :- HermeticTestEngine) test-id (extra-dep-digest ""))
   (let* ((spec (or (hash-get (HermeticTestEngine-specs-by-id eng) test-id)
                    (error "unknown test id in HermeticTestEngine" test-id)))
          (file-path (TestSpec-file-path spec))
@@ -714,7 +721,8 @@
              ;; 5. Collect whitelisted env pairs & compute Merkle Test Action Key
              (env-pairs (te-collect-whitelisted-env eng spec))
              (action-key (te-compute-action-key
-                          eng spec isolation-mode src-obs inc-obs dep-results fixture-obs env-pairs))
+                          eng spec isolation-mode src-obs inc-obs dep-results fixture-obs env-pairs
+                          extra-dep-digest))
              (cas (HermeticTestEngine-cas eng)))
         ;; 6. Check B3_ContentAddressedStore for cached PASS receipt under active lease
         (te-with-active-lease
@@ -800,7 +808,13 @@
                        ((eq? key '__batch__)
                         (memo-need-all (map (lambda (id) (cons id 0)) spec-ids)))
                        ((pair? key)
-                        (te-run-test-rule (unbox eng-box) (car key)))
+                        (te-run-test-rule (unbox eng-box)
+                                          (car key)
+                                          (if (and (pair? (cdr key))
+                                                   (pair? (cddr key))
+                                                   (pair? (cdddr key)))
+                                            (cadddr key)
+                                            "")))
                        (else
                         (te-run-test-rule (unbox eng-box) key))))
                     digest-fn: (lambda (res)
@@ -844,13 +858,16 @@
 ;; Run all tests (or a subset `target-ids`) concurrently under B4 Broker's unified budget!
 ;; IMPORTANT: Never serves stale failed verdicts from Memo across runs — if a previous
 ;; in-epoch run failed, we advance epoch automatically so failed tests always re-run!
-(def (hermetic-test-run! (eng :- HermeticTestEngine) (target-ids #f))
+(def (hermetic-test-run! (eng :- HermeticTestEngine)
+                         (target-ids #f)
+                         extra-dep-digest: (extra-dep-digest ""))
   (atomic-fxbox-set! (HermeticTestEngine-cancel-box eng) 0 (memory-order release))
   (let* ((ids (or target-ids (HermeticTestEngine-spec-ids eng)))
          (cg (HermeticTestEngine-compiler-graph eng))
          (libdir (HermeticTestEngine-libdir eng))
          (cas (HermeticTestEngine-cas eng))
          (saved-lp (load-path))
+         (need-lp? (and libdir (not (and (pair? saved-lp) (equal? (car saved-lp) libdir)))))
          (mod-tbl (make-hash-table-eq)))
     ;; 1. If attached to a CompilerGraph, build the deduplicated union of needed modules
     ;;    ONCE via B5's pipelined wave before launching tests (zero nested broker deadlock!).
@@ -891,7 +908,7 @@
     ;; 2. Install libdir ONCE on load-path for the entire test batch (zero concurrent mutation!)
     (unwind-protect
       (begin
-        (when libdir
+        (when need-lp?
           (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) saved-lp))))
         (cas-with-lease
          cas
@@ -913,7 +930,8 @@
                               (let ((sp (hash-get (HermeticTestEngine-specs-by-id eng) id)))
                                 (list id
                                       (or (hash-get fgen id) 0)
-                                      (if sp (te-env-sig eng sp) ""))))
+                                      (if sp (te-env-sig eng sp) "")
+                                      extra-dep-digest)))
                             ids))
                       (results (memo-eval-batch (HermeticTestEngine-memo eng) memo-keys)))
                  (for-each
@@ -929,7 +947,8 @@
                  (set-box! (HermeticTestEngine-mod-res-box eng) #f)
                  (when (file-exists? sroot)
                    (te-rm-rf! sroot))))))))
-      (set-load-path! saved-lp))))
+      (when need-lp?
+        (set-load-path! saved-lp)))))
 
 (def (hermetic-test-advance-epoch! (eng :- HermeticTestEngine) (dirty-paths #f))
   (let ((cg (HermeticTestEngine-compiler-graph eng)))

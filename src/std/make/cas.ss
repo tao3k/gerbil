@@ -22,6 +22,13 @@
         :std/ffi
         :std/io
         :std/misc/ports
+        (only-in :std/net/http/client
+                 http-get
+                 http-head
+                 http-put
+                 Request-status
+                 Request-content
+                 Request-close)
         :std/os/pid
         :std/sync/atomic)
 (export
@@ -31,6 +38,9 @@
   CasManifest-action-key
   CasManifest-outputs
   CasManifest-meta
+  CasHttpRemote CasHttpRemote?
+  make-cas-http-remote
+  CasHttpRemote-base-url
   CasStore CasStore?
   CasLease CasLease?
   open-cas-store
@@ -137,6 +147,29 @@ END-C
 ;; outputs: list of #(rel-path blob-digest size exec?)
 (defstruct CasManifest (action-key outputs meta)
   final: #t)
+
+;; Zero-trust HTTP/1.1 REST Remote CAS endpoint (Model 43):
+;;   HEAD/GET/PUT <base-url>/cas/blobs/<digest>
+;;   HEAD/GET/PUT <base-url>/cas/manifests/<action-key>
+;;   GET          <base-url>/cas/manifests
+(defstruct CasHttpRemote (base-url headers)
+  final: #t)
+
+(def (cas-http-url? s)
+  (and (string? s)
+       (or (string-prefix? "http://" s)
+           (string-prefix? "https://" s))))
+
+(def (cas-strip-trailing-slash s)
+  (let ((n (string-length s)))
+    (if (and (fx> n 0) (char=? (string-ref s (fx- n 1)) #\/))
+      (substring s 0 (fx- n 1))
+      s)))
+
+(def (make-cas-http-remote (base-url : :string) headers: (headers '()))
+  (unless (cas-http-url? base-url)
+    (raise-bad-argument make-cas-http-remote "http:// or https:// URL" base-url))
+  (CasHttpRemote (cas-strip-trailing-slash base-url) headers))
 
 (defstruct CasShard
   (mx         ; per-shard mutex protecting hot presence caches & subdir creation
@@ -257,11 +290,13 @@ END-C
          (rem (cond
                ((not remote) #f)
                ((CasStore? remote) remote)
+               ((CasHttpRemote? remote) remote)
+               ((cas-http-url? remote) (make-cas-http-remote remote))
                ((string? remote)
                 (let ((rbase (path-expand remote)))
                   (if (string=? rbase base) #f (open-cas-store rbase))))
                (else
-                (raise-bad-argument open-cas-store "CasStore, directory path, or #f" remote)))))
+                (raise-bad-argument open-cas-store "CasStore, CasHttpRemote, URL, directory path, or #f" remote)))))
     (create-directory* blobs-dir)
     (create-directory* manifests-dir)
     (create-directory* tmp-dir)
@@ -814,58 +849,227 @@ END-C
     store-or-dir
     (open-cas-store store-or-dir)))
 
-(def (cas-push-manifest! (local :- CasStore) remote-or-dir (action-key : :string))
-  (let ((remote (cas-ensure-store remote-or-dir)))
-    (cas-with-lease
-     remote
-     (lambda (rlease)
-       (cas-transfer-manifest! local remote action-key lease: rlease)))))
+(def (cas-ensure-remote remote-or-dir)
+  (cond
+   ((CasHttpRemote? remote-or-dir) remote-or-dir)
+   ((cas-http-url? remote-or-dir) (make-cas-http-remote remote-or-dir))
+   (else (cas-ensure-store remote-or-dir))))
 
-(def (cas-pull-manifest! (local :- CasStore) remote-or-dir (action-key : :string) lease: (lease #f))
-  (let ((remote (cas-ensure-store remote-or-dir)))
-    (if lease
-      (cas-transfer-manifest! remote local action-key lease: lease)
+;;;----------------------------------------------------------------------------
+;;; Zero-Trust HTTP/1.1 REST Remote CAS Client (Model 43)
+;;;   - inv_HttpPushBlobsBeforeManifest:          HEAD/PUT all blobs BEFORE PUT manifest
+;;;   - inv_HttpPullVerifiesSha256NoPoison:       Re-hash SHA-256 locally on every GET blob
+;;;   - inv_LocalNoDanglingManifestAfterHttpPull: Publish local manifest ONLY after all blobs verified
+
+(def (cas-http-ok-write-status? st)
+  (or (fx= st 200) (fx= st 201) (fx= st 204)))
+
+(def (cas-http-head-present? (rem :- CasHttpRemote) url)
+  (let ((req (http-head url headers: (CasHttpRemote-headers rem))))
+    (unwind-protect
+      (fx= (Request-status req) 200)
+      (Request-close req))))
+
+(def (cas-http-put-blob! (rem :- CasHttpRemote) (local :- CasStore) (dig : :string))
+  (let ((url (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig)))
+    (if (cas-http-head-present? rem url)
+      #f
+      (let* ((bytes (cas-get-bytes local dig verify?: #t))
+             (hdrs (cons '("Content-Type" . "application/octet-stream")
+                         (CasHttpRemote-headers rem)))
+             (req (http-put url headers: hdrs body: bytes)))
+        (unwind-protect
+          (let ((st (Request-status req)))
+            (unless (cas-http-ok-write-status? st)
+              (error "HTTP CAS blob PUT failed" url st))
+            #t)
+          (Request-close req))))))
+
+(def (cas-http-push-manifest! (local :- CasStore) (rem :- CasHttpRemote) (action-key : :string))
+  (let ((man-url (string-append (CasHttpRemote-base-url rem) "/cas/manifests/" action-key)))
+    (if (cas-http-head-present? rem man-url)
+      (values #f 0)
       (cas-with-lease
        local
        (lambda (llease)
-         (cas-transfer-manifest! remote local action-key lease: llease))))))
+         (let ((man (cas-lookup-manifest-local local action-key lease: llease)))
+           (if (not man)
+             (values #f 0)
+             (let ((uploaded 0))
+               ;; Phase 1 (Model 43 inv_HttpPushBlobsBeforeManifest):
+               ;; Upload & verify EVERY output blob BEFORE publishing manifest!
+               (for-each
+                (lambda (entry)
+                  (let ((dig (vector-ref entry 1)))
+                    (when (cas-http-put-blob! rem local dig)
+                      (set! uploaded (fx+ uploaded 1)))))
+                (CasManifest-outputs man))
+               ;; Phase 2: PUT manifest LAST!
+               (let* ((payload (string->utf8
+                                (call-with-output-string
+                                 (lambda (p)
+                                   (write (list +cas-manifest-magic+
+                                                action-key
+                                                (CasManifest-outputs man)
+                                                (CasManifest-meta man))
+                                          p)
+                                   (newline p)))))
+                      (hdrs (cons '("Content-Type" . "application/octet-stream")
+                                  (CasHttpRemote-headers rem)))
+                      (req (http-put man-url headers: hdrs body: payload)))
+                 (unwind-protect
+                   (let ((st (Request-status req)))
+                     (unless (cas-http-ok-write-status? st)
+                       (error "HTTP CAS manifest PUT failed" man-url st))
+                     (values #t uploaded))
+                   (Request-close req)))))))))))
+
+(def (cas-http-pull-manifest! (local :- CasStore)
+                              (rem :- CasHttpRemote)
+                              (action-key : :string)
+                              lease: (dst-lease #f))
+  (if (cas-lookup-manifest-local local action-key lease: dst-lease)
+    (values #f 0)
+    (let* ((man-url (string-append (CasHttpRemote-base-url rem) "/cas/manifests/" action-key))
+           (req (http-get man-url headers: (CasHttpRemote-headers rem)))
+           (st (Request-status req)))
+      (cond
+       ((fx= st 404)
+        (Request-close req)
+        (values #f 0))
+       ((not (fx= st 200))
+        (Request-close req)
+        (error "HTTP CAS manifest GET failed" man-url st))
+       (else
+        (let* ((body (Request-content req))
+               (data (call-with-input-string (utf8->string body) read)))
+          (if (not (and (pair? data)
+                        (eq? (car data) +cas-manifest-magic+)
+                        (fx= (length data) 4)))
+            (values #f 0)
+            (let ((entries (caddr data))
+                  (meta (cadddr data))
+                  (downloaded 0))
+              ;; Phase 1 (Model 43 inv_HttpPullVerifiesSha256NoPoison):
+              ;; Fetch & locally SHA-256-verify EVERY blob BEFORE publishing local manifest!
+              (for-each
+               (lambda (entry)
+                 (let ((dig (vector-ref entry 1))
+                       (exec? (vector-ref entry 3)))
+                   (if (cas-has-blob? local dig)
+                     (when dst-lease (cas-lease-pin! local dst-lease dig))
+                     (let* ((burl (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig))
+                            (breq (http-get burl headers: (CasHttpRemote-headers rem)))
+                            (bst (Request-status breq)))
+                       (unless (fx= bst 200)
+                         (Request-close breq)
+                         (raise-cas-missing-blob 'cas-http-pull-manifest! dig))
+                       (let ((bytes (Request-content breq)))
+                         ;; Re-hashes SHA-256 locally: raises CasDigestMismatchError on ANY tamper!
+                         (cas-put-bytes! local bytes
+                                         expected-digest: dig
+                                         executable?: exec?
+                                         lease: dst-lease)
+                         (set! downloaded (fx+ downloaded 1)))))))
+               entries)
+              ;; Phase 2 (Model 43 inv_LocalNoDanglingManifestAfterHttpPull):
+              ;; Atomically publish local manifest LAST (write-through?: #f)!
+              (cas-publish-manifest! local action-key entries
+                                     meta: meta
+                                     lease: dst-lease
+                                     write-through?: #f)
+              (values #t downloaded)))))))))
+
+(def (cas-http-list-manifests (rem :- CasHttpRemote))
+  (let* ((url (string-append (CasHttpRemote-base-url rem) "/cas/manifests"))
+         (req (http-get url headers: (CasHttpRemote-headers rem)))
+         (st (Request-status req)))
+    (unless (fx= st 200)
+      (Request-close req)
+      (error "HTTP CAS manifest list GET failed" url st))
+    (let* ((body (Request-content req))
+           (data (call-with-input-string (utf8->string body) read)))
+      (if (list? data)
+        (filter cas-valid-hex-key? data)
+        '()))))
+
+(def (cas-push-manifest! (local :- CasStore) remote-or-dir (action-key : :string))
+  (let ((remote (cas-ensure-remote remote-or-dir)))
+    (if (CasHttpRemote? remote)
+      (cas-http-push-manifest! local remote action-key)
+      (cas-with-lease
+       remote
+       (lambda (rlease)
+         (cas-transfer-manifest! local remote action-key lease: rlease))))))
+
+(def (cas-pull-manifest! (local :- CasStore) remote-or-dir (action-key : :string) lease: (lease #f))
+  (let ((remote (cas-ensure-remote remote-or-dir)))
+    (if (CasHttpRemote? remote)
+      (if lease
+        (cas-http-pull-manifest! local remote action-key lease: lease)
+        (cas-with-lease
+         local
+         (lambda (llease)
+           (cas-http-pull-manifest! local remote action-key lease: llease))))
+      (if lease
+        (cas-transfer-manifest! remote local action-key lease: lease)
+        (cas-with-lease
+         local
+         (lambda (llease)
+           (cas-transfer-manifest! remote local action-key lease: llease)))))))
 
 (def (cas-sync-push! (local :- CasStore) remote-or-dir)
-  (let ((remote (cas-ensure-store remote-or-dir))
+  (let ((remote (cas-ensure-remote remote-or-dir))
         (pushed 0)
         (skipped 0)
         (blobs 0))
-    (cas-with-lease
-     remote
-     (lambda (rlease)
-       (for-each
-        (lambda (akey)
-          (let-values (((did? nblobs) (cas-transfer-manifest! local remote akey lease: rlease)))
-            (if did?
-              (begin
-                (set! pushed (fx+ pushed 1))
-                (set! blobs (fx+ blobs nblobs)))
-              (set! skipped (fx+ skipped 1)))))
-        (cas-list-manifests local))))
+    (if (CasHttpRemote? remote)
+      (for-each
+       (lambda (akey)
+         (let-values (((did? nblobs) (cas-http-push-manifest! local remote akey)))
+           (if did?
+             (begin
+               (set! pushed (fx+ pushed 1))
+               (set! blobs (fx+ blobs nblobs)))
+             (set! skipped (fx+ skipped 1)))))
+       (cas-list-manifests local))
+      (cas-with-lease
+       remote
+       (lambda (rlease)
+         (for-each
+          (lambda (akey)
+            (let-values (((did? nblobs) (cas-transfer-manifest! local remote akey lease: rlease)))
+              (if did?
+                (begin
+                  (set! pushed (fx+ pushed 1))
+                  (set! blobs (fx+ blobs nblobs)))
+                (set! skipped (fx+ skipped 1)))))
+          (cas-list-manifests local)))))
     (list pushed: pushed skipped: skipped blobs-transferred: blobs)))
 
 (def (cas-sync-pull! (local :- CasStore) remote-or-dir)
-  (let ((remote (cas-ensure-store remote-or-dir))
+  (let ((remote (cas-ensure-remote remote-or-dir))
         (pulled 0)
         (skipped 0)
         (blobs 0))
     (cas-with-lease
      local
      (lambda (llease)
-       (for-each
-        (lambda (akey)
-          (let-values (((did? nblobs) (cas-transfer-manifest! remote local akey lease: llease)))
-            (if did?
-              (begin
-                (set! pulled (fx+ pulled 1))
-                (set! blobs (fx+ blobs nblobs)))
-              (set! skipped (fx+ skipped 1)))))
-        (cas-list-manifests remote))))
+       (let ((keys (if (CasHttpRemote? remote)
+                     (cas-http-list-manifests remote)
+                     (cas-list-manifests remote))))
+         (for-each
+          (lambda (akey)
+            (let-values (((did? nblobs)
+                          (if (CasHttpRemote? remote)
+                            (cas-http-pull-manifest! local remote akey lease: llease)
+                            (cas-transfer-manifest! remote local akey lease: llease))))
+              (if did?
+                (begin
+                  (set! pulled (fx+ pulled 1))
+                  (set! blobs (fx+ blobs nblobs)))
+                (set! skipped (fx+ skipped 1)))))
+          keys))))
     (list pulled: pulled skipped: skipped blobs-transferred: blobs)))
 
 (def (cas-stats (store :- CasStore))
