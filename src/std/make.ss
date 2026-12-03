@@ -6,6 +6,7 @@
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
                  available-build-cores
+                 available-perf-cores
                  abort-pending-compile-jobs!
                  current-compile-bundle-libdir)
         :gerbil/expander
@@ -42,34 +43,10 @@
   ##get-live-percent
   ##set-live-percent!)
 
-;; Native P-core introspection (Model 48 `inv_SelfBuildVpsWithinPCores`):
-;; detect host performance cores via Darwin `sysctl hw.perflevel0.physicalcpu`
-;; (falling back to `##core-count`) so in-process Scheme expansion/GC VPs never
-;; spill onto slow E-cores on heterogeneous Apple Silicon hosts.
-(def +make-host-perf-cores+
-  (delay-atomic
-    (let ((hw (max 1 (##core-count))))
-      (cond-expand
-        (darwin
-         (with-catch
-          (lambda (_) hw)
-          (lambda ()
-            (let ((p (open-process [path: "/usr/sbin/sysctl"
-                                    arguments: '("-n" "hw.perflevel0.physicalcpu")
-                                    stdin-redirection: #f
-                                    stdout-redirection: #t
-                                    stderr-redirection: #f])))
-              (unwind-protect
-                (let* ((line (read-line p))
-                       (n (and (string? line) (string->number line))))
-                  (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw))
-                (begin
-                  (with-catch void (lambda () (process-status p)))
-                  (with-catch void (lambda () (close-port p)))))))))
-        (else hw)))))
-
+;; Model 48/55 (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; Delegate to canonical cached `available-perf-cores` in `:gerbil/compiler/base`.
 (def (make-host-perf-cores)
-  (force +make-host-perf-cores+))
+  (available-perf-cores))
 
 ;; Tune the Gambit SMP VM processor count and heap sizing directly in Scheme
 ;; when running parallel builds, monotonically scaling UP to P-cores (never

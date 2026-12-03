@@ -241,9 +241,14 @@ namespace: gxc
   (let* ((n (next-compile-local-counter!))
          (tag (if n (string-append "t" (number->string n)) (gensym))))
     (if top
-      (let ((ns (module-context-ns (core-context-top (current-expander-context))))
-            (phi (current-expander-phi))
-            (sec (current-compile-section)))
+      (let* ((ctx (core-context-top (current-expander-context)))
+             ;; Fall back to `expander-context-id` when `namespace: #f` so deterministic
+             ;; compile-local counters never collide on `|[1~1]#_tN_|` across runtime modules.
+             (ns (or (module-context-ns ctx)
+                     (and (module-context? ctx)
+                          (symbol->string (expander-context-id ctx)))))
+             (phi (current-expander-phi))
+             (sec (current-compile-section)))
         (if ns
           (if (fxpositive? phi)
             (make-symbol ns "[" (number->string phi) "~" (number->string sec) "]#_" tag "_")
@@ -351,6 +356,35 @@ namespace: gxc
     (if (and (integer? configured) (> configured 0))
       configured
       (max 1 (##core-count)))))
+
+;; Model 55 (`inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; Single authoritative P-core introspection primitive shared across `:std/make`,
+;; `:std/make/broker`, `build-libgerbil.ss`, and `gxtest`. Cached once per VM via
+;; `delay-atomic` so callers never fork duplicate `sysctl` subprocesses.
+(def __available-perf-cores-promise
+  (delay-atomic
+    (let ((hw (max 1 (##core-count))))
+      (cond-expand
+        (darwin
+         (with-catch
+          (lambda (_) hw)
+          (lambda ()
+            (let ((p (open-process [path: "/usr/sbin/sysctl"
+                                    arguments: '("-n" "hw.perflevel0.physicalcpu")
+                                    stdin-redirection: #f
+                                    stdout-redirection: #t
+                                    stderr-redirection: #f])))
+              (unwind-protect
+                (let* ((line (read-line p))
+                       (n (and (string? line) (string->number line))))
+                  (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw))
+                (begin
+                  (with-catch void (lambda () (process-status p)))
+                  (with-catch void (lambda () (close-port p)))))))))
+        (else hw)))))
+
+(def (available-perf-cores)
+  (force __available-perf-cores-promise))
 
 (def __available-cores (available-build-cores))
 (defstruct compile-executor (submit close abort))

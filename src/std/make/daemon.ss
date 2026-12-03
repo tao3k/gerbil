@@ -62,6 +62,7 @@
   workspace-daemon-start-rpc!
   workspace-daemon-rpc-port
   workspace-daemon-rpc-request
+  workspace-daemon-try-port
   workspace-daemon-start-watch-loop!
   workspace-daemon-idle-expired?
   workspace-daemon-reclaim-memory!
@@ -1138,3 +1139,19 @@
 (def (workspace-daemon-broker (d :- WorkspaceDaemon)) (WorkspaceDaemon-broker d))
 (def (workspace-daemon-vfs (d :- WorkspaceDaemon)) (WorkspaceDaemon-vfs d))
 (def (workspace-daemon-cas (d :- WorkspaceDaemon)) (WorkspaceDaemon-cas d))
+
+;; Model 45/46/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; Canonical live-daemon endpoint probe shared by `gxtest`, `gxpkg`, and `build-script`.
+;; Returns the responsive loopback TCP port, or `#f` if absent/stale/unresponsive.
+(def (workspace-daemon-try-port (state-dir : :string))
+  (let ((ep (path-expand "daemon.endpoint" state-dir)))
+    (and (file-exists? ep)
+         (with-catch
+          (lambda (_) #f)
+          (lambda ()
+            (let ((data (call-with-input-file ep read)))
+              (match data
+                (['gerbil-daemon-v1 _ port _]
+                 (let ((pong (workspace-daemon-rpc-request port '(ping))))
+                   (and (pair? pong) (eq? (car pong) 'pong) port)))
+                (_ #f))))))))

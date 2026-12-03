@@ -6,16 +6,48 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx" "core" "top")
+(import "common" "stx" "core" "top"
+        (only-in "../runtime/util" __atomic-slot-load __atomic-slot-exchange! __memory-order-code))
 (declare (not safe))
 
+;; Model 55 (`inv_RcuModuleRegistryInvalidationLinearizable`):
+;; Lock-free RCU copy-on-write snapshot publication for `__module-registry` and
+;; `__module-pkg-cache`. Cached reads acquire-load immutable snapshots with zero
+;; mutex contention across SMP cores; mutations & `core-invalidate-module!` hold
+;; their mutex, clone via `hash-copy`, and publish with release semantics.
 (def __module-registry (make-hash-table))
+(def __module-registry-cell (##vector __module-registry))
 (def __module-source-fingerprints (make-hash-table))
 (def __module-inflight (make-hash-table))
 (def __module-waiting (make-hash-table-eq))
 (def __module-pkg-cache (make-hash-table))
+(def __module-pkg-cache-cell (##vector __module-pkg-cache))
 (def __module-registry-mutex (make-mutex 'expander/module-registry))
 (def __module-pkg-mx (make-mutex 'expander/module-pkg-cache))
+
+(def (__module-registry-snapshot)
+  (__atomic-slot-load __module-registry-cell 0 (__memory-order-code acquire)))
+
+;; Caller must hold `__module-registry-mutex`.
+(def (__module-registry-publish! mutator!)
+  (let* ((cur (__atomic-slot-load __module-registry-cell 0 (__memory-order-code acquire)))
+         (next (hash-copy cur)))
+    (mutator! next)
+    (__atomic-slot-exchange! __module-registry-cell 0 next (__memory-order-code release))
+    (set! __module-registry next)
+    next))
+
+(def (__module-pkg-cache-snapshot)
+  (__atomic-slot-load __module-pkg-cache-cell 0 (__memory-order-code acquire)))
+
+;; Caller must hold `__module-pkg-mx`.
+(def (__module-pkg-cache-publish! dir plist)
+  (let* ((cur (__atomic-slot-load __module-pkg-cache-cell 0 (__memory-order-code acquire)))
+         (next (hash-copy cur)))
+    (hash-put! next dir plist)
+    (__atomic-slot-exchange! __module-pkg-cache-cell 0 next (__memory-order-code release))
+    (set! __module-pkg-cache next)
+    plist))
 
 ;; Fast pure-Scheme content fingerprint (byte length + dual rolling hashes)
 ;; for same-process incremental source & include/extra-inputs invalidation (Model 24).
@@ -47,8 +79,7 @@ namespace: gx
 
 (def (core-module-cached? path)
   (let (npath (path-normalize path))
-    (with-lock __module-registry-mutex
-      (lambda () (and (hash-get __module-registry npath) #t)))))
+    (and (hash-get (__module-registry-snapshot) npath) #t)))
 
 (def (core-module-record-extra-inputs! path extra-inputs)
   (when (pair? extra-inputs)
@@ -106,16 +137,18 @@ namespace: gx
     (with-lock __module-registry-mutex
       (lambda ()
         (hash-remove! __module-source-fingerprints npath)
-        (let (ctx (hash-get __module-registry npath))
-          (hash-remove! __module-registry npath)
-          (when ctx
-            (let (pre (hash-get __module-registry ctx))
-              (for-each
-               (lambda (k)
-                 (let (v (hash-get __module-registry k))
-                   (when (or (eq? v ctx) (and pre (eq? v pre)))
-                     (hash-remove! __module-registry k))))
-               (hash-keys __module-registry)))))))))
+        (__module-registry-publish!
+         (lambda (reg)
+           (let (ctx (hash-get reg npath))
+             (hash-remove! reg npath)
+             (when ctx
+               (let (pre (hash-get reg ctx))
+                 (for-each
+                  (lambda (k)
+                    (let (v (hash-get reg k))
+                      (when (or (eq? v ctx) (and pre (eq? v pre)))
+                        (hash-remove! reg k))))
+                  (hash-keys reg)))))))))))
 
 ;; Check whether waiting for `start-owner` would form a cross-thread expansion cycle.
 ;; Caller must hold __module-registry-mutex.
@@ -246,14 +279,14 @@ namespace: gx
      (else #f))))
 
 (def (core-module->prelude-context ctx)
-  (or (with-lock __module-registry-mutex
-        (lambda () (hash-get __module-registry ctx)))
+  (or (hash-get (__module-registry-snapshot) ctx)
       (let (pre (make-prelude-context ctx))
         (with-lock __module-registry-mutex
           (lambda ()
-            (or (hash-get __module-registry ctx)
+            (or (hash-get (__module-registry-snapshot) ctx)
                 (begin
-                  (hash-put! __module-registry ctx pre)
+                  (__module-registry-publish!
+                   (lambda (reg) (hash-put! reg ctx pre)))
                   pre)))))))
 
 (def (core-library-module-id rpath)
@@ -364,8 +397,10 @@ namespace: gx
                  (let-values (((ctx fps) (expand-source path)))
                    (with-lock __module-registry-mutex
                      (lambda ()
-                       (hash-put! __module-registry path ctx)
-                       (hash-put! __module-registry (expander-context-id ctx) ctx)
+                       (__module-registry-publish!
+                        (lambda (reg)
+                          (hash-put! reg path ctx)
+                          (hash-put! reg (expander-context-id ctx) ctx)))
                        (hash-put! __module-source-fingerprints path fps)
                        (hash-remove! __module-inflight path)
                        (set! published? #t)
@@ -396,28 +431,32 @@ namespace: gx
 
   (cond
    ((and (not reload?)
-         (with-lock __module-registry-mutex
-           (lambda () (hash-get __module-registry rpath)))))
+         (hash-get (__module-registry-snapshot) rpath)))
    ((list? rpath)
     (import-submodule rpath))
    ((core-library-module-path? rpath)
     (or (and (not reload?)
              (alet (mod-id (core-library-module-id rpath))
-               (with-lock __module-registry-mutex
-                 (lambda ()
-                   (alet (ctx (hash-get __module-registry mod-id))
-                     (hash-put! __module-registry rpath ctx)
-                     ctx)))))
+               (alet (ctx (hash-get (__module-registry-snapshot) mod-id))
+                 (with-lock __module-registry-mutex
+                   (lambda ()
+                     (or (hash-get (__module-registry-snapshot) rpath)
+                         (let ((cur-ctx (hash-get (__module-registry-snapshot) mod-id)))
+                           (when cur-ctx
+                             (__module-registry-publish!
+                              (lambda (reg) (hash-put! reg rpath cur-ctx))))
+                           cur-ctx)))))))
         (let (ctx (core-import-module (core-resolve-library-module-path rpath)
                                       reload?))
           (with-lock __module-registry-mutex
-            (lambda () (hash-put! __module-registry rpath ctx)))
+            (lambda ()
+              (__module-registry-publish!
+               (lambda (reg) (hash-put! reg rpath ctx)))))
           ctx)))
    (else
     (let (npath (path-normalize rpath))
       (or (and (not reload?)
-               (with-lock __module-registry-mutex
-                 (lambda () (hash-get __module-registry npath))))
+               (hash-get (__module-registry-snapshot) npath))
           (import-source npath))))))
 
 ;; Resolve a source file's module id from its header (`prelude:` / `package:` /
@@ -768,24 +807,22 @@ namespace: gx
    (else #f)))
 
 (def (core-library-package-plist dir (exists? #f))
-  (with-lock __module-pkg-mx
-   (lambda ()
-     (cond
-      ((hash-get __module-pkg-cache dir))
-      (else
-       (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
-              (plist
-               (if (or exists? (file-exists? gerbil.pkg))
-                 (let (e (call-with-input-source-file gerbil.pkg read))
-                   (cond
-                    ((eof-object? e) [])
-                    ((list? e) e)
-                    (else
-                     (raise-syntax-error #f "Malformed package info; unexpected datum"
-                                         gerbil.pkg e))))
-                 [])))
-         (hash-put! __module-pkg-cache dir plist)
-         plist))))))
+  (or (hash-get (__module-pkg-cache-snapshot) dir)
+      (with-lock __module-pkg-mx
+        (lambda ()
+          (or (hash-get (__module-pkg-cache-snapshot) dir)
+              (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
+                     (plist
+                      (if (or exists? (file-exists? gerbil.pkg))
+                        (let (e (call-with-input-source-file gerbil.pkg read))
+                          (cond
+                           ((eof-object? e) [])
+                           ((list? e) e)
+                           (else
+                            (raise-syntax-error #f "Malformed package info; unexpected datum"
+                                                gerbil.pkg e))))
+                        [])))
+                (__module-pkg-cache-publish! dir plist)))))))
 
 (def (core-library-module-path? stx)
   (core-special-module-path? stx #\:))

@@ -96,21 +96,10 @@
     (rest-arguments 'args
                     help: "test files or directories to execute tests in; appending /... to a directory will recursively execute or tests in it. If no arguments are passed, all tests in the current directory are executed.")))
 
-;; Model 46 (`inv_DaemonAttachProbesLiveness`, `inv_DaemonOverrideBypassesAttach`,
-;;           `inv_DaemonTargetScopeVerified`):
-;; Probe live resident `B7_WorkspaceDaemon` on `state-dir` via loopback `(ping)` RPC.
+;; Model 46/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; Delegate to canonical `workspace-daemon-try-port` in `:std/make/daemon`.
 (def (gxtest-try-daemon-port (state-dir : :string))
-  (let ((ep (path-expand "daemon.endpoint" state-dir)))
-    (and (file-exists? ep)
-         (with-catch
-          (lambda (_) #f)
-          (lambda ()
-            (let ((data (call-with-input-file ep read)))
-              (match data
-                (['gerbil-daemon-v1 _ port _]
-                 (let ((pong (workspace-daemon-rpc-request port '(ping))))
-                   (and (pair? pong) (eq? (car pong) 'pong) port)))
-                (_ #f))))))))
+  (workspace-daemon-try-port state-dir))
 
 (def (gxtest-ensure-dir-prefix (dir : :string))
   (let ((n (vfs-canonicalize-path (path-expand dir))))
@@ -1285,11 +1274,14 @@
                         (suppress-cache-summary? #f)
                         (precomputed-ctx #f)
                         (precomputed-keys #f)
-                        (clamp-child-cores? #f))
+                        (clamp-child-cores? #f)
+                        (precomputed-dur-db #f))
   => :fixnum
   (def all-files (collect-files args))
   (def cache-ctx (or precomputed-ctx (and incremental? (make-cache-context cache-dir))))
-  (def dur-db (if cache-ctx (vector-ref cache-ctx 12) (and cache-dir (load-cache-digest-db cache-dir))))
+  (def dur-db (or precomputed-dur-db
+                  (and cache-ctx (vector-ref cache-ctx 12))
+                  (and cache-dir (load-cache-digest-db cache-dir))))
   (def file-keys (or precomputed-keys (make-hash-table)))
   (def cached-count 0)
   (def ran-count 0)
@@ -1710,13 +1702,14 @@
           (let ((pure-files (if (and (fx> pure-w 1) (pair? raw-pure-files) (pair? (cdr raw-pure-files)))
                               (order-parallel-files raw-pure-files dur-db)
                               raw-pure-files)))
+            ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
+            ;; Size parent Gambit VPs strictly to `pure-w` (NOT `cores`) BEFORE spawning
+            ;; any concurrent nursery threads (never invoke `##cvmr` concurrently with
+            ;; sibling worker I/O), keeping `pure-w + proc-w <= min(cores, pcores)`.
+            (when (and (pair? pure-files) (fx> pure-w 1) (pair? (cdr pure-files)))
+              (ensure-smp-test-runtime! pure-w))
             (def (run-pure-phase!)
               (when (pair? pure-files)
-                ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
-                ;; Size parent Gambit VPs strictly to `pure-w` (NOT `cores`), so
-                ;; `pure-w` parent VPs + `proc-w` child VMs <= `min(cores, pcores)`.
-                (when (and (fx> pure-w 1) (pair? (cdr pure-files)))
-                  (ensure-smp-test-runtime! pure-w))
                 (gerbil-load-expander!)
                 (when features
                   (let (root (core-context-root))
@@ -1788,7 +1781,7 @@
                 (set! proc-code
                   (run-isolated-tests proc-files suite-filter features verbosity global?
                                       proc-w #f #f incremental? cache-dir cas #t
-                                      cache-ctx file-keys (fx> cores 1)))))
+                                      cache-ctx file-keys (fx> cores 1) dur-db))))
             ;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
             ;; When `min(cores, pcores) >= 2` and both pure and global-cap tests exist, overlap them
             ;; concurrently in one native `:std/sync/nursery` within `pure-w + proc-w <= min(cores, pcores)`;

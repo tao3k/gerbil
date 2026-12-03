@@ -1175,15 +1175,32 @@ namespace: #f
 (deftable method-specializer-table
   procedure-hash eq?)
 
+;; Model 55 (`inv_RcuMethodSpecializerReadLockFreeAndLinearizable`):
+;; Lock-free RCU copy-on-write snapshot publication for `__method-specializers`.
+;; Readers (`__lookup-method-specializer`) perform a single acquire load with
+;; zero lock contention across SMP cores; writers (`bind-specializer!`) serialize
+;; on `__method-specializers-lock`, clone via `raw-table-copy`, and publish with
+;; release ordering.
 (def __method-specializers
-  (make-method-specializer-table/lock #f 0))
+  (make-method-specializer-table #f 0))
+(def __method-specializers-cell
+  (##vector __method-specializers))
+(def __method-specializers-lock
+  (__make-inline-lock))
 
 ;;; binds a specializer procedure for a method procedure
 (def (bind-specializer! method-proc specializer)
-  (method-specializer-table-set!/lock __method-specializers method-proc specializer))
+  (__do-inline-lock! __method-specializers-lock
+    (let* ((cur (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+           (next (raw-table-copy cur)))
+      (method-specializer-table-set! next method-proc specializer)
+      (__atomic-slot-exchange! __method-specializers-cell 0 next (__memory-order-code release))
+      (set! __method-specializers next)
+      (void))))
 
 (def (__lookup-method-specializer proc)
-  (method-specializer-table-ref/lock __method-specializers proc #f))
+  (let (tbl (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+    (method-specializer-table-ref tbl proc #f)))
 
 ;; Specializes all current class methods in the hierarchy
 ;; returns symbolic table mapping method => specialized procedure

@@ -137,21 +137,13 @@
         (['gerbil-daemon-v1 _ port _] port)
         (_ (error "Invalid daemon endpoint file" ep data))))))
 
-;; Probe for a live warm resident daemon on `state-dir` via loopback ping.
-;; Returns integer port if responsive, or `#f` if absent/stale (zero crash on stale endpoint!).
+;; Model 51/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; Check `daemon.endpoint` existence BEFORE resolving `:std/make/daemon` so builds
+;; without a running daemon pay zero module-load cost, then delegate to canonical
+;; `workspace-daemon-try-port`.
 (def (bs-try-daemon-port state-dir)
-  (let ((ep (path-expand "daemon.endpoint" state-dir)))
-    (and (file-exists? ep)
-         (with-catch
-          (lambda (_) #f)
-          (lambda ()
-            (let ((data (call-with-input-file ep read)))
-              (match data
-                (['gerbil-daemon-v1 _ port _]
-                 (let* ((rpc-req (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-rpc-request))
-                        (pong (rpc-req port '(ping))))
-                   (and (pair? pong) (eq? (car pong) 'pong) port)))
-                (_ #f))))))))
+  (and (file-exists? (path-expand "daemon.endpoint" state-dir))
+       ((bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-try-port) state-dir)))
 
 (def (build-main args build-spec keys that-file)
   (def (parse-compile-options opts)

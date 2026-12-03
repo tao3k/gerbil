@@ -446,20 +446,10 @@
       (when (pair? all-pkgs)
         (pkg-manifest-lock-write! all-pkgs)))))
 
-;; Model 45 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`):
-;; Probe live resident `B7_WorkspaceDaemon` on `state-dir` via loopback `(ping)` RPC.
+;; Model 45/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; Delegate to canonical `workspace-daemon-try-port` in `:std/make/daemon`.
 (def (pkg-try-daemon-port state-dir)
-  (let ((ep (path-expand "daemon.endpoint" state-dir)))
-    (and (file-exists? ep)
-         (with-catch
-          (lambda (_) #f)
-          (lambda ()
-            (let ((data (call-with-input-file ep read)))
-              (match data
-                (['gerbil-daemon-v1 _ port _]
-                 (let ((pong (workspace-daemon-rpc-request port '(ping))))
-                   (and (pair? pong) (eq? (car pong) 'pong) port)))
-                (_ #f))))))))
+  (workspace-daemon-try-port state-dir))
 
 (def (pkg-build-has-daemon-override?)
   (or (pkg-build-no-daemon?)

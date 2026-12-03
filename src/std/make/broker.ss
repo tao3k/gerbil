@@ -17,7 +17,7 @@
 ;;;                                   double-release raises a contract violation and NEVER
 ;;;                                   corrupts the semaphore permit count.
 
-(import (only-in :gerbil/compiler/base available-build-cores)
+(import (only-in :gerbil/compiler/base available-build-cores available-perf-cores)
         :gerbil/runtime/util
         :std/error
         :std/io
@@ -85,15 +85,6 @@
            (with-catch void (lambda () (process-status p)))
            (with-catch void (lambda () (close-port p)))))))))
 
-(def +broker-host-perf-cores+
-  (delay-atomic
-    (let ((hw (max 1 (##core-count))))
-      (cond-expand
-        (darwin
-         (let ((p (broker-sysctl-int "hw.perflevel0.physicalcpu")))
-           (if (and (fixnum? p) (fx> p 0) (fx<= p hw)) p hw)))
-        (else hw)))))
-
 (def +broker-host-total-mem-mb+
   (delay-atomic
     (cond-expand
@@ -122,8 +113,10 @@
                    (else (loop))))))))))
       (else 4096))))
 
+;; Model 55 (`inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; Delegate to canonical cached `available-perf-cores` in `:gerbil/compiler/base`.
 (def (broker-host-perf-cores)
-  (force +broker-host-perf-cores+))
+  (available-perf-cores))
 
 (def (broker-host-total-mem-mb)
   (force +broker-host-total-mem-mb+))

@@ -5,7 +5,7 @@
 
 (import :gerbil/expander
         (only-in :gerbil/compiler gsc-compile-object gsc-compile-to-c gsc-worker-pool-shutdown!)
-        (only-in :gerbil/compiler/base available-build-cores)
+        (only-in :gerbil/compiler/base available-build-cores available-perf-cores)
         :std/build-config
         :std/make
         :std/iter
@@ -301,33 +301,12 @@
 
 (extern namespace: #f ##cvmr)
 
-;; Model 48 (`inv_SelfBuildVpsWithinPCores`):
-;; Cap Gambit SMP VPs to host P-cores (`sysctl hw.perflevel0.physicalcpu` on Darwin)
-;; and scale monotonically UP only, avoiding E-core STW-GC stalls.
-(def (libgerbil-host-perf-cores)
-  (let ((hw (max 1 (##core-count))))
-    (cond-expand
-      (darwin
-       (with-catch
-        (lambda (_) hw)
-        (lambda ()
-          (let ((p (open-process [path: "/usr/sbin/sysctl"
-                                  arguments: '("-n" "hw.perflevel0.physicalcpu")
-                                  stdin-redirection: #f
-                                  stdout-redirection: #t
-                                  stderr-redirection: #f])))
-            (unwind-protect
-              (let* ((line (read-line p))
-                     (n (and (string? line) (string->number line))))
-                (if (and (fixnum? n) (> n 0) (<= n hw)) n hw))
-              (begin
-                (with-catch void (lambda () (process-status p)))
-                (with-catch void (lambda () (close-port p)))))))))
-      (else hw))))
-
+;; Model 48/55 (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; Cap Gambit SMP VPs to canonical `available-perf-cores` and scale monotonically UP only,
+;; avoiding E-core STW-GC stalls without duplicating `sysctl` probes.
 (def (ensure-smp-libgerbil-runtime! cores)
   (when (and (gerbil-runtime-smp?) (> cores 1))
-    (let* ((target (max 1 (min cores (libgerbil-host-perf-cores)))))
+    (let* ((target (max 1 (min cores (available-perf-cores)))))
       (when (> target (##current-vm-processor-count))
         (##cvmr target)))))
 
