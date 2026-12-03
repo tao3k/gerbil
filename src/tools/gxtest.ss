@@ -30,7 +30,7 @@
         compute-test-cache-key
         gxtest-try-daemon-port gxtest-relocatable-path
         gxtest-cas-hit? gxtest-cas-publish-pass!
-        gxtest-mem-proc-cap gxtest-hybrid-budget)
+        gxtest-mem-proc-cap gxtest-hybrid-budget gxtest-worker-gambopt)
 
 (extern namespace: #f ##cvmr)
 
@@ -1159,6 +1159,33 @@
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
 
+;; Model 53 (`inv_GxtestWorkerGamboptAndVpBudget`):
+;; Clamp Gambit SMP VPs in parallel `gxtest` worker subprocesses to `p1` (preventing
+;; N x N OS-thread oversubscription and STW-GC convoys across workers) and apply a
+;; tighter default `l<live-ratio>` if the user did not specify an explicit `l<N>`,
+;; while preserving every existing `~~bin`/`~~lib`/`~~include` and custom option.
+(def (gambopt-flag-digits? (tok : :string) (prefix-ch : :char))
+  (let ((len (string-length tok)))
+    (and (fx>= len 2)
+         (eqv? (string-ref tok 0) prefix-ch)
+         (let lp ((i 1))
+           (or (fx= i len)
+               (let ((c (string-ref tok i)))
+                 (and (char>=? c #\0) (char<=? c #\9) (lp (fx1+ i)))))))))
+
+(def (gxtest-worker-gambopt (existing :? :string) (live-ratio :? :fixnum := #f))
+  => :string
+  (let* ((raw-tokens (if (and existing (fx> (string-length existing) 0))
+                       (filter (lambda (s) (fx> (string-length s) 0))
+                               (string-split existing #\,))
+                       []))
+         (kept (filter (lambda (tok) (not (gambopt-flag-digits? tok #\p))) raw-tokens))
+         (has-live? (ormap (lambda (tok) (gambopt-flag-digits? tok #\l)) kept))
+         (extra (if (and live-ratio (not has-live?))
+                  ["p1" (string-append "l" (number->string live-ratio))]
+                  ["p1"])))
+    (string-join (append kept extra) ",")))
+
 ;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
 ;; Derive OS-subprocess concurrency ceiling natively from host RAM (~1 GB per
 ;; concurrent gxtest worker VM budget) to prevent swap thrashing on smaller hosts.
@@ -1262,16 +1289,20 @@
        [])
      ...])
   (def failures [])
-  ;; Prevent N x N CPU oversubscription when outer parallel workers spawn child
-  ;; processes whose tests invoke gxc/std/make (matching gxtags parallel workers).
+  ;; Prevent N x N CPU & Gambit VP oversubscription when outer parallel workers spawn
+  ;; child subprocesses (Model 53 `inv_GxtestWorkerGamboptAndVpBudget`).
   (def clamp-env? (or (fx> cores 1) clamp-child-cores?))
   (def worker-env
     (let (env (for/fold (acc []) (entry (get-environment-variables))
-                (if (and clamp-env? (string=? (car entry) "GERBIL_BUILD_CORES"))
+                (if (and clamp-env?
+                         (or (string=? (car entry) "GERBIL_BUILD_CORES")
+                             (string=? (car entry) "GAMBOPT")))
                   acc
                   (cons (string-append (car entry) "=" (cdr entry)) acc))))
       (if clamp-env?
-        (cons "GERBIL_BUILD_CORES=1" env)
+        (cons* "GERBIL_BUILD_CORES=1"
+               (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60))
+               env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))
   ;; Phase 2 (Model 28): nested `:std/actor/nursery` structured supervision.

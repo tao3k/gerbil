@@ -1281,8 +1281,16 @@ namespace: #f
 
 ;; shadow classes: these are system class automagically created for builtin types
 ;; to track their methods
+;; Model 53 (`inv_RcuShadowClassPublishBeforeUse`, `inv_ShadowClassCanonicalSingleWinner`,
+;;           `inv_ShadowClassReadLockFree`):
+;; `__shadow-classes-cell` holds an immutable `symbolic-table` snapshot published via
+;; GC-barriered atomic release exchange. Fast-path lookups are 100% lock-free across all
+;; SMP VPs (eliminating global spinlock convoys on `class-of` for Gambit builtin structs),
+;; while rare cold misses serialize copy-on-write publication under `__shadow-classes-lock`.
 (def __shadow-classes
   (make-symbolic-table #f 0))
+(def __shadow-classes-cell
+  (##vector __shadow-classes))
 (def __shadow-classes-lock
   (__make-inline-lock))
 
@@ -1292,14 +1300,17 @@ namespace: #f
   (def (shadow-type-name type)
     (##type-name type))
   (def (lookup-shadow-class type)
-    (__do-inline-lock! __shadow-classes-lock
-      (symbolic-table-ref __shadow-classes (##type-id type) #f)))
+    (let (tbl (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+      (symbolic-table-ref tbl (##type-id type) #f)))
   (def (intern-shadow-class! type klass)
     (__do-inline-lock! __shadow-classes-lock
-      (or (symbolic-table-ref __shadow-classes (##type-id type) #f)
-          (begin
-            (symbolic-table-set! __shadow-classes (##type-id type) klass)
-            klass))))
+      (let (cur (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+        (or (symbolic-table-ref cur (##type-id type) #f)
+            (let (next (raw-table-copy cur))
+              (symbolic-table-set! next (##type-id type) klass)
+              (__atomic-slot-exchange! __shadow-classes-cell 0 next (__memory-order-code release))
+              (set! __shadow-classes next)
+              klass)))))
   ;; Construct shadow classes outside __shadow-classes-lock so exceptions or
   ;; asynchronous thread-terminate! cannot poison the global lock; single-winner
   ;; insert-if-absent guarantees one canonical class per type across SMP cores.
