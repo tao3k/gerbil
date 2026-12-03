@@ -20,6 +20,7 @@
         :std/make/vfs
         :std/os/pid
         :std/os/process
+        :std/sync/atomic
         :std/sync/completion
         :std/sync/nursery
         :std/text/pregexp
@@ -28,7 +29,8 @@
 (export main order-parallel-files test-file-heavy? test-file-requires-process?
         compute-test-cache-key
         gxtest-try-daemon-port gxtest-relocatable-path
-        gxtest-cas-hit? gxtest-cas-publish-pass!)
+        gxtest-cas-hit? gxtest-cas-publish-pass!
+        gxtest-mem-proc-cap gxtest-hybrid-budget)
 
 (extern namespace: #f ##cvmr)
 
@@ -522,7 +524,7 @@
                          (cache-digest-db-new-deps db))
           (set! (cache-digest-db-dirty? db) #f)))
       (let* ((seq-box (vector-ref ctx 3))
-             (seq (begin (set-box! seq-box (fx1+ (unbox seq-box))) (unbox seq-box)))
+             (seq (fx1+ (atomic-fxbox-fetch-add! seq-box 1 (memory-order relaxed))))
              (dst (path-expand +gxtest-digest-db-file+ cache-dir))
              (tmp (string-append dst ".tmp." (number->string (getpid)) "." (number->string seq)))
              (moved? #f))
@@ -621,7 +623,7 @@
       (vector file-cache
               (make-cache-memo 'gxtest-pkg)
               (make-cache-memo 'gxtest-deps)
-              (box 0)
+              (make-atomic-fxbox 0)
               dirs
               rt-digest
               (make-cache-memo 'gxtest-art)
@@ -1140,7 +1142,7 @@
   (when key
     (create-directory* cache-dir)
     (let* ((seq-box (vector-ref ctx 3))
-           (seq (begin (set-box! seq-box (fx1+ (unbox seq-box))) (unbox seq-box)))
+           (seq (fx1+ (atomic-fxbox-fetch-add! seq-box 1 (memory-order relaxed))))
            (dst (cache-receipt-path cache-dir key))
            (tmp (string-append dst ".tmp." (number->string (getpid)) "." (number->string seq)))
            (moved? #f))
@@ -1157,6 +1159,42 @@
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
 
+;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
+;; Derive OS-subprocess concurrency ceiling natively from host RAM (~1 GB per
+;; concurrent gxtest worker VM budget) to prevent swap thrashing on smaller hosts.
+(def (gxtest-mem-proc-cap)
+  => :fixnum
+  (let* ((mem (broker-host-total-mem-mb))
+         (mb (if (and (fixnum? mem) (fx> mem 1024)) mem 1024)))
+    (fxmax 1 (fxquotient mb 1024))))
+
+;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
+;; Partition total core budget cleanly between in-process P-core pure tests and
+;; out-of-process global-cap tests (`pure-w <= pcores`, `proc-w <= mem-cap`,
+;; `pure-w + proc-w <= cores` for `cores >= 2`, strict non-overlap at `cores == 1`).
+(def (gxtest-hybrid-budget (cores : :fixnum) (pcores : :fixnum) (mem-cap : :fixnum)
+                           (n-pure : :fixnum) (n-proc : :fixnum))
+  (let* ((c (max 1 cores))
+         (pc (max 1 pcores))
+         (mc (max 1 mem-cap))
+         (pure-w
+          (cond
+           ((fx<= n-pure 0) 0)
+           ((fx<= n-proc 0) (max 1 (min c pc n-pure)))
+           ((fx<= c 1) 1)
+           (else
+            (let ((min-proc (min n-proc mc (max 1 (fxquotient c 2)))))
+              (max 1 (min pc n-pure (fx- c min-proc)))))))
+         (proc-w
+          (cond
+           ((fx<= n-proc 0) 0)
+           ((fx<= n-pure 0) (max 1 (min c mc n-proc)))
+           ((fx<= c 1) 1)
+           (else
+            (max 1 (min mc n-proc (max 1 (fx- c pure-w)))))))
+         (overlap? (and (fx>= c 2) (fx> n-pure 0) (fx> n-proc 0))))
+    (values pure-w proc-w overlap?)))
+
 (def (run-isolated-tests (args : :list) (filter :? :string)
                         (features : :list) (verbosity : :fixnum)
                         (global? : :boolean) (cores : :fixnum) (cgroup :? :string)
@@ -1164,20 +1202,23 @@
                         (incremental? : :boolean := #f)
                         (cache-dir : :string := (default-gxtest-cache-dir))
                         (cas #f)
-                        (suppress-cache-summary? #f))
+                        (suppress-cache-summary? #f)
+                        (precomputed-ctx #f)
+                        (precomputed-keys #f)
+                        (clamp-child-cores? #f))
   => :fixnum
   (ensure-smp-test-runtime! cores)
   (def all-files (collect-files args))
-  (def cache-ctx (and incremental? (make-cache-context cache-dir)))
-  (def file-keys (make-hash-table))
+  (def cache-ctx (or precomputed-ctx (and incremental? (make-cache-context cache-dir))))
+  (def file-keys (or precomputed-keys (make-hash-table)))
   (def cached-count 0)
   (def ran-count 0)
-  ;; Phase 1 (Model 28 + Model 46): evaluate content-addressed relocatable test
-  ;; cache keys and check local + optional remote CAS read-through hits in parallel
-  ;; across all SMP VPs using native `:std/sync/nursery` `parallel-map`.
+  ;; Phase 1 (Model 28 + Model 46 + Model 52): evaluate content-addressed relocatable
+  ;; test cache keys in parallel, or reuse `precomputed-ctx`/`precomputed-keys` directly
+  ;; when called from `run-hybrid-tests` (avoiding duplicate SHA-256 walks).
   (def files
     (let (uncached
-          (if (not incremental?)
+          (if (or (not incremental?) precomputed-keys)
             all-files
             (let ((evaluated
                    (let ((eval-one
@@ -1223,12 +1264,13 @@
   (def failures [])
   ;; Prevent N x N CPU oversubscription when outer parallel workers spawn child
   ;; processes whose tests invoke gxc/std/make (matching gxtags parallel workers).
+  (def clamp-env? (or (fx> cores 1) clamp-child-cores?))
   (def worker-env
     (let (env (for/fold (acc []) (entry (get-environment-variables))
-                (if (and (fx> cores 1) (string=? (car entry) "GERBIL_BUILD_CORES"))
+                (if (and clamp-env? (string=? (car entry) "GERBIL_BUILD_CORES"))
                   acc
                   (cons (string-append (car entry) "=" (cdr entry)) acc))))
-      (if (fx> cores 1)
+      (if clamp-env?
         (cons "GERBIL_BUILD_CORES=1" env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))
@@ -1240,7 +1282,7 @@
   ;; `dispatcher` via zero-hop `actor-call`, guaranteeing all worker actors and
   ;; child subprocesses exit cleanly before `dispatcher` is stopped.
   (when (pair? files)
-    (let ((slot-count (min (max 1 cores) (length files))))
+    (let ((slot-count (min (max 1 cores) (gxtest-mem-proc-cap) (length files))))
       (def (call-dispatcher dispatcher msg)
         (actor-call dispatcher msg +gxtest-dispatcher-proto+ timeout: 300))
       (def (relay-output dispatcher (child : Process) (file : :string))
@@ -1560,81 +1602,106 @@
              (pure-files (map car (filter (lambda (p) (not (cdr p))) classified)))
              (proc-files (map car (filter cdr classified)))
              (retry-isolated [])
-             (pure-passed 0))
-        (when (pair? pure-files)
-          (gerbil-load-expander!)
-          (when features
-            (let (root (core-context-root))
-              (for (feature features)
-                (core-bind-feature! feature #f 0 root))))
-          (let* ((allow (if suite-filter
-                          (let (rx (pregexp suite-filter))
-                            (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
-                          (lambda (sym) #t)))
-                 (pw (max 1 (min cores (broker-host-perf-cores) (length pure-files))))
-                 (out-mx (make-mutex 'gxtest-hybrid-out))
-                 (run-one-pure
-                  (lambda (file)
-                    (let ((tg (make-thread-group 'gxtest-pure))
-                          (out-port (open-output-string))
-                          (ok? #f))
-                      (unwind-protect
-                        (let ((th (thread-start!
-                                   (make-thread
-                                    (lambda ()
-                                      (with-catch
-                                       (lambda (_) #f)
-                                       (lambda ()
-                                         (parameterize ((current-output-port out-port)
-                                                        (current-error-port out-port))
-                                           (let* ((mod (prepare-module file allow #f))
-                                                  (harness (TestHarness (object->string [file])
-                                                                        (TestConfig verbosity: verbosity capture-output?: #f)
-                                                                        [mod]))
-                                                  (result (test-run! harness)))
-                                             (and (test-result-ok? result) #t))))))
-                                    'gxtest-pure-job tg))))
-                          (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
-                        (with-catch void (lambda () (kill-thread-group! tg))))
-                      (vector file ok? (get-output-string out-port)))))
-                 (results
-                  (if (and (fx> pw 1) (pair? (cdr pure-files)))
-                    (parallel-map run-one-pure pure-files workers: pw)
-                    (map run-one-pure pure-files))))
-            (for-each
-             (lambda (res)
-               (let ((file (vector-ref res 0))
-                     (ok?  (vector-ref res 1))
-                     (out  (vector-ref res 2)))
-                 (if ok?
-                   (begin
-                     (set! pure-passed (fx1+ pure-passed))
-                     (when incremental?
-                       (let ((key (hash-get file-keys file)))
-                         (cache-receipt-write! cache-dir key file cache-ctx)
-                         (gxtest-cas-publish-pass! cas key file)))
-                     (when (fx> verbosity VERBOSITY-QUIET)
-                       (with-lock out-mx
-                         (lambda ()
-                           (when (fx> (string-length out) 0)
-                             (display out))
-                           (displayln "[" file "] OK")
-                           (force-output)))))
-                   ;; Crash/failure quarantine -> retry cleanly in fresh isolated OS subprocess!
-                   (set! retry-isolated (cons file retry-isolated)))))
-             results)))
-        (let* ((proc-targets (append proc-files (reverse retry-isolated)))
-               (proc-code
-                (if (null? proc-targets)
-                  0
-                  (run-isolated-tests proc-targets suite-filter features verbosity global?
-                                      (max 1 (min cores (length proc-targets)))
-                                      #f #f incremental? cache-dir cas #t)))
-               (total-ran (fx+ pure-passed (length proc-targets))))
-          (when (and incremental? (fx> cached-count 0))
-            (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
-            (force-output))
-          proc-code)))))
+             (pure-passed 0)
+             (proc-code 0))
+        (let-values (((pure-w proc-w overlap?)
+                      (gxtest-hybrid-budget cores (broker-host-perf-cores) (gxtest-mem-proc-cap)
+                                            (length pure-files) (length proc-files))))
+          (def (run-pure-phase!)
+            (when (pair? pure-files)
+              (gerbil-load-expander!)
+              (when features
+                (let (root (core-context-root))
+                  (for (feature features)
+                    (core-bind-feature! feature #f 0 root))))
+              (let* ((allow (if suite-filter
+                              (let (rx (pregexp suite-filter))
+                                (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
+                              (lambda (sym) #t)))
+                     (out-mx (make-mutex 'gxtest-hybrid-out))
+                     (run-one-pure
+                      (lambda (file)
+                        (let ((tg (make-thread-group 'gxtest-pure))
+                              (out-port (open-output-string))
+                              (ok? #f))
+                          (unwind-protect
+                            (let ((th (thread-start!
+                                       (make-thread
+                                        (lambda ()
+                                          (with-catch
+                                           (lambda (_) #f)
+                                           (lambda ()
+                                             (parameterize ((current-output-port out-port)
+                                                            (current-error-port out-port))
+                                               (let* ((mod (prepare-module file allow #f))
+                                                      (harness (TestHarness (object->string [file])
+                                                                            (TestConfig verbosity: verbosity capture-output?: #f)
+                                                                            [mod]))
+                                                      (result (test-run! harness)))
+                                                 (and (test-result-ok? result) #t))))))
+                                        'gxtest-pure-job tg))))
+                              (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
+                            (with-catch void (lambda () (kill-thread-group! tg))))
+                          (vector file ok? (get-output-string out-port)))))
+                     (results
+                      (if (and (fx> pure-w 1) (pair? (cdr pure-files)))
+                        (parallel-map run-one-pure pure-files workers: pure-w)
+                        (map run-one-pure pure-files))))
+                (for-each
+                 (lambda (res)
+                   (let ((file (vector-ref res 0))
+                         (ok?  (vector-ref res 1))
+                         (out  (vector-ref res 2)))
+                     (if ok?
+                       (begin
+                         (set! pure-passed (fx1+ pure-passed))
+                         (when incremental?
+                           (let ((key (hash-get file-keys file)))
+                             (cache-receipt-write! cache-dir key file cache-ctx)
+                             (gxtest-cas-publish-pass! cas key file)))
+                         (when (fx> verbosity VERBOSITY-QUIET)
+                           (with-lock out-mx
+                             (lambda ()
+                               (when (fx> (string-length out) 0)
+                                 (display out))
+                               (displayln "[" file "] OK")
+                               (force-output)))))
+                       ;; Crash/failure quarantine -> retry cleanly in fresh isolated OS subprocess!
+                       (set! retry-isolated (cons file retry-isolated)))))
+                 results))))
+          (def (run-proc-phase!)
+            (when (pair? proc-files)
+              (set! proc-code
+                (run-isolated-tests proc-files suite-filter features verbosity global?
+                                    proc-w #f #f incremental? cache-dir cas #t
+                                    cache-ctx file-keys (fx> cores 1)))))
+          ;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridOverlapAndQuarantineSound`):
+          ;; When `cores >= 2` and both pure and global-cap tests exist, overlap them
+          ;; concurrently in one native `:std/sync/nursery` within `pure-w + proc-w <= cores`;
+          ;; at `cores == 1`, run strictly sequentially.
+          (if overlap?
+            (with-nursery
+             (lambda (n)
+               (nursery-spawn/name n 'gxtest-hybrid-proc run-proc-phase!)
+               (run-pure-phase!)))
+            (begin
+              (run-pure-phase!)
+              (run-proc-phase!)))
+          (let* ((retry-list (reverse retry-isolated))
+                 (retry-code
+                  (if (null? retry-list)
+                    0
+                    (begin
+                      (##gc)
+                      (run-isolated-tests retry-list suite-filter features verbosity global?
+                                          (max 1 (min cores (gxtest-mem-proc-cap) (length retry-list)))
+                                          #f #t incremental? cache-dir cas #t
+                                          cache-ctx file-keys (fx> cores 1)))))
+                 (total-ran (fx+ pure-passed (fx+ (length proc-files) (length retry-list)))))
+            (when (and incremental? (fx> cached-count 0))
+              (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
+              (force-output))
+            (if (and (zero? proc-code) (zero? retry-code)) 0 42)))))))
 
 (def (snapshot-env)
   (let (tbl (make-hash-table))
