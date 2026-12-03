@@ -30,7 +30,8 @@
                  Request-content
                  Request-close)
         :std/os/pid
-        :std/sync/atomic)
+        :std/sync/atomic
+        :std/sync/nursery)
 (export
   CasDigestMismatchError CasDigestMismatchError?
   CasMissingBlobError CasMissingBlobError?
@@ -166,10 +167,15 @@ END-C
       (substring s 0 (fx- n 1))
       s)))
 
-(def (make-cas-http-remote (base-url : :string) headers: (headers '()))
+(def (make-cas-http-remote (base-url : :string)
+                           headers: (headers '())
+                           auth-token: (auth-token #f))
   (unless (cas-http-url? base-url)
     (raise-bad-argument make-cas-http-remote "http:// or https:// URL" base-url))
-  (CasHttpRemote (cas-strip-trailing-slash base-url) headers))
+  (let ((hdrs (if (and (string? auth-token) (fx> (string-length auth-token) 0))
+                (cons (cons "Authorization" (string-append "Bearer " auth-token)) headers)
+                headers)))
+    (CasHttpRemote (cas-strip-trailing-slash base-url) hdrs)))
 
 (defstruct CasShard
   (mx         ; per-shard mutex protecting hot presence caches & subdir creation
@@ -281,7 +287,8 @@ END-C
 
 (def (open-cas-store (root #f)
                      remote: (remote #f)
-                     write-through?: (write-through? #f))
+                     write-through?: (write-through? #f)
+                     auth-token: (auth-token #f))
   (let* ((base (path-expand (or root (path-expand "cache/cas" (gerbil-path)))))
          (blobs-dir (path-expand "blobs" base))
          (manifests-dir (path-expand "manifests" base))
@@ -291,7 +298,7 @@ END-C
                ((not remote) #f)
                ((CasStore? remote) remote)
                ((CasHttpRemote? remote) remote)
-               ((cas-http-url? remote) (make-cas-http-remote remote))
+               ((cas-http-url? remote) (make-cas-http-remote remote auth-token: auth-token))
                ((string? remote)
                 (let ((rbase (path-expand remote)))
                   (if (string=? rbase base) #f (open-cas-store rbase))))
@@ -849,10 +856,10 @@ END-C
     store-or-dir
     (open-cas-store store-or-dir)))
 
-(def (cas-ensure-remote remote-or-dir)
+(def (cas-ensure-remote remote-or-dir (auth-token #f))
   (cond
    ((CasHttpRemote? remote-or-dir) remote-or-dir)
-   ((cas-http-url? remote-or-dir) (make-cas-http-remote remote-or-dir))
+   ((cas-http-url? remote-or-dir) (make-cas-http-remote remote-or-dir auth-token: auth-token))
    (else (cas-ensure-store remote-or-dir))))
 
 ;;;----------------------------------------------------------------------------
@@ -1018,47 +1025,84 @@ END-C
          (lambda (llease)
            (cas-transfer-manifest! remote local action-key lease: llease)))))))
 
-(def (cas-sync-push! (local :- CasStore) remote-or-dir)
-  (let ((remote (cas-ensure-remote remote-or-dir))
-        (pushed 0)
-        (skipped 0)
-        (blobs 0))
+;; Model 44 (`inv_ParallelPushBlobsBeforeManifest`, `inv_ParallelPullVerifiesBeforeCommit`):
+;; Bounded-concurrency parallel bulk sync over `:std/sync/nursery` + lock-free atomic cursor.
+(def (cas-for-each-parallel keys concurrency proc)
+  (let* ((vec (list->vector keys))
+         (n (vector-length vec))
+         (workers (min (max 1 concurrency) n)))
+    (cond
+     ((fx= n 0) (void))
+     ((fx= workers 1)
+      (let lp ((i 0))
+        (when (fx< i n)
+          (proc (vector-ref vec i))
+          (lp (fx+ i 1)))))
+     (else
+      (let ((cursor (make-atomic-fxbox 0)))
+        (with-nursery
+         (lambda (nur)
+           (let lp ((w 0))
+             (when (fx< w workers)
+               (nursery-spawn/name nur 'cas-sync-worker
+                 (lambda ()
+                   (let loop ()
+                     (let ((idx (atomic-fxbox-fetch-add! cursor 1 (memory-order relaxed))))
+                       (when (fx< idx n)
+                         (proc (vector-ref vec idx))
+                         (loop))))))
+               (lp (fx+ w 1)))))
+         name: 'cas-parallel-sync))))))
+
+(def (cas-sync-push! (local :- CasStore) remote-or-dir
+                     concurrency: (concurrency 8)
+                     auth-token: (auth-token #f))
+  (let ((remote (cas-ensure-remote remote-or-dir auth-token))
+        (keys (cas-list-manifests local))
+        (pushed-box (make-atomic-fxbox 0))
+        (skipped-box (make-atomic-fxbox 0))
+        (blobs-box (make-atomic-fxbox 0)))
     (if (CasHttpRemote? remote)
-      (for-each
+      (cas-for-each-parallel
+       keys concurrency
        (lambda (akey)
          (let-values (((did? nblobs) (cas-http-push-manifest! local remote akey)))
            (if did?
              (begin
-               (set! pushed (fx+ pushed 1))
-               (set! blobs (fx+ blobs nblobs)))
-             (set! skipped (fx+ skipped 1)))))
-       (cas-list-manifests local))
+               (atomic-fxbox-fetch-add! pushed-box 1 (memory-order relaxed))
+               (atomic-fxbox-fetch-add! blobs-box nblobs (memory-order relaxed)))
+             (atomic-fxbox-fetch-add! skipped-box 1 (memory-order relaxed))))))
       (cas-with-lease
        remote
        (lambda (rlease)
-         (for-each
+         (cas-for-each-parallel
+          keys concurrency
           (lambda (akey)
             (let-values (((did? nblobs) (cas-transfer-manifest! local remote akey lease: rlease)))
               (if did?
                 (begin
-                  (set! pushed (fx+ pushed 1))
-                  (set! blobs (fx+ blobs nblobs)))
-                (set! skipped (fx+ skipped 1)))))
-          (cas-list-manifests local)))))
-    (list pushed: pushed skipped: skipped blobs-transferred: blobs)))
+                  (atomic-fxbox-fetch-add! pushed-box 1 (memory-order relaxed))
+                  (atomic-fxbox-fetch-add! blobs-box nblobs (memory-order relaxed)))
+                (atomic-fxbox-fetch-add! skipped-box 1 (memory-order relaxed)))))))))
+    (list pushed: (atomic-fxbox-ref pushed-box (memory-order acquire))
+          skipped: (atomic-fxbox-ref skipped-box (memory-order acquire))
+          blobs-transferred: (atomic-fxbox-ref blobs-box (memory-order acquire)))))
 
-(def (cas-sync-pull! (local :- CasStore) remote-or-dir)
-  (let ((remote (cas-ensure-remote remote-or-dir))
-        (pulled 0)
-        (skipped 0)
-        (blobs 0))
+(def (cas-sync-pull! (local :- CasStore) remote-or-dir
+                     concurrency: (concurrency 8)
+                     auth-token: (auth-token #f))
+  (let ((remote (cas-ensure-remote remote-or-dir auth-token))
+        (pushed-box (make-atomic-fxbox 0))
+        (skipped-box (make-atomic-fxbox 0))
+        (blobs-box (make-atomic-fxbox 0)))
     (cas-with-lease
      local
      (lambda (llease)
        (let ((keys (if (CasHttpRemote? remote)
                      (cas-http-list-manifests remote)
                      (cas-list-manifests remote))))
-         (for-each
+         (cas-for-each-parallel
+          keys concurrency
           (lambda (akey)
             (let-values (((did? nblobs)
                           (if (CasHttpRemote? remote)
@@ -1066,11 +1110,12 @@ END-C
                             (cas-transfer-manifest! remote local akey lease: llease))))
               (if did?
                 (begin
-                  (set! pulled (fx+ pulled 1))
-                  (set! blobs (fx+ blobs nblobs)))
-                (set! skipped (fx+ skipped 1)))))
-          keys))))
-    (list pulled: pulled skipped: skipped blobs-transferred: blobs)))
+                  (atomic-fxbox-fetch-add! pushed-box 1 (memory-order relaxed))
+                  (atomic-fxbox-fetch-add! blobs-box nblobs (memory-order relaxed)))
+                (atomic-fxbox-fetch-add! skipped-box 1 (memory-order relaxed)))))))))
+    (list pulled: (atomic-fxbox-ref pushed-box (memory-order acquire))
+          skipped: (atomic-fxbox-ref skipped-box (memory-order acquire))
+          blobs-transferred: (atomic-fxbox-ref blobs-box (memory-order acquire)))))
 
 (def (cas-stats (store :- CasStore))
   (list root: (CasStore-root store)

@@ -1225,13 +1225,20 @@ TODO:
                                   [rel (string->symbol (string-append mod-prefix rel))
                                        (hash-get digest-tbl rel)])))
                             entries))
-                 (manifest-scm (path-expand "__bundle_manifest.scm" stage-dir))
-                 (manifest-c (path-expand "__bundle_manifest.c" stage-dir))
-                 (rsp-file (path-expand "objects.rsp" stage-dir))
+                 ;; PID-scoped per-link staging filenames prevent concurrent OS processes
+                 ;; targeting the same libdir from racing on __bundle_manifest.c / objects.rsp!
+                 (pid-tag (number->string (##os-getpid)))
+                 (manifest-base (string-append "__bundle_manifest_" pid-tag))
+                 (manifest-scm (path-expand (string-append manifest-base ".scm") stage-dir))
+                 (manifest-c (path-expand (string-append manifest-base ".c") stage-dir))
+                 (manifest-o (path-expand (string-append manifest-base ".o") stage-dir))
+                 (link-c (string-append bundle-name "_" pid-tag "_.c"))
+                 (link-o (string-append bundle-name "_" pid-tag "_.o"))
+                 (rsp-file (path-expand (string-append "objects_" pid-tag ".rsp") stage-dir))
                  (rel-cs (append (map (lambda (r) (string-append r ".c")) rels)
-                                 ["__bundle_manifest.c"]))
+                                 [(string-append manifest-base ".c")]))
                  (rel-os (append (map (lambda (r) (string-append r ".o")) rels)
-                                 ["__bundle_manifest.o" (string-append bundle-name "_.o")]))
+                                 [(string-append manifest-base ".o") link-o]))
                  (shared? (enable-shared?))
                  (final-ld-opts
                   (bundle-dedupe-flags
@@ -1239,7 +1246,7 @@ TODO:
                      (append (reverse ld-opts) ["-lgambit"])
                      (filter (lambda (f) (not (equal? f "-lgambit")))
                              (reverse ld-opts)))))
-                 (tmp-out (path-expand (string-append bundle-name ".tmp") stage-dir))
+                 (tmp-out (path-expand (string-append bundle-name "_" pid-tag ".tmp") stage-dir))
                  (final-out (path-expand bundle-name libdir)))
             (call-with-output-file manifest-scm
               (lambda (port)
@@ -1276,10 +1283,10 @@ TODO:
                 (gsc-compile-object gsc manifest-c ["-cc-options" dyn-cc-opts])
                 (parameterize ((current-directory stage-dir))
                   (bundle-invoke gsc ["-link" "-flat"
-                                      "-o" (string-append bundle-name "_.c")
+                                      "-o" link-c
                                       "-linker-name" bundle-name
                                       rel-cs ...])
-                  (gsc-compile-object gsc (string-append bundle-name "_.c")
+                  (gsc-compile-object gsc link-c
                                       ["-cc-options" dyn-cc-opts])
                   (call-with-output-file rsp-file
                     (lambda (port)
@@ -1297,7 +1304,15 @@ TODO:
                                   (string-append "@" rsp-file)
                                   final-ld-opts ...]))
                 (rename-file tmp-out final-out #t))
-              (gsc-worker-pool-shutdown!))))))))
+              (begin
+                (for-each (lambda (p)
+                            (when (file-exists? p)
+                              (with-catch void (lambda () (delete-file p)))))
+                          (list manifest-scm manifest-c manifest-o
+                                (path-expand link-c stage-dir)
+                                (path-expand link-o stage-dir)
+                                rsp-file tmp-out))
+                (gsc-worker-pool-shutdown!)))))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps.

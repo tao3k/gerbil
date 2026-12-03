@@ -9,6 +9,7 @@
 (import :std/list/plist
         :std/make
         :std/make/cas
+        :std/make/cas-http
         :std/make/compiler-graph
         :std/make/test-engine
         :std/make/daemon
@@ -18,7 +19,7 @@
 (export defbuild-script build-main)
 
 (def +bs-extended-keys+
-  '(cas: cas-dir: remote-cas: write-through-cas: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
+  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
 
 ;; Strip B1-B7 extension keywords before forwarding legacy keys to `:std/make`.
 (def (bs-strip-extended-keys plist)
@@ -90,12 +91,14 @@
         (and (string? c) c))
       (path-expand "cache/cas" (gerbil-path))))
 
-(def (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)
+(def (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? (cli-auth-token #f))
   (let ((rem (or cli-remote-dir (pgetq remote-cas: keys)))
-        (wt? (or cli-push? (and (pgetq write-through-cas: keys) #t))))
+        (wt? (or cli-push? (and (pgetq write-through-cas: keys) #t)))
+        (tok (or cli-auth-token (pgetq auth-token: keys))))
     (open-cas-store (bs-default-cas-dir keys cli-cas-dir)
                     remote: rem
-                    write-through?: wt?)))
+                    write-through?: wt?
+                    auth-token: tok)))
 
 (def (bs-default-daemon-dir srcdir keys)
   (vfs-canonicalize-path
@@ -151,48 +154,53 @@
              (cas-dir #f)
              (remote-dir #f)
              (push? #f)
+             (auth-tok #f)
              (no-daemon? #f))
       (match rest
-        ([] (values legacy use-cas? cas-dir remote-dir push? no-daemon?))
+        ([] (values legacy use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
         (["--release" . rest]
-         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
+         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
         (["--optimized" . rest]
-         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
+         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
         (["--debug" . rest]
-         (lp rest (cons* debug: #t legacy) use-cas? cas-dir remote-dir push? no-daemon?))
+         (lp rest (cons* debug: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
         (["--cas" . rest]
-         (lp rest legacy #t cas-dir remote-dir push? no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir push? auth-tok no-daemon?))
         (["--cas-dir" dir . rest]
-         (lp rest legacy #t dir remote-dir push? no-daemon?))
+         (lp rest legacy #t dir remote-dir push? auth-tok no-daemon?))
         (["--remote-cas" dir . rest]
-         (lp rest legacy #t cas-dir dir push? no-daemon?))
+         (lp rest legacy #t cas-dir dir push? auth-tok no-daemon?))
         (["--push-cas" . rest]
-         (lp rest legacy #t cas-dir remote-dir #t no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir #t auth-tok no-daemon?))
+        (["--auth-token" tok . rest]
+         (lp rest legacy #t cas-dir remote-dir push? tok no-daemon?))
         (["--no-daemon" . rest]
-         (lp rest legacy use-cas? cas-dir remote-dir push? #t))
+         (lp rest legacy use-cas? cas-dir remote-dir push? auth-tok #t))
         (else
          (error "Unexpected " rest)))))
 
   (def (parse-test-options opts)
-    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (remote-dir #f) (push? #f) (no-daemon? #f) (ids []))
+    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (remote-dir #f) (push? #f) (auth-tok #f) (no-daemon? #f) (ids []))
       (match rest
-        ([] (values no-cache? filter-rx cas-dir remote-dir push? no-daemon? (reverse ids)))
+        ([] (values no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? (reverse ids)))
         (["--no-cache" . rest]
-         (lp rest #t filter-rx cas-dir remote-dir push? no-daemon? ids))
+         (lp rest #t filter-rx cas-dir remote-dir push? auth-tok no-daemon? ids))
         (["--no-daemon" . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir push? #t ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok #t ids))
         (["-r" rx . rest]
-         (lp rest no-cache? rx cas-dir remote-dir push? no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? ids))
         (["--filter" rx . rest]
-         (lp rest no-cache? rx cas-dir remote-dir push? no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? ids))
         (["--cas-dir" dir . rest]
-         (lp rest no-cache? filter-rx dir remote-dir push? no-daemon? ids))
+         (lp rest no-cache? filter-rx dir remote-dir push? auth-tok no-daemon? ids))
         (["--remote-cas" dir . rest]
-         (lp rest no-cache? filter-rx cas-dir dir push? no-daemon? ids))
+         (lp rest no-cache? filter-rx cas-dir dir push? auth-tok no-daemon? ids))
         (["--push-cas" . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir #t no-daemon? ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir #t auth-tok no-daemon? ids))
+        (["--auth-token" tok . rest]
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? tok no-daemon? ids))
         ([arg . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir push? no-daemon? (cons (string->symbol arg) ids))))))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? (cons (string->symbol arg) ids))))))
 
   (def srcdir
     (path-normalize (path-directory that-file)))
@@ -204,7 +212,7 @@
   (def (build-legacy options)
     (apply make build-spec srcdir: srcdir (append options legacy-keys)))
 
-  (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? no-daemon?)
+  (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?)
     (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs build-spec)))
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
       ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon override was given, delegate in < 1ms!
@@ -226,7 +234,7 @@
                  (build-opt? (and (pgetq build-optimized: all-opts) #t))
                  (build-rel? (and (pgetq build-release: all-opts) #t))
                  (dbg? (and (pgetq debug: all-opts) #t))
-                 (cas (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)))
+                 (cas (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? cli-auth-tok)))
             (when (or (pair? mod-specs) (pair? exe-specs))
               (let ((cg (make-compiler-graph
                          srcdir: srcdir
@@ -248,16 +256,16 @@
           (apply make other-specs srcdir: srcdir (append options legacy-keys))))))
 
   (def (build options)
-    (let-values (((legacy-opts use-cas? cli-cas-dir cli-remote-dir cli-push? no-daemon?) (parse-compile-options options)))
+    (let-values (((legacy-opts use-cas? cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?) (parse-compile-options options)))
       (if use-cas?
-        (build-with-cas legacy-opts cli-cas-dir cli-remote-dir cli-push? no-daemon?)
+        (build-with-cas legacy-opts cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?)
         (build-legacy legacy-opts))))
 
   (def (clean)
     (apply make-clean build-spec srcdir: srcdir legacy-keys))
 
   (def (run-tests opts)
-    (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? no-daemon? target-ids) (parse-test-options opts)))
+    (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? target-ids) (parse-test-options opts)))
       ;; Transparent Auto-Attach to warm resident daemon when running default `./build.ss test`!
       (let ((dport (and (not no-daemon?) (not no-cache?) (not filter-rx)
                         (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
@@ -287,7 +295,7 @@
                            (path-expand
                             (string-append "gerbil-bs-nocache-" (number->string (getpid)))
                             (getenv "TMPDIR" "/tmp")))
-                          (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push?)))
+                          (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? cli-auth-tok)))
                    (opt? (if (memq optimize: legacy-keys) (and (pgetq optimize: legacy-keys) #t) #t))
                    (cg (and (pair? mod-specs)
                             (make-compiler-graph
@@ -403,9 +411,36 @@
              (error "Invalid --max-mb value" mb-str))
            (pretty-print (cas-gc! cas max-bytes: (* mb 1024 1024)))))
         (["push" remote-dir]
-         (pretty-print (cas-sync-push! cas remote-dir)))
+         (pretty-print (cas-sync-push! cas remote-dir auth-token: (pgetq auth-token: keys))))
+        (["push" remote-dir "--auth-token" tok]
+         (pretty-print (cas-sync-push! cas remote-dir auth-token: tok)))
         (["pull" remote-dir]
-         (pretty-print (cas-sync-pull! cas remote-dir)))
+         (pretty-print (cas-sync-pull! cas remote-dir auth-token: (pgetq auth-token: keys))))
+        (["pull" remote-dir "--auth-token" tok]
+         (pretty-print (cas-sync-pull! cas remote-dir auth-token: tok)))
+        (["serve" . opts]
+         (let lp ((rest opts) (host "127.0.0.1") (port 8989) (atok #f) (wtok #f))
+           (match rest
+             ([]
+              (let ((srv (start-cas-http-server! cas host: host port: port
+                                                 auth-token: atok write-token: wtok)))
+                (displayln "Zero-trust HTTP CAS server listening on " (cas-http-server-url srv)
+                           (if atok " (read-auth enabled)" "")
+                           (if wtok " (write-rbac enabled)" ""))
+                (force-output)
+                (unwind-protect
+                  (let wait-loop ()
+                    (thread-sleep! 1.0)
+                    (wait-loop))
+                  (stop-cas-http-server! srv))))
+             (["--host" h . more] (lp more h port atok wtok))
+             (["--port" p . more]
+              (let ((pn (string->number p)))
+                (unless (and pn (>= pn 0)) (error "Invalid --port" p))
+                (lp more host pn atok wtok)))
+             (["--auth-token" t . more] (lp more host port t wtok))
+             (["--write-token" t . more] (lp more host port atok t))
+             (else (error "Unexpected cas serve option" rest)))))
         (else
          (error "Unexpected cas command" subargs)))))
 

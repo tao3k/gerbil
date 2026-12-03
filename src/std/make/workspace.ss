@@ -58,6 +58,7 @@
   workspace-graph-broker
   workspace-graph-memo
   workspace-graph-package-roots
+  workspace-parse-build-script-static
   workspace-discover-packages
   open-discovered-workspace)
 
@@ -304,6 +305,7 @@
                            cas-dir: (cas-dir #f)
                            remote-cas: (remote-cas #f)
                            write-through-cas?: (write-through-cas? #f)
+                           auth-token: (auth-token #f)
                            vfs: (vfs #f)
                            cas: (cas #f)
                            broker: (broker #f))
@@ -313,7 +315,8 @@
          (eff-vfs (or vfs (open-snapshot-vfs)))
          (eff-cas (or cas (open-cas-store (or cas-dir (path-expand ".gerbil/cache/cas" abs-root))
                                           remote: remote-cas
-                                          write-through?: write-through-cas?)))
+                                          write-through?: write-through-cas?
+                                          auth-token: auth-token)))
          (eff-broker (or broker (make-resource-broker)))
          (pkg-order (map WorkspacePackage-id packages))
          (pkgs-by-id (make-hash-table-eq))
@@ -581,21 +584,35 @@
        (string? (cadr sp))))
 
 ;; Statically inspect `build.ss` for a literal `(defbuild-script '(...) keys ...)`.
-;; Returns `(values mod-specs exe-specs keys)` or `(values #f '() '())` when absent/dynamic.
-(def (wg-parse-build-script-static pkg-dir)
+;; Returns `(values mod-specs exe-specs keys pure-static?)` where `pure-static?` is `#t`
+;; ONLY when `build.ss` contains a standard literal `defbuild-script` with ZERO custom
+;; non-module/non-exe build steps (safe for zero-subprocess in-process B8 execution!).
+(def (workspace-parse-build-script-static pkg-dir)
   (let ((bs (path-expand "build.ss" pkg-dir)))
     (if (not (file-exists? bs))
-      (values #f '() '())
-      (let ((forms (wg-read-sexps-skipping-shebang bs)))
-        (let lp ((rest forms))
+      (values #f '() '() #f)
+      (let ((forms (with-catch (lambda (_) '()) (lambda () (wg-read-sexps-skipping-shebang bs)))))
+        (let lp ((rest forms) (other-top 0) (found #f))
           (if (null? rest)
-            (values #f '() '())
+            (if found
+              (let* ((specs (car found))
+                     (keys (cdr found))
+                     (mods (filter wg-module-spec? specs))
+                     (exes (filter wg-exe-spec? specs))
+                     (all-known? (fx= (fx+ (length mods) (length exes)) (length specs))))
+                (values mods exes keys (and all-known? (fx= other-top 0))))
+              (values #f '() '() #f))
             (match (car rest)
+              (['import . _] (lp (cdr rest) other-top found))
               (['defbuild-script ['quote (? list? specs)] . keys]
-               (values (filter wg-module-spec? specs) (filter wg-exe-spec? specs) keys))
+               (lp (cdr rest) other-top (cons specs keys)))
               (['defbuild-script (? (lambda (s) (and (list? s) (or (null? s) (wg-module-spec? (car s)) (wg-exe-spec? (car s))))) specs) . keys]
-               (values (filter wg-module-spec? specs) (filter wg-exe-spec? specs) keys))
-              (_ (lp (cdr rest))))))))))
+               (lp (cdr rest) other-top (cons specs keys)))
+              (_ (lp (cdr rest) (fx+ other-top 1) found)))))))))
+
+(def (wg-parse-build-script-static pkg-dir)
+  (let-values (((mods exes keys _pure?) (workspace-parse-build-script-static pkg-dir)))
+    (values mods exes keys)))
 
 (def (wg-normalize-dep-name d)
   (cond
@@ -709,6 +726,7 @@
                                 cas-dir: (cas-dir #f)
                                 remote-cas: (remote-cas #f)
                                 write-through-cas?: (write-through-cas? #f)
+                                auth-token: (auth-token #f)
                                 vfs: (vfs #f)
                                 cas: (cas #f)
                                 broker: (broker #f))
@@ -722,6 +740,7 @@
      cas-dir: cas-dir
      remote-cas: remote-cas
      write-through-cas?: write-through-cas?
+     auth-token: auth-token
      vfs: vfs
      cas: cas
      broker: broker)))

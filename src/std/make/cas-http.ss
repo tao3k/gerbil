@@ -35,9 +35,62 @@
 (def +status-200+ (Status 200 "OK"))
 (def +status-201+ (Status 201 "Created"))
 (def +status-400+ (Status 400 "Bad Request"))
+(def +status-401+ (Status 401 "Unauthorized"))
+(def +status-403+ (Status 403 "Forbidden"))
 (def +status-404+ (Status 404 "Not Found"))
 (def +status-405+ (Status 405 "Method Not Allowed"))
 (def +status-412+ (Status 412 "Precondition Failed"))
+
+;; Constant-time token comparison (avoids timing side-channels on Bearer RBAC checks).
+(def (cas-http-token-equal? a b)
+  (and (string? a)
+       (string? b)
+       (let ((na (string-length a))
+             (nb (string-length b)))
+         (if (not (fx= na nb))
+           #f
+           (let loop ((i 0) (diff 0))
+             (if (fx= i na)
+               (fx= diff 0)
+               (loop (fx+ i 1)
+                     (fxior diff (fxxor (char->integer (string-ref a i))
+                                        (char->integer (string-ref b i)))))))))))
+
+(def (cas-http-extract-bearer-token headers)
+  (let loop ((rest headers))
+    (if (null? rest)
+      #f
+      (let ((h (car rest)))
+        (if (and (pair? h)
+                 (string? (car h))
+                 (string-ci=? (car h) "Authorization")
+                 (string? (cdr h)))
+          (let ((v (cdr h)))
+            (if (and (fx> (string-length v) 7)
+                     (string-ci=? (substring v 0 7) "Bearer "))
+              (substring v 7 (string-length v))
+              #f))
+          (loop (cdr rest)))))))
+
+;; Model 44 RBAC check (`inv_AuthRequiredForProtectedRead`, `inv_WriteTokenRequiredForPut`):
+;; Returns `#f` if authorized, or a `Status` (+status-401+ / +status-403+) on denial!
+(def (cas-http-check-auth method headers auth-token write-token)
+  (let ((tok (cas-http-extract-bearer-token headers))
+        (is-write? (string=? method "PUT")))
+    (if is-write?
+      (let ((req-write (or write-token auth-token)))
+        (cond
+         ((not req-write) #f)
+         ((not tok) +status-401+)
+         ((cas-http-token-equal? tok req-write) #f)
+         (else +status-403+)))
+      (cond
+       ((not auth-token) #f)
+       ((not tok) +status-401+)
+       ((or (cas-http-token-equal? tok auth-token)
+            (and write-token (cas-http-token-equal? tok write-token)))
+        #f)
+       (else +status-401+)))))
 
 (defclass (cas-null-log-sink BasicLogger) () final: #t)
 (defmethod {log cas-null-log-sink} void interface: Logger)
@@ -79,13 +132,21 @@
                  #f)))))))
 
 (def (cas-http-handle-request! (store :- CasStore)
+                               auth-token write-token
                                gets-box puts-box heads-box rejects-box
                                (req : Request)
                                (resp : ResponseHandler))
   (let* ((method (Request-method req))
-         (path (URL-path (Request-url req))))
+         (path (URL-path (Request-url req)))
+         (auth-err (cas-http-check-auth method (Request-headers req) auth-token write-token)))
     (using (resp resp : ResponseHandler)
-      (cond
+      (if auth-err
+        (begin
+          (atomic-fxbox-fetch-add! rejects-box 1 (memory-order relaxed))
+          (resp.write! auth-err
+                       '(("WWW-Authenticate" . "Bearer realm=\"gerbil-cas\""))
+                       (string->utf8 "unauthorized")))
+        (cond
        ;; 1. /cas/blobs/<digest>
        ((string-prefix? "/cas/blobs/" path)
         (let ((dig (substring path 11 (string-length path))))
@@ -192,11 +253,13 @@
               (resp.write! +status-405+ '() '#u8()))))))
 
        (else
-        (resp.write! +status-404+ '() '#u8()))))))
+        (resp.write! +status-404+ '() '#u8())))))))
 
 (def (start-cas-http-server! store-or-dir
                              host: (host "127.0.0.1")
-                             port: (port 0))
+                             port: (port 0)
+                             auth-token: (auth-token #f)
+                             write-token: (write-token #f))
   (let* ((store (if (CasStore? store-or-dir) store-or-dir (open-cas-store store-or-dir)))
          (eff-port (if (fx= port 0) (cas-http-pick-free-port host) port))
          (listen-addr (string-append "inet4:" host ":" (number->string eff-port)))
@@ -206,7 +269,8 @@
          (heads-box (make-atomic-fxbox 0))
          (rejects-box (make-atomic-fxbox 0))
          (handler (lambda (req resp)
-                    (cas-http-handle-request! store gets-box puts-box heads-box rejects-box req resp)))
+                    (cas-http-handle-request! store auth-token write-token
+                                              gets-box puts-box heads-box rejects-box req resp)))
          (sink (LogSink (cas-null-log-sink name: "cas-http" level: ERROR)))
          (srv (new-http-server
                (ServerConfig

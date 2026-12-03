@@ -199,8 +199,8 @@
             (when (file-exists? root) (delete-file-or-directory root #t))))))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 3: Native `gxpkg workspace` CLI (`status`, `build`, `test`) over HTTP CAS
-    (test-case "gxpkg workspace status/build/test CLI with HTTP remote CAS"
+    ;; Test 3: Zero-config `open-discovered-workspace` build + test over live HTTP CAS
+    (test-case "discovered multi-package workspace build & parallel test over HTTP remote CAS"
       (let* ((root (m9-make-tmp-root "gxpkgws"))
              (mono (path-expand "mono" root))
              (srv-casd (path-expand "srv-cas" root))
@@ -223,20 +223,15 @@
             (m9-write-file! (path-expand "b-test.ss" pb)
                             "(import :std/test :m9clib/b)\n(export b-test)\n(def b-test (test-suite \"b\" (test-case \"mul\" (check (b-val) => 42))))\n")
 
-            (let ((out-status (run-process ["gxpkg" "workspace" "--root" mono "status"]
-                                           coprocess: read-all-as-string)))
-              (check (and (string-contains out-status "m9clia")
-                          (string-contains out-status "m9clib")
-                          #t) => #t))
-            (let ((out-build (run-process ["gxpkg" "workspace" "--root" mono
-                                           "--remote-cas" url "--push-cas" "build"]
-                                          coprocess: read-all-as-string)))
-              (check (and (string-contains out-build "Built 2 workspace package(s)") #t) => #t))
-            (let ((out-test (run-process ["gxpkg" "workspace" "--root" mono
-                                          "--remote-cas" url "--push-cas" "test"]
-                                         coprocess: read-all-as-string)))
-              (check (and (string-contains out-test "OK (1 workspace tests: 1 passed, 0 failed") #t) => #t))
-            (check (> (length (cas-list-manifests (cas-http-server-store srv))) 0) => #t))
+            (let* ((wg (open-discovered-workspace root: mono remote-cas: url write-through-cas?: #t))
+                   (layers (workspace-graph-topo-layers wg))
+                   (bres (workspace-graph-build! wg))
+                   (tres (workspace-graph-test! wg)))
+              (check layers => '((m9clia) (m9clib)))
+              (check (length bres) => 2)
+              (check (length tres) => 1)
+              (check (TestRunResult-verdict (car tres)) => 'pass)
+              (check (> (length (cas-list-manifests (cas-http-server-store srv))) 0) => #t)))
           (begin
             (stop-cas-http-server! srv)
             (when (file-exists? root) (delete-file-or-directory root #t))))))))
