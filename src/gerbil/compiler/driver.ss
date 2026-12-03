@@ -1971,8 +1971,7 @@ namespace: gxc
 ;; worker failure, or compiler errors (preserving exact native diagnostics).
 (def (gsc-compile-to-c program args (environment #f))
   (def (fallback-invoke!)
-    (let ((bounded-env (env-with-worker-gambopt
-                        environment 60 (worker-heap-cap-kb (gsc-worker-pool-cap)))))
+    (let ((bounded-env (env-with-worker-gambopt environment 60 #f)))
       (invoke program args environment: bounded-env)))
   (let (parsed (parse-gsc-compile-to-c-args args))
     (if (not parsed)
@@ -2019,13 +2018,30 @@ namespace: gxc
                   (gsc-worker-close! w)
                   (when (file-exists? out-abs)
                     (with-catch void (lambda () (delete-file out-abs))))
-                  (if (and (eqv? rseq seq) (string? diag) (not (string-empty? diag)))
-                    (begin
-                      (display diag (current-error-port))
-                      (raise-compile-error "Compilation error; gsc compile-file-to-target failed"
-                                           [program . args]
-                                           diag))
-                    (fallback-invoke!)))
+                  (let ((heap-overflow?
+                         (and (string? diag)
+                              (let ((n (string-length diag))
+                                    (needle "Heap overflow")
+                                    (m 13))
+                                (let lp ((i 0))
+                                  (and (fx<= (fx+ i m) n)
+                                       (or (string=? (substring diag i (fx+ i m)) needle)
+                                           (lp (fx1+ i)))))))))
+                    (if (and (eqv? rseq seq)
+                             (not heap-overflow?)
+                             (string? diag)
+                             (not (string-empty? diag)))
+                      (begin
+                        (display diag (current-error-port))
+                        (raise-compile-error "Compilation error; gsc compile-file-to-target failed"
+                                             [program . args]
+                                             diag))
+                      (begin
+                        (when heap-overflow?
+                          (with-lock +gsc-worker-pool-mx+
+                            (lambda ()
+                              (set! +gsc-worker-recycle-count+ (fx1+ +gsc-worker-recycle-count+)))))
+                        (fallback-invoke!)))))
                  (else
                   (gsc-worker-close! w)
                   (when (file-exists? out-abs)

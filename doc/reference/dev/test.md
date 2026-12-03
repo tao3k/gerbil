@@ -42,7 +42,12 @@ gerbil test --isolate ./...
 ```
 
 Use `--parallel N` to run up to N test module subprocesses concurrently. It implies
-isolation; N must be a positive integer. For example, to use up to four cores:
+isolation; N must be a positive integer. Pure Scheme modules reuse persistent worker
+subprocesses (which self-recycle after major GC if heap exceeds half of the per-worker
+`GAMBOPT` cap or if a module leaves lingering background threads), while modules that
+directly or transitively use native C-FFI (`:std/ffi`, `:std/foreign`, `*/ffi`, `*/csrc/*`,
+`begin-ffi`, `c-lambda`) or OS-process-global capabilities always execute in a fresh
+isolated subprocess. For example, to use up to four cores:
 
 ```sh
 gerbil test --parallel 4 ./...

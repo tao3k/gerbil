@@ -27,13 +27,14 @@
         :std/test/base
         ./env)
 (export main order-parallel-files test-file-heavy? test-file-requires-process?
+        test-file-requires-fresh-process?
         compute-test-cache-key
         gxtest-try-daemon-port gxtest-relocatable-path
         gxtest-cas-hit? gxtest-cas-publish-pass!
         gxtest-mem-proc-cap gxtest-hybrid-budget gxtest-worker-gambopt
         load-cache-digest-db cache-digest-db-lookup-dur cache-digest-db-record-dur!)
 
-(extern namespace: #f ##cvmr)
+(extern namespace: #f ##cvmr ##process-statistics ##get-max-heap)
 
 (def +gxtest-worker-max-jobs+ 32)
 (def +gxtest-dispatcher-proto+ "gxtest/dispatcher")
@@ -260,56 +261,161 @@
     open-process start-process! run-process
     compile-module compile-exe))
 
-;; Model 47 (`inv_GlobalCapTestNeverRunsInProcess`):
-;; OS-process-global capability modules & mutating primitives that MUST execute
-;; in an isolated OS subprocess (never in-process).
-(def +gxtest-global-cap-prefixes+
-  '(":std/os/signal" ":std/os/process" ":std/os/fd" ":std/foreign"
-    ":std/misc/process" ":gerbil/compiler" ":std/make" ":std/actor"
+;; Model 47/58 (`inv_GlobalCapTestNeverRunsInProcess`, `inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+;; Two-tier static + transitive capability taxonomy:
+;;   - Tier B (`fresh-proc`): process-irreversible native C-FFI / dylib static state,
+;;     global pool teardown (`shutdown-*`), OS signals, actors, or servers that CANNOT
+;;     be restored between sequential jobs and MUST ALWAYS run in a fresh OS process
+;;     (both in hybrid mode and in `--parallel N`).
+;;   - Tier A (`global-cap`, superset of Tier B): also includes sequential-restorable
+;;     process-global state (`setenv`, `current-directory`, child processes, compiler/make)
+;;     that cannot run concurrently across in-process thread-groups in hybrid mode, though
+;;     `run-worker` cleanly snapshots and restores env/cwd/load-path between sequential jobs.
+(def +gxtest-fresh-proc-prefixes+
+  '(":std/os/signal" ":std/foreign" ":std/ffi" ":std/actor"
     ":std/net/httpd" ":std/net/http/server"))
 
+(def +gxtest-fresh-proc-symbols+
+  '(exit kill open-tcp-server
+    begin-ffi begin-foreign c-lambda c-define c-declare load-module dlopen))
+
+(def +gxtest-global-cap-prefixes+
+  (append +gxtest-fresh-proc-prefixes+
+          '(":std/os/process" ":std/os/fd" ":std/misc/process"
+            ":gerbil/compiler" ":std/make")))
+
 (def +gxtest-global-cap-symbols+
-  '(exit kill setenv current-directory open-process start-process! run-process
-    invoke compile-module compile-exe open-tcp-server))
+  (append +gxtest-fresh-proc-symbols+
+          '(setenv current-directory open-process start-process! run-process
+            invoke compile-module compile-exe)))
+
+(def (string-contains-sub? (s : :string) (sub : :string))
+  (let ((n (string-length s))
+        (m (string-length sub)))
+    (let lp ((i 0))
+      (and (fx<= (fx+ i m) n)
+           (or (let eq-lp ((j 0))
+                 (or (fx= j m)
+                     (and (eqv? (string-ref s (fx+ i j)) (string-ref sub j))
+                          (eq-lp (fx1+ j)))))
+               (lp (fx1+ i)))))))
+
+(def (symbol-matches-cap-set? (sym : :symbol) (syms : :list) (prefixes : :list))
+  (or (and (memq sym syms) #t)
+      (let ((s (symbol->string sym)))
+        (or (string-prefix? "shutdown-" s)
+            (and (fx> (string-length s) 1)
+                 (eqv? (string-ref s 0) #\:)
+                 (or (string-suffix? "/ffi" s)
+                     (string-contains-sub? s "/ffi/")
+                     (string-contains-sub? s "/csrc/")))
+            (ormap (lambda (pfx)
+                     (and (string-prefix? pfx s)
+                          (or (fx= (string-length s) (string-length pfx))
+                              (eqv? (string-ref s (string-length pfx)) #\/))))
+                   prefixes)))))
+
+(def (symbol-is-fresh-proc-cap? (sym : :symbol))
+  (symbol-matches-cap-set? sym +gxtest-fresh-proc-symbols+ +gxtest-fresh-proc-prefixes+))
 
 (def (symbol-is-global-cap? (sym : :symbol))
-  (or (and (memq sym +gxtest-global-cap-symbols+) #t)
-      (let ((s (symbol->string sym)))
-        (ormap (lambda (pfx)
-                 (and (string-prefix? pfx s)
-                      (or (fx= (string-length s) (string-length pfx))
-                          (eqv? (string-ref s (string-length pfx)) #\/))))
-               +gxtest-global-cap-prefixes+))))
+  (symbol-matches-cap-set? sym +gxtest-global-cap-symbols+ +gxtest-global-cap-prefixes+))
 
-(def (datum-requires-process? x)
+(def (datum-matches-cap? x sym-pred)
   (cond
-   ((symbol? x) (symbol-is-global-cap? x))
+   ((symbol? x) (sym-pred x))
    ((pair? x)
-    (or (datum-requires-process? (car x))
-        (datum-requires-process? (cdr x))))
+    (or (datum-matches-cap? (car x) sym-pred)
+        (datum-matches-cap? (cdr x) sym-pred)))
    ((vector? x)
     (let ((len (vector-length x)))
       (let lp ((i 0))
         (and (fx< i len)
-             (or (datum-requires-process? (vector-ref x i))
+             (or (datum-matches-cap? (vector-ref x i) sym-pred)
                  (lp (fx1+ i)))))))
    (else #f)))
 
-;; Fail-closed static capability scan: returns #t if `file` imports any OS-global
-;; capability, uses process-mutating primitives, or fails to parse.
-(def (test-file-requires-process? (file : :string))
+(def (gxtest-user-module-import? spec)
+  (cond
+   ((string? spec) #t)
+   ((symbol? spec)
+    (let ((s (symbol->string spec)))
+      (and (fx> (string-length s) 1)
+           (or (eqv? (string-ref s 0) #\.)
+               (and (eqv? (string-ref s 0) #\:)
+                    (not (string-prefix? ":std/" s))
+                    (not (string-prefix? ":gerbil/" s)))))))
+   (else #f)))
+
+(def (gxtest-default-search-dirs)
+  (let* ((lp (load-path))
+         (hlib (path-expand "lib" (gerbil-home)))
+         (all (if (member hlib lp) lp (append lp [hlib]))))
+    (filter (lambda (d) (and (string? d) (file-exists? d))) all)))
+
+(def (file-direct-matches-cap? (file : :string) sym-pred)
+  (call-with-input-file file
+    (lambda (port)
+      (let lp ()
+        (let (form (read port))
+          (cond
+           ((eof-object? form) #f)
+           ((datum-matches-cap? form sym-pred) #t)
+           (else (lp))))))))
+
+;; Shared fail-closed static + transitive capability walker (Model 47/58).
+(def (test-file-matches-cap? (file : :string) sym-pred (search-dirs #f))
   => :boolean
   (with-catch
    (lambda (_) #t)
    (lambda ()
-     (call-with-input-file file
-       (lambda (port)
-         (let lp ()
-           (let (form (read port))
-             (cond
-              ((eof-object? form) #f)
-              ((datum-requires-process? form) #t)
-              (else (lp))))))))))
+     (or (file-direct-matches-cap? file sym-pred)
+         (let ((dirs (or search-dirs (gxtest-default-search-dirs)))
+               (visited (make-hash-table)))
+           (def (walk-file! path is-root?)
+             (let ((npath (path-normalize path)))
+               (if (hash-key? visited npath)
+                 #f
+                 (begin
+                   (hash-put! visited npath #t)
+                   (if (and (not is-root?)
+                            (string-suffix? ".ss" npath)
+                            (file-direct-matches-cap? npath sym-pred))
+                     #t
+                     (let-values (((imports _includes) (cache-read-file-deps npath)))
+                       (if (not imports)
+                         #t
+                         (let ((cur-dir (path-directory npath)))
+                           (ormap
+                            (lambda (imp)
+                              (cond
+                               ((and (symbol? imp) (sym-pred imp)) #t)
+                               ((gxtest-user-module-import? imp)
+                                (let ((dep-path
+                                       (cond
+                                        ((string? imp)
+                                         (cache-resolve-relative cur-dir imp))
+                                        ((and (symbol? imp) (eqv? (string-ref (symbol->string imp) 0) #\.))
+                                         (cache-resolve-relative cur-dir (symbol->string imp)))
+                                        ((symbol? imp)
+                                         (alet (res (cache-resolve-library dirs imp))
+                                           (car res)))
+                                        (else #f))))
+                                  (and dep-path (walk-file! dep-path #f))))
+                               (else #f)))
+                            imports)))))))))
+           (walk-file! file #t))))))
+
+;; Tier A: returns #t if `file` cannot run concurrently in-process in `run-hybrid-tests`.
+(def (test-file-requires-process? (file : :string) (search-dirs #f))
+  => :boolean
+  (test-file-matches-cap? file symbol-is-global-cap? search-dirs))
+
+;; Tier B: returns #t if `file` uses process-irreversible C-FFI / global teardown / signal /
+;; actor / server capabilities and MUST ALWAYS execute in a fresh isolated OS process.
+(def (test-file-requires-fresh-process? (file : :string) (search-dirs #f))
+  => :boolean
+  (test-file-matches-cap? file symbol-is-fresh-proc-cap? search-dirs))
 
 (def (datum-has-heavy-indicator? x)
   (cond
@@ -1438,71 +1544,87 @@
                             (record! (subu8vector raw 0 pos)))
                           (let* ((code-start (fx+ pos (u8vector-length marker-prefix)))
                                  (code-str (utf8->string (subu8vector raw code-start (u8vector-length raw))))
-                                 (code (or (string->number code-str) 42)))
-                            (values 'done code (reverse! buffered))))
+                                 (recycle? (string-suffix? ":recycle" code-str))
+                                 (num-str (if recycle?
+                                            (substring code-str 0 (fx- (string-length code-str) 8))
+                                            code-str))
+                                 (code (or (string->number num-str) 42)))
+                            (values (if recycle? 'done-recycle 'done) code (reverse! buffered))))
                         (begin
                           (record! raw)
                           (loop)))))
                    (else
                     (write-u8 byte line)
                     (loop)))))))))
+      (def pool-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
       (def (run-pool-worker-actor! dispatcher (slot-id : :fixnum))
         (let (w #f)
           (unwind-protect
             (let loop ()
               (let (file (call-dispatcher dispatcher 'next-job))
                 (when file
-                  (when (and w (fx>= (gxtest-worker-jobs w) +gxtest-worker-max-jobs+))
-                    (close-gxtest-worker! w #t)
-                    (set! w #f))
-                  (unless w
-                    (set! w (with-catch (lambda (_) #f)
-                              (lambda () (spawn-worker dispatcher slot-id)))))
-                  (if (not w)
+                  ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+                  ;; Process-irreversible C-FFI, global teardown, signal, actor & server
+                  ;; tests ALWAYS run in a fresh isolated OS subprocess, never sharing a
+                  ;; reused persistent `--worker-token` process.
+                  (if (test-file-requires-fresh-process? file pool-search-dirs)
                     (run-single-isolated! dispatcher file)
-                    (let ((reused? (fx> (gxtest-worker-jobs w) 0))
-                          (t0 (time->seconds (current-time))))
-                      (try
-                       (let-values (((kind val lines) (run-on-worker! dispatcher w file reused?)))
-                         (case kind
-                           ((done)
-                            (when (and incremental? cache-ctx)
-                              (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                            (if (eqv? val 0)
-                              (begin
+                    (begin
+                      (when (and w (fx>= (gxtest-worker-jobs w) +gxtest-worker-max-jobs+))
+                        (close-gxtest-worker! w #t)
+                        (set! w #f))
+                      (unless w
+                        (set! w (with-catch (lambda (_) #f)
+                                  (lambda () (spawn-worker dispatcher slot-id)))))
+                      (if (not w)
+                        (run-single-isolated! dispatcher file)
+                        (let ((reused? (fx> (gxtest-worker-jobs w) 0))
+                              (t0 (time->seconds (current-time))))
+                          (try
+                           (let-values (((kind val lines) (run-on-worker! dispatcher w file reused?)))
+                             (case kind
+                               ((done done-recycle)
+                                (when (and incremental? cache-ctx)
+                                  (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                                (when (eq? kind 'done-recycle)
+                                  (close-gxtest-worker! w #f)
+                                  (set! w #f))
+                                (if (eqv? val 0)
+                                  (begin
+                                    (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
+                                    (call-dispatcher dispatcher ['passed file]))
+                                  (begin
+                                    (when w
+                                      (close-gxtest-worker! w #t)
+                                      (set! w #f))
+                                    (if reused?
+                                      (run-single-isolated! dispatcher file)
+                                      (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
+                               ((eof-ok)
+                                (when (and incremental? cache-ctx)
+                                  (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
                                 (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
-                                (call-dispatcher dispatcher ['passed file]))
-                              (begin
-                                (close-gxtest-worker! w #t)
+                                (call-dispatcher dispatcher ['passed file])
+                                (close-gxtest-worker! w #f)
+                                (set! w #f))
+                               ((eof-signal)
+                                (close-gxtest-worker! w #f)
+                                (set! w #f)
+                                (if reused?
+                                  (run-single-isolated! dispatcher file)
+                                  (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string val))])))
+                               (else
+                                (close-gxtest-worker! w #f)
                                 (set! w #f)
                                 (if reused?
                                   (run-single-isolated! dispatcher file)
                                   (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
-                           ((eof-ok)
-                            (when (and incremental? cache-ctx)
-                              (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                            (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
-                            (call-dispatcher dispatcher ['passed file])
-                            (close-gxtest-worker! w #f)
-                            (set! w #f))
-                           ((eof-signal)
-                            (close-gxtest-worker! w #f)
-                            (set! w #f)
-                            (if reused?
-                              (run-single-isolated! dispatcher file)
-                              (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string val))])))
-                           (else
-                            (close-gxtest-worker! w #f)
-                            (set! w #f)
-                            (if reused?
-                              (run-single-isolated! dispatcher file)
-                              (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
-                       (catch (e)
-                         (close-gxtest-worker! w #f)
-                         (set! w #f)
-                         (if reused?
-                           (run-single-isolated! dispatcher file)
-                           (call-dispatcher dispatcher ['failed file (exception->string e)]))))))
+                           (catch (e)
+                             (close-gxtest-worker! w #f)
+                             (set! w #f)
+                             (if reused?
+                               (run-single-isolated! dispatcher file)
+                               (call-dispatcher dispatcher ['failed file (exception->string e)]))))))))
                   (loop))))
             (when w
               (close-gxtest-worker! w #t)
@@ -1670,13 +1792,14 @@
           (displayln "gxtest cached: " cached-count " cached, 0 executed")
           (force-output))
         0)
-      (let* ((classified
+      (let* ((cls-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
+             (classified
               (let ((cw (max 1 (min cores (broker-host-perf-cores) (length uncached)))))
                 (if (and (fx> cw 1) (fx>= (length uncached) 32))
                   (begin
                     (ensure-smp-test-runtime! cw)
-                    (parallel-map (lambda (f) (cons f (test-file-requires-process? f))) uncached workers: cw))
-                  (map (lambda (f) (cons f (test-file-requires-process? f))) uncached))))
+                    (parallel-map (lambda (f) (cons f (test-file-requires-process? f cls-search-dirs))) uncached workers: cw))
+                  (map (lambda (f) (cons f (test-file-requires-process? f cls-search-dirs))) uncached))))
              (raw-pure-files (map car (filter (lambda (p) (not (cdr p))) classified)))
              (proc-files (map car (filter cdr classified)))
              (retry-isolated [])
@@ -1765,8 +1888,10 @@
             (def (run-proc-phase!)
               (when (pair? proc-files)
                 (set! proc-code
+                  ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+                  ;; Always run global-capability / FFI `proc-files` with `isolate? = #t`.
                   (run-isolated-tests proc-files suite-filter features verbosity global?
-                                      proc-w #f #f incremental? cache-dir cas #t
+                                      proc-w #f #t incremental? cache-dir cas #t
                                       cache-ctx file-keys (fx> cores 1) dur-db))))
             ;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
             ;; When `min(cores, pcores) >= 2` and both pure and global-cap tests exist, overlap them
@@ -1858,6 +1983,7 @@
                    (saved-ctx (current-expander-context))
                    (saved-env (snapshot-env))
                    (tg (make-thread-group 'gxtest-job))
+                   (lingering-th? #f)
                    (code 42))
                (unwind-protect
                  (try
@@ -1878,6 +2004,9 @@
                     (display-exception e orig-err)
                     (set! code 42)))
                  (begin
+                   (set! lingering-th?
+                     (or (pair? (thread-group->thread-list tg))
+                         (pair? (thread-group->thread-group-list tg))))
                    (with-catch void (lambda () (kill-thread-group! tg)))
                    (with-catch void (lambda () (current-directory saved-dir)))
                    (with-catch void (lambda () (set-load-path! saved-lp)))
@@ -1885,13 +2014,24 @@
                    (with-catch void (lambda () (restore-env! saved-env)))
                    (with-catch void (lambda () (force-output orig-out)))
                    (with-catch void (lambda () (force-output orig-err)))))
-               (write-char #\nul orig-out)
-               (display (string-append "GXTEST-DONE:" token ":"
-                                       (number->string seq) ":"
-                                       (number->string code) "\n")
-                        orig-out)
-               (force-output orig-out)
-               (loop)))
+               ;; Model 58 (`inv_ContaminatedOrBloatedTestWorkerNeverReused`):
+               ;; Run major GC and self-recycle persistent worker if post-GC heap
+               ;; exceeds 50% of `GAMBOPT` cap or the job leaked background threads.
+               (##gc)
+               (let* ((ps (##process-statistics))
+                      (heap (max (f64vector-ref ps 15)
+                                 (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))
+                      (cap (##get-max-heap))
+                      (limit (if (> cap 0) (* 0.5 cap) 268435456.0))
+                      (recycle? (or lingering-th? (> heap limit))))
+                 (write-char #\nul orig-out)
+                 (display (string-append "GXTEST-DONE:" token ":"
+                                         (number->string seq) ":"
+                                         (number->string code)
+                                         (if recycle? ":recycle\n" "\n"))
+                          orig-out)
+                 (force-output orig-out)
+                 (if recycle? 0 (loop)))))
             (else 0)))))))
 
 (def (run-tests args filter features verbosity

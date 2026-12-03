@@ -13,6 +13,7 @@
         :std/sync/completion
         :std/sync/channel
         :std/sync/nursery
+        :std/sync/semaphore
         :std/list/list
         :std/list/list-builder
         :std/list/plist
@@ -983,8 +984,20 @@ TODO:
             (for-each form! (syntax->list body))))
         (hash-keys seen)))
 
+    ;; Model 58 (`inv_ExpandSemBoundedAndDeadlockFree`, `inv_PeriodicMakeReclaimConsistent`):
+    ;; Leaf-scoped semaphore bounding concurrent `import-module` expansions to
+    ;; `build-worker-count` (NEVER held across `completion-wait!` or `channel-put`)
+    ;; plus periodic `(##gc)` every 16 built modules to bound multi-module peak RSS.
+    (def expand-sem (make-semaphore (max 1 build-worker-count) 'std/make/expand))
+    (def (bounded-import-module file reload? eval?)
+      (semaphore-acquire! expand-sem)
+      (unwind-protect
+        (import-module file reload? eval?)
+        (semaphore-release! expand-sem)))
+
     ;; the build worker itself
     (def rebuilt-any? #f)
+    (def built-count 0)
     (def (build-worker)
       (for (spec workch)
         (let (id (module-id spec))
@@ -999,8 +1012,15 @@ TODO:
                (when (core-module-cached? ssi)
                  (core-invalidate-module! ssi)))
              (invalidate-dependency-timestamp! id)
-             (mark-completed! id)
-             (completion-try-post! (hash-ref completions id) 'done))))))
+             (let ((do-gc?
+                    (with-lock completed-mx
+                      (lambda ()
+                        (hash-put! completed-ids id #t)
+                        (set! built-count (fx1+ built-count))
+                        (fx= (fxmodulo built-count 16) 0)))))
+               (completion-try-post! (hash-ref completions id) 'done)
+               (when do-gc?
+                 (##gc))))))))
 
     ;; the build coordinator
     (def (try-dependency-timestamp dep-id)
@@ -1148,7 +1168,7 @@ TODO:
                              (completion-wait! completion))))
                        (hash-ref active-pre-deps id [])))
                    (let* ((pre-done (and libdir-first? (snapshot-completed-ids)))
-                          (mod (import-module file #f #f))
+                          (mod (bounded-import-module file #f #f))
                           (expanded-id (expander-context-id mod)))
                      (when (member ext '(".ss" ".ssi"))
                        (core-module-record-extra-inputs! file (spec-inputs spec settings)))
@@ -1201,7 +1221,7 @@ TODO:
                                late-deps)
                              (when (member ext '(".ss" ".ssi"))
                                (core-invalidate-module! file))
-                             (set! mod (import-module file #f #f))
+                             (set! mod (bounded-import-module file #f #f))
                              (set! expanded-id (expander-context-id mod))
                              (alet (prelude (core-context-prelude mod))
                                (consider prelude expanded-id))
