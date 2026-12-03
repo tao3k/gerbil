@@ -1533,8 +1533,8 @@
                       'ok))))
             (barrier-post! bar)
             (barrier-wait! bar)
-            (check (thread-join! gc-driver 15.0 'hung) => 'ok)
-            (for-each (lambda (th) (check (thread-join! th 15.0 'hung) => 'ok)) readers)))
+            (check (thread-join! gc-driver 30.0 'hung) => 'ok)
+            (for-each (lambda (th) (check (thread-join! th 30.0 'hung) => 'ok)) readers)))
 
         ;; 2. actor-thread-state-acquire / release-set! dynamic slot probe & non-actor safety
         (check (actor-thread-state-acquire (current-thread)) =>

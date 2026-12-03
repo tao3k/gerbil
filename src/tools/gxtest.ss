@@ -594,6 +594,11 @@
   (try
    (let* ((ctx     (import-module file reload? #t))
           (exports (module-context-export ctx)))
+     ;; Release the expanded AST once the test module has been evaluated so
+     ;; multi-module harnesses and persistent workers do not retain tens of
+     ;; megabytes of expander syntax/local-context tables across GC cycles.
+     (when (module-context? ctx)
+       (set! (module-context-code ctx) #f))
      (let loop ((rest exports) (init #f) (finish #f) (suites []))
        (match rest
          ([export . rest]

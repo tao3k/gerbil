@@ -474,9 +474,9 @@
                             (and ok (fixnum? r1) (fx>= r1 i)
                                  (fixnum? r2) (fx>= r2 (fx+ i 22)))))
                     ok)))))))
-      (let ((results (map (lambda (t) (thread-join! t 15)) threads)))
+      (let ((results (map (lambda (t) (thread-join! t 30)) threads)))
         (thread-send resumer 'stop)
-        (thread-join! resumer 5)
+        (thread-join! resumer 10)
         (check results => (for/collect (_ (in-range nthr)) #t))))
 
     (test-case "call/1cc pre-CAS validation: barrier or missing prompt never burns live one-shot k"

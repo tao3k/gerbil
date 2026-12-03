@@ -668,4 +668,21 @@
             (check (test-file-heavy? n-big) => #f)
             (check (test-file-heavy? n-small) => #f)
             (check (order-parallel-files [n-small h-small n-big h-big])
-                   => [h-big n-big h-small n-small])))))))
+                   => [h-big n-big h-small n-small])))))
+
+    (test-case "gxtest releases expanded module-context-code after evaluating test modules"
+      (call-with-temporary-directory "gxtest-ast-release-"
+        (lambda (directory)
+          (write-fixture directory "ast-release-test.ss"
+            '((import :gerbil/expander :std/source :std/test)
+              (export ast-release-test)
+              (def self-path (this-source-file))
+              (def ast-release-test
+                (test-suite "ast-release"
+                  (test-case "module-context-code is cleared before tests run"
+                    (let (ctx (import-module self-path #f #f))
+                      (check (module-context? ctx) => #t)
+                      (check (module-context-code ctx) => #f)))))))
+          (let-values (((status output) (run-cli directory ["-v" "5" "ast-release-test.ss"])))
+            (check status => 0)
+            (check (and (pregexp-match "CASE-OK module-context-code is cleared before tests run" output) #t) => #t)))))))

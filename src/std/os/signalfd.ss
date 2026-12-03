@@ -3,7 +3,8 @@
 ;;; Linux signalfd for signal handling
 
 (require linux)
-(import :std/ffi
+(import :std/error
+        :std/ffi
         :std/time/timeout
         ./error
         ./device
