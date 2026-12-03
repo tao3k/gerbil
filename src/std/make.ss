@@ -663,9 +663,129 @@ TODO:
      (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
     (else #t)))
 
+;; Model 49 (`inv_FastpathDbRaceWindowSound`):
+;; Stat-validated persistent fastpath dependency cache stored at `<libdir>/.make-fastpath.db`.
+;; Avoids re-parsing hundreds of unchanged `.ss` and `.ssi` files via `(read port)` on
+;; incremental builds while strictly refusing any cache read/write within the 1.0s
+;; same-second filesystem mtime race window!
+(def +make-fastpath-db-version+ 'make-fastpath-db-v1)
+(def +make-fastpath-db-file+ ".make-fastpath.db")
+
+(defstruct make-fastpath-db
+  (now disk-inc disk-ssi new-inc new-ssi mx dirty?)
+  final: #t)
+
+(def (fastpath-file-stat path)
+  (with-catch
+   (lambda (_) #f)
+   (lambda ()
+     (let ((fi (file-info path)))
+       (vector (file-info-size fi)
+               (time->seconds (file-info-last-modification-time fi)))))))
+
+(def (fastpath-stat-stable? st now)
+  (and st (>= (- now (vector-ref st 1)) 1.0)))
+
+(def (fastpath-stat-match? st entry)
+  (and (= (vector-ref st 0) (vector-ref entry 0))
+       (= (vector-ref st 1) (vector-ref entry 1))))
+
+(def (load-make-fastpath-db libdir)
+  (let ((now (time->seconds (current-time)))
+        (disk-inc (make-hash-table))
+        (disk-ssi (make-hash-table)))
+    (let ((db-path (path-expand +make-fastpath-db-file+ libdir)))
+      (when (file-exists? db-path)
+        (let ((data (with-catch (lambda (_) #f)
+                      (lambda () (call-with-input-file db-path read)))))
+          (when (and (pair? data)
+                     (eq? (car data) +make-fastpath-db-version+)
+                     (pair? (cdr data))
+                     (pair? (cddr data)))
+            (for-each
+              (lambda (rec)
+                (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
+                           (fx= (vector-length (cdr rec)) 3))
+                  (hash-put! disk-inc (car rec) (cdr rec))))
+              (cadr data))
+            (for-each
+              (lambda (rec)
+                (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
+                           (fx= (vector-length (cdr rec)) 3))
+                  (hash-put! disk-ssi (car rec) (cdr rec))))
+              (caddr data))))))
+    (make-make-fastpath-db now disk-inc disk-ssi
+                           (make-hash-table) (make-hash-table)
+                           (make-mutex 'make-fastpath-db) #f)))
+
+(def (save-make-fastpath-db! db libdir)
+  (when (and db (make-fastpath-db-dirty? db))
+    (with-lock (make-fastpath-db-mx db)
+      (lambda ()
+        (hash-for-each (lambda (k v) (hash-put! (make-fastpath-db-disk-inc db) k v))
+                       (make-fastpath-db-new-inc db))
+        (hash-for-each (lambda (k v) (hash-put! (make-fastpath-db-disk-ssi db) k v))
+                       (make-fastpath-db-new-ssi db))
+        (set! (make-fastpath-db-dirty? db) #f)))
+    (let* ((dst (path-expand +make-fastpath-db-file+ libdir))
+           (tmp (string-append dst ".tmp." (number->string (##os-getpid))))
+           (moved? #f))
+      (unwind-protect
+        (begin
+          (call-with-output-file tmp
+            (lambda (port)
+              (write (list +make-fastpath-db-version+
+                           (hash->list (make-fastpath-db-disk-inc db))
+                           (hash->list (make-fastpath-db-disk-ssi db)))
+                     port)
+              (newline port)))
+          (rename-file tmp dst #t)
+          (set! moved? #t))
+        (when (and (not moved?) (file-exists? tmp))
+          (with-catch void (lambda () (delete-file tmp))))))))
+
+(def (fastpath-read-ssi-deps/db db ssi-path)
+  (let* ((st (and db (fastpath-file-stat ssi-path)))
+         (hit (and st
+                   (fastpath-stat-stable? st (make-fastpath-db-now db))
+                   (let ((e (hash-get (make-fastpath-db-disk-ssi db) ssi-path)))
+                     (and e (fastpath-stat-match? st e) e)))))
+    (if hit
+      (vector-ref hit 2)
+      (let ((deps (fastpath-read-ssi-deps ssi-path)))
+        (when (and deps st (fastpath-stat-stable? st (make-fastpath-db-now db)))
+          (let ((rec (vector (vector-ref st 0) (vector-ref st 1) deps)))
+            (with-lock (make-fastpath-db-mx db)
+              (lambda ()
+                (hash-put! (make-fastpath-db-new-ssi db) ssi-path rec)
+                (set! (make-fastpath-db-dirty? db) #t)))))
+        deps))))
+
+(def (fastpath-collect-source-includes/db db src-path)
+  (let* ((st (and db (fastpath-file-stat src-path)))
+         (hit (and st
+                   (fastpath-stat-stable? st (make-fastpath-db-now db))
+                   (let ((e (hash-get (make-fastpath-db-disk-inc db) src-path)))
+                     (and e (fastpath-stat-match? st e) e)))))
+    (if hit
+      (let ((pair (vector-ref hit 2)))
+        (values (car pair) (cdr pair)))
+      (let-values (((includes lang-reader-id) (fastpath-collect-source-includes src-path)))
+        ;; Only cache files with no nested includes (or static single-file headers)
+        ;; so nested include edits always re-scan cleanly!
+        (when (and includes (null? includes) st
+                   (fastpath-stat-stable? st (make-fastpath-db-now db)))
+          (let ((rec (vector (vector-ref st 0) (vector-ref st 1) (cons includes lang-reader-id))))
+            (with-lock (make-fastpath-db-mx db)
+              (lambda ()
+                (hash-put! (make-fastpath-db-new-inc db) src-path rec)
+                (set! (make-fastpath-db-dirty? db) #t)))))
+        (values includes lang-reader-id)))))
+
 (def (make-build buildspec-in settings)
   (let* ((libdir (settings-libdir settings))
          (_ (create-directory* libdir))
+         (fp-db (load-make-fastpath-db libdir))
          (pkg-bundle-dir
           (and (eq? (settings-target settings) 'C)
                (not (getenv "GERBIL_BUILD_PREFIX" #f))
@@ -870,12 +990,12 @@ TODO:
                               (cons r-pre r-imps)
                               r-imps))))))))
 
-    ;; Single source of truth for full fast-path freshness verification (Model 26 & 31):
+    ;; Single source of truth for full fast-path freshness verification (Model 26, 31 & 49):
     ;; checks local outputs, static `(include ...)`, `#lang` reader + reader `.ssi` deps,
-    ;; and all post-expansion `.ssi` imports. When `wait-completions?` is `#t`, waits on
-    ;; every in-buildspec dependency completion before comparing timestamps.
-    ;; Returns `(values fresh? include-newer?)`.
-    (def (spec-fastpath-fresh? spec id wait-completions?)
+    ;; and all post-expansion `.ssi` imports using the stat-validated `fp-db`.
+    ;; Returns `(values fresh? include-newer? check-ids)` when `return-deps?` is `#t`,
+    ;; else `(values fresh? include-newer?)`.
+    (def (spec-fastpath-inspect spec id wait-completions? (known-clean? #f))
       (let* ((file (spec-file spec settings))
              (ext (path-extension file))
              (fast-ssi (and (not (hash-get stale-ids id))
@@ -887,9 +1007,9 @@ TODO:
                               (library-path modf ".ssi" settings)))))
         (if (and fast-ssi
                  (file-exists? fast-ssi)
-                 (or (not wait-completions?) (not (build? spec))))
-          (let-values (((includes lang-reader-id) (fastpath-collect-source-includes file)))
-            (let* ((ssi-deps (and includes (fastpath-read-ssi-deps fast-ssi)))
+                 (or known-clean? (not wait-completions?) (not (build? spec))))
+          (let-values (((includes lang-reader-id) (fastpath-collect-source-includes/db fp-db file)))
+            (let* ((ssi-deps (and includes (fastpath-read-ssi-deps/db fp-db fast-ssi)))
                    (reader-ids (and ssi-deps
                                     (if lang-reader-id
                                       (lang-reader-dep-ids lang-reader-id)
@@ -901,7 +1021,7 @@ TODO:
                   (if (ormap (lambda (inc)
                                (ormap (cut file-newer? inc <>) fresh-outputs))
                              includes)
-                    (values #f #t)
+                    (values #f #t [])
                     (begin
                       (when wait-completions?
                         (let ()
@@ -930,11 +1050,16 @@ TODO:
                                                    fresh-outputs)
                                             #t)))))
                                check-ids)))
-                        (values (not any-newer?) #f)))))
-                (values #f #f))))
-          (values #f #f))))
+                        (values (not any-newer?) #f check-ids)))))
+                (values #f #f []))))
+          (values #f #f []))))
 
-    (def (build-coordinator spec)
+    (def (spec-fastpath-fresh? spec id wait-completions? (known-clean? #f))
+      (let-values (((fresh? inc-newer? _deps)
+                    (spec-fastpath-inspect spec id wait-completions? known-clean?)))
+        (values fresh? inc-newer?)))
+
+    (def (build-coordinator spec (known-clean? #f))
       (let ((id (module-id spec)))
         (with-catch
          (lambda (e)
@@ -944,7 +1069,7 @@ TODO:
            (let* ((file (spec-file spec settings))
                   (ext (path-extension file))
                   (stale? (hash-get stale-ids id)))
-             (let-values (((fresh? include-newer?) (spec-fastpath-fresh? spec id #t)))
+             (let-values (((fresh? include-newer?) (spec-fastpath-fresh? spec id #t known-clean?)))
                (if fresh?
                  ;; All inputs, includes, #lang reader, native outputs, and post-expansion
                  ;; .ssi deps are fresh: skip full macro expansion and unblock dependents.
@@ -1050,44 +1175,96 @@ TODO:
                   (hash-put! pre-cached id #t))))))
         pre-info)
 
-      ;; Zero-thread 0-edit fast-path (Model 31): when no spec is locally dirty,
-      ;; forced, stale, or pre-cached, verify full fast-path freshness (includes,
-      ;; `#lang` readers, and `.ssi` deps) in a single `parallel-map` pass without
-      ;; spawning per-module coordinator threads or build workers. If ANY spec
-      ;; needs expansion or rebuild, fall through seamlessly to the full nursery DAG.
-      (let ((zero-thread-clean?
-             (and (not (settings-force settings))
-                  (fxzero? local-dirty-count)
-                  (fxzero? (hash-length stale-ids))
-                  (fxzero? (hash-length pre-cached))
-                  (let ((results
-                         (if (and (> build-worker-count 1) (> spec-count 1))
-                           (parallel-map
-                             (lambda (info)
-                               (let-values (((fresh? _)
-                                             (spec-fastpath-fresh? (vector-ref info 0)
-                                                                   (vector-ref info 1)
-                                                                   #f)))
-                                 fresh?))
-                             pre-info
-                             workers: (min build-worker-count spec-count))
-                           (map
-                             (lambda (info)
-                               (let-values (((fresh? _)
-                                             (spec-fastpath-fresh? (vector-ref info 0)
-                                                                   (vector-ref info 1)
-                                                                   #f)))
-                                 fresh?))
-                             pre-info))))
-                    (not (memq #f results))))))
+      ;; Unified stat-validated fastpath inspection (Model 31 & Model 49):
+      ;;   - When 0 specs are dirty/forced/stale/pre-cached AND all specs verify clean,
+      ;;     `zero-thread-clean?` skips spawning any coordinator or worker threads;
+      ;;   - When 1..32 specs are locally dirty (typical incremental edit), compute the
+      ;;     exact active subgraph (`dirty ∪ transitive reverse dependents`) via BFS
+      ;;     (`inv_SelectiveCoordinatorSubgraphSound`) and spawn coordinators ONLY for
+      ;;     active specs instead of all 383+ stdlib modules!
+      (let* ((can-selective?
+              (and (not (settings-force settings))
+                   (fx<= local-dirty-count 32)
+                   (fxzero? (hash-length stale-ids))
+                   (fxzero? (hash-length pre-cached))))
+             (inspected
+              (and can-selective?
+                   (let ((eval-one
+                          (lambda (info)
+                            (let ((spec   (vector-ref info 0))
+                                  (id     (vector-ref info 1))
+                                  (dirty? (vector-ref info 2)))
+                              (if dirty?
+                                (vector spec id #t #f [])
+                                (let-values (((fresh? _inc deps)
+                                              (spec-fastpath-inspect spec id #f #t)))
+                                  (vector spec id #f fresh? deps)))))))
+                     (if (and (> build-worker-count 1) (> spec-count 1))
+                       (parallel-map eval-one pre-info workers: (min build-worker-count spec-count))
+                       (map eval-one pre-info)))))
+             (active-specs
+              (if (not inspected)
+                #f
+                (let ((rev-edges (make-hash-table-eq))
+                      (active-ids (make-hash-table-eq))
+                      (queue []))
+                  (for-each
+                    (lambda (row)
+                      (let ((id     (vector-ref row 1))
+                            (dirty? (vector-ref row 2))
+                            (fresh? (vector-ref row 3))
+                            (deps   (vector-ref row 4)))
+                        (when (or dirty? (not fresh?))
+                          (unless (hash-get active-ids id)
+                            (hash-put! active-ids id #t)
+                            (set! queue (cons id queue))))
+                        (for-each
+                          (lambda (dep-id)
+                            (let ((dep-top (module-strip-nesting dep-id)))
+                              (when (and (not (eq? dep-top id))
+                                         (hash-get completions dep-top))
+                                (hash-put! rev-edges dep-top
+                                           (cons id (hash-ref rev-edges dep-top []))))))
+                          deps)))
+                    inspected)
+                  ;; BFS propagate dirtiness along reverse in-buildspec edges
+                  (let bfs ((q queue))
+                    (unless (null? q)
+                      (let ((cur (car q))
+                            (rest (cdr q)))
+                        (let inner ((consumers (hash-ref rev-edges cur [])) (nq rest))
+                          (cond
+                           ((null? consumers) (bfs nq))
+                           ((hash-get active-ids (car consumers))
+                            (inner (cdr consumers) nq))
+                           (else
+                            (hash-put! active-ids (car consumers) #t)
+                            (inner (cdr consumers) (cons (car consumers) nq))))))))
+                  ;; Immediately unblock every verified-clean spec outside active-ids!
+                  (let lp ((rows inspected) (act []))
+                    (if (null? rows)
+                      (reverse act)
+                      (let* ((row (car rows))
+                             (spec (vector-ref row 0))
+                             (id   (vector-ref row 1))
+                             (dirty? (vector-ref row 2)))
+                        (if (hash-get active-ids id)
+                          (lp (cdr rows) (cons (cons spec (not dirty?)) act))
+                          (begin
+                            (completion-try-post! (hash-ref completions id) 'done)
+                            (lp (cdr rows) act)))))))))
+             (zero-thread-clean? (and active-specs (null? active-specs))))
         (unwind-protect
           (begin
             (unless zero-thread-clean?
               ;; Order specs by dependency fanout only when a large rebuild warrants it.
-              (let ((ordered-specs
-                     (if (or (settings-force settings) (> local-dirty-count 16))
-                       (dependency-build-order buildspec module-id (cut spec-file <> settings) build-worker-count)
-                       buildspec)))
+              (let ((ordered-pairs
+                     (if active-specs
+                       active-specs
+                       (map (lambda (s) (cons s #f))
+                            (if (or (settings-force settings) (> local-dirty-count 16))
+                              (dependency-build-order buildspec module-id (cut spec-file <> settings) build-worker-count)
+                              buildspec)))))
                 ;; Nested native :std/sync/nursery structured concurrency (Model 29):
                 ;; outer nursery supervises build workers; inner nursery supervises
                 ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
@@ -1095,19 +1272,22 @@ TODO:
                 ;; blocked siblings and deterministically reaping every thread.
                 (with-nursery
                  (lambda (worker-nursery)
-                   (for (i (in-range build-worker-count))
+                   (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
                      (nursery-spawn/name worker-nursery `(worker ,i) build-worker))
                    (unwind-protect
                      (with-nursery
                       (lambda (coord-nursery)
-                        (for (spec ordered-specs)
-                          (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
-                            (lambda () (build-coordinator spec))))))
+                        (for (pair ordered-pairs)
+                          (let ((spec (car pair))
+                                (known-clean? (cdr pair)))
+                            (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
+                              (lambda () (build-coordinator spec known-clean?)))))))
                      (with-catch void (lambda () (channel-close workch))))))
                 ;; Drain parallel gsc compile jobs before linking the shared package bundle
                 ;; so all staged .c/.o/.ldd objects exist on disk.
                 (when (> (settings-parallelize settings) 1)
                   (execute-pending-compile-jobs!))))
+            (save-make-fastpath-db! fp-db libdir)
             ;; Link the shared package bundle when any spec was rebuilt, any
             ;; staged object / pure loader is newer than the existing bundle, or
             ;; the bundle does not exist yet.

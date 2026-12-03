@@ -18,13 +18,19 @@
 ;;;                                   corrupts the semaphore permit count.
 
 (import (only-in :gerbil/compiler/base available-build-cores)
+        :gerbil/runtime/util
         :std/error
         :std/io
         :std/os/process
         :std/sync/atomic
         :std/sync/nursery
         :std/sync/semaphore
-        :std/time/timeout)
+        :std/time/timeout
+        (only-in ./memo
+          memo-session-closed?
+          memo-session-register-cleanup!
+          memo-session-unregister-cleanup!
+          make-memo-cancelled-error))
 (export
   BrokerLease BrokerLease?
   BrokerLease-credits
@@ -52,6 +58,7 @@
   broker-acquire!
   broker-release!
   broker-with-credit
+  broker-with-credit-released
   broker-memo-hooks
   broker-memo-key-hooks
   broker-run-process
@@ -286,7 +293,8 @@
 (def (broker-acquire! (broker :- SMPResourceBroker)
                       credits: (credits 1)
                       mem-mb: (mem-mb 0)
-                      tier: (tier 'scheme))
+                      tier: (tier 'scheme)
+                      pre-lease: (pre-lease #f))
   (let* ((cap (SMPResourceBroker-max-cpu broker))
          (n (max 1 (min credits cap)))
          (m (max 0 mem-mb))
@@ -316,19 +324,38 @@
             (semaphore-acquire! sem)
             (set! cpu-acquired (fx+ cpu-acquired 1))
             (cloop)))
-        (let ((now-active (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-active-cpu broker)
-                                                        n (memory-order acquire-release))
-                               n)))
-          (atomic-fxbox-record-max! (SMPResourceBroker-peak-active-cpu broker) now-active))
-        (when is-scheme?
-          (let ((now-scheme (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-active-scheme-cpu broker)
-                                                          scheme-n (memory-order acquire-release))
-                                 scheme-n)))
-            (atomic-fxbox-record-max! (SMPResourceBroker-peak-scheme-cpu broker) now-scheme)))
-        (atomic-fxbox-fetch-add! (SMPResourceBroker-total-acquires broker) 1 (memory-order relaxed))
-        (broker-bump-tier! broker tier)
-        (set! ok? #t)
-        (BrokerLease n m tier (make-atomic-fxbox 0)))
+        ;; Truly zero-safepoint 3-state commit: calls only `(declare (not interrupts-enabled))`
+        ;; `__atomic-fx-*` primitives from `:gerbil/runtime/util` so `thread-group-kill!` can
+        ;; NEVER split `CAS 2 -> 0` from `active-cpu += n`!
+        (let ((committed? #t)
+              (now-active 0)
+              (now-scheme 0)
+              (pre-cell (and pre-lease (##unchecked-structure-ref (BrokerLease-released? pre-lease) 1 #f #f)))
+              (ac-cell  (##unchecked-structure-ref (SMPResourceBroker-active-cpu broker) 1 #f #f))
+              (asc-cell (##unchecked-structure-ref (SMPResourceBroker-active-scheme-cpu broker) 1 #f #f)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (if pre-cell
+              (if (##fx= (__atomic-fx-cas! pre-cell 0 2 0 3) 2)
+                (begin
+                  (set! now-active (##fx+ (__atomic-fx-fetch-add! ac-cell 0 n 3) n))
+                  (when is-scheme?
+                    (set! now-scheme (##fx+ (__atomic-fx-fetch-add! asc-cell 0 scheme-n 3) scheme-n)))
+                  (set! ok? #t))
+                (set! committed? #f))
+              (begin
+                (set! now-active (##fx+ (__atomic-fx-fetch-add! ac-cell 0 n 3) n))
+                (when is-scheme?
+                  (set! now-scheme (##fx+ (__atomic-fx-fetch-add! asc-cell 0 scheme-n 3) scheme-n)))
+                (set! ok? #t))))
+          (unless committed?
+            (raise (make-memo-cancelled-error 0)))
+          (atomic-fxbox-record-max! (SMPResourceBroker-peak-active-cpu broker) now-active)
+          (when is-scheme?
+            (atomic-fxbox-record-max! (SMPResourceBroker-peak-scheme-cpu broker) now-scheme))
+          (atomic-fxbox-fetch-add! (SMPResourceBroker-total-acquires broker) 1 (memory-order relaxed))
+          (broker-bump-tier! broker tier)
+          (or pre-lease (BrokerLease n m tier (make-atomic-fxbox 0)))))
       (unless ok?
         (let rloop ((i 0))
           (when (fx< i cpu-acquired)
@@ -341,57 +368,167 @@
         (when mem-acquired?
           (broker-release-mem! broker m))))))
 
+;; 3-state exact-once release/cancel (`2 = PENDING`, `0 = ACTIVE`, `1 = RELEASED/CANCELLED`):
+;; Uses zero-safepoint `__atomic-fx-*` primitives under `(declare (not interrupts-enabled))`
+;; to atomically cancel a PENDING pre-lease (`2 -> 1`, never touching counters) or release an
+;; ACTIVE lease (`0 -> 1` paired uninterruptibly with `active-cpu -= n`).
+(def (broker-try-release! (broker :- SMPResourceBroker) (lease :- BrokerLease))
+  (let ((released-active? #f)
+        (n (BrokerLease-credits lease))
+        (m (BrokerLease-mem-mb lease))
+        (is-scheme? (eq? (BrokerLease-tier lease) 'scheme))
+        (sn (min (BrokerLease-credits lease) (SMPResourceBroker-max-scheme-cpu broker)))
+        (r-cell   (##unchecked-structure-ref (BrokerLease-released? lease) 1 #f #f))
+        (ac-cell  (##unchecked-structure-ref (SMPResourceBroker-active-cpu broker) 1 #f #f))
+        (asc-cell (##unchecked-structure-ref (SMPResourceBroker-active-scheme-cpu broker) 1 #f #f)))
+    (let ()
+      (declare (not interrupts-enabled))
+      (let loop ()
+        (let ((st (__atomic-fx-load r-cell 0 1)))
+          (cond
+           ((##fx= st 0)
+            (if (##fx= (__atomic-fx-cas! r-cell 0 0 1 3) 0)
+              (begin
+                (__atomic-fx-fetch-sub! ac-cell 0 n 3)
+                (when is-scheme?
+                  (__atomic-fx-fetch-sub! asc-cell 0 sn 3))
+                (set! released-active? #t))
+              (loop)))
+           ((##fx= st 2)
+            (unless (##fx= (__atomic-fx-cas! r-cell 0 2 1 3) 2)
+              (loop)))
+           (else (void))))))
+    (if (not released-active?)
+      #f
+      (let ((sem (SMPResourceBroker-cpu-sem broker))
+            (ssem (SMPResourceBroker-scheme-sem broker)))
+        (let loop ((i 0))
+          (when (fx< i n)
+            (semaphore-release! sem)
+            (loop (fx+ i 1))))
+        (when is-scheme?
+          (let ((sn (min n (SMPResourceBroker-max-scheme-cpu broker))))
+            (let sloop ((i 0))
+              (when (fx< i sn)
+                (semaphore-release! ssem)
+                (sloop (fx+ i 1))))))
+        (when (fx> m 0)
+          (broker-release-mem! broker m))
+        #t))))
+
 (def (broker-release! (broker :- SMPResourceBroker) (lease :- BrokerLease))
-  (let ((prev (atomic-fxbox-compare-and-swap! (BrokerLease-released? lease)
-                                              0 1 (memory-order acquire-release))))
-    (unless (fx= prev 0)
-      (raise-contract-violation broker-release!
-                                "double release of SMPResourceBroker lease"
-                                lease))
-    (let ((n (BrokerLease-credits lease))
-          (m (BrokerLease-mem-mb lease))
-          (is-scheme? (eq? (BrokerLease-tier lease) 'scheme))
-          (sem (SMPResourceBroker-cpu-sem broker))
-          (ssem (SMPResourceBroker-scheme-sem broker)))
-      (atomic-fxbox-fetch-sub! (SMPResourceBroker-active-cpu broker) n (memory-order acquire-release))
-      (let loop ((i 0))
-        (when (fx< i n)
-          (semaphore-release! sem)
-          (loop (fx+ i 1))))
-      (when is-scheme?
-        (let ((sn (min n (SMPResourceBroker-max-scheme-cpu broker))))
-          (atomic-fxbox-fetch-sub! (SMPResourceBroker-active-scheme-cpu broker) sn (memory-order acquire-release))
-          (let sloop ((i 0))
-            (when (fx< i sn)
-              (semaphore-release! ssem)
-              (sloop (fx+ i 1))))))
-      (when (fx> m 0)
-        (broker-release-mem! broker m)))))
+  (unless (broker-try-release! broker lease)
+    (raise-contract-violation broker-release!
+                              "double release of SMPResourceBroker lease"
+                              lease)))
 
 ;;;----------------------------------------------------------------------------
-;;; Lock-Free Credit Scope & One-Shot Capacity Delegation (inv_NoNestedStarvationDeadlock)
+;;; Native M:N Capacity Delegation (Model 36 & Model 49 `inv_NativeCapacityDelegationBalanced`)
+;;;
+;;; Thread-local active lease slot: `#(broker credits mem-mb tier lease-box)`.
+;;; Allows a Gambit native green thread inside `broker-with-credit` to release its
+;;; held CPU/RSS lease before blocking on a child `Completion` or `with-nursery`
+;;; and re-acquire atomically on resume — eliminating nested starvation deadlocks
+;;; even at `max-cpu = 1` with zero userspace Fiber trampoline!
+;;; Every active lease is pre-registered in PENDING state (`2`) with the enclosing
+;;; `MemoSession` cleanup table BEFORE semaphore/counter acquisition so Gambit's
+;;; unwind-skipping `thread-group-kill!` can never leak a credit.
+
+(def current-broker-lease-slot (make-parameter #f))
+
+(def (broker-acquire-tracked! (broker :- SMPResourceBroker)
+                              credits: (credits 1)
+                              mem-mb: (mem-mb 0)
+                              tier: (tier 'scheme))
+  (when (memo-session-closed?)
+    (raise (make-memo-cancelled-error 0)))
+  (let* ((cap (SMPResourceBroker-max-cpu broker))
+         (n (max 1 (min credits cap)))
+         (m (max 0 mem-mb))
+         (pre (BrokerLease n m tier (make-atomic-fxbox 2)))
+         (reg (memo-session-register-cleanup!
+               pre
+               (lambda () (broker-try-release! broker pre)))))
+    (cond
+     ((eq? reg 'closed)
+      (raise (make-memo-cancelled-error 0)))
+     ((eq? reg #t)
+      (broker-acquire! broker credits: n mem-mb: m tier: tier pre-lease: pre))
+     (else
+      ;; Outside a MemoSession: plain untracked acquire
+      (broker-acquire! broker credits: n mem-mb: m tier: tier)))))
+
+(def (broker-release-tracked! (broker :- SMPResourceBroker) (lease :- BrokerLease))
+  ;; Release lease FIRST, unregister from outer session SECOND (subset invariant):
+  ;; if async `thread-group-kill!` strikes between the two lines, the lease is
+  ;; already released and outer cleanup's `broker-try-release!` is an idempotent no-op!
+  (broker-try-release! broker lease)
+  (memo-session-unregister-cleanup! lease))
 
 ;; Execute `thunk` holding `credits` + `mem-mb` from `broker`.
+;; Slot `#(broker credits mem-mb tier lbox owner-thread)` is strictly owned by
+;; `(current-thread)` so child green threads spawned via `with-nursery` can never
+;; touch or overwrite their parent's suspended lease box.
 (def (broker-with-credit (broker :- SMPResourceBroker)
                          thunk
                          credits: (credits 1)
                          mem-mb: (mem-mb 0)
                          tier: (tier 'scheme))
-  (let ((lease (broker-acquire! broker credits: credits mem-mb: mem-mb tier: tier)))
-    (unwind-protect
-      (thunk)
-      (broker-release! broker lease))))
+  (let* ((lbox (box (broker-acquire-tracked! broker credits: credits mem-mb: mem-mb tier: tier)))
+         (slot (vector broker credits mem-mb tier lbox (current-thread))))
+    (parameterize ((current-broker-lease-slot slot))
+      (unwind-protect
+        (thunk)
+        (let ((held (unbox lbox)))
+          (when held
+            (set-box! lbox #f)
+            (broker-release-tracked! broker held)))))))
+
+;; Returns #t iff this call actually released a held lease belonging to `(current-thread)`.
+(def (broker-suspend-current-credit! (expected-broker :- SMPResourceBroker))
+  (let ((slot (current-broker-lease-slot)))
+    (if (and slot
+             (eq? (vector-ref slot 0) expected-broker)
+             (eq? (vector-ref slot 5) (current-thread)))
+      (let* ((lbox (vector-ref slot 4))
+             (held (unbox lbox)))
+        (if held
+          (begin
+            (set-box! lbox #f)
+            (broker-release-tracked! expected-broker held)
+            (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-suspends expected-broker)
+                                     1 (memory-order relaxed))
+            #t)
+          #f))
+      #f)))
+
+(def (broker-resume-current-credit! (expected-broker :- SMPResourceBroker))
+  (let ((slot (current-broker-lease-slot)))
+    (when (and slot
+               (eq? (vector-ref slot 0) expected-broker)
+               (eq? (vector-ref slot 5) (current-thread)))
+      (let ((lbox (vector-ref slot 4)))
+        (unless (unbox lbox)
+          (let ((new-lease (broker-acquire-tracked! expected-broker
+                                                    credits: (vector-ref slot 1)
+                                                    mem-mb:  (vector-ref slot 2)
+                                                    tier:    (vector-ref slot 3))))
+            (set-box! lbox new-lease)
+            (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-resumes expected-broker)
+                                     1 (memory-order relaxed))))))))
+
+(def (broker-with-credit-released (broker :- SMPResourceBroker) thunk)
+  (let ((suspended? (broker-suspend-current-credit! broker)))
+    (if suspended?
+      (unwind-protect
+        (thunk)
+        (broker-resume-current-credit! broker))
+      (thunk))))
 
 ;; Returns `(values on-suspend on-resume on-slice)` hooks for `make-memo-engine`.
 (def (broker-memo-hooks (broker :- SMPResourceBroker))
-  (let ((on-suspend
-         (lambda ()
-           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-suspends broker)
-                                    1 (memory-order relaxed))))
-        (on-resume
-         (lambda ()
-           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-resumes broker)
-                                    1 (memory-order relaxed))))
+  (let ((on-suspend (lambda () (broker-suspend-current-credit! broker)))
+        (on-resume  (lambda () (broker-resume-current-credit! broker)))
         (on-slice
          (lambda (thunk)
            (broker-with-credit broker thunk credits: 1 tier: 'scheme))))
@@ -403,14 +540,8 @@
 (def (broker-memo-key-hooks (broker :- SMPResourceBroker)
                             tier-fn: (tier-fn (lambda (_key) 'scheme))
                             mem-fn: (mem-fn (lambda (_key) 0)))
-  (let ((on-suspend
-         (lambda ()
-           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-suspends broker)
-                                    1 (memory-order relaxed))))
-        (on-resume
-         (lambda ()
-           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-resumes broker)
-                                    1 (memory-order relaxed))))
+  (let ((on-suspend (lambda () (broker-suspend-current-credit! broker)))
+        (on-resume  (lambda () (broker-resume-current-credit! broker)))
         (on-key-slice
          (lambda (key thunk)
            (broker-with-credit broker thunk
