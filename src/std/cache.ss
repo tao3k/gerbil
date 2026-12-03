@@ -172,5 +172,7 @@
            => :fixnum
            (object-cache-size cache))
          (global-cache-register! cache))))
+  ((_ cache name klass new reset!)
+   #'(defobject-cache cache name klass new reset! DEFAULT-OBJECT-CACHE-SIZE))
   ((_ name klass new reset!)
-   #'(defobject-cache name klass new reset! DEFAULT-OBJECT-CACHE-SIZE)))
+   #'(defobject-cache name name klass new reset! DEFAULT-OBJECT-CACHE-SIZE)))

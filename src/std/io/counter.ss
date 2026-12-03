@@ -4,6 +4,7 @@
 (import :gerbil/runtime/interface
         :std/interface
         :std/error
+        :std/sync/atomic
         ./interface
         ./dummy)
 (export #t)
@@ -16,14 +17,18 @@
 (defstruct (dummy-output-count io-count) ()
   final: #t)
 
-(defsyntax-case __update-count! ()
-  ((_ self expr)
-   (with-identifier (self.count #'self #'self ".count")
-     #'(let (count expr)
-         (declare (mostly-fixnum))
-         (set! self.count
-           (+ self.count count))
-         count))))
+(def (%io-count-add! (self :- io-count) (delta :- :fixnum)) => :fixnum
+  (declare (mostly-fixnum))
+  (let loop ()
+    (let* ((cur (struct-atomic-ref io-count self count acquire))
+           (nxt (+ cur delta)))
+      (unless (eq? (struct-atomic-cas! io-count self count cur nxt acquire-release) cur)
+        (loop))))
+  delta)
+
+(defrule (__update-count! self expr)
+  (let ((count expr))
+    (%io-count-add! self count)))
 
 (defmethod {read input-count}
   (lambda (self buf start end need)
@@ -55,9 +60,7 @@
 
 (defmethod {write dummy-output-count}
   (lambda (self input input-start input-end)
-    (let (count (fx- input-end input-start))
-      (set! self.count (fx+ self.count count))
-      count))
+    (__update-count! self (fx- input-end input-start)))
   interface: Writer)
 
 (@implement Writer dummy-output-count)
@@ -75,4 +78,4 @@
 
 (def (get-io-count (inst : interface-instance)) => :integer
   (using (iobj inst.object : io-count)
-    iobj.count))
+    (:- (struct-atomic-ref io-count iobj count acquire) :integer)))

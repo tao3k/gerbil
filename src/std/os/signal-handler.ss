@@ -2,7 +2,8 @@
 ;;; (C) Gerbil contributors
 ;;; OS signal handler interface
 
-(import :std/error
+(import :gerbil/runtime/thread
+        :std/error
         :std/ffi
         :std/log
         :std/time/timeout
@@ -75,7 +76,8 @@
             ;; descriptors, but not other native threads; child wakeups can reach
             ;; the parent's pipe without a child dispatcher. Define child-state
             ;; reinitialization for both green-thread and multi-processor runtimes.
-            (spawn/name 'signal-handler signal-handler-wait self)
+            (spawn-thread (cut with-exception-stack-trace (cut signal-handler-wait self))
+                          'signal-handler (system-thread-group))
             (catch (e)
               (ffi-set-signal-write-fd! -1)
               (if device
@@ -346,7 +348,8 @@ END-C
             (raise e))
           (lambda ()
             (struct-instance-init! self handlers default-handlers kq mx)
-            (spawn/name 'signal-handler signal-handler-wait self))))))
+            (spawn-thread (cut with-exception-stack-trace (cut signal-handler-wait self))
+                          'signal-handler (system-thread-group)))))))
 
    (def (signal-handler-wait (sh : signal-handler))
      => :void
@@ -362,22 +365,17 @@ END-C
                 (when (fx< i n)
                   (if (fxzero? (fxand (kevent-flags events i) EV_ERROR))
                     (when (fx= (kevent-filter events i) EVFILT_SIGNAL)
-                      (let (event-handler
-                            (do-with-lock mx
-                              (vector-ref
-                               handlers
-                               (:- (kevent-ident events i) :fixnum))))
-                        ;; TODO: consider exposing the occurrence count in
-                        ;; kevent-data. This API currently delivers a notification,
-                        ;; not one callback per occurrence; handlers must drain
-                        ;; underlying state (e.g. all exited children for SIGCHLD).
-                        (when event-handler
-                          (signal-handler-dispatch
-                           (:- event-handler :procedure)))))
-                    (raise-os-error signal-handler-wait
-                                    EIO
-                                    (kevent-data events i)
-                                    signal-handler-wait))
+                      (let ((signo (kevent-ident events i)))
+                        (when (and (fixnum? signo) (fx> signo 0) (fx< signo SIGMAX))
+                          (let (event-handler
+                                (do-with-lock mx
+                                  (vector-ref handlers (:- signo :fixnum))))
+                            (when event-handler
+                              (signal-handler-dispatch
+                               (:- event-handler :procedure)))))))
+                    (log.error "kqueue EV_ERROR on signal event"
+                               errno: (kevent-data events i)
+                               ident: (kevent-ident events i)))
                   (event-loop (fx1+ i))))))
           (wait-loop)))
       (catch (e)

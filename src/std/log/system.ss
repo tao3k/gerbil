@@ -27,8 +27,8 @@
              (SystemLogger
               mx:      (make-mutex 'logger)
               level:   (default-log-level)
-              sources: (make-hash-table)
-              sinks:   (make-hash-table)))
+              sources: (make-hash-table-string)
+              sinks:   (make-hash-table-string)))
             (thread
              (spawn-thread (cut with-exception-stack-trace
                                 (cut system-logger-thread sys))
@@ -73,9 +73,11 @@
           (set! sys.level level)
           (thread-send sys.thread (!UPDATE:set-system-level level)))))))
 
-(def (system-log-lovel) => :fixnum
+(def (system-log-level) => :fixnum
   (using (sys (system-logger) :- SystemLogger)
     (:- (do-with-lock sys.mx sys.level) :fixnum)))
+
+(defalias system-log-lovel system-log-level)
 
 (def (set-source-log-level! (source : :string)
                             (level  : :fixnum))
@@ -133,7 +135,13 @@
                            (hash-for-each
                             (lambda (name (sink :- LogSink))
                               (when (fx<= msg.level (sink.level))
-                                (sink.log msg)))
+                                (try
+                                 (sink.log msg)
+                                 (catch (e)
+                                   (unless (eq? sink console)
+                                     (ignore-errors
+                                      (console.error "log sink failed"
+                                                     sink: name error: e)))))))
                             sinks))))
                    (else
                     (console.warn "unknown record source" source: msg.source))))))
@@ -150,16 +158,13 @@
              ((!UPDATE? msg)
               (match msg
                 ((!UPDATE:add-sink sink)
-                 (do-with-lock sys.mx
-                   (using (sink :- LogSink)
-                     (hash-put! sinks (sink.name) sink))))
+                 (using (sink :- LogSink)
+                   (hash-put! sinks (sink.name) sink)))
                 ((!UPDATE:add-source source)
-                 (do-with-lock sys.mx
-                   (using (source :- Logger)
-                     (hash-put! sources (source.name) source))))
+                 (using (source :- Logger)
+                   (hash-put! sources (source.name) source)))
                 ((!UPDATE:set-system-level system-level)
-                 (do-with-lock sys.mx
-                   (set! level system-level)))
+                 (set! level system-level))
                 (else
                  (console.warn "unexpected system update message" message: msg))))
              (else

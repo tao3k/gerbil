@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; predefined log levels
 (import :gerbil/runtime/util
+        :std/error
         :std/iter
         :std/list/walist
         :std/sync/mutex-guard)
@@ -84,46 +85,54 @@
 
 (def __log-levels-mx   (make-mutex 'log-levels))
 (def __log-levels-cell
-  (vector (%LogLevels 0 (make-hash-table-string) (wanullq))))
+  (vector (%LogLevels 0 (make-hash-table-string) (wanull))))
 
 (defrule (%log-levels-snapshot)
   (:- (__atomic-slot-load __log-levels-cell 0 (__memory-order-code acquire)) %LogLevels))
+
+(def (%parse-log-level-string-with (str : :string) (cur-default :- :fixnum))
+  => :values
+  (let ((parts (string-split str #\,)))
+    (when (null? parts)
+      (raise-bad-argument parse-log-level-string "log level string" str))
+    (let* ((level-str (car parts))
+           (sources (cdr parts))
+           (new-default (:- (hash-ref __level-map level-str cur-default) :fixnum)))
+      (values
+       new-default
+       (map (lambda (spec)
+              (let ((kv (string-split spec #\:)))
+                (unless (and (pair? kv) (pair? (cdr kv)) (null? (cddr kv)))
+                  (raise-bad-argument parse-log-level-string "source:level specification" spec))
+                (cons (car kv)
+                      (hash-ref __level-map (cadr kv) new-default))))
+            sources)))))
 
 ;; log level initialization string format
 ;; <level>*(,<system>:<level>)*
 (def (parse-log-level-string (str : :string))
   => :values
-  (let ((cur-default (&%LogLevels-default (%log-levels-snapshot))))
-    (match (string-split str #\,)
-      ([level . sources]
-       (values
-        (hash-ref __level-map level cur-default)
-        (map (lambda (spec)
-               (match (string-split spec #\:)
-                 ([source level]
-                  (cons source
-                        (hash-ref __level-map level cur-default)))))
-             sources))))))
+  (%parse-log-level-string-with str (&%LogLevels-default (%log-levels-snapshot))))
 
 (def (init-log-levels! (levels : :string))
-  (let ((values default sources)
-        (parse-log-level-string levels))
-    (with-owned-mutex-wait __log-levels-mx
-      (let* ((cur (%log-levels-snapshot))
-             (new-default (: default :fixnum))
-             (new-sources (hash-copy (&%LogLevels-sources cur)))
-             (new-subsystems (&%LogLevels-subsystems cur)))
-        (for ([src . level] sources)
-          (if (string-suffix? "/*" src)
-            (set! new-subsystems
-              (wacons new-subsystems
-                      (substring src 0 (fx1- (string-length src)))
-                      level))
-            (hash-put! new-sources src level)))
-        (__atomic-slot-exchange! __log-levels-cell 0
-                                 (%LogLevels new-default new-sources new-subsystems)
-                                 (__memory-order-code release))
-        (void)))))
+  (with-owned-mutex-wait __log-levels-mx
+    (let* ((cur (%log-levels-snapshot))
+           ((values default sources)
+            (%parse-log-level-string-with levels (&%LogLevels-default cur)))
+           (new-default (: default :fixnum))
+           (new-sources (hash-copy (&%LogLevels-sources cur)))
+           (new-subsystems (&%LogLevels-subsystems cur)))
+      (for ([src . level] sources)
+        (if (string-suffix? "/*" src)
+          (set! new-subsystems
+            (waput new-subsystems
+                   (substring src 0 (fx1- (string-length src)))
+                   level))
+          (hash-put! new-sources src level)))
+      (__atomic-slot-exchange! __log-levels-cell 0
+                               (%LogLevels new-default new-sources new-subsystems)
+                               (__memory-order-code release))
+      (void))))
 
 (def __default-log-levels!
   (delay-atomic

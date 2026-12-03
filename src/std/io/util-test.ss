@@ -118,4 +118,12 @@
                       (set! bufs (cons b bufs))
                       (lp (fx+ i 1)))))
                 (for-each (lambda (b) (buffer-cache.put! b)) bufs))))
-          [small-buffer-size default-buffer-size])))))
+          [small-buffer-size default-buffer-size])))
+
+    (test-case "M21: read-all-from-reader multi-chunk ordering & buffer return + zero-size rejection"
+      (let* ((payload (list->u8vector (map (lambda (i) (fxand i 255)) (iota 200))))
+             (rd (open-buffered-reader payload))
+             (got (read-all-from-reader rd 16)))
+        (check got => payload))
+      (check-exception (read-all-from-reader (open-buffered-reader #u8(1 2)) 0) ContractViolation?)
+      (check-exception (io-copy! (open-buffered-reader #u8(1 2)) (open-buffered-writer #f) 0) ContractViolation?))))

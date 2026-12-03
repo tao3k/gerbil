@@ -218,6 +218,13 @@ static void ffi_libcrypto_init_once (void)
   ffi_evp_cache.bf_cbc           = ffi_fetch_cipher ("BF-CBC", EVP_bf_cbc ());
   ffi_evp_cache.bf_cfb           = ffi_fetch_cipher ("BF-CFB", EVP_bf_cfb ());
   ffi_evp_cache.bf_ofb           = ffi_fetch_cipher ("BF-OFB", EVP_bf_ofb ());
+  /* Prime OpenSSL 3 primary/public/private DRBGs once during single-threaded
+   * init so concurrent SMP worker threads never race cold-start instantiation. */
+  {
+    unsigned char seed_probe = 0;
+    (void)RAND_bytes (&seed_probe, 1);
+    (void)RAND_priv_bytes_ex (NULL, &seed_probe, 1, 0);
+  }
   ERR_clear_error ();
 }
 
@@ -781,23 +788,40 @@ static void ffi_OPENSSL_cleanse(___SCMOBJ a)
   OPENSSL_cleanse(U8_DATA(a), (size_t)U8_LEN(a));
 }
 
-/* randomness */
+/* randomness
+ *
+ * OpenSSL 3.x chained per-thread DRBGs can deadlock on writer-preferring
+ * pthread_rwlock implementations (such as Darwin/macOS) when one OS thread
+ * instantiates a per-thread DRBG (acquiring a write lock on the primary DRBG)
+ * while another reseeds via get_parent_strength -> drbg_ctr_get_ctx_params
+ * (taking a nested read lock on the same primary DRBG). Serializing RAND_*
+ * FFI entry points prevents concurrent primary-DRBG rwlock deadlocks across VPs. */
+static pthread_mutex_t ffi_rand_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 static int ffi_RAND_bytes (___SCMOBJ bytes)
 {
   ___SCMOBJ ___temp;
+  int res;
   if (!___U8VECTORP (bytes) || (size_t)U8_LEN (bytes) > (size_t)INT_MAX) {
     return 0;
   }
-  return RAND_bytes (U8_DATA (bytes), (int)U8_LEN (bytes));
+  pthread_mutex_lock (&ffi_rand_mutex);
+  res = RAND_bytes (U8_DATA (bytes), (int)U8_LEN (bytes));
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  return res;
 }
 
 static int ffi_RAND_priv_bytes (___SCMOBJ bytes, unsigned strength)
 {
   ___SCMOBJ ___temp;
+  int res;
   if (!___U8VECTORP (bytes)) {
     return 0;
   }
-  return RAND_priv_bytes_ex (NULL, U8_DATA (bytes), (size_t)U8_LEN (bytes), strength);
+  pthread_mutex_lock (&ffi_rand_mutex);
+  res = RAND_priv_bytes_ex (NULL, U8_DATA (bytes), (size_t)U8_LEN (bytes), strength);
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  return res;
 }
 
 

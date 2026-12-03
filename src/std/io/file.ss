@@ -60,7 +60,7 @@
                         rwlock-read-lock!))
                     (loop output-start input-need result))
                    ((fx= read 0)
-                    (if (fx> input-need result)
+                    (if (fxpositive? input-need)
                       (raise-premature-end-of-input file-io-read input-need)
                       result))
                    ((fx>= read input-need)
@@ -184,7 +184,7 @@
   => InputOutputFileIO
   (open-file-io/lock path flags mode timeo op DIRECTION-INOUT make-InputOutputFileIO))
 
-(def default-file-reader-flags O_NOATIME)
+(def default-file-reader-flags 0)
 
 (def (open-file-reader (path : :string)
                        flags: (flags : :fixnum := default-file-reader-flags))

@@ -64,18 +64,21 @@
            stderr-redirection: stderr-redirection
            pseudo-terminal: pseudo-terminal
            show-console: show-console])
-         (process (open-process settings)))
+         (process (open-process settings))
+         (reaped? #f))
     (try
      (def result (coprocess process))
      (def status (process-status process))
+     (set! reaped? #t)
      (when check-status
        ((if (procedure? check-status) check-status check-process-success)
         status settings)) ;; NB: pass settings to help inform error messages.
      result
      (finally
-      ;; If anything goes wrong, close the pipes and wait for the subprocess to complete.
-      (close-port process)
-      (process-status process)))))
+      ;; Close pipes ignoring EPIPE from an already-exited child and reap if needed.
+      (ignore-errors (close-port process))
+      (unless reaped?
+        (ignore-errors (process-status process)))))))
 
 ;; Run a batch process: stdin closed, stdout and stderr on the current console.
 (def (run-process/batch command
@@ -122,34 +125,39 @@
    environment: environment
    coprocess:
    (lambda (process)
-     (let* ((writer-failed? #f)
-            (writer-err #f)
-            (reader-ok? #f)
+     (let* ((reader-ok? #f)
             (wt (spawn/name
                  ['writing-to command]
                  (lambda ()
                    (with-catch
-                    (lambda (e)
-                      (set! writer-failed? #t)
-                      (set! writer-err e))
+                    (lambda (e) (cons 'err e))
                     (lambda ()
                       (unwind-protect
                         (begin
                           (writer process)
                           (force-output process))
-                        (ignore-errors (close-output-port process)))))))))
+                        (ignore-errors (close-output-port process)))
+                      (cons 'ok (void))))))))
        (unwind-protect
          (let ((res (reader process)))
            (set! reader-ok? #t)
            res)
-         (begin
+         (let ((wt-res #f))
            (ignore-errors (close-input-port process))
-           (when (eq? (with-catch (lambda (_) 'timeout)
-                        (cut thread-join! wt (if reader-ok? 5.0 0.5) 'timeout))
-                      'timeout)
+           ;; When the reader exited early/errored, close stdin immediately so the
+           ;; writer wakes with EPIPE/closed-port and exits cooperatively.
+           (unless reader-ok?
+             (ignore-errors (close-output-port process)))
+           (set! wt-res
+             (with-catch
+              (lambda (_) 'timeout)
+              (cut thread-join! wt (if reader-ok? 5.0 1.0) 'timeout)))
+           (when (eq? wt-res 'timeout)
              (ignore-errors (close-output-port process))
-             (ignore-errors (thread-terminate! wt))
-             (ignore-errors (thread-join! wt)))
+             (set! wt-res
+               (with-catch
+                (lambda (_) 'timeout)
+                (cut thread-join! wt 2.0 'timeout))))
            (ignore-errors (close-port process))
-           (when (and reader-ok? writer-failed?)
-             (raise writer-err))))))))
+           (when (and reader-ok? (pair? wt-res) (eq? (car wt-res) 'err))
+             (raise (cdr wt-res)))))))))

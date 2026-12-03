@@ -53,8 +53,8 @@
           ((unix)  AF_UNIX)
           (else
            (raise-bad-argument stream-listen "bad address domain" address: addr))))
-    (let* ((sock (open-server-socket-device domain type proto))
-           (sa   (address->sockaddr addr)))
+    (let* ((sa   (address->sockaddr addr))
+           (sock (open-server-socket-device domain type proto)))
       (begin0
           (with-error-device-close sock
             (for-each

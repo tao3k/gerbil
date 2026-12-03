@@ -6,6 +6,7 @@
         :std/os/fcntl
         :std/crypto/random
         :std/encoding/base64
+        ./interface
         ./file)
 (export current-temporary-directory
         make-temporary-file-name
@@ -20,7 +21,7 @@
 (def (call-with-temporary-file-name (prefix : :string)
                                     (proc   : :procedure)
                                     suffix: (suffix : :string := ""))
-  => :string
+  => :t
   (let (tmp (make-temporary-file-name prefix suffix: suffix))
     (unwind-protect
       (proc tmp)
@@ -33,7 +34,7 @@
                                (proc   : :procedure)
                                suffix: (suffix : :string := "")
                                flags:  (flags  : :fixnum := default-temporary-file-flags))
-  => :string
+  => :t
   (call-with-temporary-file-name
    prefix
    (lambda (tmp)
@@ -41,13 +42,13 @@
                 : InputOutputFileIO)
        (unwind-protect
          (proc io)
-         (device-close io.dev DIRECTION-INOUT))))
+         (Closer-close (Closer io)))))
    suffix: suffix))
 
 (def (call-with-temporary-directory (prefix : :string)
                                     (proc   : :procedure)
                                     suffix: (suffix : :string := ""))
-  => :string
+  => :t
   (call-with-temporary-file-name
    prefix
    (lambda (tmp)
@@ -63,8 +64,11 @@
 
 (def (clear-temporary-file! (name : :string))
   => :void
-  (when (file-exists? name)
-    (delete-file-or-directory name #t)))
+  (when (file-exists? name #f)
+    (with-catch
+     (lambda (_) (void))
+     (lambda () (delete-file-or-directory name #t))))
+  (void))
 
 (def (make-random-name (prefix : :string)
                        suffix: (suffix : :string := ""))

@@ -7,6 +7,7 @@
         :std/io
         :std/net/address
         :std/net/ssl
+        :std/net/ssl/error
         :std/net/ssl/error-test-support
         (only-in :std/net/ssl/libssl
                  make-self-signed-tls-context
@@ -454,4 +455,41 @@
                     (ignore-errors (foreign-release! srv-ctx)))))))
           (when (file-exists? tmpdir)
             (ignore-errors (delete-file-or-directory tmpdir #t))))))
+
+    (test-case "M21: SSL double-upgrade rejection, negative error code safety, and non-deadlocking close vs shutdown"
+      ;; Negative / invalid SSL error code must raise clean SSLError without crashing ERR_error_string
+      (check-exception (raise-ssl-error m21-neg-test -1) ssl-error?)
+      (check-exception (raise-ssl-error m21-zero-test 0) ssl-error?)
+      ;; Double-upgrading an already-SSL socket must raise ContractViolation;
+      ;; concurrent Closer-close must unblock stalled peer shutdown cleanly.
+      (call-with-reader-tls-context "m21-server.test"
+        (lambda (srv-ctx)
+          (call-with-reader-tls-context "m21-client.test"
+            (lambda (cli-ctx)
+              (using (listener (ssl-listen (string->address "inet4:127.0.0.1:0") srv-ctx)
+                               :- ServerSocket)
+                (unwind-protect
+                  (let* ((srv #f)
+                         (cli #f)
+                         (acc (spawn (lambda ()
+                                       (set! srv (listener.accept))))))
+                    (unwind-protect
+                      (begin
+                        (set! cli (ssl-connect (listener.address) context: cli-ctx host: "m21-server.test"))
+                        (thread-join! acc 5.0)
+                        (check-exception
+                          (ssl-client-upgrade cli context: cli-ctx host: "m21-server.test")
+                          ContractViolation?)
+                        (check-exception
+                          (ssl-server-upgrade srv srv-ctx)
+                          ContractViolation?)
+                        ;; Concurrent shutdown + close must complete promptly with zero deadlock
+                        (let ((t-shut (spawn (lambda () (ignore-errors (StreamSocket-shutdown cli 'inout)))))
+                              (t-cls  (spawn (lambda () (ignore-errors (Closer-close cli))))))
+                          (check (not (eq? (thread-join! t-shut 5.0 'hung) 'hung)) => #t)
+                          (check (not (eq? (thread-join! t-cls  5.0 'hung) 'hung)) => #t)))
+                      (begin
+                        (when cli (ignore-errors (Closer-close cli)))
+                        (when srv (ignore-errors (Closer-close srv))))))
+                  (ignore-errors (listener.close)))))))))
     ))

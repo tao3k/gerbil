@@ -273,4 +273,18 @@
                 (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)
                 (ignore-errors (Reader-close reader))
                 (ignore-errors (Writer-close writer))))
-            (round-loop (fx+ round 1))))))))
+            (round-loop (fx+ round 1))))))
+
+    (test-case "M21: InputFileIO partial read followed by EOF raises PrematureEndOfInput"
+      (let ((path (string-append "/tmp/gerbil-m21-eof-" (number->string (##os-getpid)) ".bin")))
+        (unwind-protect
+          (begin
+            (call-with-output-file path (lambda (p) (write-subu8vector #u8(1 2 3) 0 3 p)))
+            (let ((rd (open-file-reader path)))
+              (unwind-protect
+                (let ((buf (make-u8vector 10 0)))
+                  ;; Requesting 5 required bytes from a 3-byte file must raise PrematureEndOfInput
+                  (check-exception (Reader-read rd buf 0 10 5) PrematureEndOfInput?))
+                (Reader-close rd))))
+          (when (file-exists? path)
+            (ignore-errors (delete-file path))))))))

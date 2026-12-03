@@ -40,55 +40,63 @@
                          context: (ctx   :~ SSL_CTX? :- :foreign := (default-client-ssl-context))
                          host:    (host  : :string))
   => StreamSocket
-  (let* ((deadline (timeout->deadline timeo))
-         (ssl (check-pointer ssl-client-upgrade (SSL_new ctx)))
-         (sslsock #f)
-         (ok? #f))
-    (:- (unwind-protect
-          (begin
-            (set! sslsock (__ssl-socket-from-stream-socket
-                           (&interface-instance-object ssock)
-                           ssl))
-            (using (sslsock sslsock : ssl-socket)
-              (set! sslsock.timeo-in deadline)
-              (set! sslsock.timeo-out deadline)
-              (with-ssl-result (SSL_set_fd ssl sslsock.dev.fd))
-              (with-ssl-result (SSL_set_host ssl host))
-              (ssl-client-handshake sslsock)
-              (set! sslsock.timeo-in #f)
-              (set! sslsock.timeo-out #f)
-              (let ((res (StreamSocket sslsock)))
-                (set! ok? #t)
-                res)))
-          (unless ok?
-            (let ((claimed (if sslsock
-                             (struct-atomic-swap! ssl-socket sslsock ssl #f acquire-release)
-                             ssl)))
-              (when claimed
-                (ignore-errors (foreign-release! claimed))))
-            (ignore-errors (ssock.close))))
-        StreamSocket)))
+  (let ((raw (&interface-instance-object ssock)))
+    (when (ssl-socket? raw)
+      (raise-bad-argument ssl-client-upgrade "non-SSL stream socket" ssock))
+    (let* ((deadline (timeout->deadline timeo))
+           (ssl (check-pointer ssl-client-upgrade (SSL_new ctx)))
+           (sslsock #f)
+           (ok? #f))
+      (:- (unwind-protect
+            (begin
+              (set! sslsock (__ssl-socket-from-stream-socket raw ssl))
+              (using (sslsock sslsock : ssl-socket)
+                (let ((saved-in sslsock.timeo-in)
+                      (saved-out sslsock.timeo-out))
+                  (do-with-write-lock sslsock.lock
+                    (do-check-device-direction ssl-client-upgrade sslsock.dev DIRECTION-INOUT
+                      (set! sslsock.timeo-in deadline)
+                      (set! sslsock.timeo-out deadline)
+                      (with-ssl-result (SSL_set_fd ssl sslsock.dev.fd))
+                      (with-ssl-result (SSL_set_host ssl host))))
+                  (ssl-client-handshake sslsock)
+                  (do-with-write-lock sslsock.lock
+                    (begin
+                      (set! sslsock.timeo-in (or saved-in !NoTimeout))
+                      (set! sslsock.timeo-out (or saved-out !NoTimeout)))))
+                (let ((res (StreamSocket sslsock)))
+                  (set! ok? #t)
+                  res)))
+            (unless ok?
+              (let ((claimed (if sslsock
+                               (struct-atomic-swap! ssl-socket sslsock ssl #f acquire-release)
+                               ssl)))
+                (when claimed
+                  (ignore-errors (foreign-release! claimed))))
+              (ignore-errors (ssock.close))))
+          StreamSocket))))
 
 (def (ssl-client-handshake (sock : ssl-socket))
   (do-with-read-lock sock.lock
     (let loop ()
       (do-check-device-direction ssl-client-handshake sock.dev DIRECTION-INOUT
-        (do-check-ssl-open ssl-client-handshake sock.ssl
-          (let (result (SSL_connect sock.ssl))
-            (cond
-             ((and (fixnum? result) (fx> result 0)) (void))
-             ((eq? result SSL_ERROR_WANT_READ)
-              (if (__basic-socket-wait-input! sock)
-                (loop)
-                (raise-timeout ssl-connect "receive timeout")))
-             ((eq? result SSL_ERROR_WANT_WRITE)
-              (if (__basic-socket-wait-output! sock)
-                (loop)
-                (raise-timeout ssl-connect "send timeout")))
-             (else
-              (if (ssl-local-error? result)
-                (raise-ssl-error ssl-connect result)
-                (raise-ssl-handshake-error ssl-connect result))))))))))
+        (let ((ssl (struct-atomic-ref ssl-socket sock ssl acquire)))
+          (do-check-ssl-open ssl-client-handshake ssl
+            (let (result (do-with-lock sock.ssl-mx (SSL_connect ssl)))
+              (cond
+               ((and (fixnum? result) (fx> result 0)) (void))
+               ((eq? result SSL_ERROR_WANT_READ)
+                (if (__basic-socket-wait-input! sock)
+                  (loop)
+                  (raise-timeout ssl-connect "receive timeout")))
+               ((eq? result SSL_ERROR_WANT_WRITE)
+                (if (__basic-socket-wait-output! sock)
+                  (loop)
+                  (raise-timeout ssl-connect "send timeout")))
+               (else
+                (if (ssl-local-error? result)
+                  (raise-ssl-error ssl-connect result)
+                  (raise-ssl-handshake-error ssl-connect result)))))))))))
 
 (def (default-client-ssl-context)
   (force __default-client-ssl-context))

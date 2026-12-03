@@ -55,6 +55,8 @@
     backlog: 0
     backlogq: (make-Queue))))
 
+(def __rotate-seq (vector 0))
+
 (def (accept-all _) #t)
 
 (defmethod {start! LogRotateSink}
@@ -62,18 +64,29 @@
     (do-with-lock self.mx
       (unless (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))
         {self.__start}
-        (let ((th (spawn-thread (lambda () {self.__background})
-                                'system/log/rotate)))
-          (__atomic-slot-exchange! self.thread-box 0 th (__memory-order-code sequentially-consistent))))))
+        (let ((th (make-thread (lambda () {self.__background})
+                               'system/log/rotate)))
+          (__atomic-slot-exchange! self.thread-box 0 th (__memory-order-code sequentially-consistent))
+          (try
+           (thread-start! th)
+           (catch (e)
+             (__atomic-slot-cas! self.thread-box 0 th #f (__memory-order-code sequentially-consistent))
+             {self.__close}
+             (raise e)))))))
   interface: LogSink)
 
 (defmethod {stop! LogRotateSink}
   (lambda (self)
-    (let ((th (do-with-lock self.mx
-                (__atomic-slot-exchange! self.thread-box 0 #f (__memory-order-code sequentially-consistent)))))
-      (when th
-        (ignore-errors (thread-send th !STOP!))
-        (ignore-errors (thread-join! th)))))
+    ;; Keep stop!/start! serialized across !STOP! + thread-join! so a concurrent
+    ;; start! cannot overwrite self.buffer/self.file while the old worker is closing.
+    (do-with-lock self.mx
+      (let ((th (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))))
+        (when th
+          (when (eq? (current-thread) th)
+            (raise-context-error LogRotateSink-stop! "Cannot stop LogRotateSink from its background thread"))
+          (__atomic-slot-exchange! self.thread-box 0 #f (__memory-order-code sequentially-consistent))
+          (ignore-errors (thread-send th !STOP!))
+          (ignore-errors (thread-join! th))))))
   interface: LogSink)
 
 (defmethod {log LogRotateSink}
@@ -88,14 +101,18 @@
     ;; prepare the log dir
     (unless (file-exists? self.opt.dir)
       (create-directory* self.opt.dir))
-    ;; prepare the backlog
+    ;; reset and rebuild the backlog index from disk
+    (set! self.backlog 0)
+    (set! self.backlogq (make-Queue))
     (let* ((prefix (string-append self.opt.file "~"))
            (files  (directory-files self.opt.dir))
            (files  (filter-map
-                    (lambda (f)
-                      (let (f (path-expand f self.opt.dir))
-                        (and (string-prefix? prefix f)
-                             (cons f (file-info f)))))
+                    (lambda (fname)
+                      (and (string-prefix? prefix fname)
+                           (let ((full (path-expand fname self.opt.dir)))
+                             (with-catch
+                              (lambda (_) #f)
+                              (lambda () (cons full (file-info full)))))))
                     files))
            (files (list-sort
                    (lambda ((a :- :pair) (b :- :pair))
@@ -109,81 +126,112 @@
           (let ((file (car p))
                 (size (file-info-size (cdr p))))
             (set! self.backlog (+ self.backlog size))
-            (enqueue! self.backlogq (cons file size ))))
+            (enqueue! self.backlogq (cons file size))))
         files)
-    ;; prepare the output file
-    {self.__prepare})))
+      ;; prepare the output file
+      {self.__prepare})))
 
 (defmethod {__prepare LogRotateSink}
   (lambda (self)
     (let* ((path (or self.path (path-expand self.opt.file self.opt.dir)))
-           (exists? (file-exists? path))
-           (size
-            (if exists?
-              (file-info-size (file-info path))
-              0))
-           (_ (unless exists?
-                (create-directory* (path-directory path))))
-           (file
-            (open-file-writer path flags: (if exists? O_APPEND O_CREAT)))
-           (buffer
-            (open-buffered-writer file)))
-      (set! self.path path)
-      (set! self.size size)
-      (set! self.file file)
-      (set! self.buffer buffer))))
+           (_ (create-directory* (path-directory path)))
+           (file (open-file-writer path flags: (fxior O_CREAT O_APPEND))))
+      (try
+       (let ((size (with-catch (lambda (_) 0) (lambda () (file-info-size (file-info path)))))
+             (buffer (open-buffered-writer file)))
+         (set! self.path path)
+         (set! self.size size)
+         (set! self.file file)
+         (set! self.buffer buffer))
+       (catch (e)
+         (ignore-errors (Closer-close file))
+         (raise e))))))
 
 (defmethod {__rotate LogRotateSink}
   (lambda (self)
     {self.__close}
-    (let* ((next-file       (path-with-timestamp self.path))
-           (_               (move-file self.path next-file))
-           (compressed-file (self.opt.compress next-file))
-           (compressed-size (file-info-size (file-info compressed-file)))
-           (backlog         (+ compressed-size self.backlog)))
-      ;; remove the file if the compressor didn't
-      (when (file-exists? next-file)
-        (delete-file next-file))
-      ;; adjust the backlog
-      (enqueue! self.backlogq (cons compressed-file compressed-size))
-      (let loop ((backlog backlog))
-        (if (and (> backlog self.opt.backlog)
-                 (non-empty-queue? self.backlogq))
-          (with ([file . size] (dequeue! self.backlogq))
-            (delete-file file)
-            (loop (- backlog size)))
-          (set! self.backlog backlog)))
-      ;; prepare the output file
-      {self.__prepare})))
+    (try
+     (let* ((next-file       (path-with-timestamp self.path))
+            (_               (move-file self.path next-file))
+            (compressed-file (self.opt.compress next-file))
+            (compressed-size (file-info-size (file-info compressed-file)))
+            (backlog         (+ compressed-size self.backlog)))
+       ;; remove the uncompressed source only if the compressor produced a different file
+       (unless (equal? compressed-file next-file)
+         (when (file-exists? next-file)
+           (ignore-errors (delete-file next-file))))
+       ;; adjust the backlog
+       (enqueue! self.backlogq (cons compressed-file compressed-size))
+       (let loop ((backlog backlog))
+         (if (and (> backlog self.opt.backlog)
+                  (non-empty-queue? self.backlogq))
+           (with ([file . size] (dequeue! self.backlogq))
+             (ignore-errors (delete-file file))
+             (loop (- backlog size)))
+           (set! self.backlog backlog))))
+     (finally
+      ;; always re-prepare the active output file even if rotation/compression failed
+      (unless self.buffer
+        {self.__prepare})))))
 
 (defmethod {__close LogRotateSink}
   (lambda (self)
-    (unwind-protect
-      (self.buffer.close)
+    (let ((buf self.buffer))
       (set! self.buffer #f)
-      (set! self.file #f))))
+      (set! self.file #f)
+      (when buf
+        (ignore-errors (Closer-close buf))))))
 
 (defmethod {__background LogRotateSink}
   (lambda (self)
-    (let/cc exit
-      (while #t
-        (let (next (thread-receive self.opt.flush #f))
-          (match next
-            ((? Record? record)
-             (let (wr (self.opt.write self.buffer record))
-               (set! self.size (+ self.size wr))
-               (when (> self.size self.opt.size)
-                 {self.__rotate})))
-            (#f
-             (self.buffer.flush))
-            ((!STOP)
-             {self.__close}
-             (exit 'STOP))
-            (else
-             (void))))))))
+    (let ((me (current-thread))
+          (flush-interval (if (and (flonum? self.opt.flush) (fl> self.opt.flush 0.0))
+                            self.opt.flush
+                            0.1)))
+      (unwind-protect
+        (let/cc exit
+          (let ((next-flush (fl+ (##current-time-point) flush-interval)))
+            (while #t
+              (let* ((now (##current-time-point))
+                     (wait (flmax 0.001 (fl- next-flush now)))
+                     (next (thread-receive wait #f)))
+                (match next
+                  ((? Record? record)
+                   (try
+                    (unless self.buffer
+                      {self.__prepare})
+                    (let (wr (self.opt.write self.buffer record))
+                      (set! self.size (+ self.size wr))
+                      (when (> self.size self.opt.size)
+                        {self.__rotate}))
+                    (when (fl>= (##current-time-point) next-flush)
+                      (when self.buffer
+                        (self.buffer.flush))
+                      (set! next-flush (fl+ (##current-time-point) flush-interval)))
+                    (catch (_) (void))))
+                  (#f
+                   (try
+                    (when self.buffer
+                      (self.buffer.flush))
+                    (catch (_) (void)))
+                   (set! next-flush (fl+ (##current-time-point) flush-interval)))
+                  ((!STOP)
+                   {self.__close}
+                   (exit 'STOP))
+                  (else
+                   (void)))))))
+        (begin
+          ;; Never leave a dead thread installed in thread-box[0] or leak open FDs.
+          (__atomic-slot-cas! self.thread-box 0 me #f (__memory-order-code sequentially-consistent))
+          {self.__close})))))
 
 (@implement Logger LogRotateSink)
 (@implement LogSink LogRotateSink)
 
 (def (path-with-timestamp (path : :string))
-  (string-append path "~" (number->string (CoarseTime-seconds (current-time-coarse)))))
+  (let* ((ts (current-time-coarse))
+         (seq (__atomic-fx-fetch-add! __rotate-seq 0 1 (__memory-order-code relaxed))))
+    (string-append path "~"
+                   (number->string (CoarseTime-seconds ts))
+                   "." (number->string (CoarseTime-useconds ts))
+                   "." (number->string seq))))

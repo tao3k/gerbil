@@ -5,8 +5,23 @@
 (export #t)
 
 (def (compress-gzip (file : :string)) => :string
-  (let* ((cmd    (string-append "gzip " file))
-         (result (shell-command cmd #t)))
-    (unless (fxzero? (car result))
-      (raise-io-error compress-gz "error compressing log file" command: cmd))
+  (let ((proc (open-process [path: "gzip"
+                             arguments: ["-f" "--" file]
+                             stdin-redirection: #t
+                             stdout-redirection: #t
+                             stderr-redirection: #t]))
+        (status #f))
+    (unwind-protect
+      (begin
+        (ignore-errors (close-output-port proc))
+        (let loop ()
+          (unless (eof-object? (read-char proc))
+            (loop)))
+        (set! status (process-status proc)))
+      (begin
+        (ignore-errors (close-port proc))
+        (unless status
+          (ignore-errors (process-status proc)))))
+    (unless (and (fixnum? status) (fxzero? status))
+      (raise-io-error compress-gzip "error compressing log file" file: file status: status))
     (string-append file ".gz")))

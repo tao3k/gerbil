@@ -50,13 +50,71 @@
   => ScramContext
   (ScramContext sha256 hmac-sha256 user pass))
 
+(def max-scram-iterations 1000000)
+
+(def (scram-escape-username (user : :string))
+  => :string
+  (let ((len (string-length user)))
+    (let scan ((i 0))
+      (cond
+       ((fx>= i len) user)
+       ((let ((c (string-ref user i)))
+          (or (char=? c #\=) (char=? c #\,)))
+        (let ((out (open-output-string)))
+          (let emit ((j 0))
+            (when (fx< j len)
+              (let ((c (string-ref user j)))
+                (cond
+                 ((char=? c #\=) (display "=3D" out))
+                 ((char=? c #\,) (display "=2C" out))
+                 (else (write-char c out))))
+              (emit (fx1+ j))))
+          (get-output-string out)))
+       (else (scan (fx1+ i)))))))
+
+(def (scram-parse-iterations (str : :string))
+  => :fixnum
+  (let ((len (string-length str)))
+    (when (fx= len 0)
+      (fail scram-client-first-server-message!
+            "Invalid server message; empty iteration count" str))
+    (let lp ((idx 0) (acc 0))
+      (if (fx< idx len)
+        (let ((c (char->integer (string-ref str idx))))
+          (unless (and (fx>= c 48) (fx<= c 57))
+            (fail scram-client-first-server-message!
+                  "Invalid server message; non-decimal iteration count" str))
+          (let ((nxt (+ (* acc 10) (fx- c 48))))
+            (when (> nxt max-scram-iterations)
+              (fail scram-client-first-server-message!
+                    "Invalid server message; iteration count exceeds maximum" str max-scram-iterations))
+            (lp (fx1+ idx) nxt)))
+        (begin
+          (when (fx< acc 1)
+            (fail scram-client-first-server-message!
+                  "Invalid server message; iteration count must be >= 1" str))
+          (:- acc :fixnum))))))
+
+(def (scram-string-equal-ct? (a : :string) (b : :string))
+  => :boolean
+  (let ((ba (string->utf8 a))
+        (bb (string->utf8 b)))
+    (let ((la (u8vector-length ba))
+          (lb (u8vector-length bb)))
+      (if (fx= la lb)
+        (let lp ((i 0) (diff 0))
+          (if (fx< i la)
+            (lp (fx1+ i) (fxior diff (fxxor (u8vector-ref ba i) (u8vector-ref bb i))))
+            (fx= diff 0)))
+        #f))))
+
 (def (scram-client-first-message (ctx : ScramContext) (nonce :? :string := #f))
   => :string
   (def (first-message cfm)
     (string-append "n,," cfm))
 
   (let* ((nonce (or nonce (base64-encode (random-bytes 16))))
-         (cfm (string-append "n=" ctx.user
+         (cfm (string-append "n=" (scram-escape-username ctx.user)
                               ",r=" nonce)))
     (set! ctx.cfm cfm)
     (set! ctx.nonce nonce)
@@ -64,28 +122,31 @@
 
 (def (scram-client-first-server-message! (ctx : ScramContext) (sfm : :string))
   => :void
-  (let* ((msg (scram-parse-message sfm))
-         (r (or (aget "r" msg)
-                (fail scram-client-first-server-message!
-                      "Invalid server message; missing nonce" msg)))
-         (s (base64-decode
-             (or (aget "s" msg)
-                 (fail scram-client-first-server-message!
-                       "Invalid server message; missing salt" msg))))
-         (i (string->number
-             (or (aget "i" msg)
-                 (fail scram-client-first-server-message!
-                       "Invalid server message; missing iteration count" msg))))
-         (nonce ctx.nonce))
-    (unless (and (fx> (string-length r) (string-length nonce))
-                 (string-prefix? nonce r))
+  (let ((nonce ctx.nonce))
+    (unless (string? nonce)
       (fail scram-client-first-server-message!
-            "Invalid server nonce" r nonce))
-    (set! ctx.sfm sfm)
-    (set! ctx.r r)
-    (set! ctx.s s)
-    (set! ctx.i i)
-    (void)))
+            "Invalid SCRAM state; client-first-message not generated"))
+    (let* ((msg (scram-parse-message sfm))
+           (r (or (aget "r" msg)
+                  (fail scram-client-first-server-message!
+                        "Invalid server message; missing nonce" msg)))
+           (s (base64-decode
+               (or (aget "s" msg)
+                   (fail scram-client-first-server-message!
+                         "Invalid server message; missing salt" msg))))
+           (i (scram-parse-iterations
+               (or (aget "i" msg)
+                   (fail scram-client-first-server-message!
+                         "Invalid server message; missing iteration count" msg)))))
+      (unless (and (fx> (string-length r) (string-length nonce))
+                   (string-prefix? nonce r))
+        (fail scram-client-first-server-message!
+              "Invalid server nonce" r nonce))
+      (set! ctx.sfm sfm)
+      (set! ctx.r r)
+      (set! ctx.s s)
+      (set! ctx.i i)
+      (void))))
 
 (def (scram-client-final-message (ctx : ScramContext))
   => :string
@@ -119,23 +180,37 @@
      ((aget "v" msg)
       => (lambda (v)
            (let (verifier ctx.v)
-             (unless (equal? v verifier)
+             (unless (and (string? verifier) (scram-string-equal-ct? v verifier))
                (fail scram-client-final-server-message!
-                     "Authentication failed; invalid server signature" v verifier)))))
+                     "Authentication failed; invalid server signature")))))
      (else
       (fail scram-client-final-server-message!
             "Malformed server message; missing verifier or error" msg)))))
 
 (def (scram-Hi (hmac : :procedure) (passwd : :string) (salt : :u8vector) (count : :fixnum))
   => :u8vector
+  (unless (fx>= count 1)
+    (raise-bad-argument scram-Hi "positive iteration count" count))
   (let* ((key (string->utf8 passwd))
-         (u1 (hmac key (u8vector-append salt '#u8(0 0 0 1)))))
-    (let lp ((i 1) (ui u1) (hi u1))
+         (u1 (hmac key (u8vector-append salt '#u8(0 0 0 1))))
+         (hi (u8vector-copy u1)))
+    (let lp ((i 1) (ui u1))
       (if (fx< i count)
-        (let* ((ui+1 (hmac key ui))
-               (hi+1 (bytes-xor ui+1 hi)))
-          (lp (fx1+ i) ui+1 hi+1))
+        (let ((ui+1 (hmac key ui)))
+          (bytes-xor! hi ui+1)
+          (lp (fx1+ i) ui+1))
         hi))))
+
+(def (bytes-xor! (dst : :u8vector) (src : :u8vector))
+  => :void
+  (let ((len (u8vector-length dst))
+        (len-b (u8vector-length src)))
+    (if (fx= len len-b)
+      (let lp ((i 0))
+        (when (fx< i len)
+          (##u8vector-set! dst i (##fxxor (##u8vector-ref dst i) (##u8vector-ref src i)))
+          (lp (fx1+ i))))
+      (BUG 'bytes-xor! "Cannot xor bytes; length mismatch" dst src))))
 
 (def (bytes-xor (a : :u8vector) (b : :u8vector))
   => :u8vector
@@ -161,10 +236,12 @@
                  (cons (substring str 0 ix)
                        (substring str (fx1+ ix) (string-length str)))))
            (else
-            (cons "str" #f))))
-       (string-split msg #\,))
+            (fail scram-parse-message "Malformed attribute" str))))
+        (string-split msg #\,))
    (catch (e)
-     (fail scram-parse-message "Malformed message" msg e))))
+     (if (io-error? e)
+       (raise e)
+       (fail scram-parse-message "Malformed message" msg e)))))
 
 (defrule (fail where what irritants ...)
   (raise-io-error where what irritants ...))

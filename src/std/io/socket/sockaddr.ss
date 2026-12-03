@@ -39,6 +39,14 @@
              (raise-bad-argument address->sockaddr
                                  "unix socket path exceeds sun_path capacity"
                                  address: addr path: addr.path max-length: (fx- limit 1)))
+           (let ((blen (u8vector-length bytes)))
+             (let check-nul ((i 0))
+               (when (fx< i blen)
+                 (when (fx= (u8vector-ref bytes i) 0)
+                   (raise-bad-argument address->sockaddr
+                                       "unix socket path contains NUL byte"
+                                       address: addr path: addr.path))
+                 (check-nul (fx1+ i)))))
            (set! (sockaddr-family sa) AF_UNIX)
            (let (sa_un (sockaddr::sockaddr_un sa))
              (set! (sockaddr_un-path sa_un) bytes)))))
@@ -78,5 +86,7 @@
               (loop (fx+ i 1)))))
         (UnixAddress
          (utf8->string path))))
+     ((fx= family 0)
+      !NullAddress)
      (else
        (raise-bad-argument sockaddr->address "unexpected address family" address: sa family: family)))))

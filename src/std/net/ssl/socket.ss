@@ -81,23 +81,25 @@
       (unless (null? failure) (raise (car failure))))))
 
 (def (ssl-socket-shutdown (self : ssl-socket))
+  ;; Perform nonblocking SSL_shutdown outside the final write-lock close so a
+  ;; stalled peer cannot deadlock a concurrent Closer-close trying to abort the socket.
+  (try
+   (do-with-read-lock self.lock
+     (let loop ()
+       (let ((ssl (struct-atomic-ref ssl-socket self ssl acquire)))
+         (when (and ssl (not (fx= (__device-dir self.dev) 0)))
+           (let (result (do-with-lock self.ssl-mx (SSL_shutdown ssl)))
+             (cond
+              ((and (fixnum? result) (fx> result 0)) (void))
+              ((eqv? result SSL_ERROR_WANT_READ)
+               (when (__basic-socket-wait-input! self)
+                 (loop)))
+              ((eqv? result SSL_ERROR_WANT_WRITE)
+               (when (__basic-socket-wait-output! self)
+                 (loop)))))))))
+   (catch (_) (void)))
   (with-ssl-socket-close self
-    (unwind-protect
-      (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
-        (when (and ssl (not (fx= (__device-dir self.dev) 0)))
-          (try
-           (let loop ()
-             (let (result (SSL_shutdown ssl))
-               (cond
-                ((and (fixnum? result) (fx> result 0)) (void))
-                ((eqv? result SSL_ERROR_WANT_READ)
-                 (when (device-wait-input! self.dev self.timeo-in)
-                   (loop)))
-                ((eqv? result SSL_ERROR_WANT_WRITE)
-                 (when (device-wait-output! self.dev self.timeo-out)
-                   (loop))))))
-           (catch (e) (void)))))
-      (device-close self.dev DIRECTION-INOUT))))
+    (device-close self.dev DIRECTION-INOUT)))
 
 (def (ssl-socket-close (self :- ssl-socket))
   (with-ssl-socket-close self

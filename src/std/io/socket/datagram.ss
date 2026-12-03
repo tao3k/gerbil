@@ -6,6 +6,7 @@
         :std/os/socket
         :std/os/sockaddr
         :std/net/address
+        :std/sync/atomic
         :std/sync/rwlock
         ./types
         ./sockaddr
@@ -43,20 +44,30 @@
                              (input-end   : :fixnum)
                              (flags       : :fixnum))
   => :fixnum
-  (do-with-read-lock sock.lock
-    (let (sa (address->sockaddr peer))
+  (let* ((ep (resolve->endpoint peer))
+         (sa (address->sockaddr ep)))
+    (do-with-read-lock sock.lock
       (let loop ()
         => :fixnum
         (let (wr (socket-device-sendto sock.dev input input-start input-end flags sa))
           (if (fx< wr 0)
-            (raise-os-error datagram-socket-sendto wr)
+            (errno-case wr
+              ((EWOULDBLOCK EAGAIN)
+               (if (__basic-socket-wait-output! sock)
+                 (loop)
+                 (raise-timeout datagram-socket-sendto "send timeout")))
+              (else
+               (raise-os-error datagram-socket-sendto wr)))
             wr))))))
 
 (def (datagram-socket-connect (sock : datagram-socket)
                               (peer : Address))
   => :void
-  (do-with-write-lock sock.lock
-    (let (sa (address->sockaddr peer))
+  (let* ((ep (resolve->endpoint peer))
+         (sa (address->sockaddr ep)))
+    (do-with-write-lock sock.lock
       (let (errno (socket-device-connect sock.dev sa))
         (when (fx< errno 0)
-          (raise-os-error datagram-socket-connect errno))))))
+          (raise-os-error datagram-socket-connect errno))
+        (struct-atomic-set! basic-socket sock remote ep release)
+        (struct-atomic-set! basic-socket sock local #f release)))))

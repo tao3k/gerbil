@@ -37,6 +37,8 @@
           (loop))))))
 
 (def (read-all-as-u8vector port (bufsize 8192))
+  (unless (and (fixnum? bufsize) (fx> bufsize 0))
+    (raise-bad-argument read-all-as-u8vector "positive fixnum" bufsize))
   (let lp ((buf (make-u8vector bufsize))
            (u8s []))
     (let (len (read-subu8vector buf 0 bufsize port))

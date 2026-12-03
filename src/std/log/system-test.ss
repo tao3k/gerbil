@@ -1,9 +1,15 @@
 ;;; -*- Gerbil -*-
 ;;; system logger lifecycle regressions
-(import :std/interface
+(import :std/error
+        :std/interface
+        :std/iter
+        :std/io
         :std/io/tempfile
         :std/list/walist
         :std/log
+        ./compress
+        ./rotate
+        ./format
         :std/sync/barrier
         :std/sync/channel
         :std/test
@@ -163,4 +169,66 @@
                   acc))))
         (barrier-post! bar)
         (barrier-wait! bar)
-        (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers))))))
+        (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)))
+
+    (test-case "M21: compress-gzip injection safety, LogRotate identity compressor, and SMP start/stop soak"
+      ;; 1. compress-gzip must NOT invoke a shell (handles spaces & metacharacters safely)
+      (let* ((pid (number->string (##os-getpid)))
+             (dir (string-append "/tmp/gerbil-m21-log-" pid))
+             (canary (path-expand "pwned" dir))
+             (weird (path-expand (string-append "a b; touch " canary ".log") dir)))
+        (create-directory* dir)
+        (unwind-protect
+          (begin
+            (call-with-output-file weird (lambda (p) (display "hello gzip\n" p)))
+            (let ((gz (compress-gzip weird)))
+              (check (file-exists? gz) => #t)
+              (check (file-exists? canary) => #f)))
+          (when (file-exists? dir)
+            (ignore-errors (delete-file-or-directory dir #t)))))
+      ;; 2. LogRotateSink identity compressor preserves rotated file + same-second uniqueness + SMP start/stop
+      (let ((dir (string-append "/tmp/gerbil-m21-rot-" (number->string (##os-getpid)))))
+        (create-directory* dir)
+        (unwind-protect
+          (let* ((opt (LogRotateOpt dir: dir file: "app.log" size: 32 backlog: 100000
+                                    flush: 0.02 compress: identity))
+                 (sink (new-log-rotate-sink opt)))
+            (unwind-protect
+              (begin
+                (LogSink-start! sink)
+                ;; Emit records rapidly within the same second to trigger multiple rotations
+                (for (i (in-range 12))
+                  (Logger-log sink
+                    (Record (current-time-coarse) INFO "/m21/rot"
+                            (string-append "payload-record-number-" (number->string i))
+                            (wanull))))
+                (thread-sleep! 0.08)
+                ;; Concurrent start!/stop! overlap storm
+                (let* ((bar (make-barrier 5))
+                       (workers
+                        (for/collect (i (in-range 4))
+                          (spawn (lambda ()
+                                   (barrier-post! bar)
+                                   (barrier-wait! bar)
+                                   (for (k (in-range 6))
+                                     (if (fx= (fxand (fx+ i k) 1) 0)
+                                       (LogSink-start! sink)
+                                       (LogSink-stop! sink)))
+                                   'ok)))))
+                  (barrier-post! bar)
+                  (barrier-wait! bar)
+                  (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
+                (LogSink-stop! sink)
+                ;; Rotated files must exist and NOT have been deleted by identity compressor!
+                (let ((rotated (filter (lambda (f) (string-prefix? "app.log~" f))
+                                       (directory-files dir))))
+                  (check (fx> (length rotated) 0) => #t)))
+              (ignore-errors (LogSink-stop! sink))))
+          (when (file-exists? dir)
+            (ignore-errors (delete-file-or-directory dir #t)))))
+      ;; 3. Microsecond formatting must zero-pad to 6 digits (%06d)
+      (let* ((out (open-buffered-writer #f))
+             (rec (Record (CoarseTime 1700000000 42) INFO "/m21/fmt" "hi" (wanull))))
+        (format-log-line out rec)
+        (let ((s (utf8->string (get-memory-output-u8vector out))))
+          (check (and (string-contains s "1700000000.000042") #t) => #t)))))))
