@@ -1547,6 +1547,83 @@
                              (connection-control-cancel! remote.control)))))
                      '(operation general wire-ok wire-failed))))))))))
 
+    ;; An expired operation or wire request belongs only to callers within its
+    ;; own deadline budget; a fresher pending caller must survive settlement so
+    ;; service can start a new round under the caller's own budget, while
+    ;; non-timeout failures still settle covered pending callers immediately.
+    (def (check-timeout-settlement-isolation)
+      => :void
+      (let (gate (APIMonitor))
+        (call-with-protocol-networks 'unix gate
+          (lambda ((a : Network) (b : Network) ma mb address start)
+            (let (conn (a.connect! (b.host) [(b.listen! (address "timeout-isolation"))]))
+              (using (impl (interface-instance-object conn) :- NetworkConnection)
+                (do-with-lock impl.parent.mx
+                  (let* ((op-deadline (+ (current-time-seconds) 10))
+                         (later-deadline (+ op-deadline 4))
+                         (target (+ impl.parent.expire 4))
+                         (timeout-err (Timeout "Renewal operation expired" where: 'connection-renewal-live?))
+                         (auth-err (Closed "Peer renewal authorization refused" where: 'connection-renewal-thread)))
+                    ;; 1. Coordinator operation timeout isolates fresher local and remote callers.
+                    (using (scope (RenewalScope coordinator?: #t) :- RenewalScope)
+                      (using ((older (RenewalRequest target: target deadline: op-deadline scope: scope) :- RenewalRequest)
+                              (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest)
+                              (remote (RenewalRequest target: target deadline: later-deadline scope: scope id: 1) :- RenewalRequest))
+                        (set! scope.requests [older newer])
+                        (set! scope.remote-request remote)
+                        (set! scope.operation
+                          (RenewalOperation target: target deadline: op-deadline adaptive?: #f
+                                            finished?: #t reason: reason-timeout error: timeout-err))
+                        (source#connection-renewal-settle! impl scope)
+                        (check scope.operation => #f)
+                        (check older.state => 'failed)
+                        (check-eq? older.error timeout-err)
+                        (check newer.state => 'pending)
+                        (check newer.error => #f)
+                        (check remote.state => 'pending)
+                        (check remote.control => #f)))
+                    ;; 2. Coordinator non-timeout failure still settles fresher covered callers.
+                    (using (scope (RenewalScope coordinator?: #t) :- RenewalScope)
+                      (using (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest)
+                        (set! scope.requests [newer])
+                        (set! scope.operation
+                          (RenewalOperation target: target deadline: op-deadline adaptive?: #f
+                                            finished?: #t reason: reason-auth-failed error: auth-err))
+                        (source#connection-renewal-settle! impl scope)
+                        (check scope.operation => #f)
+                        (check newer.state => 'failed)
+                        (check-eq? newer.error auth-err)))
+                    ;; 3. Responder wire timeouts (local Timeout and peer RESULT reason-timeout)
+                    ;; isolate fresher callers, while non-timeout wire refusals still fail them.
+                    (for-each
+                      (lambda (kind)
+                        (using (scope (RenewalScope coordinator?: #f) :- RenewalScope)
+                          (using ((older (RenewalRequest target: target deadline: op-deadline scope: scope) :- RenewalRequest)
+                                  (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest))
+                            (let ((wire-err (if (eq? kind 'local-timeout)
+                                              (Timeout "Renewal request expired" where: 'connection-renewal-settle!)
+                                              (Closed "Peer declined renewal request" where: 'connection-renewal-dispatch!)))
+                                  (wire-res (case kind
+                                              ((local-timeout) #f)
+                                              ((peer-timeout) reason-timeout)
+                                              ((peer-refusal) reason-auth-failed))))
+                              (set! scope.requests [older newer])
+                              (set! scope.wire-request
+                                (RenewalRequest target: target deadline: op-deadline scope: scope
+                                                state: 'failed error: wire-err result: wire-res))
+                              (source#connection-renewal-settle! impl scope)
+                              (check scope.wire-request => #f)
+                              (check older.state => 'failed)
+                              (check-eq? older.error wire-err)
+                              (if (eq? kind 'peer-refusal)
+                                (begin
+                                  (check newer.state => 'failed)
+                                  (check-eq? newer.error wire-err))
+                                (begin
+                                  (check newer.state => 'pending)
+                                  (check newer.error => #f)))))))
+                      '(local-timeout peer-timeout peer-refusal))))))))))
+
     ;; The ACK is authenticated by the genuine active round; direct locked dispatch
     ;; fixes its receipt relative to a shorter caller cutoff. The real ACK follows
     ;; after release and is correctly discarded as retired traffic.
@@ -2248,6 +2325,8 @@
       (test-suite "Renewal protocol boundaries and retained ownership"
         (test-case "independent caller cutoffs precede operation, wire, general and remote settlement"
           (check-settlement-cutoffs))
+        (test-case "expired operation or wire timeout settlement preserves fresher callers"
+          (check-timeout-settlement-isolation))
         (test-case "ACK installation across the caller lock cutoff cannot turn timeout into success"
           (check-waiter-cutoff #f)
           (check-waiter-cutoff #t))

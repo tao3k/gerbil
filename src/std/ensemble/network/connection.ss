@@ -2799,21 +2799,31 @@
             (wire scope.wire-request :? RenewalRequest))
       (when (and operation operation.finished?)
         (when scope.coordinator?
-          (for-each
-            (lambda ((request :- RenewalRequest))
-              (when (pending? request)
-                (cond
-                 ((<= request.target expire) (set! request.state 'succeeded))
-                 ((<= request.target operation.target)
-                  (set! request.state 'failed)
-                  (set! request.error operation.error)))))
-            scope.requests)
-          (when (and scope.remote-request (eq? scope.remote-request.state 'pending))
-            (cond
-             ((<= scope.remote-request.target expire)
-              (connection-renewal-result! self scope.remote-request reason-ok))
-             ((<= scope.remote-request.target operation.target)
-              (connection-renewal-result! self scope.remote-request operation.reason)))))
+          ;; A timeout failure belongs to the expired operation's budget, not to
+          ;; a later caller whose own deadline extends strictly beyond it (e.g. a
+          ;; fresh renewal submitted after an earlier waiter timed out before the
+          ;; old worker thread retired its round).
+          (let (timeout-failure? (or (fx= operation.reason reason-timeout)
+                                     (Timeout? operation.error)))
+            (for-each
+              (lambda ((request :- RenewalRequest))
+                (when (pending? request)
+                  (cond
+                   ((<= request.target expire) (set! request.state 'succeeded))
+                   ((and (<= request.target operation.target)
+                         (or (not timeout-failure?)
+                             (<= request.deadline operation.deadline)))
+                    (set! request.state 'failed)
+                    (set! request.error operation.error)))))
+              scope.requests)
+            (when (and scope.remote-request (eq? scope.remote-request.state 'pending))
+              (cond
+               ((<= scope.remote-request.target expire)
+                (connection-renewal-result! self scope.remote-request reason-ok))
+               ((and (<= scope.remote-request.target operation.target)
+                     (or (not timeout-failure?)
+                         (<= scope.remote-request.deadline operation.deadline)))
+                (connection-renewal-result! self scope.remote-request operation.reason))))))
         (set! scope.operation #f))
       (when wire
         (when (and (memq wire.state '(pending sent)) (>= (current-time-seconds) wire.deadline))
@@ -2821,14 +2831,21 @@
           (set! wire.error (Timeout "Renewal request expired" where: 'connection-renewal-settle!))
           (when wire.control (connection-control-cancel! wire.control)))
         (when (memq wire.state '(succeeded failed))
-          (for-each
-            (lambda ((request :- RenewalRequest))
-              (when (and (pending? request)
-                         (or (<= request.target wire.target)
-                             (and (eq? wire.state 'succeeded) (<= request.target expire))))
-                (set! request.state wire.state)
-                (set! request.error wire.error)))
-            scope.requests)
+          (let (wire-timeout? (and (eq? wire.state 'failed)
+                                   (or (Timeout? wire.error)
+                                       (eqv? wire.result reason-timeout))))
+            (for-each
+              (lambda ((request :- RenewalRequest))
+                (when (and (pending? request)
+                           (if (eq? wire.state 'succeeded)
+                             (or (<= request.target wire.target)
+                                 (<= request.target expire))
+                             (and (<= request.target wire.target)
+                                  (or (not wire-timeout?)
+                                      (<= request.deadline wire.deadline)))))
+                  (set! request.state wire.state)
+                  (set! request.error wire.error)))
+              scope.requests))
           (when (or (not wire.control) (eq? (ConnectionWork-state wire.control) 'released))
             (set! scope.wire-request #f))))
       ;; Terminal wire results may still own output. Reconsider namespace limits
