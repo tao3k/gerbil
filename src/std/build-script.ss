@@ -216,12 +216,14 @@
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
       ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon override was given, delegate in < 1ms!
       (let ((dport (and (not no-daemon?) (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
-                        (null? options) (null? exe-specs)
+                        (null? options)
                         (bs-try-daemon-port (daemon-state-dir)))))
-        (if (and dport (pair? mod-specs))
+        (if (and dport (or (pair? mod-specs) (pair? exe-specs)))
           (let* ((rpc-req (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-rpc-request))
                  (reply (rpc-req dport '(build))))
             (match reply
+              (['ok mods: mods exes: exes]
+               (displayln "[daemon] built " (length mods) " module(s), " (length exes) " executable(s)"))
               (['ok mods]
                (displayln "[daemon] built " (length mods) " module(s)"))
               (['error . msg]
@@ -351,13 +353,18 @@
                   results))))))))
 
   (def (start-daemon-loop max-heap-mb)
-    (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
+    (let-values (((mod-specs exe-specs _other) (bs-partition-specs build-spec)))
       (let* ((open-d (bs-resolve ':std/make/daemon 'std/make/daemon#open-workspace-daemon))
              (rpc-port (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-rpc-port))
              (running? (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-running?))
              (stop! (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-stop!))
              (sdir (daemon-state-dir))
              (libdir (bs-default-libdir legacy-keys))
+             (bindir (bs-default-bindir legacy-keys))
+             (opt? (if (memq optimize: legacy-keys) (and (pgetq optimize: legacy-keys) #t) #t))
+             (build-opt? (and (pgetq build-optimized: legacy-keys) #t))
+             (build-rel? (and (pgetq release: legacy-keys) #t))
+             (dbg? (and (pgetq debug: legacy-keys) #t))
              (cas (bs-open-cas keys #f #f #f))
              (tspecs (bs-build-test-specs srcdir keys))
              (cap-bytes (and max-heap-mb (> max-heap-mb 0)
@@ -366,8 +373,14 @@
                  workspace-root: srcdir
                  srcdir: srcdir
                  libdir: libdir
+                 bindir: bindir
                  state-dir: sdir
                  module-specs: mod-specs
+                 exe-specs: exe-specs
+                 optimize: opt?
+                 exe-optimized?: build-opt?
+                 exe-release?: build-rel?
+                 exe-debug?: dbg?
                  test-specs: tspecs
                  cas: cas
                  start-rpc?: #t

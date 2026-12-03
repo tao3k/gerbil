@@ -107,6 +107,11 @@
    cas            ; CasStore
    broker         ; SMPResourceBroker
    compiler-graph ; #f or CompilerGraph
+   exe-specs      ; list of executable build specs (Model 57)
+   bindir         ; canonical executable output directory or #f
+   exe-optimized? ; boolean
+   exe-release?   ; boolean
+   exe-debug?     ; boolean
    test-engine    ; #f or HermeticTestEngine
    workspace-graph ; #f or WorkspaceGraph (multi-package monorepo mode, Model 41!)
    watcher        ; KernelWatcher (single or multi-root kqueue/inotify)
@@ -656,6 +661,21 @@
             (when (fx> (fx- (wd-work-snapshot d) work-before) 0)
               (workspace-daemon-reclaim-memory! d))))))))
 
+;; Model 57 (`inv_DaemonExeBuildConsistentWithMods`):
+;; Build both module and executable specs atomically inside the active daemon epoch.
+(def (wd-build-cg! (d :- WorkspaceDaemon) cg target-ids)
+  (let ((exes (WorkspaceDaemon-exe-specs d))
+        (mres (compiler-graph-build! cg target-ids)))
+    (if (and (not target-ids) (pair? exes))
+      (let ((eres (compiler-graph-build-exes!
+                   cg exes
+                   bindir: (WorkspaceDaemon-bindir d)
+                   optimized?: (WorkspaceDaemon-exe-optimized? d)
+                   release?: (WorkspaceDaemon-exe-release? d)
+                   debug?: (WorkspaceDaemon-exe-debug? d))))
+        (list mods: mres exes: eres))
+      mres)))
+
 (def (workspace-daemon-build! (d :- WorkspaceDaemon) (target-ids #f))
   (let ((wg (WorkspaceDaemon-workspace-graph d))
         (cg (WorkspaceDaemon-compiler-graph d)))
@@ -671,7 +691,7 @@
                        (set-box! start-ep-box (workspace-daemon-epoch d))
                        (let ((r (if wg
                                   (workspace-graph-build! wg target-ids)
-                                  (compiler-graph-build! cg target-ids))))
+                                  (wd-build-cg! d cg target-ids))))
                          (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
                          r)))))
           (when (not target-ids)
@@ -727,7 +747,7 @@
                            (list build: bres test: tres))
                          (let ((bres (and cg (begin
                                                (atomic-fxbox-fetch-add! (WorkspaceDaemon-builds-box d) 1 (memory-order relaxed))
-                                               (compiler-graph-build! cg build-targets))))
+                                               (wd-build-cg! d cg build-targets))))
                                (tres (and te (begin
                                                (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
                                                (hermetic-test-run! te test-targets)))))
@@ -752,6 +772,18 @@
                        (length (WorkspacePkgResult-mod-results r))
                        (length (WorkspacePkgResult-exe-results r))))
                res)))
+   ((and (list? res) (pair? res) (eq? (car res) mods:))
+    (let ((ms (or (pgetq mods: res) '()))
+          (es (or (pgetq exes: res) '())))
+      (list 'ok
+            mods: (map (lambda (r)
+                         (list (ModuleBuildResult-mod-id r)
+                               (ModuleBuildResult-cas-hit? r)))
+                       ms)
+            exes: (map (lambda (r)
+                         (list (ExeBuildResult-mod-name r)
+                               (ExeBuildResult-cas-hit? r)))
+                       es))))
    ((and (list? res) (pair? res) (ModuleBuildResult? (car res)))
     (list 'ok
           (map (lambda (r)
@@ -942,8 +974,13 @@
 (def (open-workspace-daemon workspace-root: workspace-root
                             srcdir: (srcdir #f)
                             libdir: (libdir #f)
+                            bindir: (bindir #f)
                             state-dir: (state-dir #f)
                             module-specs: (module-specs '())
+                            exe-specs: (exe-specs '())
+                            exe-optimized?: (exe-optimized? #f)
+                            exe-release?: (exe-release? #f)
+                            exe-debug?: (exe-debug? #f)
                             test-specs: (test-specs '())
                             optimize: (optimize? #t)
                             invoke-gsc?: (invoke-gsc? #t)
@@ -965,6 +1002,8 @@
                      (path-expand (or state-dir ".gerbil/daemon") abs-root)))
          (abs-lib (vfs-canonicalize-path
                    (path-expand (or libdir (path-expand "lib" abs-state)) abs-root)))
+         (abs-bin (vfs-canonicalize-path
+                   (path-expand (or bindir (path-expand "bin" abs-state)) abs-root)))
          (lock-path (path-expand "daemon.lock" abs-state)))
     (create-directory* abs-state)
     (create-directory* abs-src)
@@ -997,7 +1036,7 @@
                                 (make-resource-broker)))
                 (eff-cg (or cg
                             (and (not wg)
-                                 (pair? module-specs)
+                                 (or (pair? module-specs) (pair? exe-specs))
                                  (make-compiler-graph srcdir: abs-src
                                                       libdir: abs-lib
                                                       specs: module-specs
@@ -1026,7 +1065,9 @@
                 (watcher (wd-open-watcher eff-watch-roots))
                 (d (WorkspaceDaemon
                     abs-root abs-state lock-path lock-dev
-                    eff-vfs eff-cas eff-broker eff-cg eff-te wg watcher
+                    eff-vfs eff-cas eff-broker
+                    eff-cg exe-specs abs-bin exe-optimized? exe-release? exe-debug?
+                    eff-te wg watcher
                     (make-atomic-fxbox 2)
                     (make-atomic-fxbox 1)
                     (make-mutex 'wd-epoch)

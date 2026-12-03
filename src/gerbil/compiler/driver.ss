@@ -13,7 +13,7 @@ namespace: gxc
         "optimize")
 (export compile-module compile-exe gsc-compile-object
         gsc-compile-to-c gsc-compile-dynamic-file gsc-worker-pool-shutdown!
-        gsc-worker-pool-cap gsc-worker-pool-active-count
+        gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
         builtin-static-rel? bundle-only-gerbil-rel?
         call-with-compilation-output read-compilation-output execute-compilation-output)
@@ -1685,6 +1685,7 @@ namespace: gxc
 (def +gsc-worker-pool+ (make-hash-table))
 (def +gsc-worker-pool-gen+ 0)
 (def +gsc-worker-live-count+ 0)
+(def +gsc-worker-recycle-count+ 0)
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
 
@@ -1699,6 +1700,10 @@ namespace: gxc
 (def (gsc-worker-pool-active-count)
   (with-lock +gsc-worker-pool-mx+
     (lambda () +gsc-worker-live-count+)))
+
+(def (gsc-worker-pool-recycle-count)
+  (with-lock +gsc-worker-pool-mx+
+    (lambda () +gsc-worker-recycle-count+)))
 
 (def (register-exe-temp-dir! dir)
   (with-driver-mutex
@@ -1764,11 +1769,16 @@ namespace: gxc
    "                    (set! ##interaction-cte saved-cte)"
    "                    (current-directory saved-dir)"
    "                    (current-readtable saved-rt)))))"
-   "          (write (list (quote gerbil-gsc-reply) seq status (get-output-string diag-port)) proto-out)"
-   "          (newline proto-out)"
-   "          (force-output proto-out)"
    "          (##gc)"
-   "          (loop))))))"))
+   "          (let* ((ps (##process-statistics))"
+   "                 (heap (max (f64vector-ref ps 15) (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))"
+   "                 (cap (##get-max-heap))"
+   "                 (limit (if (> cap 0) (* 0.5 cap) 268435456.0))"
+   "                 (recycle? (> heap limit)))"
+   "            (write (list (quote gerbil-gsc-reply) seq status (get-output-string diag-port) recycle?) proto-out)"
+   "            (newline proto-out)"
+   "            (force-output proto-out)"
+   "            (if (not recycle?) (loop))))))))"))
 
 (def (gsc-worker-close! w)
   (let ((should-close?
@@ -1860,13 +1870,15 @@ namespace: gxc
            (let ((gen (cdr action))
                  (spawned? #f))
              (unwind-protect
-               (let* ((proc (open-process
+               (let* ((worker-env (env-with-worker-gambopt
+                                   environment 60 (worker-heap-cap-kb cap)))
+                      (proc (open-process
                              [path: program
-                              ;; Pin each persistent gsc -i worker to 1 OS processor so N parallel
-                              ;; workers run 1:1 on N cores instead of N * default-SMP-procs threads.
+                              ;; Pin each persistent gsc -i worker to 1 OS processor with native
+                              ;; Gambit GAMBOPT live-ratio & hard max-heap ceiling (Model 57).
                               arguments: (append (if (gerbil-runtime-smp?) '("-:p1" "-i") '("-i"))
                                                  init-e-args ["-e" +gsc-worker-loop-expr+])
-                              (if environment [environment: environment] []) ...
+                              environment: worker-env
                               stdin-redirection: #t
                               stdout-redirection: #t
                               stderr-redirection: #f]))
@@ -1958,9 +1970,13 @@ namespace: gxc
 ;; when eligible, transparently falling back to cold `gsc` on unsupported flags,
 ;; worker failure, or compiler errors (preserving exact native diagnostics).
 (def (gsc-compile-to-c program args (environment #f))
+  (def (fallback-invoke!)
+    (let ((bounded-env (env-with-worker-gambopt
+                        environment 60 (worker-heap-cap-kb (gsc-worker-pool-cap)))))
+      (invoke program args environment: bounded-env)))
   (let (parsed (parse-gsc-compile-to-c-args args))
     (if (not parsed)
-      (invoke program args environment: environment)
+      (fallback-invoke!)
       (match parsed
         ([scm-abs out-abs init-e-args opts]
          (let* ((prog-abs (path-expand program))
@@ -1968,7 +1984,7 @@ namespace: gxc
                 (w (with-catch (lambda (_) #f)
                      (lambda () (gsc-worker-checkout key program init-e-args environment)))))
            (if (not w)
-             (invoke program args environment: environment)
+             (fallback-invoke!)
              (let* ((seq (fx1+ (gsc-worker-seq w)))
                     (proc (gsc-worker-proc w))
                     (reply
@@ -1982,17 +1998,24 @@ namespace: gxc
                         (force-output proc)
                         (read proc)))))
                (match reply
-                 (['gerbil-gsc-reply rseq 'ok diag]
-                  (when (eqv? rseq seq)
-                    (when (and (string? diag) (not (string-empty? diag)))
-                      (display diag (current-error-port)))
-                    (gsc-worker-return! w))
-                  (unless (eqv? rseq seq)
-                    (gsc-worker-close! w)
-                    (when (file-exists? out-abs)
-                      (with-catch void (lambda () (delete-file out-abs))))
-                    (invoke program args environment: environment)))
-                 (['gerbil-gsc-reply rseq 'err diag]
+                 (['gerbil-gsc-reply rseq 'ok diag recycle?]
+                  (if (eqv? rseq seq)
+                    (begin
+                      (when (and (string? diag) (not (string-empty? diag)))
+                        (display diag (current-error-port)))
+                      (if recycle?
+                        (begin
+                          (with-lock +gsc-worker-pool-mx+
+                            (lambda ()
+                              (set! +gsc-worker-recycle-count+ (fx1+ +gsc-worker-recycle-count+))))
+                          (gsc-worker-close! w))
+                        (gsc-worker-return! w)))
+                    (begin
+                      (gsc-worker-close! w)
+                      (when (file-exists? out-abs)
+                        (with-catch void (lambda () (delete-file out-abs))))
+                      (fallback-invoke!))))
+                 (['gerbil-gsc-reply rseq 'err diag _]
                   (gsc-worker-close! w)
                   (when (file-exists? out-abs)
                     (with-catch void (lambda () (delete-file out-abs))))
@@ -2002,12 +2025,12 @@ namespace: gxc
                       (raise-compile-error "Compilation error; gsc compile-file-to-target failed"
                                            [program . args]
                                            diag))
-                    (invoke program args environment: environment)))
+                    (fallback-invoke!)))
                  (else
                   (gsc-worker-close! w)
                   (when (file-exists? out-abs)
                     (with-catch void (lambda () (delete-file out-abs))))
-                  (invoke program args environment: environment)))))))))))
+                  (fallback-invoke!)))))))))))
 
 (register-compile-executor-cleanup! gsc-worker-pool-shutdown!)
 (##add-exit-job! gsc-worker-pool-shutdown!)

@@ -17,7 +17,12 @@
 ;;;                                   double-release raises a contract violation and NEVER
 ;;;                                   corrupts the semaphore permit count.
 
-(import (only-in :gerbil/compiler/base available-build-cores available-perf-cores)
+(import (only-in :gerbil/compiler/base
+                 available-build-cores
+                 available-perf-cores
+                 available-host-mem-mb
+                 worker-heap-cap-kb
+                 worker-gambopt)
         :gerbil/runtime/util
         :std/error
         :std/io
@@ -69,107 +74,24 @@
 (extern namespace: #f ##cvmr)
 
 ;;;----------------------------------------------------------------------------
-;;; Native Hardware Topology & Memory Introspection (Zero Hardcoding, Model 47)
+;;; Native Hardware Topology & Memory Introspection (Single Source, Models 55/57)
 
-(def (broker-sysctl-int (name : :string))
-  (with-catch
-   (lambda (_) #f)
-   (lambda ()
-     (let ((p (open-process [path: "/usr/sbin/sysctl"
-                             arguments: ["-n" name]
-                             stdin-redirection: #f
-                             stdout-redirection: #t
-                             stderr-redirection: #f])))
-       (unwind-protect
-         (let ((line (read-line p)))
-           (and (string? line) (string->number line)))
-         (begin
-           (with-catch void (lambda () (process-status p)))
-           (with-catch void (lambda () (close-port p)))))))))
-
-(def +broker-host-total-mem-mb+
-  (delay-atomic
-    (cond-expand
-      (darwin
-       (let ((bytes (broker-sysctl-int "hw.memsize")))
-         (if (and (integer? bytes) (> bytes 0))
-           (max 256 (quotient bytes (* 1024 1024)))
-           4096)))
-      (linux
-       (with-catch
-        (lambda (_) 4096)
-        (lambda ()
-          (call-with-input-file "/proc/meminfo"
-            (lambda (port)
-              (let loop ()
-                (let ((line (read-line port)))
-                  (cond
-                   ((eof-object? line) 4096)
-                   ((string-prefix? "MemTotal:" line)
-                    (let* ((parts (filter (lambda (s) (fx> (string-length s) 0))
-                                          (string-split line #\space)))
-                           (kb (and (pair? (cdr parts)) (string->number (cadr parts)))))
-                      (if (and (integer? kb) (> kb 0))
-                        (max 256 (quotient kb 1024))
-                        4096)))
-                   (else (loop))))))))))
-      (else 4096))))
-
-;; Model 55 (`inv_SingleSourcePCoreProbeNoRedundantFork`):
-;; Delegate to canonical cached `available-perf-cores` in `:gerbil/compiler/base`.
+;; Delegate directly to canonical cached probes & GAMBOPT helpers in `:gerbil/compiler/base`.
 (def (broker-host-perf-cores)
   (available-perf-cores))
 
 (def (broker-host-total-mem-mb)
-  (force +broker-host-total-mem-mb+))
-
-;; Model 53/56 (`inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`):
-;; Derive native Gambit per-worker hard heap ceiling `h<KB>` dynamically from host RAM and
-;; active worker slots (`512 MB <= cap <= 2048 MB`, reserving 25% headroom for OS/parent),
-;; honoring explicit user `h<N>`/`max-heap=` and `l<N>`/`live-ratio=` overrides while
-;; preserving every `~~bin`/`~~lib`/`~~include` path option in `GAMBOPT`.
-(def (broker-gambopt-flag-digits? (tok : :string) (prefix-ch : :char))
-  (let ((len (string-length tok)))
-    (and (fx>= len 2)
-         (eqv? (string-ref tok 0) prefix-ch)
-         (let lp ((i 1))
-           (or (fx= i len)
-               (let ((c (string-ref tok i)))
-                 (and (char>=? c #\0) (char<=? c #\9) (lp (fx1+ i)))))))))
+  (available-host-mem-mb))
 
 (def (broker-worker-heap-cap-kb (slots : :fixnum := 1) (host-mem-mb :? :fixnum := #f))
   => :fixnum
-  (let* ((raw-mb (or host-mem-mb (broker-host-total-mem-mb)))
-         (mb (if (and (fixnum? raw-mb) (fx> raw-mb 512)) raw-mb 512))
-         (s (fxmax 1 slots))
-         (share-mb (fxquotient (fx* mb 3) (fx* s 4))))
-    (fx* (fxmax 512 (fxmin 2048 share-mb)) 1024)))
+  (worker-heap-cap-kb slots host-mem-mb))
 
 (def (broker-worker-gambopt (existing :? :string)
                             (live-ratio :? :fixnum := #f)
                             (max-heap-kb :? :fixnum := #f))
   => :string
-  (let* ((raw-tokens (if (and existing (fx> (string-length existing) 0))
-                       (filter (lambda (s) (fx> (string-length s) 0))
-                               (string-split existing #\,))
-                       []))
-         (kept (filter (lambda (tok) (not (broker-gambopt-flag-digits? tok #\p))) raw-tokens))
-         (has-live? (ormap (lambda (tok)
-                             (or (broker-gambopt-flag-digits? tok #\l)
-                                 (string-prefix? "live-ratio=" tok)))
-                           kept))
-         (has-heap? (ormap (lambda (tok)
-                             (or (broker-gambopt-flag-digits? tok #\h)
-                                 (string-prefix? "max-heap=" tok)))
-                           kept))
-         (extra (append ["p1"]
-                        (if (and live-ratio (fx> live-ratio 0) (not has-live?))
-                          [(string-append "l" (number->string live-ratio))]
-                          [])
-                        (if (and max-heap-kb (fx> max-heap-kb 0) (not has-heap?))
-                          [(string-append "h" (number->string max-heap-kb))]
-                          []))))
-    (string-join (append kept extra) ",")))
+  (worker-gambopt existing live-ratio max-heap-kb))
 
 ;;;----------------------------------------------------------------------------
 ;;; Data Structures & Atomic Max Helper

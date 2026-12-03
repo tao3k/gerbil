@@ -1187,12 +1187,12 @@
        (let-values (((mods exes keys pure?) (workspace-parse-build-script-static cwd)))
          (let* ((state-dir (vfs-canonicalize-path
                             (path-expand (or (pgetq daemon-dir: keys) ".gerbil/daemon") cwd)))
-                ;; Model 45 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`):
-                ;; Auto-attach to live resident B7_WorkspaceDaemon ONLY when no override flag was
-                ;; given, build.ss is pure static modules, and loopback (ping) succeeds!
+                ;; Model 45/57 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`,
+                ;; `inv_DaemonExeBuildConsistentWithMods`):
+                ;; Auto-attach to live resident B7_WorkspaceDaemon for pure static module & executable
+                ;; packages when no override flag was given and loopback (ping) succeeds!
                 (dport (and pure?
-                            (pair? mods)
-                            (null? exes)
+                            (or (pair? mods) (pair? exes))
                             (not dependencies?)
                             (not dependents?)
                             (not (pkg-build-has-daemon-override?))
@@ -1201,6 +1201,9 @@
             (dport
              (let ((reply (workspace-daemon-rpc-request dport '(build))))
                (match reply
+                 (['ok mods: built-mods exes: built-exes]
+                  (displayln "... [daemon] built " (length built-mods)
+                             " module(s), " (length built-exes) " executable(s)"))
                  (['ok built-mods]
                   (displayln "... [daemon] built " (length built-mods) " module(s)"))
                  (['error . msg]

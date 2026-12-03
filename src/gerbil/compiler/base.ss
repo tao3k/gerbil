@@ -357,34 +357,133 @@ namespace: gxc
       configured
       (max 1 (##core-count)))))
 
-;; Model 55 (`inv_SingleSourcePCoreProbeNoRedundantFork`):
-;; Single authoritative P-core introspection primitive shared across `:std/make`,
-;; `:std/make/broker`, `build-libgerbil.ss`, and `gxtest`. Cached once per VM via
-;; `delay-atomic` so callers never fork duplicate `sysctl` subprocesses.
+;; Model 55/57 (`inv_SingleSourcePCoreProbeNoRedundantFork`,
+;; `inv_SingleSourceGscHeapCapBounded`, `inv_UserExplicitCapPreserved`):
+;; Single authoritative P-core & host RAM introspection primitives (resolved via
+;; PATH `sysctl` on Darwin, never hardcoding `/usr/sbin/sysctl` for Nix/sandbox
+;; portability) and canonical native Gambit per-worker `GAMBOPT` hard heap
+;; ceiling (`h<KB>`) shared across `gerbil/compiler/driver`, `:std/make`,
+;; `:std/make/broker`, `:std/make/test-engine`, `build-libgerbil.ss`, and `gxtest`.
+(def (read-sysctl-int key)
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let ((p (open-process [path: "sysctl"
+                             arguments: (list "-n" key)
+                             stdin-redirection: #f
+                             stdout-redirection: #t
+                             stderr-redirection: #f])))
+       (unwind-protect
+         (let ((line (read-line p)))
+           (and (string? line) (string->number line)))
+         (begin
+           (with-catch void (lambda () (process-status p)))
+           (with-catch void (lambda () (close-port p)))))))))
+
 (def __available-perf-cores-promise
   (delay-atomic
     (let ((hw (max 1 (##core-count))))
       (cond-expand
         (darwin
-         (with-catch
-          (lambda (_) hw)
-          (lambda ()
-            (let ((p (open-process [path: "/usr/sbin/sysctl"
-                                    arguments: '("-n" "hw.perflevel0.physicalcpu")
-                                    stdin-redirection: #f
-                                    stdout-redirection: #t
-                                    stderr-redirection: #f])))
-              (unwind-protect
-                (let* ((line (read-line p))
-                       (n (and (string? line) (string->number line))))
-                  (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw))
-                (begin
-                  (with-catch void (lambda () (process-status p)))
-                  (with-catch void (lambda () (close-port p)))))))))
+         (let ((n (read-sysctl-int "hw.perflevel0.physicalcpu")))
+           (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw)))
         (else hw)))))
 
 (def (available-perf-cores)
   (force __available-perf-cores-promise))
+
+(def __available-host-mem-mb-promise
+  (delay-atomic
+    (cond-expand
+      (darwin
+       (let ((bytes (read-sysctl-int "hw.memsize")))
+         (if (and (integer? bytes) (> bytes 0))
+           (max 256 (quotient bytes (* 1024 1024)))
+           4096)))
+      (linux
+       (if (file-exists? "/proc/meminfo")
+         (with-catch
+          (lambda (e)
+            (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+              4096
+              (raise e)))
+          (lambda ()
+            (call-with-input-file "/proc/meminfo"
+              (lambda (port)
+                (let loop ()
+                  (let ((line (read-line port)))
+                    (cond
+                     ((eof-object? line) 4096)
+                     ((string-prefix? "MemTotal:" line)
+                      (let* ((parts (filter (lambda (s) (fx> (string-length s) 0))
+                                            (string-split line #\space)))
+                             (kb (and (pair? (cdr parts)) (string->number (cadr parts)))))
+                        (if (and (integer? kb) (> kb 0))
+                          (max 256 (quotient kb 1024))
+                          4096)))
+                     (else (loop)))))))))
+         4096))
+      (else 4096))))
+
+(def (available-host-mem-mb)
+  (force __available-host-mem-mb-promise))
+
+(def (worker-gambopt-flag-digits? tok prefix-ch)
+  (let ((len (string-length tok)))
+    (and (fx>= len 2)
+         (eqv? (string-ref tok 0) prefix-ch)
+         (let lp ((i 1))
+           (or (fx= i len)
+               (let ((c (string-ref tok i)))
+                 (and (char>=? c #\0) (char<=? c #\9) (lp (fx1+ i)))))))))
+
+(def (worker-heap-cap-kb (slots 1) (host-mem-mb #f))
+  (let* ((raw-mb (or host-mem-mb (available-host-mem-mb)))
+         (mb (if (and (fixnum? raw-mb) (fx> raw-mb 512)) raw-mb 512))
+         (s (fxmax 1 slots))
+         (share-mb (fxquotient (fx* mb 3) (fx* s 4))))
+    (fx* (fxmax 512 (fxmin 2048 share-mb)) 1024)))
+
+(def (worker-gambopt (existing #f) (live-ratio #f) (max-heap-kb #f))
+  (let* ((raw-tokens (if (and (string? existing) (fx> (string-length existing) 0))
+                       (filter (lambda (s) (fx> (string-length s) 0))
+                               (string-split existing #\,))
+                       []))
+         (kept (filter (lambda (tok) (not (worker-gambopt-flag-digits? tok #\p))) raw-tokens))
+         (has-live? (ormap (lambda (tok)
+                             (or (worker-gambopt-flag-digits? tok #\l)
+                                 (string-prefix? "live-ratio=" tok)))
+                           kept))
+         (has-heap? (ormap (lambda (tok)
+                             (or (worker-gambopt-flag-digits? tok #\h)
+                                 (string-prefix? "max-heap=" tok)))
+                           kept))
+         (extra (append ["p1"]
+                        (if (and live-ratio (fx> live-ratio 0) (not has-live?))
+                          [(string-append "l" (number->string live-ratio))]
+                          [])
+                        (if (and max-heap-kb (fx> max-heap-kb 0) (not has-heap?))
+                          [(string-append "h" (number->string max-heap-kb))]
+                          []))))
+    (string-join (append kept extra) ",")))
+
+(def (env-with-worker-gambopt (base-env #f) (live-ratio 60) (max-heap-kb #f))
+  (let* ((env (if base-env
+                base-env
+                (map (lambda (entry) (string-append (car entry) "=" (cdr entry)))
+                     (get-environment-variables))))
+         (existing (let lp ((rest env))
+                     (cond
+                      ((null? rest) #f)
+                      ((string-prefix? "GAMBOPT=" (car rest))
+                       (substring (car rest) 8 (string-length (car rest))))
+                      (else (lp (cdr rest))))))
+         (filtered (filter (lambda (s) (not (string-prefix? "GAMBOPT=" s))) env))
+         (gopt (worker-gambopt existing live-ratio max-heap-kb)))
+    (cons (string-append "GAMBOPT=" gopt) filtered)))
 
 (def __available-cores (available-build-cores))
 (defstruct compile-executor (submit close abort))

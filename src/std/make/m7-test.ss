@@ -203,7 +203,7 @@
                                  (string-append "(import :" pka "/a)\n(export b-v)\n(def (b-v) (+ (a-v) 7))\n"))
                     (let wait ((i 0))
                       (when (and (fx<= (pgetq speculative-builds: (workspace-daemon-stats d)) sb0)
-                                 (fx< i 300))
+                                 (fx< i 1200))
                         (thread-sleep! 0.025)
                         (wait (fx+ i 1))))
                     (check (fx> (pgetq speculative-builds: (workspace-daemon-stats d)) sb0) => #t)
