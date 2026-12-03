@@ -162,7 +162,8 @@
    wait-edges       ; hash table: caller-key -> list of dep-keys
    on-suspend       ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
    on-resume        ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
-   on-slice)        ; optional (lambda (thunk) ...) CPU credit scope outside effect prompt
+   on-slice         ; optional (lambda (thunk) ...) CPU credit scope outside effect prompt
+   on-key-slice)    ; optional (lambda (key thunk) ...) key-aware tier+mem scope (Model 47)
   final: #t)
 
 (defstruct MemoSession
@@ -199,7 +200,8 @@
                        digest-fn: (digest-fn identity)
                        on-suspend: (on-suspend #f)
                        on-resume: (on-resume #f)
-                       on-slice: (on-slice #f))
+                       on-slice: (on-slice #f)
+                       on-key-slice: (on-key-slice #f))
   (let ((shards (make-vector +memo-shards+)))
     (let loop ((i 0))
       (when (fx< i +memo-shards+)
@@ -216,7 +218,8 @@
      (make-hash-table)
      on-suspend
      on-resume
-     on-slice)))
+     on-slice
+     on-key-slice)))
 
 (def (memo-engine-vfs (engine :- MemoEngine))
   (MemoEngine-vfs engine))
@@ -459,11 +462,13 @@
       (fx= (atomic-fxbox-compare-and-swap! (MemoFanIn-claimed fi) 0 1 (memory-order acquire-release)) 0)
       (fx= (atomic-fxbox-compare-and-swap! (MemoWaiter-claimed w) 0 1 (memory-order acquire-release)) 0))))
 
-(def (memo-run-slice (engine :- MemoEngine) has-caller-key? thunk)
-  (let ((on-slice (and has-caller-key? (MemoEngine-on-slice engine))))
-    (if on-slice
-      (on-slice thunk)
-      (thunk))))
+(def (memo-run-slice (engine :- MemoEngine) caller-key thunk)
+  (let ((on-key-slice (and caller-key (MemoEngine-on-key-slice engine)))
+        (on-slice (and caller-key (MemoEngine-on-slice engine))))
+    (cond
+     (on-key-slice (on-key-slice caller-key thunk))
+     (on-slice     (on-slice thunk))
+     (else         (thunk)))))
 
 (def (session-cancel! (sess :- MemoSession) (err #f))
   (let* ((engine (MemoSession-engine sess))

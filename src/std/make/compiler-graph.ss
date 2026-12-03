@@ -703,7 +703,22 @@
        (hash-put! specs-by-src (ModuleSpec-src-path sp) (ModuleSpec-mod-id sp)))
      parsed)
     (vfs-register-durability-prefix! eff-vfs abs-src +vfs-durability-low+)
-    (let*-values (((on-susp on-res on-slice) (broker-memo-hooks eff-broker)))
+    ;; Model 47: Tier-separated Scheme Frontend (P-core capped) vs Native C/gsc Backend
+    ;; (all CPU cores bounded by RSS memory budget `max-mem-mb`)!
+    (let*-values (((on-susp on-res on-kslice)
+                   (broker-memo-key-hooks
+                    eff-broker
+                    tier-fn: (lambda (key)
+                               (if (and (pair? key) (eq? (car key) 'frontend))
+                                 'scheme
+                                 'native))
+                    mem-fn:  (lambda (key)
+                               (cond
+                                ((and (vector? key) (fx= (vector-length key) 3) (eq? (vector-ref key 0) 'gsc-job))
+                                 96)
+                                ((and (pair? key) (eq? (car key) 'frontend))
+                                 24)
+                                (else 0))))))
       (let* ((cg-box (box #f))
              (memo (make-memo-engine
                     eff-vfs
@@ -711,7 +726,7 @@
                     digest-fn: cg-memo-digest
                     on-suspend: on-susp
                     on-resume: on-res
-                    on-slice: on-slice))
+                    on-key-slice: on-kslice))
              (cg (CompilerGraph abs-src abs-lib eff-prefix lib-prefix
                                 target optimize? debug? invoke-gsc? gsc-options
                                 abi-sig specs-by-id specs-by-src spec-ids
@@ -738,6 +753,8 @@
 ;; Build all modules (or a subset of `target-ids`) in a Two-Phase Pipelined wave over B1-B4!
 (def (compiler-graph-build! (cg :- CompilerGraph) (target-ids #f))
   (gerbil-load-expander!)
+  ;; Model 47 (`inv_SchemeFrontendWithinPCores`): align Gambit SMP VPs to P-cores!
+  (broker-ensure-smp-vps! (CompilerGraph-broker cg))
   (let* ((srcdir (CompilerGraph-srcdir cg))
          (libdir (CompilerGraph-libdir cg))
          (ids (or target-ids (CompilerGraph-spec-ids cg)))
@@ -759,8 +776,11 @@
                               (current-expander-compiling? #t))
                  (memo-eval-batch (CompilerGraph-memo cg) compile-keys))
                (set-box! (CompilerGraph-lease-box cg) #f)))))
-        (when need-lp?
-          (set-load-path! saved-lp))))))
+        (begin
+          ;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`): reap idle `gsc -i` OS workers post-wave!
+          (gsc-worker-pool-shutdown!)
+          (when need-lp?
+            (set-load-path! saved-lp)))))))
 
 ;; Advance the build epoch for dirty paths and invalidate Gerbil's in-process expander cache.
 (def (compiler-graph-advance-epoch! (cg :- CompilerGraph) (dirty-paths #f))

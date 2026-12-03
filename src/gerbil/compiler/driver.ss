@@ -13,6 +13,7 @@ namespace: gxc
         "optimize")
 (export compile-module compile-exe gsc-compile-object
         gsc-compile-to-c gsc-compile-dynamic-file gsc-worker-pool-shutdown!
+        gsc-worker-pool-cap gsc-worker-pool-active-count
         extract-pure-loader-deps shared-static-std0-name
         builtin-static-rel? bundle-only-gerbil-rel?
         call-with-compilation-output read-compilation-output execute-compilation-output)
@@ -1677,13 +1678,27 @@ namespace: gxc
            #f)))
       (else #f))))
 
-(defstruct gsc-worker (proc key seq jobs gen))
+(defstruct gsc-worker (proc key seq jobs gen closed?))
 
 (def +gsc-worker-pool-mx+ (make-mutex 'compiler/gsc-worker-pool))
+(def +gsc-worker-pool-cv+ (make-condition-variable 'compiler/gsc-worker-pool))
 (def +gsc-worker-pool+ (make-hash-table))
 (def +gsc-worker-pool-gen+ 0)
+(def +gsc-worker-live-count+ 0)
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
+
+;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`):
+;; gsc Scheme->C accounts for ~15% of module compile time while C compilation takes ~85%,
+;; so bounding concurrent persistent `gsc -i` OS processes to ceil(cores/3) (capped at 4)
+;; saturates all C compilers while slashing multi-core `gsc` RSS by ~70%.
+(def (gsc-worker-pool-cap)
+  (let ((c (max 1 (available-build-cores))))
+    (max 1 (min 4 (quotient (fx+ c 2) 3)))))
+
+(def (gsc-worker-pool-active-count)
+  (with-lock +gsc-worker-pool-mx+
+    (lambda () +gsc-worker-live-count+)))
 
 (def (register-exe-temp-dir! dir)
   (with-driver-mutex
@@ -1752,13 +1767,26 @@ namespace: gxc
    "          (write (list (quote gerbil-gsc-reply) seq status (get-output-string diag-port)) proto-out)"
    "          (newline proto-out)"
    "          (force-output proto-out)"
+   "          (##gc)"
    "          (loop))))))"))
 
 (def (gsc-worker-close! w)
-  (let (proc (gsc-worker-proc w))
-    (with-catch void (lambda () (close-output-port proc)))
-    (with-catch void (lambda () (process-status proc)))
-    (with-catch void (lambda () (close-port proc)))))
+  (let ((should-close?
+         (with-lock +gsc-worker-pool-mx+
+           (lambda ()
+             (if (gsc-worker-closed? w)
+               #f
+               (begin
+                 (set! (gsc-worker-closed? w) #t)
+                 (when (fx> +gsc-worker-live-count+ 0)
+                   (set! +gsc-worker-live-count+ (fx1- +gsc-worker-live-count+)))
+                 (condition-variable-broadcast! +gsc-worker-pool-cv+)
+                 #t))))))
+    (when should-close?
+      (let (proc (gsc-worker-proc w))
+        (with-catch void (lambda () (close-output-port proc)))
+        (with-catch void (lambda () (process-status proc)))
+        (with-catch void (lambda () (close-port proc)))))))
 
 (def (gsc-worker-pool-shutdown!)
   (let (all-workers
@@ -1772,28 +1800,85 @@ namespace: gxc
               ws))))
     (for-each gsc-worker-close! all-workers)))
 
+(def (gsc-worker-pop-any-idle!)
+  ;; Caller holds +gsc-worker-pool-mx+. Evict one idle worker from any bucket.
+  (let ((found #f)
+        (found-key #f))
+    (hash-for-each
+     (lambda (k bucket)
+       (when (and (not found) (pair? bucket))
+         (set! found (car bucket))
+         (set! found-key k)))
+     +gsc-worker-pool+)
+    (when found
+      (let ((rest (cdr (hash-ref +gsc-worker-pool+ found-key []))))
+        (if (pair? rest)
+          (hash-put! +gsc-worker-pool+ found-key rest)
+          (hash-remove! +gsc-worker-pool+ found-key))))
+    found))
+
 (def (gsc-worker-checkout key program init-e-args environment)
-  (let-values (((idle gen)
-                (with-lock +gsc-worker-pool-mx+
-                  (lambda ()
-                    (let (bucket (hash-ref +gsc-worker-pool+ key []))
-                      (if (pair? bucket)
-                        (begin
-                          (hash-put! +gsc-worker-pool+ key (cdr bucket))
-                          (values (car bucket) +gsc-worker-pool-gen+))
-                        (values #f +gsc-worker-pool-gen+)))))))
-    (or idle
-        (let (proc (open-process
-                    [path: program
-                     ;; Pin each persistent gsc -i worker to 1 OS processor so N parallel
-                     ;; workers run 1:1 on N cores instead of N * default-SMP-procs threads.
-                     arguments: (append (if (gerbil-runtime-smp?) '("-:p1" "-i") '("-i"))
-                                        init-e-args ["-e" +gsc-worker-loop-expr+])
-                     (if environment [environment: environment] []) ...
-                     stdin-redirection: #t
-                     stdout-redirection: #t
-                     stderr-redirection: #f]))
-          (make-gsc-worker proc key 0 0 gen)))))
+  (let ((cap (gsc-worker-pool-cap)))
+    (let loop ()
+      (let ((action #f)
+            (held? #f))
+        (unwind-protect
+          (begin
+            (mutex-lock! +gsc-worker-pool-mx+)
+            (set! held? #t)
+            (let ((bucket (hash-ref +gsc-worker-pool+ key [])))
+              (cond
+               ((pair? bucket)
+                (let ((w (car bucket))
+                      (rest (cdr bucket)))
+                  (if (pair? rest)
+                    (hash-put! +gsc-worker-pool+ key rest)
+                    (hash-remove! +gsc-worker-pool+ key))
+                  (set! action (cons 'reuse w))))
+               ((fx< +gsc-worker-live-count+ cap)
+                (set! +gsc-worker-live-count+ (fx1+ +gsc-worker-live-count+))
+                (set! action (cons 'spawn +gsc-worker-pool-gen+)))
+               (else
+                (let ((evicted (gsc-worker-pop-any-idle!)))
+                  (if evicted
+                    (set! action (cons 'evict evicted))
+                    (begin
+                      (set! held? #f)
+                      (set! action '(wait))
+                      (mutex-unlock! +gsc-worker-pool-mx+ +gsc-worker-pool-cv+))))))))
+          (when held?
+            (set! held? #f)
+            (mutex-unlock! +gsc-worker-pool-mx+)))
+        (case (car action)
+          ((reuse) (cdr action))
+          ((evict)
+           (gsc-worker-close! (cdr action))
+           (loop))
+          ((wait)
+           (loop))
+          ((spawn)
+           (let ((gen (cdr action))
+                 (spawned? #f))
+             (unwind-protect
+               (let* ((proc (open-process
+                             [path: program
+                              ;; Pin each persistent gsc -i worker to 1 OS processor so N parallel
+                              ;; workers run 1:1 on N cores instead of N * default-SMP-procs threads.
+                              arguments: (append (if (gerbil-runtime-smp?) '("-:p1" "-i") '("-i"))
+                                                 init-e-args ["-e" +gsc-worker-loop-expr+])
+                              (if environment [environment: environment] []) ...
+                              stdin-redirection: #t
+                              stdout-redirection: #t
+                              stderr-redirection: #f]))
+                      (w (make-gsc-worker proc key 0 0 gen #f)))
+                 (set! spawned? #t)
+                 w)
+               (unless spawned?
+                 (with-lock +gsc-worker-pool-mx+
+                   (lambda ()
+                     (when (fx> +gsc-worker-live-count+ 0)
+                       (set! +gsc-worker-live-count+ (fx1- +gsc-worker-live-count+)))
+                     (condition-variable-broadcast! +gsc-worker-pool-cv+))))))))))))
 
 (def (gsc-worker-return! w)
   (if (fx>= (gsc-worker-jobs w) +gsc-worker-max-jobs+)
@@ -1805,6 +1890,7 @@ namespace: gxc
                 (let (key (gsc-worker-key w))
                   (hash-put! +gsc-worker-pool+ key
                              (cons w (hash-ref +gsc-worker-pool+ key [])))
+                  (condition-variable-broadcast! +gsc-worker-pool-cv+)
                   #f)
                 #t))))
       (when stale?

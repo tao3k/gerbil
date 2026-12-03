@@ -19,7 +19,7 @@ If you invoke it without arguments it will run all the test files in the current
 You can also explicitly pass files or directories to be run, and if you want to run tests
 in a directory recursively you can append `/...` in the directory.
 
-For instance, the following will recursively run all tests in the current directory (skipping hidden dot-directories such as `.gerbil` and `.git`):
+For instance, the following will recursively run all tests in the current directory (skipping hidden dot-directories such as `.gerbil` and `.git`, executing pure unit tests in-process inside isolated thread-groups across P-cores to minimize multi-core RSS while automatically isolating tests that use OS-global capabilities such as signals, subprocesses, or `setenv` into bounded worker subprocesses):
 ```
 gerbil test ./...
 ```

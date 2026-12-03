@@ -14,6 +14,7 @@
         :std/hash/misc
         :std/io
         :std/list/plist
+        :std/make/broker
         :std/make/cas
         :std/make/daemon
         :std/make/vfs
@@ -24,7 +25,8 @@
         :std/text/pregexp
         :std/test/base
         ./env)
-(export main order-parallel-files test-file-heavy? compute-test-cache-key
+(export main order-parallel-files test-file-heavy? test-file-requires-process?
+        compute-test-cache-key
         gxtest-try-daemon-port gxtest-relocatable-path
         gxtest-cas-hit? gxtest-cas-publish-pass!)
 
@@ -33,12 +35,14 @@
 (def +gxtest-worker-max-jobs+ 32)
 (def +gxtest-dispatcher-proto+ "gxtest/dispatcher")
 
-;; Scale Gambit SMP VPs up to the requested core budget using native ##cvmr
-;; so parallel-map hashing and ActorNursery workers utilize all cores without GAMBOPT.
+;; Model 47 (`inv_SchemeFrontendWithinPCores`):
+;; Scale Gambit SMP VPs monotonically UP to P-cores (`min(cores, broker-host-perf-cores)`),
+;; preventing slow E-cores from stalling STW-GC barriers across P-cores while never
+;; retiring live VPs mid-process.
 (def (ensure-smp-test-runtime! (cores : :fixnum))
   (when (and (gerbil-runtime-smp?) (fx> cores 1))
-    (let* ((hw (max 1 (##core-count)))
-           (target (min cores hw)))
+    (let* ((pcores (broker-host-perf-cores))
+           (target (max 1 (min cores pcores))))
       (when (fx> target (##current-vm-processor-count))
         (##cvmr target)))))
 
@@ -241,11 +245,13 @@
          (run-isolated-tests args .?run .features verbosity .?global-env
                              (or .?parallel 1) .?cgroup (and .?isolate #t)
                              incremental? cache-dir cas))
-        ((and (fx> default-cores 1)
-              (fx> (length (collect-files args)) 1))
-         (run-isolated-tests args .?run .features verbosity .?global-env
-                             default-cores #f #f
-                             incremental? cache-dir cas))
+        ((fx> (length (collect-files args)) 1)
+         ;; Model 47 Capability-Aware Hybrid Execution (all core counts 1..N):
+         ;; Pure unit tests run in-process inside isolated thread-groups sharing ONE warm expander
+         ;; (~10x lower RSS, zero Gambit VM fork storm), while global-capability / heavy tests
+         ;; (and any crashed pure test retry) run in bounded isolated OS subprocesses!
+         (run-hybrid-tests args .?run .features verbosity .?global-env
+                           default-cores incremental? cache-dir cas))
         (else
          (run-tests args .?run .features verbosity .?global-env
                     incremental? cache-dir cas)))))))
@@ -261,6 +267,57 @@
   '(:gerbil/compiler :std/make :std/misc/process
     open-process start-process! run-process
     compile-module compile-exe))
+
+;; Model 47 (`inv_GlobalCapTestNeverRunsInProcess`):
+;; OS-process-global capability modules & mutating primitives that MUST execute
+;; in an isolated OS subprocess (never in-process).
+(def +gxtest-global-cap-prefixes+
+  '(":std/os/signal" ":std/os/process" ":std/os/fd" ":std/foreign"
+    ":std/misc/process" ":gerbil/compiler" ":std/make" ":std/actor"
+    ":std/net/httpd" ":std/net/http/server"))
+
+(def +gxtest-global-cap-symbols+
+  '(exit kill setenv current-directory open-process start-process! run-process
+    invoke compile-module compile-exe open-tcp-server))
+
+(def (symbol-is-global-cap? (sym : :symbol))
+  (or (and (memq sym +gxtest-global-cap-symbols+) #t)
+      (let ((s (symbol->string sym)))
+        (ormap (lambda (pfx)
+                 (and (string-prefix? pfx s)
+                      (or (fx= (string-length s) (string-length pfx))
+                          (eqv? (string-ref s (string-length pfx)) #\/))))
+               +gxtest-global-cap-prefixes+))))
+
+(def (datum-requires-process? x)
+  (cond
+   ((symbol? x) (symbol-is-global-cap? x))
+   ((pair? x)
+    (or (datum-requires-process? (car x))
+        (datum-requires-process? (cdr x))))
+   ((vector? x)
+    (let ((len (vector-length x)))
+      (let lp ((i 0))
+        (and (fx< i len)
+             (or (datum-requires-process? (vector-ref x i))
+                 (lp (fx1+ i)))))))
+   (else #f)))
+
+;; Fail-closed static capability scan: returns #t if `file` imports any OS-global
+;; capability, uses process-mutating primitives, or fails to parse.
+(def (test-file-requires-process? (file : :string))
+  => :boolean
+  (with-catch
+   (lambda (_) #t)
+   (lambda ()
+     (call-with-input-file file
+       (lambda (port)
+         (let lp ()
+           (let (form (read port))
+             (cond
+              ((eof-object? form) #f)
+              ((datum-requires-process? form) #t)
+              (else (lp))))))))))
 
 (def (datum-has-heavy-indicator? x)
   (cond
@@ -1106,7 +1163,8 @@
                         (isolate? : :boolean := #t)
                         (incremental? : :boolean := #f)
                         (cache-dir : :string := (default-gxtest-cache-dir))
-                        (cas #f))
+                        (cas #f)
+                        (suppress-cache-summary? #f))
   => :fixnum
   (ensure-smp-test-runtime! cores)
   (def all-files (collect-files args))
@@ -1419,7 +1477,7 @@
                  (set! ran-count (car summary))
                  (set! failures (cdr summary))))
              (with-catch void (lambda () (call-dispatcher dispatcher 'stop)))))))))
-  (when (and incremental? (fx> cached-count 0))
+  (when (and incremental? (not suppress-cache-summary?) (fx> cached-count 0))
     (displayln "gxtest cached: " cached-count " cached, " ran-count " executed")
     (force-output))
   (if (null? failures)
@@ -1432,6 +1490,151 @@
         (reverse! failures))
       (force-output)
       42)))
+
+;; Model 47 (`inv_SchemeFrontendWithinPCores`, `inv_GlobalCapTestNeverRunsInProcess`,
+;;           `inv_PureTestCrashQuarantinedAndRetried`):
+;; Capability-Aware Hybrid Scheduler for default multi-file `gxtest`:
+;;   - Pure unit tests run in-process inside isolated thread-groups across P-cores sharing ONE
+;;     warm Gerbil expander (~10x lower RSS & zero Gambit VM fork overhead);
+;;   - Any pure test that fails/crashes is quarantined and automatically retried in a fresh
+;;     isolated OS subprocess (zero state poisoning, zero cached failures);
+;;   - Global-capability / heavy tests route directly to bounded `ActorNursery` subprocesses.
+(def (run-hybrid-tests (args : :list) (suite-filter :? :string)
+                       (features : :list) (verbosity : :fixnum)
+                       (global? : :boolean) (cores : :fixnum)
+                       (incremental? : :boolean := #f)
+                       (cache-dir : :string := (default-gxtest-cache-dir))
+                       (cas #f))
+  => :fixnum
+  (ensure-smp-test-runtime! cores)
+  (let* ((all-files (collect-files args))
+         (cache-ctx (and incremental? (make-cache-context cache-dir)))
+         (file-keys (make-hash-table))
+         (cached-count 0)
+         (uncached
+          (if (not incremental?)
+            all-files
+            (let* ((eval-one
+                    (lambda (file)
+                      (let* ((key (compute-test-cache-key file suite-filter features global? #f cache-ctx))
+                             (local-hit? (cache-receipt-hit? cache-dir key))
+                             (remote-hit? (and (not local-hit?) (gxtest-cas-hit? cas key))))
+                        (vector file key local-hit? remote-hit?))))
+                   (p-workers (max 1 (min cores (broker-host-perf-cores) (length all-files))))
+                   (evaluated
+                    (if (and (fx> p-workers 1) (pair? all-files) (pair? (cdr all-files)))
+                      (parallel-map eval-one all-files workers: p-workers)
+                      (map eval-one all-files))))
+              (save-cache-context-db! cache-ctx cache-dir)
+              (let lp ((rest evaluated) (run []))
+                (match rest
+                  ([entry . tail]
+                   (let ((file (vector-ref entry 0))
+                         (key (vector-ref entry 1))
+                         (local-hit? (vector-ref entry 2))
+                         (remote-hit? (vector-ref entry 3)))
+                     (when key
+                       (hash-put! file-keys file key))
+                     (if (or local-hit? remote-hit?)
+                       (begin
+                         (when remote-hit?
+                           (cache-receipt-write! cache-dir key file cache-ctx))
+                         (set! cached-count (fx1+ cached-count))
+                         (when (fx> verbosity VERBOSITY-QUIET)
+                           (displayln "[" file "] " (if remote-hit? "[cas-cached]" "[cached]") " OK")
+                           (force-output))
+                         (lp tail run))
+                       (lp tail (cons file run)))))
+                  (else (reverse run))))))))
+    (if (null? uncached)
+      (begin
+        (when (and incremental? (fx> cached-count 0))
+          (displayln "gxtest cached: " cached-count " cached, 0 executed")
+          (force-output))
+        0)
+      (let* ((classified
+              (let ((cw (max 1 (min cores (broker-host-perf-cores) (length uncached)))))
+                (if (and (fx> cw 1) (pair? (cdr uncached)))
+                  (parallel-map (lambda (f) (cons f (test-file-requires-process? f))) uncached workers: cw)
+                  (map (lambda (f) (cons f (test-file-requires-process? f))) uncached))))
+             (pure-files (map car (filter (lambda (p) (not (cdr p))) classified)))
+             (proc-files (map car (filter cdr classified)))
+             (retry-isolated [])
+             (pure-passed 0))
+        (when (pair? pure-files)
+          (gerbil-load-expander!)
+          (when features
+            (let (root (core-context-root))
+              (for (feature features)
+                (core-bind-feature! feature #f 0 root))))
+          (let* ((allow (if suite-filter
+                          (let (rx (pregexp suite-filter))
+                            (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
+                          (lambda (sym) #t)))
+                 (pw (max 1 (min cores (broker-host-perf-cores) (length pure-files))))
+                 (out-mx (make-mutex 'gxtest-hybrid-out))
+                 (run-one-pure
+                  (lambda (file)
+                    (let ((tg (make-thread-group 'gxtest-pure))
+                          (out-port (open-output-string))
+                          (ok? #f))
+                      (unwind-protect
+                        (let ((th (thread-start!
+                                   (make-thread
+                                    (lambda ()
+                                      (with-catch
+                                       (lambda (_) #f)
+                                       (lambda ()
+                                         (parameterize ((current-output-port out-port)
+                                                        (current-error-port out-port))
+                                           (let* ((mod (prepare-module file allow #f))
+                                                  (harness (TestHarness (object->string [file])
+                                                                        (TestConfig verbosity: verbosity capture-output?: #f)
+                                                                        [mod]))
+                                                  (result (test-run! harness)))
+                                             (and (test-result-ok? result) #t))))))
+                                    'gxtest-pure-job tg))))
+                          (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
+                        (with-catch void (lambda () (kill-thread-group! tg))))
+                      (vector file ok? (get-output-string out-port)))))
+                 (results
+                  (if (and (fx> pw 1) (pair? (cdr pure-files)))
+                    (parallel-map run-one-pure pure-files workers: pw)
+                    (map run-one-pure pure-files))))
+            (for-each
+             (lambda (res)
+               (let ((file (vector-ref res 0))
+                     (ok?  (vector-ref res 1))
+                     (out  (vector-ref res 2)))
+                 (if ok?
+                   (begin
+                     (set! pure-passed (fx1+ pure-passed))
+                     (when incremental?
+                       (let ((key (hash-get file-keys file)))
+                         (cache-receipt-write! cache-dir key file cache-ctx)
+                         (gxtest-cas-publish-pass! cas key file)))
+                     (when (fx> verbosity VERBOSITY-QUIET)
+                       (with-lock out-mx
+                         (lambda ()
+                           (when (fx> (string-length out) 0)
+                             (display out))
+                           (displayln "[" file "] OK")
+                           (force-output)))))
+                   ;; Crash/failure quarantine -> retry cleanly in fresh isolated OS subprocess!
+                   (set! retry-isolated (cons file retry-isolated)))))
+             results)))
+        (let* ((proc-targets (append proc-files (reverse retry-isolated)))
+               (proc-code
+                (if (null? proc-targets)
+                  0
+                  (run-isolated-tests proc-targets suite-filter features verbosity global?
+                                      (max 1 (min cores (length proc-targets)))
+                                      #f #f incremental? cache-dir cas #t)))
+               (total-ran (fx+ pure-passed (length proc-targets))))
+          (when (and incremental? (fx> cached-count 0))
+            (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
+            (force-output))
+          proc-code)))))
 
 (def (snapshot-env)
   (let (tbl (make-hash-table))

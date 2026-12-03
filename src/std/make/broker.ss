@@ -28,6 +28,7 @@
 (export
   BrokerLease BrokerLease?
   BrokerLease-credits
+  BrokerLease-mem-mb
   BrokerLease-tier
   BrokerProcessResult BrokerProcessResult?
   BrokerProcessResult-exit-code
@@ -37,22 +38,95 @@
   BrokerProcessResult-elapsed-ms
   BrokerProcessResult-timed-out?
   SMPResourceBroker SMPResourceBroker?
+  broker-host-perf-cores
+  broker-host-total-mem-mb
+  broker-ensure-smp-vps!
   make-resource-broker
   broker-max-cpu
+  broker-max-scheme-cpu
+  broker-max-mem-mb
   broker-active-cpu
+  broker-active-scheme-cpu
+  broker-active-mem-mb
   broker-physical-running
   broker-acquire!
   broker-release!
   broker-with-credit
   broker-memo-hooks
+  broker-memo-key-hooks
   broker-run-process
   broker-stats)
+
+(extern namespace: #f ##cvmr)
+
+;;;----------------------------------------------------------------------------
+;;; Native Hardware Topology & Memory Introspection (Zero Hardcoding, Model 47)
+
+(def (broker-sysctl-int (name : :string))
+  (with-catch
+   (lambda (_) #f)
+   (lambda ()
+     (let ((p (open-process [path: "/usr/sbin/sysctl"
+                             arguments: ["-n" name]
+                             stdin-redirection: #f
+                             stdout-redirection: #t
+                             stderr-redirection: #f])))
+       (unwind-protect
+         (let ((line (read-line p)))
+           (and (string? line) (string->number line)))
+         (begin
+           (with-catch void (lambda () (process-status p)))
+           (with-catch void (lambda () (close-port p)))))))))
+
+(def +broker-host-perf-cores+
+  (delay-atomic
+    (let ((hw (max 1 (##core-count))))
+      (cond-expand
+        (darwin
+         (let ((p (broker-sysctl-int "hw.perflevel0.physicalcpu")))
+           (if (and (fixnum? p) (fx> p 0) (fx<= p hw)) p hw)))
+        (else hw)))))
+
+(def +broker-host-total-mem-mb+
+  (delay-atomic
+    (cond-expand
+      (darwin
+       (let ((bytes (broker-sysctl-int "hw.memsize")))
+         (if (and (integer? bytes) (> bytes 0))
+           (max 256 (quotient bytes (* 1024 1024)))
+           4096)))
+      (linux
+       (with-catch
+        (lambda (_) 4096)
+        (lambda ()
+          (call-with-input-file "/proc/meminfo"
+            (lambda (port)
+              (let loop ()
+                (let ((line (read-line port)))
+                  (cond
+                   ((eof-object? line) 4096)
+                   ((string-prefix? "MemTotal:" line)
+                    (let* ((parts (filter (lambda (s) (fx> (string-length s) 0))
+                                          (string-split line #\space)))
+                           (kb (and (pair? (cdr parts)) (string->number (cadr parts)))))
+                      (if (and (integer? kb) (> kb 0))
+                        (max 256 (quotient kb 1024))
+                        4096)))
+                   (else (loop))))))))))
+      (else 4096))))
+
+(def (broker-host-perf-cores)
+  (force +broker-host-perf-cores+))
+
+(def (broker-host-total-mem-mb)
+  (force +broker-host-total-mem-mb+))
 
 ;;;----------------------------------------------------------------------------
 ;;; Data Structures & Atomic Max Helper
 
 (defstruct BrokerLease
   (credits    ; fixnum >= 1
+   mem-mb     ; fixnum >= 0 (reserved memory weight in MB)
    tier       ; symbol: 'scheme | 'gsc | 'cc | 'link | 'test | 'native
    released?) ; atomic-fxbox: 0=ACTIVE, 1=RELEASED (exact-once CAS guard)
   final: #t)
@@ -68,9 +142,18 @@
 
 (defstruct SMPResourceBroker
   (max-cpu              ; fixnum >= 1 (bounded by GERBIL_BUILD_CORES / host CPUs)
+   max-scheme-cpu       ; fixnum >= 1 (Model 47: min(max-cpu, perf-cores) for STW-GC P-core affinity)
+   max-mem-mb           ; fixnum >= 1 (Model 47: dual-dimension RSS memory admission budget in MB)
    cpu-sem              ; :std/sync/semaphore (Model 6 lock-free fast-path counting sem)
+   scheme-sem           ; :std/sync/semaphore (Model 47 P-core cap for in-process Scheme frontend)
+   mem-mx               ; mutex protecting memory admission condition wait
+   mem-cv               ; condvar waking waiters when memory weight is released
    active-cpu           ; atomic-fxbox: currently held CPU credits
    peak-active-cpu      ; atomic-fxbox: observed max active-cpu (must stay <= max-cpu)
+   active-scheme-cpu    ; atomic-fxbox: currently held 'scheme tier credits (must stay <= max-scheme-cpu)
+   peak-scheme-cpu      ; atomic-fxbox: observed max active-scheme-cpu
+   active-mem-mb        ; atomic-fxbox: currently held memory weight in MB
+   peak-mem-mb          ; atomic-fxbox: observed max active-mem-mb
    physical-running     ; atomic-fxbox: currently live OS child processes
    peak-physical        ; atomic-fxbox: observed max physical-running
    total-acquires       ; atomic-fxbox
@@ -88,11 +171,24 @@
         (unless (fx= (atomic-fxbox-compare-and-swap! box cur val (memory-order acquire-release)) cur)
           (loop))))))
 
-(def (make-resource-broker max-cpu: (max-cpu #f))
-  (let ((cap (max 1 (or max-cpu (available-build-cores)))))
+(def (make-resource-broker max-cpu: (max-cpu #f)
+                           max-scheme-cpu: (max-scheme-cpu #f)
+                           max-mem-mb: (max-mem-mb #f))
+  (let* ((cap (max 1 (or max-cpu (available-build-cores))))
+         (p-cap (max 1 (min cap (or max-scheme-cpu (broker-host-perf-cores)))))
+         (m-cap (max 64 (or max-mem-mb (quotient (broker-host-total-mem-mb) 4)))))
     (SMPResourceBroker
      cap
+     p-cap
+     m-cap
      (make-semaphore cap 'std/make/broker/cpu)
+     (make-semaphore p-cap 'std/make/broker/scheme)
+     (make-mutex 'std/make/broker/mem)
+     (make-condition-variable 'std/make/broker/mem)
+     (make-atomic-fxbox 0)
+     (make-atomic-fxbox 0)
+     (make-atomic-fxbox 0)
+     (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
@@ -104,17 +200,40 @@
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0))))
 
+;; Model 47 (`inv_SchemeFrontendWithinPCores`):
+;; Scale Gambit's SMP virtual processor count (`##cvmr`) monotonically UP to
+;; `max-scheme-cpu` (P-cores), preventing slow E-core VPs from stalling STW-GC
+;; rendezvous barriers across P-cores while never retiring live VPs mid-process.
+(def (broker-ensure-smp-vps! (broker :- SMPResourceBroker))
+  (when (gerbil-runtime-smp?)
+    (let ((target (SMPResourceBroker-max-scheme-cpu broker)))
+      (when (and (fx> target 1)
+                 (fx> target (##current-vm-processor-count)))
+        (##cvmr target)))))
+
 (def (broker-max-cpu (broker :- SMPResourceBroker))
   (SMPResourceBroker-max-cpu broker))
 
+(def (broker-max-scheme-cpu (broker :- SMPResourceBroker))
+  (SMPResourceBroker-max-scheme-cpu broker))
+
+(def (broker-max-mem-mb (broker :- SMPResourceBroker))
+  (SMPResourceBroker-max-mem-mb broker))
+
 (def (broker-active-cpu (broker :- SMPResourceBroker))
   (atomic-fxbox-ref (SMPResourceBroker-active-cpu broker) (memory-order acquire)))
+
+(def (broker-active-scheme-cpu (broker :- SMPResourceBroker))
+  (atomic-fxbox-ref (SMPResourceBroker-active-scheme-cpu broker) (memory-order acquire)))
+
+(def (broker-active-mem-mb (broker :- SMPResourceBroker))
+  (atomic-fxbox-ref (SMPResourceBroker-active-mem-mb broker) (memory-order acquire)))
 
 (def (broker-physical-running (broker :- SMPResourceBroker))
   (atomic-fxbox-ref (SMPResourceBroker-physical-running broker) (memory-order acquire)))
 
 ;;;----------------------------------------------------------------------------
-;;; Credit Acquire / Release (Exact-Once CAS Guard: inv_NoBudgetCorruption)
+;;; Credit + Memory Acquire / Release (Exact-Once CAS Guard: Model 36 + Model 47)
 
 (def (broker-bump-tier! (broker :- SMPResourceBroker) tier)
   (cond
@@ -125,34 +244,102 @@
    (else
     (atomic-fxbox-fetch-add! (SMPResourceBroker-tier-native broker) 1 (memory-order relaxed)))))
 
+(def (broker-acquire-mem! (broker :- SMPResourceBroker) (mem-mb : :fixnum))
+  (when (fx> mem-mb 0)
+    (let ((mx (SMPResourceBroker-mem-mx broker))
+          (cv (SMPResourceBroker-mem-cv broker))
+          (cap (SMPResourceBroker-max-mem-mb broker))
+          (box (SMPResourceBroker-active-mem-mb broker)))
+      (let loop ()
+        (let ((acquired? #f)
+              (held? #f))
+          (unwind-protect
+            (begin
+              (mutex-lock! mx)
+              (set! held? #t)
+              (let ((cur (atomic-fxbox-ref box (memory-order acquire))))
+                (if (or (fx<= (fx+ cur mem-mb) cap) (fx= cur 0))
+                  (let ((now (fx+ cur mem-mb)))
+                    (atomic-fxbox-set! box now (memory-order release))
+                    (atomic-fxbox-record-max! (SMPResourceBroker-peak-mem-mb broker) now)
+                    (set! acquired? #t))
+                  (begin
+                    (set! held? #f)
+                    (mutex-unlock! mx cv)))))
+            (when held?
+              (set! held? #f)
+              (mutex-unlock! mx)))
+          (unless acquired?
+            (loop)))))))
+
+(def (broker-release-mem! (broker :- SMPResourceBroker) (mem-mb : :fixnum))
+  (when (fx> mem-mb 0)
+    (let ((mx (SMPResourceBroker-mem-mx broker))
+          (cv (SMPResourceBroker-mem-cv broker))
+          (box (SMPResourceBroker-active-mem-mb broker)))
+      (with-lock mx
+        (lambda ()
+          (let ((cur (atomic-fxbox-ref box (memory-order acquire))))
+            (atomic-fxbox-set! box (max 0 (fx- cur mem-mb)) (memory-order release))
+            (condition-variable-broadcast! cv)))))))
+
 (def (broker-acquire! (broker :- SMPResourceBroker)
                       credits: (credits 1)
+                      mem-mb: (mem-mb 0)
                       tier: (tier 'scheme))
   (let* ((cap (SMPResourceBroker-max-cpu broker))
          (n (max 1 (min credits cap)))
+         (m (max 0 mem-mb))
+         (is-scheme? (eq? tier 'scheme))
+         (scheme-cap (SMPResourceBroker-max-scheme-cpu broker))
+         (scheme-n (if is-scheme? (min n scheme-cap) 0))
          (sem (SMPResourceBroker-cpu-sem broker))
-         (acquired 0)
+         (ssem (SMPResourceBroker-scheme-sem broker))
+         (mem-acquired? #f)
+         (scheme-acquired 0)
+         (cpu-acquired 0)
          (ok? #f))
+    ;; Strict deadlock-free hierarchy: memory -> scheme-sem (P-core cap) -> cpu-sem
     (unwind-protect
       (begin
-        (let loop ()
-          (when (fx< acquired n)
+        (when (fx> m 0)
+          (broker-acquire-mem! broker m)
+          (set! mem-acquired? #t))
+        (when is-scheme?
+          (let sloop ()
+            (when (fx< scheme-acquired scheme-n)
+              (semaphore-acquire! ssem)
+              (set! scheme-acquired (fx+ scheme-acquired 1))
+              (sloop))))
+        (let cloop ()
+          (when (fx< cpu-acquired n)
             (semaphore-acquire! sem)
-            (set! acquired (fx+ acquired 1))
-            (loop)))
+            (set! cpu-acquired (fx+ cpu-acquired 1))
+            (cloop)))
         (let ((now-active (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-active-cpu broker)
                                                         n (memory-order acquire-release))
                                n)))
-          (atomic-fxbox-record-max! (SMPResourceBroker-peak-active-cpu broker) now-active)
-          (atomic-fxbox-fetch-add! (SMPResourceBroker-total-acquires broker) 1 (memory-order relaxed))
-          (broker-bump-tier! broker tier)
-          (set! ok? #t)
-          (BrokerLease n tier (make-atomic-fxbox 0))))
+          (atomic-fxbox-record-max! (SMPResourceBroker-peak-active-cpu broker) now-active))
+        (when is-scheme?
+          (let ((now-scheme (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-active-scheme-cpu broker)
+                                                          scheme-n (memory-order acquire-release))
+                                 scheme-n)))
+            (atomic-fxbox-record-max! (SMPResourceBroker-peak-scheme-cpu broker) now-scheme)))
+        (atomic-fxbox-fetch-add! (SMPResourceBroker-total-acquires broker) 1 (memory-order relaxed))
+        (broker-bump-tier! broker tier)
+        (set! ok? #t)
+        (BrokerLease n m tier (make-atomic-fxbox 0)))
       (unless ok?
         (let rloop ((i 0))
-          (when (fx< i acquired)
+          (when (fx< i cpu-acquired)
             (semaphore-release! sem)
-            (rloop (fx+ i 1))))))))
+            (rloop (fx+ i 1))))
+        (let srloop ((i 0))
+          (when (fx< i scheme-acquired)
+            (semaphore-release! ssem)
+            (srloop (fx+ i 1))))
+        (when mem-acquired?
+          (broker-release-mem! broker m))))))
 
 (def (broker-release! (broker :- SMPResourceBroker) (lease :- BrokerLease))
   (let ((prev (atomic-fxbox-compare-and-swap! (BrokerLease-released? lease)
@@ -162,33 +349,40 @@
                                 "double release of SMPResourceBroker lease"
                                 lease))
     (let ((n (BrokerLease-credits lease))
-          (sem (SMPResourceBroker-cpu-sem broker)))
+          (m (BrokerLease-mem-mb lease))
+          (is-scheme? (eq? (BrokerLease-tier lease) 'scheme))
+          (sem (SMPResourceBroker-cpu-sem broker))
+          (ssem (SMPResourceBroker-scheme-sem broker)))
       (atomic-fxbox-fetch-sub! (SMPResourceBroker-active-cpu broker) n (memory-order acquire-release))
       (let loop ((i 0))
         (when (fx< i n)
           (semaphore-release! sem)
-          (loop (fx+ i 1)))))))
+          (loop (fx+ i 1))))
+      (when is-scheme?
+        (let ((sn (min n (SMPResourceBroker-max-scheme-cpu broker))))
+          (atomic-fxbox-fetch-sub! (SMPResourceBroker-active-scheme-cpu broker) sn (memory-order acquire-release))
+          (let sloop ((i 0))
+            (when (fx< i sn)
+              (semaphore-release! ssem)
+              (sloop (fx+ i 1))))))
+      (when (fx> m 0)
+        (broker-release-mem! broker m)))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Lock-Free Credit Scope & One-Shot Capacity Delegation (inv_NoNestedStarvationDeadlock)
 
-;; Execute `thunk` holding `credits` from `broker` (100% lock-free fast path via semaphore CAS).
+;; Execute `thunk` holding `credits` + `mem-mb` from `broker`.
 (def (broker-with-credit (broker :- SMPResourceBroker)
                          thunk
                          credits: (credits 1)
+                         mem-mb: (mem-mb 0)
                          tier: (tier 'scheme))
-  (let ((lease (broker-acquire! broker credits: credits tier: tier)))
+  (let ((lease (broker-acquire! broker credits: credits mem-mb: mem-mb tier: tier)))
     (unwind-protect
       (thunk)
       (broker-release! broker lease))))
 
 ;; Returns `(values on-suspend on-resume on-slice)` hooks for `make-memo-engine`.
-;; `on-slice` wraps each active rule execution slice OUTSIDE the delimited effect prompt:
-;;   - When a rule suspends via MemoNeed / MemoNeedAll, the prompt returns #!void normally,
-;;     immediately releasing the CPU credit back to the broker BEFORE the carrier moves on.
-;;   - When the dependency completes, the resumed slice re-enters `on-slice`, acquiring a fresh
-;;     CPU credit on the resuming VP until completion or the next suspension.
-;; Zero continuation barriers, zero thread-local lock tables, zero nested starvation deadlock!
 (def (broker-memo-hooks (broker :- SMPResourceBroker))
   (let ((on-suspend
          (lambda ()
@@ -202,6 +396,28 @@
          (lambda (thunk)
            (broker-with-credit broker thunk credits: 1 tier: 'scheme))))
     (values on-suspend on-resume on-slice)))
+
+;; Model 47: Key-aware tier & memory-weight hooks for `make-memo-engine` (`on-key-slice:`).
+;; Allows Scheme frontend rules (`'scheme`, bounded to P-cores) and external native C/gsc jobs
+;; (`'native`, full CPU budget bounded by `max-mem-mb`) to coexist cleanly in one Memo graph!
+(def (broker-memo-key-hooks (broker :- SMPResourceBroker)
+                            tier-fn: (tier-fn (lambda (_key) 'scheme))
+                            mem-fn: (mem-fn (lambda (_key) 0)))
+  (let ((on-suspend
+         (lambda ()
+           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-suspends broker)
+                                    1 (memory-order relaxed))))
+        (on-resume
+         (lambda ()
+           (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-resumes broker)
+                                    1 (memory-order relaxed))))
+        (on-key-slice
+         (lambda (key thunk)
+           (broker-with-credit broker thunk
+                               credits: 1
+                               mem-mb: (mem-fn key)
+                               tier: (tier-fn key)))))
+    (values on-suspend on-resume on-key-slice)))
 
 ;;;----------------------------------------------------------------------------
 ;;; Monitored OS Subprocess Execution with Physical Waitpid Drain (inv_PhysicalDrain)
@@ -314,8 +530,14 @@
 
 (def (broker-stats (broker :- SMPResourceBroker))
   (list max-cpu: (SMPResourceBroker-max-cpu broker)
+        max-scheme-cpu: (SMPResourceBroker-max-scheme-cpu broker)
+        max-mem-mb: (SMPResourceBroker-max-mem-mb broker)
         active-cpu: (broker-active-cpu broker)
         peak-active-cpu: (atomic-fxbox-ref (SMPResourceBroker-peak-active-cpu broker) (memory-order acquire))
+        active-scheme-cpu: (broker-active-scheme-cpu broker)
+        peak-scheme-cpu: (atomic-fxbox-ref (SMPResourceBroker-peak-scheme-cpu broker) (memory-order acquire))
+        active-mem-mb: (broker-active-mem-mb broker)
+        peak-mem-mb: (atomic-fxbox-ref (SMPResourceBroker-peak-mem-mb broker) (memory-order acquire))
         physical-running: (broker-physical-running broker)
         peak-physical: (atomic-fxbox-ref (SMPResourceBroker-peak-physical broker) (memory-order acquire))
         total-acquires: (atomic-fxbox-ref (SMPResourceBroker-total-acquires broker) (memory-order acquire))

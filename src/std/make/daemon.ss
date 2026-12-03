@@ -23,7 +23,8 @@
 ;;;                                              pre-rescan event with `event-epoch < current-epoch`
 ;;;                                              is dropped and NEVER regresses VFS state.
 
-(import :std/error
+(import (only-in :gerbil/compiler gsc-worker-pool-shutdown!)
+        :std/error
         :std/list/plist
         :std/make/vfs
         :std/make/memo
@@ -208,6 +209,8 @@
          (ev (fx+ ev1 (fx+ ev2 ev3))))
     (when (fx> ev 0)
       (atomic-fxbox-fetch-add! (WorkspaceDaemon-memo-evictions-box d) ev (memory-order relaxed)))
+    ;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`): reap any idle `gsc -i` workers before major GC.
+    (gsc-worker-pool-shutdown!)
     (##gc)
     (atomic-fxbox-fetch-add! (WorkspaceDaemon-gc-reclaims-box d) 1 (memory-order relaxed))
     (let-values (((heap-bytes live-bytes nonmovable-bytes) (wd-heap-metrics)))
