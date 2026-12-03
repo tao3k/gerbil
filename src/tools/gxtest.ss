@@ -30,7 +30,8 @@
         compute-test-cache-key
         gxtest-try-daemon-port gxtest-relocatable-path
         gxtest-cas-hit? gxtest-cas-publish-pass!
-        gxtest-mem-proc-cap gxtest-hybrid-budget gxtest-worker-gambopt)
+        gxtest-mem-proc-cap gxtest-hybrid-budget gxtest-worker-gambopt
+        load-cache-digest-db cache-digest-db-lookup-dur cache-digest-db-record-dur!)
 
 (extern namespace: #f ##cvmr)
 
@@ -358,36 +359,49 @@
      ((null? b) (append (reverse acc) a))
      (else (lp (cdr a) (cdr b) (cons (car b) (cons (car a) acc)))))))
 
-(def (order-parallel-files (files : :list))
+(def (order-parallel-files (files : :list) (dur-db #f))
   => :list
-  ;; Two-tier interleaved LPT scheduling: partition compilation/subprocess
-  ;; integration tests from pure unit tests, sort each tier by file size
-  ;; descending (alphabetical tie-break), and interleave 1:1 so both heavy
-  ;; integration suites and large protocol suites launch in the opening wave.
+  ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
+  ;; Two-tier interleaved critical-path LPT scheduling: partition compilation/subprocess
+  ;; integration tests from pure unit tests, sort each tier by recorded wall duration (ms)
+  ;; descending (falling back to file size descending, alphabetical tie-break), and
+  ;; interleave 1:1 so critical-path suites launch immediately at t=0.
   (def (sort-tier entries)
-    (map car
+    (map (lambda (v) (vector-ref v 0))
          (list-sort (lambda (a b)
-                      (let ((sa (cdr a)) (sb (cdr b)))
-                        (if (fx= sa sb)
-                          (string<? (car a) (car b))
-                          (fx> sa sb))))
+                      (let ((da (vector-ref a 1)) (db (vector-ref b 1))
+                            (sa (vector-ref a 2)) (sb (vector-ref b 2)))
+                        (cond
+                         ((and da db)
+                          (if (fx= da db)
+                            (if (fx= sa sb)
+                              (string<? (vector-ref a 0) (vector-ref b 0))
+                              (fx> sa sb))
+                            (fx> da db)))
+                         (da #t)
+                         (db #f)
+                         ((fx= sa sb)
+                          (string<? (vector-ref a 0) (vector-ref b 0)))
+                         (else (fx> sa sb)))))
                     entries)))
   (def (classify-file file)
-    (let ((sz (with-catch (lambda (_) 0)
+    (let ((dur (and dur-db (cache-digest-db-lookup-dur dur-db file)))
+          (sz (with-catch (lambda (_) 0)
                 (lambda () (file-info-size (file-info file))))))
-      (vector file sz (test-file-heavy? file))))
-  (let* ((cores (available-build-cores))
+      (vector file dur sz (test-file-heavy? file))))
+  (let* ((n (length files))
+         (cores (available-build-cores))
          (classified
-          (if (and (fx> cores 1) (pair? files) (pair? (cdr files)))
+          (if (and (fx> cores 1) (fx>= n 32))
             (begin
               (ensure-smp-test-runtime! cores)
-              (parallel-map classify-file files workers: (min cores (length files))))
+              (parallel-map classify-file files workers: (min cores (broker-host-perf-cores) n)))
             (map classify-file files))))
     (let lp ((rest classified) (heavy []) (normal []))
       (match rest
         ([item . tail]
-         (let ((entry (cons (vector-ref item 0) (vector-ref item 1))))
-           (if (vector-ref item 2)
+         (let ((entry (vector (vector-ref item 0) (vector-ref item 1) (vector-ref item 2))))
+           (if (vector-ref item 3)
              (lp tail (cons entry heavy) normal)
              (lp tail heavy (cons entry normal)))))
         (else
@@ -433,12 +447,13 @@
 (def (default-gxtest-cache-dir)
   (path-expand "cache/gxtest" (gerbil-path)))
 
-;; OCaml Dune-style persistent stat-keyed digest & dependency DB (Model 31):
-;; persists `(size, mtime, inode) -> (sha256 | deps)` in `<cache-dir>/digest-db.v1`
-;; via atomic `tmp.<pid>.<seq>` + `rename`. Enforces Dune's mtime race-window guard
-;; (`mtime <= now - 1.0`): never trusts OR persists entries modified within the
-;; current second, guaranteeing zero false hits on rapid same-second overwrites.
-(defstruct cache-digest-db (now disk-sha disk-deps new-sha new-deps mx dirty?)
+;; OCaml Dune-style persistent stat-keyed digest, dependency & duration-history DB
+;; (Model 31 + Model 54): persists `(size, mtime, inode) -> (sha256 | deps)` and
+;; per-test wall durations (ms) in `<cache-dir>/digest-db.v1` via atomic
+;; `tmp.<pid>.<seq>` + `rename`. Enforces Dune's mtime race-window guard
+;; (`mtime <= now - 1.0`): never trusts OR persists stat entries modified within
+;; the current second, guaranteeing zero false hits on rapid same-second overwrites.
+(defstruct cache-digest-db (now disk-sha disk-deps new-sha new-deps mx dirty? disk-dur new-dur)
   final: #t)
 
 (def (cache-stat-key (npath : :string))
@@ -458,7 +473,8 @@
 (def (load-cache-digest-db (cache-dir :? :string))
   (let ((now (time->seconds (current-time)))
         (disk-sha (make-hash-table))
-        (disk-deps (make-hash-table)))
+        (disk-deps (make-hash-table))
+        (disk-dur (make-hash-table)))
     (when cache-dir
       (let (db-path (path-expand +gxtest-digest-db-file+ cache-dir))
         (when (file-exists? db-path)
@@ -479,10 +495,38 @@
                   (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
                              (fx= (vector-length (cdr rec)) 4))
                     (hash-put! disk-deps (car rec) (cdr rec))))
-                (caddr data)))))))
+                (caddr data))
+              (when (and (pair? (cdddr data)) (list? (cadddr data)))
+                (for-each
+                  (lambda (rec)
+                    (when (and (pair? rec) (string? (car rec))
+                               (fixnum? (cdr rec)) (fx> (cdr rec) 0))
+                      (hash-put! disk-dur (car rec) (cdr rec))))
+                  (cadddr data))))))))
     (make-cache-digest-db now disk-sha disk-deps
                           (make-hash-table) (make-hash-table)
-                          (make-mutex 'gxtest-digest-db) #f)))
+                          (make-mutex 'gxtest-digest-db) #f
+                          disk-dur (make-hash-table))))
+
+(def (cache-dur-key (path : :string))
+  (if (file-exists? path)
+    (with-catch (lambda (_) path) (lambda () (path-normalize path)))
+    path))
+
+(def (cache-digest-db-lookup-dur (db :? cache-digest-db) (path : :string))
+  (and db
+       (let ((key (cache-dur-key path)))
+         (or (with-lock (cache-digest-db-mx db)
+               (lambda () (hash-get (cache-digest-db-new-dur db) key)))
+             (hash-get (cache-digest-db-disk-dur db) key)))))
+
+(def (cache-digest-db-record-dur! (db :? cache-digest-db) (path : :string) (dur-ms : :fixnum))
+  (when (and db (fx> dur-ms 0))
+    (let ((key (cache-dur-key path)))
+      (with-lock (cache-digest-db-mx db)
+        (lambda ()
+          (hash-put! (cache-digest-db-new-dur db) key dur-ms)
+          (set! (cache-digest-db-dirty? db) #t))))))
 
 (def (cache-digest-db-lookup-sha (db :? cache-digest-db) (npath : :string) (st : :vector))
   (and db
@@ -522,6 +566,8 @@
                          (cache-digest-db-new-sha db))
           (hash-for-each (lambda (k v) (hash-put! (cache-digest-db-disk-deps db) k v))
                          (cache-digest-db-new-deps db))
+          (hash-for-each (lambda (k v) (hash-put! (cache-digest-db-disk-dur db) k v))
+                         (cache-digest-db-new-dur db))
           (set! (cache-digest-db-dirty? db) #f)))
       (let* ((seq-box (vector-ref ctx 3))
              (seq (fx1+ (atomic-fxbox-fetch-add! seq-box 1 (memory-order relaxed))))
@@ -534,7 +580,8 @@
               (lambda (port)
                 (write (list +gxtest-digest-db-version+
                              (hash->list (cache-digest-db-disk-sha db))
-                             (hash->list (cache-digest-db-disk-deps db)))
+                             (hash->list (cache-digest-db-disk-deps db))
+                             (hash->list (cache-digest-db-disk-dur db)))
                        port)
                 (newline port)
                 (force-output port)))
@@ -1195,32 +1242,38 @@
          (mb (if (and (fixnum? mem) (fx> mem 1024)) mem 1024)))
     (fxmax 1 (fxquotient mb 1024))))
 
-;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
-;; Partition total core budget cleanly between in-process P-core pure tests and
-;; out-of-process global-cap tests (`pure-w <= pcores`, `proc-w <= mem-cap`,
-;; `pure-w + proc-w <= cores` for `cores >= 2`, strict non-overlap at `cores == 1`).
+;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
+;; Partition total P-core-bounded Gambit VM budget cleanly between in-process pure tests
+;; and out-of-process global-cap tests (`eff-c = min(cores, pcores)`, `pure-w <= pcores`,
+;; `proc-w <= mem-cap`, `pure-w + proc-w <= min(cores, pcores)` for `cores >= 2`,
+;; eliminating E-core spills on heterogeneous P+E Apple Silicon, strict non-overlap at 1c).
 (def (gxtest-hybrid-budget (cores : :fixnum) (pcores : :fixnum) (mem-cap : :fixnum)
                            (n-pure : :fixnum) (n-proc : :fixnum))
   (let* ((c (max 1 cores))
          (pc (max 1 pcores))
          (mc (max 1 mem-cap))
+         (eff-c (max 1 (min c pc)))
          (pure-w
           (cond
            ((fx<= n-pure 0) 0)
-           ((fx<= n-proc 0) (max 1 (min c pc n-pure)))
-           ((fx<= c 1) 1)
+           ((fx<= n-proc 0) (max 1 (min eff-c n-pure)))
+           ((fx<= eff-c 1) 1)
            (else
-            (let ((min-proc (min n-proc mc (max 1 (fxquotient c 2)))))
-              (max 1 (min pc n-pure (fx- c min-proc)))))))
+            (let ((min-proc (min n-proc mc (max 1 (fxquotient eff-c 2)))))
+              (max 1 (min pc n-pure (fx- eff-c min-proc)))))))
          (proc-w
           (cond
            ((fx<= n-proc 0) 0)
-           ((fx<= n-pure 0) (max 1 (min c mc n-proc)))
-           ((fx<= c 1) 1)
+           ((fx<= n-pure 0) (max 1 (min eff-c mc n-proc)))
+           ((fx<= eff-c 1) 1)
            (else
-            (max 1 (min mc n-proc (max 1 (fx- c pure-w)))))))
-         (overlap? (and (fx>= c 2) (fx> n-pure 0) (fx> n-proc 0))))
+            (max 1 (min mc n-proc (max 1 (fx- eff-c pure-w)))))))
+         (overlap? (and (fx>= eff-c 2) (fx> n-pure 0) (fx> n-proc 0))))
     (values pure-w proc-w overlap?)))
+
+(def (elapsed-ms-since (t0 : :flonum))
+  => :fixnum
+  (fxmax 1 (##flonum->exact-int (fl* (fl- (time->seconds (current-time)) t0) 1000.0))))
 
 (def (run-isolated-tests (args : :list) (filter :? :string)
                         (features : :list) (verbosity : :fixnum)
@@ -1234,15 +1287,15 @@
                         (precomputed-keys #f)
                         (clamp-child-cores? #f))
   => :fixnum
-  (ensure-smp-test-runtime! cores)
   (def all-files (collect-files args))
   (def cache-ctx (or precomputed-ctx (and incremental? (make-cache-context cache-dir))))
+  (def dur-db (if cache-ctx (vector-ref cache-ctx 12) (and cache-dir (load-cache-digest-db cache-dir))))
   (def file-keys (or precomputed-keys (make-hash-table)))
   (def cached-count 0)
   (def ran-count 0)
   ;; Phase 1 (Model 28 + Model 46 + Model 52): evaluate content-addressed relocatable
   ;; test cache keys in parallel, or reuse `precomputed-ctx`/`precomputed-keys` directly
-  ;; when called from `run-hybrid-tests` (avoiding duplicate SHA-256 walks).
+  ;; when called from `run-hybrid-tests` (avoiding duplicate SHA-256 walks & VP bloat).
   (def files
     (let (uncached
           (if (or (not incremental?) precomputed-keys)
@@ -1255,7 +1308,9 @@
                                    (remote-hit? (and (not local-hit?) (gxtest-cas-hit? cas key))))
                               (vector file key local-hit? remote-hit?)))))
                      (if (and (fx> cores 1) (pair? all-files) (pair? (cdr all-files)))
-                       (parallel-map eval-one all-files workers: (min cores (length all-files)))
+                       (begin
+                         (ensure-smp-test-runtime! cores)
+                         (parallel-map eval-one all-files workers: (min cores (broker-host-perf-cores) (length all-files))))
                        (map eval-one all-files)))))
               (save-cache-context-db! cache-ctx cache-dir)
               (let lp ((rest evaluated) (run []))
@@ -1278,7 +1333,7 @@
                          (lp tail run))
                        (lp tail (cons file run)))))
                   (else (reverse run)))))))
-      (if (fx> cores 1) (order-parallel-files uncached) uncached)))
+      (if (fx> cores 1) (order-parallel-files uncached dur-db) uncached)))
   (def program (path-expand "~~bin/gxtest"))
   (def options
     [program "--no-cache" "-v" (number->string verbosity)
@@ -1333,25 +1388,28 @@
                   (write-u8 byte line)
                   (loop))))))))
       (def (run-single-isolated! dispatcher (file : :string))
-        (try
-         (using (child (start-process! program [options ... "--" file]
-                         environment: worker-env
-                         gxexec: #t cgroup: cgroup
-                         stdin-redirection: #f stderr-to-stdout: #t) : Process)
-           (unwind-protect!
-             (begin
-               (relay-output dispatcher child file)
-               (using (result (child.wait) : ProcessExit)
-                 (cond
-                  (result.signal
-                   (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
-                  ((not (eqv? result.code 0))
-                   (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
-                  (else
-                   (call-dispatcher dispatcher ['passed file])))))
-             (child.close)))
-         (catch (e)
-           (call-dispatcher dispatcher ['failed file (exception->string e)]))))
+        (let ((t0 (time->seconds (current-time))))
+          (try
+           (using (child (start-process! program [options ... "--" file]
+                           environment: worker-env
+                           gxexec: #t cgroup: cgroup
+                           stdin-redirection: #f stderr-to-stdout: #t) : Process)
+             (unwind-protect!
+               (begin
+                 (relay-output dispatcher child file)
+                 (using (result (child.wait) : ProcessExit)
+                   (when (and incremental? cache-ctx)
+                     (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                   (cond
+                    (result.signal
+                     (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
+                    ((not (eqv? result.code 0))
+                     (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
+                    (else
+                     (call-dispatcher dispatcher ['passed file])))))
+               (child.close)))
+           (catch (e)
+             (call-dispatcher dispatcher ['failed file (exception->string e)])))))
       (def (spawn-worker dispatcher (slot-id : :fixnum))
         (let* ((tok (call-dispatcher dispatcher ['next-token slot-id]))
                (child (: (start-process! program [options ... "--worker-token" tok]
@@ -1424,11 +1482,14 @@
                               (lambda () (spawn-worker dispatcher slot-id)))))
                   (if (not w)
                     (run-single-isolated! dispatcher file)
-                    (let ((reused? (fx> (gxtest-worker-jobs w) 0)))
+                    (let ((reused? (fx> (gxtest-worker-jobs w) 0))
+                          (t0 (time->seconds (current-time))))
                       (try
                        (let-values (((kind val lines) (run-on-worker! dispatcher w file reused?)))
                          (case kind
                            ((done)
+                            (when (and incremental? cache-ctx)
+                              (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
                             (if (eqv? val 0)
                               (begin
                                 (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
@@ -1440,6 +1501,8 @@
                                   (run-single-isolated! dispatcher file)
                                   (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
                            ((eof-ok)
+                            (when (and incremental? cache-ctx)
+                              (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
                             (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
                             (call-dispatcher dispatcher ['passed file])
                             (close-gxtest-worker! w #f)
@@ -1550,6 +1613,8 @@
                  (set! ran-count (car summary))
                  (set! failures (cdr summary))))
              (with-catch void (lambda () (call-dispatcher dispatcher 'stop)))))))))
+  (when (and incremental? cache-ctx (not precomputed-ctx))
+    (save-cache-context-db! cache-ctx cache-dir))
   (when (and incremental? (not suppress-cache-summary?) (fx> cached-count 0))
     (displayln "gxtest cached: " cached-count " cached, " ran-count " executed")
     (force-output))
@@ -1579,9 +1644,9 @@
                        (cache-dir : :string := (default-gxtest-cache-dir))
                        (cas #f))
   => :fixnum
-  (ensure-smp-test-runtime! cores)
   (let* ((all-files (collect-files args))
          (cache-ctx (and incremental? (make-cache-context cache-dir)))
+         (dur-db (if cache-ctx (vector-ref cache-ctx 12) (and cache-dir (load-cache-digest-db cache-dir))))
          (file-keys (make-hash-table))
          (cached-count 0)
          (uncached
@@ -1596,7 +1661,9 @@
                    (p-workers (max 1 (min cores (broker-host-perf-cores) (length all-files))))
                    (evaluated
                     (if (and (fx> p-workers 1) (pair? all-files) (pair? (cdr all-files)))
-                      (parallel-map eval-one all-files workers: p-workers)
+                      (begin
+                        (ensure-smp-test-runtime! p-workers)
+                        (parallel-map eval-one all-files workers: p-workers))
                       (map eval-one all-files))))
               (save-cache-context-db! cache-ctx cache-dir)
               (let lp ((rest evaluated) (run []))
@@ -1627,112 +1694,130 @@
         0)
       (let* ((classified
               (let ((cw (max 1 (min cores (broker-host-perf-cores) (length uncached)))))
-                (if (and (fx> cw 1) (pair? (cdr uncached)))
-                  (parallel-map (lambda (f) (cons f (test-file-requires-process? f))) uncached workers: cw)
+                (if (and (fx> cw 1) (fx>= (length uncached) 32))
+                  (begin
+                    (ensure-smp-test-runtime! cw)
+                    (parallel-map (lambda (f) (cons f (test-file-requires-process? f))) uncached workers: cw))
                   (map (lambda (f) (cons f (test-file-requires-process? f))) uncached))))
-             (pure-files (map car (filter (lambda (p) (not (cdr p))) classified)))
+             (raw-pure-files (map car (filter (lambda (p) (not (cdr p))) classified)))
              (proc-files (map car (filter cdr classified)))
              (retry-isolated [])
              (pure-passed 0)
              (proc-code 0))
         (let-values (((pure-w proc-w overlap?)
                       (gxtest-hybrid-budget cores (broker-host-perf-cores) (gxtest-mem-proc-cap)
-                                            (length pure-files) (length proc-files))))
-          (def (run-pure-phase!)
-            (when (pair? pure-files)
-              (gerbil-load-expander!)
-              (when features
-                (let (root (core-context-root))
-                  (for (feature features)
-                    (core-bind-feature! feature #f 0 root))))
-              (let* ((allow (if suite-filter
-                              (let (rx (pregexp suite-filter))
-                                (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
-                              (lambda (sym) #t)))
-                     (out-mx (make-mutex 'gxtest-hybrid-out))
-                     (run-one-pure
-                      (lambda (file)
-                        (let ((tg (make-thread-group 'gxtest-pure))
-                              (out-port (open-output-string))
-                              (ok? #f))
-                          (unwind-protect
-                            (let ((th (thread-start!
-                                       (make-thread
-                                        (lambda ()
-                                          (with-catch
-                                           (lambda (_) #f)
-                                           (lambda ()
-                                             (parameterize ((current-output-port out-port)
-                                                            (current-error-port out-port))
-                                               (let* ((mod (prepare-module file allow #f))
-                                                      (harness (TestHarness (object->string [file])
-                                                                            (TestConfig verbosity: verbosity capture-output?: #f)
-                                                                            [mod]))
-                                                      (result (test-run! harness)))
-                                                 (and (test-result-ok? result) #t))))))
-                                        'gxtest-pure-job tg))))
-                              (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
-                            (with-catch void (lambda () (kill-thread-group! tg))))
-                          (vector file ok? (get-output-string out-port)))))
-                     (results
-                      (if (and (fx> pure-w 1) (pair? (cdr pure-files)))
-                        (parallel-map run-one-pure pure-files workers: pure-w)
-                        (map run-one-pure pure-files))))
-                (for-each
-                 (lambda (res)
-                   (let ((file (vector-ref res 0))
-                         (ok?  (vector-ref res 1))
-                         (out  (vector-ref res 2)))
-                     (if ok?
-                       (begin
-                         (set! pure-passed (fx1+ pure-passed))
-                         (when incremental?
-                           (let ((key (hash-get file-keys file)))
-                             (cache-receipt-write! cache-dir key file cache-ctx)
-                             (gxtest-cas-publish-pass! cas key file)))
-                         (when (fx> verbosity VERBOSITY-QUIET)
-                           (with-lock out-mx
-                             (lambda ()
-                               (when (fx> (string-length out) 0)
-                                 (display out))
-                               (displayln "[" file "] OK")
-                               (force-output)))))
-                       ;; Crash/failure quarantine -> retry cleanly in fresh isolated OS subprocess!
-                       (set! retry-isolated (cons file retry-isolated)))))
-                 results))))
-          (def (run-proc-phase!)
-            (when (pair? proc-files)
-              (set! proc-code
-                (run-isolated-tests proc-files suite-filter features verbosity global?
-                                    proc-w #f #f incremental? cache-dir cas #t
-                                    cache-ctx file-keys (fx> cores 1)))))
-          ;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridOverlapAndQuarantineSound`):
-          ;; When `cores >= 2` and both pure and global-cap tests exist, overlap them
-          ;; concurrently in one native `:std/sync/nursery` within `pure-w + proc-w <= cores`;
-          ;; at `cores == 1`, run strictly sequentially.
-          (if overlap?
-            (with-nursery
-             (lambda (n)
-               (nursery-spawn/name n 'gxtest-hybrid-proc run-proc-phase!)
-               (run-pure-phase!)))
-            (begin
-              (run-pure-phase!)
-              (run-proc-phase!)))
-          (let* ((retry-list (reverse retry-isolated))
-                 (retry-code
-                  (if (null? retry-list)
-                    0
-                    (begin
-                      (##gc)
-                      (run-isolated-tests retry-list suite-filter features verbosity global?
-                                          (max 1 (min cores (gxtest-mem-proc-cap) (length retry-list)))
-                                          #f #t incremental? cache-dir cas #t
-                                          cache-ctx file-keys (fx> cores 1)))))
-                 (total-ran (fx+ pure-passed (fx+ (length proc-files) (length retry-list)))))
-            (when (and incremental? (fx> cached-count 0))
-              (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
-              (force-output))
-            (if (and (zero? proc-code) (zero? retry-code)) 0 42)))))))
+                                            (length raw-pure-files) (length proc-files))))
+          (let ((pure-files (if (and (fx> pure-w 1) (pair? raw-pure-files) (pair? (cdr raw-pure-files)))
+                              (order-parallel-files raw-pure-files dur-db)
+                              raw-pure-files)))
+            (def (run-pure-phase!)
+              (when (pair? pure-files)
+                ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
+                ;; Size parent Gambit VPs strictly to `pure-w` (NOT `cores`), so
+                ;; `pure-w` parent VPs + `proc-w` child VMs <= `min(cores, pcores)`.
+                (when (and (fx> pure-w 1) (pair? (cdr pure-files)))
+                  (ensure-smp-test-runtime! pure-w))
+                (gerbil-load-expander!)
+                (when features
+                  (let (root (core-context-root))
+                    (for (feature features)
+                      (core-bind-feature! feature #f 0 root))))
+                ;; Pre-warm :std/test once before spawning parallel pure jobs (matches run-worker),
+                ;; avoiding first-test duration skew and concurrent import serialization.
+                (with-catch void (lambda () (import-module ':std/test #f #t)))
+                (let* ((allow (if suite-filter
+                                (let (rx (pregexp suite-filter))
+                                  (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
+                                (lambda (sym) #t)))
+                       (out-mx (make-mutex 'gxtest-hybrid-out))
+                       (run-one-pure
+                        (lambda (file)
+                          (let ((tg (make-thread-group 'gxtest-pure))
+                                (out-port (open-output-string))
+                                (t0 (time->seconds (current-time)))
+                                (ok? #f))
+                            (unwind-protect
+                              (let ((th (thread-start!
+                                         (make-thread
+                                          (lambda ()
+                                            (with-catch
+                                             (lambda (_) #f)
+                                             (lambda ()
+                                               (parameterize ((current-output-port out-port)
+                                                              (current-error-port out-port))
+                                                 (let* ((mod (prepare-module file allow #f))
+                                                        (harness (TestHarness (object->string [file])
+                                                                              (TestConfig verbosity: verbosity capture-output?: #f)
+                                                                              [mod]))
+                                                        (result (test-run! harness)))
+                                                   (and (test-result-ok? result) #t))))))
+                                          'gxtest-pure-job tg))))
+                                (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
+                              (with-catch void (lambda () (kill-thread-group! tg))))
+                            (when (and incremental? cache-ctx)
+                              (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                            (vector file ok? (get-output-string out-port)))))
+                       (results
+                        (if (and (fx> pure-w 1) (pair? (cdr pure-files)))
+                          (parallel-map run-one-pure pure-files workers: pure-w)
+                          (map run-one-pure pure-files))))
+                  (for-each
+                   (lambda (res)
+                     (let ((file (vector-ref res 0))
+                           (ok?  (vector-ref res 1))
+                           (out  (vector-ref res 2)))
+                       (if ok?
+                         (begin
+                           (set! pure-passed (fx1+ pure-passed))
+                           (when incremental?
+                             (let ((key (hash-get file-keys file)))
+                               (cache-receipt-write! cache-dir key file cache-ctx)
+                               (gxtest-cas-publish-pass! cas key file)))
+                           (when (fx> verbosity VERBOSITY-QUIET)
+                             (with-lock out-mx
+                               (lambda ()
+                                 (when (fx> (string-length out) 0)
+                                   (display out))
+                                 (displayln "[" file "] OK")
+                                 (force-output)))))
+                         ;; Crash/failure quarantine -> retry cleanly in fresh isolated OS subprocess!
+                         (set! retry-isolated (cons file retry-isolated)))))
+                   results))))
+            (def (run-proc-phase!)
+              (when (pair? proc-files)
+                (set! proc-code
+                  (run-isolated-tests proc-files suite-filter features verbosity global?
+                                      proc-w #f #f incremental? cache-dir cas #t
+                                      cache-ctx file-keys (fx> cores 1)))))
+            ;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
+            ;; When `min(cores, pcores) >= 2` and both pure and global-cap tests exist, overlap them
+            ;; concurrently in one native `:std/sync/nursery` within `pure-w + proc-w <= min(cores, pcores)`;
+            ;; at `cores == 1`, run strictly sequentially.
+            (if overlap?
+              (with-nursery
+               (lambda (n)
+                 (nursery-spawn/name n 'gxtest-hybrid-proc run-proc-phase!)
+                 (run-pure-phase!)))
+              (begin
+                (run-pure-phase!)
+                (run-proc-phase!)))
+            (let* ((retry-list (reverse retry-isolated))
+                   (retry-code
+                    (if (null? retry-list)
+                      0
+                      (begin
+                        (##gc)
+                        (run-isolated-tests retry-list suite-filter features verbosity global?
+                                            (max 1 (min cores (broker-host-perf-cores) (gxtest-mem-proc-cap) (length retry-list)))
+                                            #f #t incremental? cache-dir cas #t
+                                            cache-ctx file-keys (fx> cores 1)))))
+                   (total-ran (fx+ pure-passed (fx+ (length proc-files) (length retry-list)))))
+              (when (and incremental? cache-ctx)
+                (save-cache-context-db! cache-ctx cache-dir))
+              (when (and incremental? (fx> cached-count 0))
+                (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
+                (force-output))
+              (if (and (zero? proc-code) (zero? retry-code)) 0 42))))))))
 
 (def (snapshot-env)
   (let (tbl (make-hash-table))

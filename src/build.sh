@@ -316,16 +316,20 @@ build_stdlib () {
       enable_gcc_fast_macro_flags
       _std_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
       _std_bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std.o1.link-sig"
+      _std0_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std0.o1"
+      _std0_bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std0.o1.link-sig"
       _std_stamp="${GERBIL_BUILD_PREFIX}/.bundle-obj/stdlib.stamp"
       _std_expected="target=${GERBIL_BUILD_TARGET:-C} build=${GERBIL_BUILD_PREFIX} prefix=${GERBIL_PREFIX:-${GERBIL_BUILD_PREFIX}}"
-      # Model 52 (`inv_StdlibFastPathSound`): skip booting `gxi` on pure NO-OP when
-      # stdlib.stamp matches target/prefix, debug is off, core outputs & fastpath DB
-      # exist, and no std source/dir, build-bundle.ss, core `.ssi`, `_gambit#.scm`,
-      # `gxc`/`gsc`, or emitted `lib/std/*.scm` is newer than the verified stamp.
+      # Model 52/54 (`inv_StdlibFastPathSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
+      # skip booting `gxi` on pure NO-OP when stdlib.stamp matches target/prefix, debug is
+      # off, both split bundles + verified link-sigs & fastpath DB exist, and no std source,
+      # build-bundle.ss, core `.ssi`, `_gambit#.scm`, `gxc`/`gsc`, or emitted `lib/std/*.scm`
+      # is newer than the verified stamp.
       if [ -z "${GERBIL_BUILD_DEBUG:-}" ] && \
          [ -f "$_std_stamp" ] && \
          [ "$(cat "$_std_stamp" 2>/dev/null)" = "$_std_expected" ] && \
          [ -f "$_std_bundle" ] && [ -f "$_std_bundle_sig" ] && \
+         [ -f "$_std0_bundle" ] && [ -f "$_std0_bundle_sig" ] && \
          [ -f "${GERBIL_BUILD_PREFIX}/lib/std/make.ssi" ] && \
          [ -f "${GERBIL_BUILD_PREFIX}/lib/std/build-config.ssi" ] && \
          [ -f "${GERBIL_BUILD_PREFIX}/lib/std/build-script.ssi" ] && \
@@ -355,15 +359,24 @@ build_stdlib () {
          [ "$(wc -c < "$plan_dir/output")" -le 48 ]; then
         bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
         bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std.o1.link-sig"
-        # Model 50 (`inv_BundleVerifiedStampSound`): when `build-bundle.ss` verified
-        # `bundle-up-to-date?` and advanced `bundle_sig`, compare core `.ssi` and `.scm`
-        # against the verified stamp so NO-OP skips redundant `build-bundle.ss` VMs
-        # without touching `$bundle` (preserving downstream `libgerbil`/`tools` freshness).
+        std0_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std0.o1"
+        std0_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std0.o1.link-sig"
+        # Model 50/54 (`inv_BundleVerifiedStampSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
+        # when `build-bundle.ss` verified `bundle-up-to-date?` / `std0-up-to-date?` and advanced
+        # their link-sig stamps, compare core `.ssi` and `.scm` against the older verified stamp
+        # so NO-OP skips redundant `build-bundle.ss` VMs without touching either `.o1` image.
         bundle_stamp="$bundle"
         if [ -f "$bundle" ] && [ -f "$bundle_sig" ] && [ "$bundle_sig" -nt "$bundle" ]; then
           bundle_stamp="$bundle_sig"
         fi
-        if [ ! -f "$bundle" ] || \
+        std0_stamp="$std0_bundle"
+        if [ -f "$std0_bundle" ] && [ -f "$std0_sig" ] && [ "$std0_sig" -nt "$std0_bundle" ]; then
+          std0_stamp="$std0_sig"
+        fi
+        if [ -f "$bundle_stamp" ] && [ -f "$std0_stamp" ] && [ "$bundle_stamp" -nt "$std0_stamp" ]; then
+          bundle_stamp="$std0_stamp"
+        fi
+        if [ ! -f "$bundle" ] || [ ! -f "$std0_bundle" ] || \
            [ "${GERBIL_BUILD_PREFIX}/lib/gerbil/compiler/driver.ssi" -nt "$bundle_stamp" ] || \
            [ -n "$(find "${GERBIL_BUILD_PREFIX}/lib/std" "${GERBIL_BUILD_PREFIX}/lib/gerbil" \
                         ! -path '*/gerbil/tools/*' ! -path '*/gerbil/polydactyl*' \

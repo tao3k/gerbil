@@ -16,9 +16,11 @@ namespace: #f
 (def __load-order (make-hash-table))
 (def __load-order-next 1)
 (def __shared-bundle-mx (make-mutex 'shared-bundle))
-(def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime) | 'absent
+(def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime std0-mtime) | 'absent
 (def __shared-bundle-state 'uninitialized) ; reflects <home>/lib bundle for introspection
 (def __pending-shared-bundle #f)
+(def __loading-bundle-dir #f)
+(def __companion-bundles (make-hash-table)) ; companion-path -> 'ready | 'absent
 (def __bundle-file-matches? #f)
 (def __load-scheme load)
 (def __norm-dir-mx (make-mutex 'norm-dir))
@@ -66,7 +68,7 @@ namespace: #f
        (__bundle-file-matches? path hex)))
 
 (def (__register-shared-bundle! has-mod? load-bundle! load-disk!)
-  (set! __pending-shared-bundle (vector #f has-mod? load-bundle! load-disk! 0.0)))
+  (set! __pending-shared-bundle (vector #f has-mod? load-bundle! load-disk! 0.0 #f)))
 
 (def (__shared-bundle-libdir)
   (with-catch
@@ -102,6 +104,30 @@ namespace: #f
               (loop2 (##fx+ j 1)))))
         (loop1 (##fx+ i 1))))))
 
+;; Model 54 (`inv_DylibHostNeverLoadsStd0Bundle`, `inv_GxiLazyLoadsStd0OnceOnDemand`):
+;; Single-flight lazy companion bundle loader (e.g. `libgerbil-std0.o1`).
+;; Executables linking `libgerbil.{dylib,so}` already have `std0` modules registered
+;; and never invoke this; `gxi`/`gxc` dlopen the companion bundle at most once on
+;; first `:std/*` demand.
+(def (__ensure-companion-bundle! dir filename)
+  (and (string? dir)
+       (let ((path (path-expand filename dir)))
+         (with-lock __shared-bundle-mx
+           (lambda ()
+             (let ((cached (hash-get __companion-bundles path)))
+               (if cached
+                 (eq? cached 'ready)
+                 (let ((st (if (##file-exists? path)
+                             (let ((res (##load-object-file path filename #t)))
+                               (if (and (vector? res) (fx= (vector-length res) 3))
+                                 (begin
+                                   (__register-unregistered-module-descrs! (##vector-ref res 0))
+                                   'ready)
+                                 'absent))
+                             'absent)))
+                   (hash-put! __companion-bundles path st)
+                   (eq? st 'ready)))))))))
+
 ;; Lazily map a directory's shared multi-module Gambit bundle (libgerbil-std.o1
 ;; or libgerbil-bundle.o1) once on first demand, registering all bundled modules
 ;; without initializing them until individually requested via ##load-module.
@@ -113,7 +139,9 @@ namespace: #f
           (and (vector? cached) cached)
           (let (entry
                 (with-catch
-                 (lambda (_) 'absent)
+                 (lambda (_)
+                   (set! __loading-bundle-dir #f)
+                   'absent)
                  (lambda ()
                    (let (bundle (__find-dir-bundle-file dir))
                      (if bundle
@@ -131,13 +159,18 @@ namespace: #f
                                (if manifest-sym
                                  (begin
                                    (__register-unregistered-module-descrs! descrs)
+                                   (set! __loading-bundle-dir dir)
                                    (##load-module manifest-sym)
+                                   (set! __loading-bundle-dir #f)
                                    (let (reg __pending-shared-bundle)
                                      (set! __pending-shared-bundle #f)
                                      (if (vector? reg)
                                        (begin
                                          (##vector-set! reg 0 bundle)
                                          (##vector-set! reg 4 (__file-mtime bundle))
+                                         (let (std0 (path-expand "libgerbil-std0.o1" dir))
+                                           (when (##file-exists? std0)
+                                             (##vector-set! reg 5 (__file-mtime std0))))
                                          reg)
                                        'absent)))
                                  'absent))
@@ -353,11 +386,19 @@ namespace: #f
            => (lambda (path) ['disk dir-norm (path-normalize path) modpath]))
           ((let ((entry (__get-dir-bundle dir-norm)))
              (and entry
-                  ((##vector-ref entry 1) modpath)
-                  (let (spath (find-source-file npath))
-                    (or (not spath)
-                        (not (fl> (__file-mtime spath) (##vector-ref entry 4)))))
-                  entry))
+                  (let ((kind ((##vector-ref entry 1) modpath)))
+                    (and kind
+                         (let ((bmtime
+                                (cond
+                                 ((eq? kind 'std0) (##vector-ref entry 5))
+                                 ((eq? kind 'builtin-std0)
+                                  (or (##vector-ref entry 5) (##vector-ref entry 4)))
+                                 (else (##vector-ref entry 4)))))
+                           (and bmtime
+                                (let (spath (find-source-file npath))
+                                  (or (not spath)
+                                      (not (fl> (__file-mtime spath) bmtime))))
+                                entry))))))
            => (lambda (entry) ['bundle dir-norm entry modpath]))
           ((find-source-file npath)
            => (lambda (path) ['source (path-normalize path)]))
