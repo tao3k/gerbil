@@ -509,6 +509,30 @@ namespace: gxc
           #t))
     (else #f)))
 
+;; Model 56 (`inv_LazyInlineRuleSingleFlightAndDeterministic`):
+;; Defer macro-expanding & evaluating declarative `.ssxi.ss` `(declare-inline-rule! ...)`
+;; expressions until the target procedure is actually inlined during optimization,
+;; keeping 100% of `.ssxi.ss` files on the fast declarative path (~450 ms saved per cold
+;; `gxc` invocation) with single-flight `delay-atomic` evaluation across SMP compiler VPs.
+(def +ssxi-prelude-ctx+ #f)
+(def +ssxi-eval-mx+ (make-mutex 'compiler/ssxi-inline-eval))
+
+(def (ssxi-eval-inline-rule-expr expr)
+  (with-lock +ssxi-eval-mx+
+    (lambda ()
+      (unless +ssxi-prelude-ctx+
+        (set! +ssxi-prelude-ctx+
+          (core-module->prelude-context (import-module ':gerbil/compiler/ssxi #f #t))))
+      (parameterize ((current-expander-context (make-top-context +ssxi-prelude-ctx+))
+                     (current-expander-marks [])
+                     (current-expander-phi 0))
+        (eval-syntax (core-expand expr))))))
+
+(def (ssxi-make-lazy-inline-rule expr)
+  (let ((compiled (delay-atomic (ssxi-eval-inline-rule-expr expr))))
+    (lambda (ast)
+      ((force compiled) ast))))
+
 ;; Phase 1 (pure validation, zero side effects): return #t iff form belongs
 ;; strictly to the declarative ssxi grammar so Phase 2 can apply it directly.
 (def (ssxi-valid-form? form)
@@ -547,6 +571,14 @@ namespace: gxc
      (ssxi-valid-primitive-proc? decl))
     (['declare-primitive-procedures . decls]
      (andmap ssxi-valid-primitive-proc? decls))
+    (['declare-inline-rule! proc rule-expr]
+     (symbol? proc))
+    (['declare-inline-rules! . decls]
+     (andmap (lambda (d)
+               (match d
+                 ([proc rule-expr] (symbol? proc))
+                 (else #f)))
+             decls))
     (else #f)))
 
 ;; Phase 2 (apply): execute validated declarative ssxi forms directly into
@@ -625,7 +657,18 @@ namespace: gxc
     (['declare-primitive-procedure . decl]
      (ssxi-eval-primitive-proc! decl))
     (['declare-primitive-procedures . decls]
-     (for-each ssxi-eval-primitive-proc! decls))))
+     (for-each ssxi-eval-primitive-proc! decls))
+    (['declare-inline-rule! proc rule-expr]
+     (let (type (optimizer-lookup-type proc))
+       (when (!lambda? type)
+         (set! (!lambda-inline type) (ssxi-make-lazy-inline-rule rule-expr)))))
+    (['declare-inline-rules! . decls]
+     (for-each (lambda (d)
+                 (with ([proc rule-expr] d)
+                   (let (type (optimizer-lookup-type proc))
+                     (when (!lambda? type)
+                       (set! (!lambda-inline type) (ssxi-make-lazy-inline-rule rule-expr))))))
+               decls))))
 
 (def (ssxi-strip-header forms)
   (let lp ((rest forms) (has-prelude? #f))

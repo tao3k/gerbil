@@ -1195,32 +1195,15 @@
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
 
-;; Model 53 (`inv_GxtestWorkerGamboptAndVpBudget`):
-;; Clamp Gambit SMP VPs in parallel `gxtest` worker subprocesses to `p1` (preventing
-;; N x N OS-thread oversubscription and STW-GC convoys across workers) and apply a
-;; tighter default `l<live-ratio>` if the user did not specify an explicit `l<N>`,
-;; while preserving every existing `~~bin`/`~~lib`/`~~include` and custom option.
-(def (gambopt-flag-digits? (tok : :string) (prefix-ch : :char))
-  (let ((len (string-length tok)))
-    (and (fx>= len 2)
-         (eqv? (string-ref tok 0) prefix-ch)
-         (let lp ((i 1))
-           (or (fx= i len)
-               (let ((c (string-ref tok i)))
-                 (and (char>=? c #\0) (char<=? c #\9) (lp (fx1+ i)))))))))
-
-(def (gxtest-worker-gambopt (existing :? :string) (live-ratio :? :fixnum := #f))
+;; Model 53/56 (`inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`):
+;; Delegate to canonical `broker-worker-gambopt` in `:std/make/broker`, clamping
+;; parallel worker subprocesses to `p1`, tighter `l60`, and native `h<cap-KB>` hard
+;; heap ceiling while preserving paths and explicit user overrides.
+(def (gxtest-worker-gambopt (existing :? :string)
+                            (live-ratio :? :fixnum := #f)
+                            (max-heap-kb :? :fixnum := #f))
   => :string
-  (let* ((raw-tokens (if (and existing (fx> (string-length existing) 0))
-                       (filter (lambda (s) (fx> (string-length s) 0))
-                               (string-split existing #\,))
-                       []))
-         (kept (filter (lambda (tok) (not (gambopt-flag-digits? tok #\p))) raw-tokens))
-         (has-live? (ormap (lambda (tok) (gambopt-flag-digits? tok #\l)) kept))
-         (extra (if (and live-ratio (not has-live?))
-                  ["p1" (string-append "l" (number->string live-ratio))]
-                  ["p1"])))
-    (string-join (append kept extra) ",")))
+  (broker-worker-gambopt existing live-ratio max-heap-kb))
 
 ;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
 ;; Derive OS-subprocess concurrency ceiling natively from host RAM (~1 GB per
@@ -1336,9 +1319,12 @@
        [])
      ...])
   (def failures [])
-  ;; Prevent N x N CPU & Gambit VP oversubscription when outer parallel workers spawn
-  ;; child subprocesses (Model 53 `inv_GxtestWorkerGamboptAndVpBudget`).
+  ;; Prevent N x N CPU, VP, & peak-heap oversubscription across parallel worker subprocesses
+  ;; (Model 53/56 `inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`).
   (def clamp-env? (or (fx> cores 1) clamp-child-cores?))
+  (def worker-heap-cap-kb
+    (broker-worker-heap-cap-kb
+     (max 1 (min (max 1 cores) (gxtest-mem-proc-cap) (max 1 (length files))))))
   (def worker-env
     (let (env (for/fold (acc []) (entry (get-environment-variables))
                 (if (and clamp-env?
@@ -1348,7 +1334,7 @@
                   (cons (string-append (car entry) "=" (cdr entry)) acc))))
       (if clamp-env?
         (cons* "GERBIL_BUILD_CORES=1"
-               (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60))
+               (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60 worker-heap-cap-kb))
                env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))

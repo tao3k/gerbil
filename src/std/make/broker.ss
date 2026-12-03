@@ -46,6 +46,8 @@
   SMPResourceBroker SMPResourceBroker?
   broker-host-perf-cores
   broker-host-total-mem-mb
+  broker-worker-heap-cap-kb
+  broker-worker-gambopt
   broker-ensure-smp-vps!
   make-resource-broker
   broker-max-cpu
@@ -120,6 +122,54 @@
 
 (def (broker-host-total-mem-mb)
   (force +broker-host-total-mem-mb+))
+
+;; Model 53/56 (`inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`):
+;; Derive native Gambit per-worker hard heap ceiling `h<KB>` dynamically from host RAM and
+;; active worker slots (`512 MB <= cap <= 2048 MB`, reserving 25% headroom for OS/parent),
+;; honoring explicit user `h<N>`/`max-heap=` and `l<N>`/`live-ratio=` overrides while
+;; preserving every `~~bin`/`~~lib`/`~~include` path option in `GAMBOPT`.
+(def (broker-gambopt-flag-digits? (tok : :string) (prefix-ch : :char))
+  (let ((len (string-length tok)))
+    (and (fx>= len 2)
+         (eqv? (string-ref tok 0) prefix-ch)
+         (let lp ((i 1))
+           (or (fx= i len)
+               (let ((c (string-ref tok i)))
+                 (and (char>=? c #\0) (char<=? c #\9) (lp (fx1+ i)))))))))
+
+(def (broker-worker-heap-cap-kb (slots : :fixnum := 1) (host-mem-mb :? :fixnum := #f))
+  => :fixnum
+  (let* ((raw-mb (or host-mem-mb (broker-host-total-mem-mb)))
+         (mb (if (and (fixnum? raw-mb) (fx> raw-mb 512)) raw-mb 512))
+         (s (fxmax 1 slots))
+         (share-mb (fxquotient (fx* mb 3) (fx* s 4))))
+    (fx* (fxmax 512 (fxmin 2048 share-mb)) 1024)))
+
+(def (broker-worker-gambopt (existing :? :string)
+                            (live-ratio :? :fixnum := #f)
+                            (max-heap-kb :? :fixnum := #f))
+  => :string
+  (let* ((raw-tokens (if (and existing (fx> (string-length existing) 0))
+                       (filter (lambda (s) (fx> (string-length s) 0))
+                               (string-split existing #\,))
+                       []))
+         (kept (filter (lambda (tok) (not (broker-gambopt-flag-digits? tok #\p))) raw-tokens))
+         (has-live? (ormap (lambda (tok)
+                             (or (broker-gambopt-flag-digits? tok #\l)
+                                 (string-prefix? "live-ratio=" tok)))
+                           kept))
+         (has-heap? (ormap (lambda (tok)
+                             (or (broker-gambopt-flag-digits? tok #\h)
+                                 (string-prefix? "max-heap=" tok)))
+                           kept))
+         (extra (append ["p1"]
+                        (if (and live-ratio (fx> live-ratio 0) (not has-live?))
+                          [(string-append "l" (number->string live-ratio))]
+                          [])
+                        (if (and max-heap-kb (fx> max-heap-kb 0) (not has-heap?))
+                          [(string-append "h" (number->string max-heap-kb))]
+                          []))))
+    (string-join (append kept extra) ",")))
 
 ;;;----------------------------------------------------------------------------
 ;;; Data Structures & Atomic Max Helper

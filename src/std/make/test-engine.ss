@@ -618,21 +618,27 @@
          (sandbox (te-make-sandbox-dir "gerbil-te-proc"))
          (libdir (HermeticTestEngine-libdir eng))
          ;; Construct strictly whitelisted environment (zero ambient secret leakage!)
+         ;; with native Gambit per-worker VP, live-ratio, & hard heap ceiling (Model 56).
          (env-list
-          (let loop ((ps env-pairs) (acc (list (string-append "TMPDIR=" sandbox))))
-            (if (null? ps)
-              (if libdir
-                (let ((cur-lp (getenv "GERBIL_LOADPATH" #f)))
-                  (cons (string-append "GERBIL_LOADPATH="
-                                       (if (and cur-lp (> (string-length cur-lp) 0))
-                                         (string-append libdir ":" cur-lp)
-                                         libdir))
-                        (filter (lambda (e) (not (string-prefix? "GERBIL_LOADPATH=" e))) acc)))
-                acc)
-              (let ((k (caar ps)) (v (cdar ps)))
-                (if (and v (not (string=? k "TMPDIR")))
-                  (loop (cdr ps) (cons (string-append k "=" v) acc))
-                  (loop (cdr ps) acc)))))))
+          (let* ((base-env
+                  (let loop ((ps env-pairs) (acc (list (string-append "TMPDIR=" sandbox))))
+                    (if (null? ps)
+                      (if libdir
+                        (let ((cur-lp (getenv "GERBIL_LOADPATH" #f)))
+                          (cons (string-append "GERBIL_LOADPATH="
+                                               (if (and cur-lp (> (string-length cur-lp) 0))
+                                                 (string-append libdir ":" cur-lp)
+                                                 libdir))
+                                (filter (lambda (e) (not (string-prefix? "GERBIL_LOADPATH=" e))) acc)))
+                        acc)
+                      (let ((k (caar ps)) (v (cdar ps)))
+                        (if (and v (not (string=? k "TMPDIR")))
+                          (loop (cdr ps) (cons (string-append k "=" v) acc))
+                          (loop (cdr ps) acc))))))
+                 (heap-kb (broker-worker-heap-cap-kb (broker-max-cpu (HermeticTestEngine-broker eng))))
+                 (gopt (broker-worker-gambopt (getenv "GAMBOPT" #f) 60 heap-kb)))
+            (cons (string-append "GAMBOPT=" gopt)
+                  (filter (lambda (e) (not (string-prefix? "GAMBOPT=" e))) base-env)))))
     (unwind-protect
       (let-values (((prog args)
                     (if (TestSpec-file-path spec)
