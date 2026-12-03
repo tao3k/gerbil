@@ -301,14 +301,125 @@
 
 (extern namespace: #f ##cvmr)
 
+;; Model 48 (`inv_SelfBuildVpsWithinPCores`):
+;; Cap Gambit SMP VPs to host P-cores (`sysctl hw.perflevel0.physicalcpu` on Darwin)
+;; and scale monotonically UP only, avoiding E-core STW-GC stalls.
+(def (libgerbil-host-perf-cores)
+  (let ((hw (max 1 (##core-count))))
+    (cond-expand
+      (darwin
+       (with-catch
+        (lambda (_) hw)
+        (lambda ()
+          (let ((p (open-process [path: "/usr/sbin/sysctl"
+                                  arguments: '("-n" "hw.perflevel0.physicalcpu")
+                                  stdin-redirection: #f
+                                  stdout-redirection: #t
+                                  stderr-redirection: #f])))
+            (unwind-protect
+              (let* ((line (read-line p))
+                     (n (and (string? line) (string->number line))))
+                (if (and (fixnum? n) (> n 0) (<= n hw)) n hw))
+              (begin
+                (with-catch void (lambda () (process-status p)))
+                (with-catch void (lambda () (close-port p)))))))))
+      (else hw))))
+
 (def (ensure-smp-libgerbil-runtime! cores)
   (when (and (gerbil-runtime-smp?) (> cores 1))
-    (let* ((hw (max 1 (##core-count)))
-           (target (min cores hw)))
+    (let* ((target (max 1 (min cores (libgerbil-host-perf-cores)))))
       (when (> target (##current-vm-processor-count))
         (##cvmr target)))))
 
+;; Model 48 (`inv_LibgerbilCachedOrderValid`):
+;; Compute a deterministic signature over the build-spec + build-libgerbil sources
+;; and configure flags so no-op incremental runs can verify freshness and skip
+;; the 400-module serial `(order-modules stdlib-modules)` import walk when every
+;; static `.scm`, `.o`, `libgerbil_.c`, `libgerbil.ldd`, and `libgerbil.{dylib,so}`
+;; is already strictly up-to-date.
+(def (libgerbil-file-stamp path)
+  (and (file-exists? path)
+       (let ((fi (file-info path)))
+         (list (file-info-size fi)
+               (inexact->exact (floor (* 1000000 (time->seconds (file-info-last-modification-time fi)))))))))
+
+(def (libgerbil-order-cache-path)
+  (path-expand ".bundle-obj/libgerbil.order" build-home))
+
+(def (libgerbil-spec-signature)
+  (object->string
+   (list 'libgerbil-order-v1
+         (libgerbil-file-stamp "../std/build-spec.ss")
+         (libgerbil-file-stamp "./build/build-libgerbil.ss")
+         (configure-command-string)
+         (and (getenv "GERBIL_BUILD_DEBUG" #f) #t))))
+
+(def (try-libgerbil-fast-up-to-date? spec-sig)
+  (let* ((cache-path (libgerbil-order-cache-path))
+         (shlib-name (cond-expand (darwin "libgerbil.dylib") (else "libgerbil.so")))
+         (final-out (library-file-path shlib-name))
+         (libgerbil_-c (library-file-path "libgerbil_.c"))
+         (libgerbil.ldd (library-file-path "libgerbil.ldd"))
+         (gambit-link-c (library-file-path "_gambit.c"))
+         (install-libdir (path-expand "lib" (or (getenv "GERBIL_PREFIX" #f) build-home)))
+         (link-sig-path (path-expand (string-append ".bundle-obj/" shlib-name ".link-sig") build-home)))
+    (and (not (getenv "GERBIL_BUILD_DEBUG" #f))
+         (file-exists? cache-path)
+         (file-exists? libgerbil.ldd)
+         (with-catch
+          (lambda (_) #f)
+          (lambda ()
+            (let ((cached (call-with-input-file cache-path read)))
+              (match cached
+                (['libgerbil-order-v1 saved-sig ordered-modules filtered-ldd]
+                 (and (equal? saved-sig spec-sig)
+                      (pair? ordered-modules)
+                      (let* ((scm-paths (map (lambda (m) (static-file-path (static-module-scm-file m)))
+                                             ordered-modules))
+                             (c-paths   (map module-c-file scm-paths))
+                             (o-paths   (map module-o-file c-paths))
+                             (all-objs-fresh?
+                              (let lp ((scms scm-paths) (cs c-paths) (os o-paths))
+                                (if (null? scms)
+                                  #t
+                                  (let ((s (car scms)) (c (car cs)) (o (car os)))
+                                    (and (file-exists? s)
+                                         (file-exists? c)
+                                         (file-exists? o)
+                                         (not (file-newer? s c))
+                                         (not (file-newer? c o))
+                                         (lp (cdr scms) (cdr cs) (cdr os))))))))
+                        (and all-objs-fresh?
+                             (if (not (enable-shared?))
+                               #t
+                               (let ((expected-sig (object->string [o-paths filtered-ldd install-libdir])))
+                                 (and (file-exists? final-out)
+                                      (file-exists? libgerbil_-c)
+                                      (file-exists? link-sig-path)
+                                      (equal? (call-with-input-file link-sig-path (cut read-line <> #f))
+                                              expected-sig)
+                                      (not (file-newer? gambit-link-c final-out))
+                                      (not (ormap (lambda (o) (file-newer? o final-out)) o-paths)))))))))
+                (_ #f))))))))
+
+(def (save-libgerbil-order-cache! spec-sig ordered-modules filtered-ldd)
+  (let* ((cache-path (libgerbil-order-cache-path))
+         (tmp-path (string-append cache-path ".tmp")))
+    (create-directory* (path-directory cache-path))
+    (call-with-output-file tmp-path
+      (lambda (port)
+        (write (list 'libgerbil-order-v1 spec-sig ordered-modules filtered-ldd) port)
+        (newline port)))
+    (rename-file tmp-path cache-path #t)))
+
 (def (build-libgerbil)
+  (let ((spec-sig (libgerbil-spec-signature)))
+    (if (try-libgerbil-fast-up-to-date? spec-sig)
+      (displayln "... up to date "
+                 (library-file-path (cond-expand (darwin "libgerbil.dylib") (else "libgerbil.so"))))
+      (build-libgerbil-full spec-sig))))
+
+(def (build-libgerbil-full spec-sig)
   (let* ((build-spec (build-spec))
          (stdlib-spec (filter-map filter-build-spec build-spec))
          (cc-options (fold-cc-options stdlib-spec))
@@ -496,7 +607,8 @@
                 (lambda (port) (display new-link-sig port)))
               (rename-file link-sig-tmp link-sig-path #t)
               (when (file-exists? libgerbil_-o) (delete-file libgerbil_-o))
-              (when (file-exists? rsp-file) (delete-file rsp-file)))))))))
+              (when (file-exists? rsp-file) (delete-file rsp-file))))))
+      (save-libgerbil-order-cache! spec-sig ordered-modules filtered-ldd))))
 
 ;; Homebrew GCC on macOS already injects `-rpath @loader_path` via its built-in
 ;; specs when linking `-dynamiclib`, while Apple Clang does not. Detect this via

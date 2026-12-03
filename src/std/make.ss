@@ -42,14 +42,43 @@
   ##get-live-percent
   ##set-live-percent!)
 
+;; Native P-core introspection (Model 48 `inv_SelfBuildVpsWithinPCores`):
+;; detect host performance cores via Darwin `sysctl hw.perflevel0.physicalcpu`
+;; (falling back to `##core-count`) so in-process Scheme expansion/GC VPs never
+;; spill onto slow E-cores on heterogeneous Apple Silicon hosts.
+(def +make-host-perf-cores+
+  (delay-atomic
+    (let ((hw (max 1 (##core-count))))
+      (cond-expand
+        (darwin
+         (with-catch
+          (lambda (_) hw)
+          (lambda ()
+            (let ((p (open-process [path: "/usr/sbin/sysctl"
+                                    arguments: '("-n" "hw.perflevel0.physicalcpu")
+                                    stdin-redirection: #f
+                                    stdout-redirection: #t
+                                    stderr-redirection: #f])))
+              (unwind-protect
+                (let* ((line (read-line p))
+                       (n (and (string? line) (string->number line))))
+                  (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw))
+                (begin
+                  (with-catch void (lambda () (process-status p)))
+                  (with-catch void (lambda () (close-port p)))))))))
+        (else hw)))))
+
+(def (make-host-perf-cores)
+  (force +make-host-perf-cores+))
+
 ;; Tune the Gambit SMP VM processor count and heap sizing directly in Scheme
-;; when running parallel builds, avoiding shell wrapper flags or GAMBOPT
-;; mutations that would leak p<N> into child gsc worker subprocesses.
+;; when running parallel builds, monotonically scaling UP to P-cores (never
+;; spawning E-core VPs that stall STW-GC barriers, and never shrinking live VPs).
 (def (ensure-smp-build-runtime! cores)
   (when (and (gerbil-runtime-smp?)
              (fixnum? cores)
              (fx> cores 1))
-    (let* ((target (min cores (##cpu-count)))
+    (let* ((target (max 1 (min cores (make-host-perf-cores))))
            (cur (##current-vm-processor-count)))
       (when (and (fx> cur 1) (fx< cur target))
         (##cvmr target))
@@ -1387,12 +1416,31 @@ TODO:
          (else (error "Unrecognized spec type" spec)))))
     (no-submodules #!eof)))
 
+(def +shell-config-cache-mx+ (make-mutex 'shell-config-cache))
+(def +shell-config-cache+ (make-hash-table))
+
 (def (shell-config cmd . args)
-  (let* ((proc (open-input-process [path: cmd arguments: args]))
-         (status (process-status proc)))
-    (unless (zero? status)
-      (error "Error executing config script" cmd args status))
-    (read-line proc)))
+  (let* ((key (cons cmd args))
+         (hit (with-lock +shell-config-cache-mx+
+                (lambda () (hash-ref +shell-config-cache+ key #f)))))
+    (if hit
+      (if (eq? (car hit) 'ok)
+        (cdr hit)
+        (error "Error executing config script" cmd args (cdr hit)))
+      (let* ((proc (open-input-process [path: cmd arguments: args]))
+             (line (unwind-protect
+                     (read-line proc)
+                     (with-catch void (lambda () (close-port proc)))))
+             (status (with-catch (lambda (_) 1) (lambda () (process-status proc)))))
+        (if (zero? status)
+          (begin
+            (with-lock +shell-config-cache-mx+
+              (lambda () (hash-put! +shell-config-cache+ key (cons 'ok line))))
+            line)
+          (begin
+            (with-lock +shell-config-cache-mx+
+              (lambda () (hash-put! +shell-config-cache+ key (cons 'err status))))
+            (error "Error executing config script" cmd args status)))))))
 
 (def (env-ldflags)
   (cond

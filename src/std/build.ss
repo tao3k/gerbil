@@ -3,30 +3,38 @@
 
 (import :gerbil/compiler)
 
-;; Model 29 (`inv_CompiledMakeFallbackWhenStale`): use native compiled `:std/make`
-;; and `:std/build-config` only when their compiled artifacts and shared bundle
-;; exist and are strictly fresh against every bootstrap source they depend on;
-;; otherwise fall back to source-interpreted `build-std.ss`.
+;; Model 29 & Model 48 (`inv_CompiledMakeFallbackWhenStale`, `inv_CompiledMakeFreshSound`):
+;; use native compiled `:std/make` and `:std/build-config` only when their compiled
+;; artifacts and shared bundle exist and are strictly fresh against every core `.ssi`
+;; and bootstrap source they depend on. Compare core `.ssi` and bootstrap sources against
+;; the compiled `libgerbil-std.o1` bundle and `make.scm` freshness markers (NOT `make.ssi`,
+;; whose mtime is intentionally preserved by Model 32's interface early-cutoff when
+;; `make.ss`'s interface is unchanged after a core rebuild!).
 (def (compiled-make-fresh? srcdir libdir)
   (let ((make-ssi (path-expand "std/make.ssi" libdir))
         (make-scm (path-expand "std/make.scm" libdir))
         (cfg-ssi  (path-expand "std/build-config.ssi" libdir))
         (cfg-scm  (path-expand "std/build-config.scm" libdir))
         (nurs-ssi (path-expand "std/sync/nursery.ssi" libdir))
+        (nurs-scm (path-expand "std/sync/nursery.scm" libdir))
         (bundle   (path-expand "libgerbil-std.o1" libdir)))
     (and (file-exists? make-ssi)
          (file-exists? make-scm)
          (file-exists? cfg-ssi)
          (file-exists? cfg-scm)
          (file-exists? nurs-ssi)
+         (file-exists? nurs-scm)
          (file-exists? bundle)
          (not (file-newer? make-ssi bundle))
+         (not (file-newer? make-scm bundle))
          (not (file-newer? cfg-ssi bundle))
+         (not (file-newer? cfg-scm bundle))
          (not (file-newer? nurs-ssi bundle))
+         (not (file-newer? nurs-scm bundle))
          (not (ormap (lambda (rel)
                        (let (core-ssi (path-expand rel libdir))
                          (and (file-exists? core-ssi)
-                              (file-newer? core-ssi make-ssi))))
+                              (file-newer? core-ssi bundle))))
                      '("gerbil/core.ssi"
                        "gerbil/runtime.ssi"
                        "gerbil/expander.ssi"
@@ -36,7 +44,8 @@
          (not (ormap (lambda (rel)
                        (let (src (path-expand rel srcdir))
                          (and (file-exists? src)
-                              (file-newer? src make-ssi))))
+                              (or (file-newer? src bundle)
+                                  (file-newer? src make-scm)))))
                      '("make.ss"
                        "build-config.ss"
                        "build-features.ss"

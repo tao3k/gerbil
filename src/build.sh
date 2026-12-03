@@ -317,9 +317,27 @@ build_stdlib () {
       # Exit the expander frontend before starting native gsc/C compilation.
       plan_dir="$(mktemp -d "${TMPDIR:-/tmp}/gerbil-stdlib.XXXXXXXX")" || exit 1
       trap 'rm -rf -- "$plan_dir"' EXIT
-      gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" &&
+      gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" || exit 1
+      # Model 48 (`inv_EmptyNativePlanSkipsExtraVMsSafely`): when zero native
+      # compile jobs were emitted, skip the redundant `--compile-native` VM boot;
+      # skip `build-bundle.ss` only when `libgerbil-std.o1` already exists and
+      # is strictly newer than every core `.ssi` and emitted `.scm` output.
+      if grep -q '(compilation-output (files) (gsc))' "$plan_dir/output" 2>/dev/null && \
+         [ "$(wc -c < "$plan_dir/output")" -le 48 ]; then
+        bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
+        if [ ! -f "$bundle" ] || \
+           [ "${GERBIL_BUILD_PREFIX}/lib/gerbil/compiler/driver.ssi" -nt "$bundle" ] || \
+           [ -n "$(find "${GERBIL_BUILD_PREFIX}/lib/std" "${GERBIL_BUILD_PREFIX}/lib/gerbil" \
+                        ! -path '*/gerbil/tools/*' ! -path '*/gerbil/polydactyl*' \
+                        -name '*.scm' -newer "$bundle" -print -quit 2>/dev/null)" ]; then
+          (cd .. && gxi ./build/build-bundle.ss)
+        else
+          echo "... up to date ${bundle} (empty native plan)"
+        fi
+      else
         gxi ./build.ss --compile-native "$plan_dir/output" &&
-        (cd .. && gxi ./build/build-bundle.ss)
+          (cd .. && gxi ./build/build-bundle.ss)
+      fi
     else
       gxi ./build.ss
     fi
@@ -346,8 +364,11 @@ build_tools () {
   feedback_low "Building gerbil tools"
   enable_gcc_fast_macro_flags
   (cd tools && gxi ./build.ss) || die
-  ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
-  mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
+  # Model 48 (`inv_GxexecFreshnessSound`): recompile gxexec only when missing or stale.
+  if [ ! -x "${GERBIL_BUILD_PREFIX}/bin/gxexec" ] || [ tools/gxexec.c -nt "${GERBIL_BUILD_PREFIX}/bin/gxexec" ]; then
+    ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
+    mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
+  fi
   if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
     (cd tools && gxi ./build-aot.ss) || die
   fi
