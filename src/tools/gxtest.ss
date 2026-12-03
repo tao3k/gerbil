@@ -13,6 +13,10 @@
         :std/iter
         :std/hash/misc
         :std/io
+        :std/list/plist
+        :std/make/cas
+        :std/make/daemon
+        :std/make/vfs
         :std/os/pid
         :std/os/process
         :std/sync/completion
@@ -20,7 +24,9 @@
         :std/text/pregexp
         :std/test/base
         ./env)
-(export main order-parallel-files test-file-heavy? compute-test-cache-key)
+(export main order-parallel-files test-file-heavy? compute-test-cache-key
+        gxtest-try-daemon-port gxtest-relocatable-path
+        gxtest-cas-hit? gxtest-cas-publish-pass!)
 
 (extern namespace: #f ##cvmr)
 
@@ -65,6 +71,16 @@
           help: "disable content-addressed incremental test caching and run all matching tests")
     (option 'cache-dir "--cache-dir"
             help: "directory for incremental test cache receipts (defaults to <gerbil-path>/cache/gxtest)")
+    (option 'cas-dir "--cas-dir"
+            help: "override local shared CAS directory for cross-project/remote pass-only test receipts")
+    (option 'remote-cas "--remote-cas"
+            help: "remote CAS directory or http(s):// URL mirror for verified pass-only test receipts")
+    (flag 'push-cas "--push-cas"
+          help: "enable write-through push of passing test receipts to --remote-cas")
+    (option 'auth-token "--auth-token"
+            help: "Bearer token for authenticated HTTP remote CAS")
+    (flag 'no-daemon "--no-daemon"
+          help: "bypass resident workspace daemon auto-attach")
     ;; TODO this should be a multi-option for multiple feature when getopt supports it
     (option 'features "-D"
             value: features->list
@@ -73,6 +89,134 @@
     (rest-arguments 'args
                     help: "test files or directories to execute tests in; appending /... to a directory will recursively execute or tests in it. If no arguments are passed, all tests in the current directory are executed.")))
 
+;; Model 46 (`inv_DaemonAttachProbesLiveness`, `inv_DaemonOverrideBypassesAttach`,
+;;           `inv_DaemonTargetScopeVerified`):
+;; Probe live resident `B7_WorkspaceDaemon` on `state-dir` via loopback `(ping)` RPC.
+(def (gxtest-try-daemon-port (state-dir : :string))
+  (let ((ep (path-expand "daemon.endpoint" state-dir)))
+    (and (file-exists? ep)
+         (with-catch
+          (lambda (_) #f)
+          (lambda ()
+            (let ((data (call-with-input-file ep read)))
+              (match data
+                (['gerbil-daemon-v1 _ port _]
+                 (let ((pong (workspace-daemon-rpc-request port '(ping))))
+                   (and (pair? pong) (eq? (car pong) 'pong) port)))
+                (_ #f))))))))
+
+(def (gxtest-ensure-dir-prefix (dir : :string))
+  (let ((n (vfs-canonicalize-path (path-expand dir))))
+    (if (and (fx> (string-length n) 0)
+             (eqv? (string-ref n (fx1- (string-length n))) #\/))
+      n
+      (string-append n "/"))))
+
+;; Verify that requested CLI args lie strictly inside the workspace daemon's scope.
+;; Returns `'all` for workspace-wide runs (`"."` / `"./..."`), a non-empty list of
+;; test-ID symbols for in-workspace `*-test.ss` files, or `#f` if out-of-scope.
+(def (gxtest-daemon-target-ids (cwd : :string) (args : :list))
+  (cond
+   ((or (null? args)
+        (equal? args '("."))
+        (equal? args '("./...")))
+    'all)
+   (else
+    (let ((cwd-pfx (gxtest-ensure-dir-prefix cwd)))
+      (let lp ((rest args) (ids '()))
+        (if (null? rest)
+          (and (pair? ids) (reverse ids))
+          (let* ((a (car rest))
+                 (p (and (string? a) (file-exists? a) (vfs-canonicalize-path (path-expand a cwd)))))
+            (if (and p
+                     (eq? (file-type p) 'regular)
+                     (string-suffix? "-test.ss" p)
+                     (string-prefix? cwd-pfx p))
+              (lp (cdr rest)
+                  (cons (string->symbol (path-strip-extension (path-strip-directory p))) ids))
+              #f))))))))
+
+(def (gxtest-try-daemon-test (args : :list) (verbosity : :fixnum))
+  (let* ((cwd (path-normalize (current-directory)))
+         (targets (gxtest-daemon-target-ids cwd args))
+         (state-dir (and targets (vfs-canonicalize-path (path-expand ".gerbil/daemon" cwd))))
+         (dport (and state-dir (gxtest-try-daemon-port state-dir))))
+    (and dport
+         (let* ((req (if (eq? targets 'all) '(test) (cons 'test targets)))
+                (reply (with-catch (lambda (_) #f)
+                         (lambda () (workspace-daemon-rpc-request dport req)))))
+           (match reply
+             (['ok rows]
+              (if (and (pair? rows)
+                       (or (eq? targets 'all)
+                           (fx= (length rows) (length targets))))
+                (let* ((failed (filter (lambda (r) (not (eq? (cadr r) 'pass))) rows))
+                       (cached (length (filter caddr rows))))
+                  (when (fx> verbosity VERBOSITY-QUIET)
+                    (for-each (lambda (r) (displayln "[daemon] FAIL " (car r) " [" (cadr r) "]")) failed)
+                    (displayln "[daemon] " (if (null? failed) "OK" "FAILED")
+                               " (" (length rows) " tests: "
+                               (fx- (length rows) (length failed)) " passed, "
+                               (length failed) " failed, "
+                               cached " cached)")
+                    (force-output))
+                  (if (null? failed) 0 42))
+                #f))
+             (_ #f))))))
+
+;; Model 46 (`inv_RelocatableCasKeyCrossMachineHit`):
+;; Normalize `$GP/` (GERBIL_PATH), `$CWD/` (workspace root), and `$GH/` (GERBIL_HOME)
+;; path prefixes so identical test suites at different checkout directories share CAS keys!
+(def (gxtest-relocatable-path (path : :string) (roots : :vector))
+  ;; roots = #(gp-pfx cwd-pfx gh-pfx)
+  (let ((gp  (vector-ref roots 0))
+        (cwd (vector-ref roots 1))
+        (gh  (vector-ref roots 2)))
+    (cond
+     ((and gp (string-prefix? gp path))
+      (string-append "$GP/" (substring path (string-length gp) (string-length path))))
+     ((and cwd (string-prefix? cwd path))
+      (string-append "$CWD/" (substring path (string-length cwd) (string-length path))))
+     ((and gh (string-prefix? gh path))
+      (string-append "$GH/" (substring path (string-length gh) (string-length path))))
+     (else path))))
+
+(def (gxtest-shared-cas-dir (cli-cas-dir :? :string))
+  (or cli-cas-dir
+      (let ((home (getenv "HOME" #f)))
+        (if (and home (> (string-length home) 0))
+          (path-expand ".gerbil/cache/cas" home)
+          (path-expand "cache/cas" (gerbil-path))))))
+
+;; Model 46 (`inv_RemoteCasPassOnlyNoFailedReceipt`, `inv_RemoteCasReadOnlyRespectsPushFlag`):
+;; Open unified `:std/make/cas` store for verified read-through (and explicit `--push-cas` write-through).
+(def (gxtest-open-cas-store (incremental? : :boolean)
+                            (cas-dir :? :string)
+                            (remote-cas :? :string)
+                            (push-cas? : :boolean)
+                            (auth-token :? :string))
+  (and incremental?
+       (or cas-dir remote-cas push-cas?)
+       (open-cas-store (gxtest-shared-cas-dir cas-dir)
+                       remote: remote-cas
+                       write-through?: (and remote-cas push-cas? #t)
+                       auth-token: auth-token)))
+
+(def (gxtest-cas-hit? cas (key :? :string))
+  (and cas key
+       (with-catch
+        (lambda (_) #f)
+        (lambda () (and (cas-lookup-manifest cas key) #t)))))
+
+(def (gxtest-cas-publish-pass! cas (key :? :string) (file : :string))
+  (when (and cas key)
+    (with-catch
+     void
+     (lambda ()
+       (let* ((payload (string->utf8 (string-append "gxtest-pass-v1 " (path-strip-directory file) "\n")))
+              (dig (cas-put-bytes! cas payload)))
+         (cas-publish-manifest! cas key (list (vector "verdict.pass" dig (u8vector-length payload) #f))))))))
+
 (def (gxtest-main opt)
   (setup-local-env! opt)
   (let-hash opt
@@ -80,23 +224,31 @@
            (verbosity (if .?quiet VERBOSITY-QUIET .verbosity))
            (incremental? (not .?no-cache))
            (cache-dir (or .?cache-dir (default-gxtest-cache-dir)))
-           (default-cores (available-build-cores)))
+           (default-cores (available-build-cores))
+           (has-daemon-override?
+            (or .?no-daemon .?no-cache .?isolate .?parallel .?cgroup
+                .?run (pair? .features) .?cache-dir .?cas-dir
+                .?remote-cas .?push-cas .?auth-token .?global-env .?worker-token))
+           (cas (gxtest-open-cas-store incremental? .?cas-dir .?remote-cas (and .?push-cas #t) .?auth-token)))
       (exit
        (cond
         (.?worker-token
          (run-worker .worker-token .?run .features verbosity))
+        ((and (not has-daemon-override?)
+              (gxtest-try-daemon-test args verbosity))
+         => identity)
         ((or .?isolate .?parallel .?cgroup)
          (run-isolated-tests args .?run .features verbosity .?global-env
                              (or .?parallel 1) .?cgroup (and .?isolate #t)
-                             incremental? cache-dir))
+                             incremental? cache-dir cas))
         ((and (fx> default-cores 1)
               (fx> (length (collect-files args)) 1))
          (run-isolated-tests args .?run .features verbosity .?global-env
                              default-cores #f #f
-                             incremental? cache-dir))
+                             incremental? cache-dir cas))
         (else
          (run-tests args .?run .features verbosity .?global-env
-                    incremental? cache-dir)))))))
+                    incremental? cache-dir cas)))))))
 
 (def (parse-parallelism (value : :string))
   => :fixnum
@@ -406,19 +558,23 @@
             (when (and (file-exists? gerbil-bin) (eq? (file-type gerbil-bin) 'regular))
               (digest-update! d (string->utf8 (cache-sha256-file file-cache gerbil-bin db norm-cache))))
             (hex-encode (digest-final! d)))))
-    (vector file-cache
-            (make-cache-memo 'gxtest-pkg)
-            (make-cache-memo 'gxtest-deps)
-            (box 0)
-            dirs
-            rt-digest
-            (make-cache-memo 'gxtest-art)
-            (make-cache-memo 'gxtest-dir)
-            (make-cache-memo 'gxtest-lib-res #t)
-            norm-cache
-            (make-cache-memo 'gxtest-rel-res)
-            (make-cache-memo 'gxtest-merkle)
-            db)))
+    (let ((rel-roots (vector (gxtest-ensure-dir-prefix (gerbil-path))
+                             (gxtest-ensure-dir-prefix (current-directory))
+                             (gxtest-ensure-dir-prefix (gerbil-home)))))
+      (vector file-cache
+              (make-cache-memo 'gxtest-pkg)
+              (make-cache-memo 'gxtest-deps)
+              (box 0)
+              dirs
+              rt-digest
+              (make-cache-memo 'gxtest-art)
+              (make-cache-memo 'gxtest-dir)
+              (make-cache-memo 'gxtest-lib-res #t)
+              norm-cache
+              (make-cache-memo 'gxtest-rel-res)
+              (make-cache-memo 'gxtest-merkle)
+              db
+              rel-roots))))
 
 (def (cache-normalize-path norm-cell (path : :string))
   (cache-memo-ref-or-compute! norm-cell path
@@ -638,8 +794,9 @@
 ;; .scm, ~0.scm, ~1.scm..., static/<mangled>.scm, and compiled object stat sigs)
 ;; so body-only Early Cutoff edits ALWAYS invalidate affected tests (Model 25).
 (def (cache-module-artifacts file-cache art-cell dir-cell (ssi-path : :string) (root-dir : :string)
-                             (db :? cache-digest-db := #f) (norm-cell #f))
-  (let (nssi (if norm-cell (cache-normalize-path norm-cell ssi-path) (path-normalize ssi-path)))
+                             (db :? cache-digest-db := #f) (norm-cell #f) (rel-roots #f))
+  (let ((nssi (if norm-cell (cache-normalize-path norm-cell ssi-path) (path-normalize ssi-path)))
+        (rtag (lambda (p) (if rel-roots (gxtest-relocatable-path p rel-roots) p))))
     (cache-memo-ref-or-compute! art-cell nssi
       (lambda ()
         (let* ((nroot (path-expand "" (if norm-cell (cache-normalize-path norm-cell root-dir) (path-normalize root-dir))))
@@ -647,10 +804,10 @@
                (dir (path-directory nssi))
                (stem (path-strip-directory base))
                (phase-pfx (string-append stem "~"))
-               (entries (list (cons nssi (cache-sha256-file file-cache nssi db norm-cell)))))
+               (entries (list (cons (rtag nssi) (cache-sha256-file file-cache nssi db norm-cell)))))
           (let (ssxi (string-append base ".ssxi.ss"))
             (when (file-exists? ssxi)
-              (set! entries (cons (cons ssxi (cache-sha256-file file-cache ssxi db norm-cell)) entries))))
+              (set! entries (cons (cons (rtag ssxi) (cache-sha256-file file-cache ssxi db norm-cell)) entries))))
           (when (file-exists? dir)
             (for-each
               (lambda (name)
@@ -658,7 +815,7 @@
                  ((or (string=? name (string-append stem ".scm"))
                       (and (string-prefix? phase-pfx name) (string-suffix? ".scm" name)))
                   (let (full (path-expand name dir))
-                    (set! entries (cons (cons full (cache-sha256-file file-cache full db norm-cell)) entries))))
+                    (set! entries (cons (cons (rtag full) (cache-sha256-file file-cache full db norm-cell)) entries))))
                  ((or (string-prefix? (string-append stem ".o") name)
                       (and (string-prefix? phase-pfx name)
                            (let (ix (string-index name #\.))
@@ -666,7 +823,7 @@
                   (let (full (path-expand name dir))
                     (when (and (not (string-suffix? ".dSYM" full))
                                (eq? (file-type full) 'regular))
-                      (set! entries (cons (cons full (cache-file-stat-sig full)) entries)))))))
+                      (set! entries (cons (cons (rtag full) (cache-sha256-file file-cache full db norm-cell)) entries)))))))
               (cache-get-directory-files dir-cell dir)))
           (when (string-prefix? nroot base)
             (let* ((rel (substring base (string-length nroot) (string-length base)))
@@ -675,9 +832,9 @@
                    (static-scm (path-expand (string-append mangled ".scm") static-dir))
                    (static-o (path-expand (string-append mangled ".o") static-dir)))
               (when (file-exists? static-scm)
-                (set! entries (cons (cons static-scm (cache-sha256-file file-cache static-scm db norm-cell)) entries)))
+                (set! entries (cons (cons (rtag static-scm) (cache-sha256-file file-cache static-scm db norm-cell)) entries)))
               (when (file-exists? static-o)
-                (set! entries (cons (cons static-o (cache-file-stat-sig static-o)) entries)))))
+                (set! entries (cons (cons (rtag static-o) (cache-sha256-file file-cache static-o db norm-cell)) entries)))))
           entries)))))
 
 (def (cache-read-file-deps/memo deps-cell (nf : :string) (db :? cache-digest-db := #f))
@@ -747,13 +904,15 @@
            (rel-tbl (vector-ref ctx 10))
            (merkle-tbl (vector-ref ctx 11))
            (db (vector-ref ctx 12))
+           (rel-roots (vector-ref ctx 13))
+           (rtag (lambda (p) (gxtest-relocatable-path p rel-roots)))
            (next-stack (cons nssi active-stack)))
       (cache-memo-ref-or-compute! merkle-tbl nssi
         (lambda ()
           (let-values (((imports includes) (cache-read-file-deps/memo deps-tbl nssi db)))
             (if (not imports)
               #f
-              (let ((records (cache-module-artifacts file-cache art-tbl dir-tbl nssi root-dir db norm-tbl))
+              (let ((records (cache-module-artifacts file-cache art-tbl dir-tbl nssi root-dir db norm-tbl rel-roots))
                     (invalid? #f)
                     (cur-dir (path-directory nssi)))
                 (def (add-rec! tag val)
@@ -764,7 +923,7 @@
                       (let (inc-path (path-expand inc cur-dir))
                         (if (and (file-exists? inc-path) (eq? (file-type inc-path) 'regular))
                           (let (ninc (cache-normalize-path norm-tbl inc-path))
-                            (add-rec! (string-append "inc:" ninc) (cache-sha256-file file-cache ninc db norm-tbl)))
+                            (add-rec! (string-append "inc:" (rtag ninc)) (cache-sha256-file file-cache ninc db norm-tbl)))
                           (set! invalid? #t)))))
                   includes)
                 (for-each
@@ -780,9 +939,9 @@
                               (if (string-suffix? ".ssi" dep-path)
                                 (let (md (cache-ssi-merkle-digest ctx dep-path dep-root next-stack))
                                   (if md
-                                    (add-rec! (string-append "merkle:" dep-path) md)
+                                    (add-rec! (string-append "merkle:" (rtag dep-path)) md)
                                     (set! invalid? #t)))
-                                (add-rec! (string-append "src:" dep-path)
+                                (add-rec! (string-append "src:" (rtag dep-path))
                                           (cache-sha256-file file-cache dep-path db norm-tbl))))
                             (add-rec! (string-append "unresolved:" (symbol->string sp)) "missing"))))
                        (else
@@ -790,7 +949,7 @@
                                (src (cache-resolve-relative/memo rel-tbl norm-tbl cur-dir rstr)))
                           (if src
                             (begin
-                              (add-rec! (string-append "rel:" src) (cache-sha256-file file-cache src db norm-tbl))
+                              (add-rec! (string-append "rel:" (rtag src)) (cache-sha256-file file-cache src db norm-tbl))
                               (alet (pkg (cache-dir-package pkg-tbl (path-directory src)))
                                 (let* ((stem (path-strip-extension (path-strip-directory src)))
                                        (lib-sym (string->symbol (string-append ":" pkg "/" stem)))
@@ -798,13 +957,24 @@
                                   (when (and hit (string-suffix? ".ssi" (car hit)))
                                     (let (md (cache-ssi-merkle-digest ctx (car hit) (cdr hit) next-stack))
                                       (if md
-                                        (add-rec! (string-append "merkle:" (car hit)) md)
+                                        (add-rec! (string-append "merkle:" (rtag (car hit))) md)
                                         (set! invalid? #t)))))))
                             (add-rec! (string-append "unresolved-rel:" rstr) "missing")))))))
                   imports)
                 (if invalid?
                   #f
-                  (cache-hash-records records [nssi]))))))))))
+                  (cache-hash-records records [(rtag nssi)]))))))))))
+
+(def (gxtest-relocatable-loadpath (lp :? :string) (rel-roots : :vector))
+  (if (or (not lp) (fxzero? (string-length lp)))
+    ""
+    (string-join
+     (map (lambda (entry)
+            (if (and (fx> (string-length entry) 0) (file-exists? entry))
+              (gxtest-relocatable-path (path-normalize entry) rel-roots)
+              entry))
+          (string-split lp #\:))
+     ":")))
 
 (def (compute-test-cache-key (file : :string) (filter :? :string)
                              (features : :list) (global? : :boolean)
@@ -819,6 +989,8 @@
          (norm-tbl (vector-ref ctx 9))
          (rel-tbl (vector-ref ctx 10))
          (db (vector-ref ctx 12))
+         (rel-roots (vector-ref ctx 13))
+         (rtag (lambda (p) (gxtest-relocatable-path p rel-roots)))
          (nfile (and (file-exists? file) (cache-normalize-path norm-tbl file))))
     (if (not nfile)
       #f
@@ -838,10 +1010,10 @@
                     ;; O(1) Merkle DAG closure lookup (single-flight computed once across all VPs)
                     (let (md (cache-ssi-merkle-digest ctx nf root-dir []))
                       (if md
-                        (add-record! (string-append "merkle:" nf) md)
+                        (add-record! (string-append "merkle:" (rtag nf)) md)
                         (set! invalid? #t)))
                     (begin
-                      (add-record! nf (cache-sha256-file file-cache nf db norm-tbl))
+                      (add-record! (rtag nf) (cache-sha256-file file-cache nf db norm-tbl))
                       (let-values (((imports includes) (cache-read-file-deps/memo deps-tbl nf db)))
                         (if (not imports)
                           (set! invalid? #t)
@@ -885,21 +1057,21 @@
           (begin
             (for-each
               (lambda (fix)
-                (add-record! (string-append "fixture:" fix)
+                (add-record! (string-append "fixture:" (rtag fix))
                              (cache-sha256-file file-cache fix db norm-tbl)))
               (cache-collect-support-fixtures nfile))
             (let ((sorted-feats (list-sort string<? (map symbol->string features))))
               (cache-hash-records
                records
                [+gxtest-cache-version+
-                nfile
+                (rtag nfile)
                 rt-digest
                 (or filter "")
                 (string-join sorted-feats ",")
                 (if global? "g1" "g0")
                 (if isolate? "i1" "i0")
                 (or (getenv "GAMBOPT" #f) "")
-                (or (getenv "GERBIL_LOADPATH" #f) "")]))))))))
+                (gxtest-relocatable-loadpath (getenv "GERBIL_LOADPATH" #f) rel-roots)]))))))))
 
 (def (cache-receipt-path (cache-dir : :string) (key : :string))
   (path-expand (string-append key ".pass") cache-dir))
@@ -933,7 +1105,8 @@
                         (global? : :boolean) (cores : :fixnum) (cgroup :? :string)
                         (isolate? : :boolean := #t)
                         (incremental? : :boolean := #f)
-                        (cache-dir : :string := (default-gxtest-cache-dir)))
+                        (cache-dir : :string := (default-gxtest-cache-dir))
+                        (cas #f))
   => :fixnum
   (ensure-smp-test-runtime! cores)
   (def all-files (collect-files args))
@@ -941,39 +1114,40 @@
   (def file-keys (make-hash-table))
   (def cached-count 0)
   (def ran-count 0)
-  ;; Phase 1 (Model 28): evaluate content-addressed test cache keys in parallel
+  ;; Phase 1 (Model 28 + Model 46): evaluate content-addressed relocatable test
+  ;; cache keys and check local + optional remote CAS read-through hits in parallel
   ;; across all SMP VPs using native `:std/sync/nursery` `parallel-map`.
   (def files
     (let (uncached
           (if (not incremental?)
             all-files
             (let ((evaluated
-                   (if (and (fx> cores 1) (pair? all-files) (pair? (cdr all-files)))
-                     (parallel-map
-                       (lambda (file)
-                         (let ((key (compute-test-cache-key file filter features global? isolate? cache-ctx)))
-                           (vector file key (cache-receipt-hit? cache-dir key))))
-                       all-files
-                       workers: (min cores (length all-files)))
-                     (map
-                       (lambda (file)
-                         (let ((key (compute-test-cache-key file filter features global? isolate? cache-ctx)))
-                           (vector file key (cache-receipt-hit? cache-dir key))))
-                       all-files))))
+                   (let ((eval-one
+                          (lambda (file)
+                            (let* ((key (compute-test-cache-key file filter features global? isolate? cache-ctx))
+                                   (local-hit? (cache-receipt-hit? cache-dir key))
+                                   (remote-hit? (and (not local-hit?) (gxtest-cas-hit? cas key))))
+                              (vector file key local-hit? remote-hit?)))))
+                     (if (and (fx> cores 1) (pair? all-files) (pair? (cdr all-files)))
+                       (parallel-map eval-one all-files workers: (min cores (length all-files)))
+                       (map eval-one all-files)))))
               (save-cache-context-db! cache-ctx cache-dir)
               (let lp ((rest evaluated) (run []))
                 (match rest
                   ([entry . tail]
                    (let ((file (vector-ref entry 0))
                          (key (vector-ref entry 1))
-                         (hit? (vector-ref entry 2)))
+                         (local-hit? (vector-ref entry 2))
+                         (remote-hit? (vector-ref entry 3)))
                      (when key
                        (hash-put! file-keys file key))
-                     (if hit?
+                     (if (or local-hit? remote-hit?)
                        (begin
+                         (when remote-hit?
+                           (cache-receipt-write! cache-dir key file cache-ctx))
                          (set! cached-count (fx1+ cached-count))
                          (when (fx> verbosity VERBOSITY-QUIET)
-                           (displayln "[" file "] [cached] OK")
+                           (displayln "[" file "] " (if remote-hit? "[cas-cached]" "[cached]") " OK")
                            (force-output))
                          (lp tail run))
                        (lp tail (cons file run)))))
@@ -1211,7 +1385,9 @@
               (['passed file]
                (set! d-ran (fx1+ d-ran))
                (when incremental?
-                 (cache-receipt-write! cache-dir (hash-get file-keys file) file cache-ctx))
+                 (let ((key (hash-get file-keys file)))
+                   (cache-receipt-write! cache-dir key file cache-ctx)
+                   (gxtest-cas-publish-pass! cas key file)))
                (--> 'ok)
                (loop))
               (['failed file detail]
@@ -1354,7 +1530,8 @@
             (else 0)))))))
 
 (def (run-tests args filter features verbosity
-                (global? #f) (incremental? #f) (cache-dir (default-gxtest-cache-dir)))
+                (global? #f) (incremental? #f) (cache-dir (default-gxtest-cache-dir))
+                (cas #f))
   (def all-files (collect-files args))
   (def cache-ctx (and incremental? (make-cache-context cache-dir)))
   (def file-keys (make-hash-table))
@@ -1366,14 +1543,18 @@
             (let lp ((rest all-files) (run []))
               (match rest
                 ([file . tail]
-                 (let (key (compute-test-cache-key file filter features global? #f cache-ctx))
+                 (let* ((key (compute-test-cache-key file filter features global? #f cache-ctx))
+                        (local-hit? (cache-receipt-hit? cache-dir key))
+                        (remote-hit? (and (not local-hit?) (gxtest-cas-hit? cas key))))
                    (when key
                      (hash-put! file-keys file key))
-                   (if (cache-receipt-hit? cache-dir key)
+                   (if (or local-hit? remote-hit?)
                      (begin
+                       (when remote-hit?
+                         (cache-receipt-write! cache-dir key file cache-ctx))
                        (set! cached-count (fx1+ cached-count))
                        (when (fx> verbosity VERBOSITY-QUIET)
-                         (displayln "[" file "] [cached] OK")
+                         (displayln "[" file "] " (if remote-hit? "[cas-cached]" "[cached]") " OK")
                          (force-output))
                        (lp tail run))
                      (lp tail (cons file run)))))
@@ -1417,8 +1598,9 @@
                      (result (test-run! harness)))
                 (set! ran-count (fx1+ ran-count))
                 (if (test-result-ok? result)
-                  (begin
-                    (cache-receipt-write! cache-dir (hash-get file-keys file) file cache-ctx)
+                  (let ((key (hash-get file-keys file)))
+                    (cache-receipt-write! cache-dir key file cache-ctx)
+                    (gxtest-cas-publish-pass! cas key file)
                     (displayln 'OK)
                     (force-output))
                   (begin
@@ -1446,7 +1628,10 @@
 (def (collect-files-r dir result)
   (for/fold (result result) (arg (get-directory-files dir))
     (cond
-     ((member arg '("." ".."))
+     ;; Model 46 (`inv_RecursiveDiscoverSkipsHiddenDirs`):
+     ;; Skip `.`, `..`, and hidden dot-directories (`.gerbil/pkg`, `.git`).
+     ((or (member arg '("." ".."))
+          (string-prefix? "." arg))
       result)
      ((eq? (file-type (string-append dir "/" arg)) 'directory)
       (collect-files-r (string-append dir "/" arg) result))

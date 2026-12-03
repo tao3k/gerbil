@@ -19,9 +19,19 @@ If you invoke it without arguments it will run all the test files in the current
 You can also explicitly pass files or directories to be run, and if you want to run tests
 in a directory recursively you can append `/...` in the directory.
 
-For instance, the following will recursively run all tests in the current directory:
+For instance, the following will recursively run all tests in the current directory (skipping hidden dot-directories such as `.gerbil` and `.git`):
 ```
 gerbil test ./...
+```
+
+When a warm resident workspace daemon (`./build.ss daemon start`) is running in the current workspace, default `gerbil test` / `gxtest` automatically probes `(ping)` and attaches via loopback RPC (`--no-daemon` or explicit flags such as `--no-cache`, `--isolate`, `-r`, `-D`, `--remote-cas` bypass the daemon cleanly). For cross-machine CI/developer test caching, pass `--remote-cas` (local directory or Bearer-authenticated HTTP/1.1 REST CAS mirror) and `--auth-token` for verified pass-only read-through hits, plus `--push-cas` in CI to write-through passing receipts using relocatable workspace-relative keys:
+
+```sh
+# CI: write-through passing test receipts to shared HTTP CAS
+gerbil test --remote-cas http://127.0.0.1:8989 --push-cas --auth-token "$CAS_WRITE_TOK" ./...
+
+# Developer: zero-execution verified read-through from another checkout directory
+gerbil test --remote-cas http://127.0.0.1:8989 --auth-token "$CAS_READ_TOK" ./...
 ```
 
 Use `--isolate` to run each test module in a fresh subprocess. This releases its
