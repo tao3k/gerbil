@@ -343,14 +343,21 @@
          (list (file-info-size fi)
                (inexact->exact (floor (* 1000000 (time->seconds (file-info-last-modification-time fi)))))))))
 
+(def +build-libgerbil-dir+
+  (path-normalize (path-directory (this-source-file))))
+
 (def (libgerbil-order-cache-path)
   (path-expand ".bundle-obj/libgerbil.order" build-home))
 
+;; Model 51 (`inv_LibgerbilFastPathSound`): resolve build-spec/config/script paths
+;; relative to `+build-libgerbil-dir+` rather than cwd so edits to `src/std/build-spec.ss`
+;; or `src/std/build-config.ss` always invalidate the cached module order.
 (def (libgerbil-spec-signature)
   (object->string
    (list 'libgerbil-order-v1
-         (libgerbil-file-stamp "../std/build-spec.ss")
-         (libgerbil-file-stamp "./build/build-libgerbil.ss")
+         (libgerbil-file-stamp (path-expand "../std/build-spec.ss" +build-libgerbil-dir+))
+         (libgerbil-file-stamp (path-expand "../std/build-config.ss" +build-libgerbil-dir+))
+         (libgerbil-file-stamp (path-expand "build-libgerbil.ss" +build-libgerbil-dir+))
          (configure-command-string)
          (and (getenv "GERBIL_BUILD_DEBUG" #f) #t))))
 

@@ -626,8 +626,14 @@ END
                      (- (length compiled-entries) (length disk-entries)) " bundle-only, "
                      (length pure-entries) " manifest loaders)"))))))
 
+;; Model 51 (`inv_SingleVmPlanBundleOrdering`): `--after-plan <plan>` runs
+;; `execute-compilation-output` first and invokes `build-bundle` in the same
+;; `gxi` VM only if native compilation succeeds.
 (def (main . args)
   (match args
     ([] (build-bundle))
+    (["--after-plan" plan-path]
+     (execute-compilation-output plan-path)
+     (build-bundle))
     ([libdir] (build-bundle libdir))
-    (else (error "usage: build-bundle.ss [libdir]" args))))
+    (else (error "usage: build-bundle.ss [--after-plan plan | libdir]" args))))

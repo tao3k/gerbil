@@ -344,8 +344,9 @@ build_stdlib () {
           echo "... up to date ${bundle} (empty native plan)"
         fi
       else
-        gxi ./build.ss --compile-native "$plan_dir/output" &&
-          (cd .. && gxi ./build/build-bundle.ss)
+        # Model 51 (`inv_SingleVmPlanBundleOrdering`): execute native gsc compilation
+        # and bundle update sequentially in a single `gxi` VM after the expander exits.
+        (cd .. && gxi ./build/build-bundle.ss --after-plan "$plan_dir/output")
       fi
     else
       gxi ./build.ss
@@ -360,7 +361,34 @@ debug_stdlib () {
 build_libgerbil () {
   feedback_low "Building libgerbil"
   enable_gcc_fast_macro_flags
-  gxi ./build/build-libgerbil.ss || die
+  case "$(uname -s)" in
+    Darwin) _lg_shlib_name="libgerbil.dylib" ;;
+    *)      _lg_shlib_name="libgerbil.so" ;;
+  esac
+  _lg_shlib="${GERBIL_BUILD_PREFIX}/lib/${_lg_shlib_name}"
+  _lg_link_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/${_lg_shlib_name}.link-sig"
+  _lg_order="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil.order"
+  _lg_ldd="${GERBIL_BUILD_PREFIX}/lib/libgerbil.ldd"
+  _lg_link_c="${GERBIL_BUILD_PREFIX}/lib/libgerbil_.c"
+  _lg_static_dir="${GERBIL_BUILD_PREFIX}/lib/static"
+  _lg_install_libdir="${GERBIL_PREFIX:-${GERBIL_BUILD_PREFIX}}/lib"
+  # Model 51 (`inv_LibgerbilFastPathSound`): skip booting `gxi` when libgerbil
+  # and its verified caches/sigs exist, prefix matches, debug is off, and no
+  # spec/config/script/_gambit.c or static/{dir,scm,c,o} input is newer.
+  if [ -z "${GERBIL_BUILD_DEBUG:-}" ] && \
+     [ -f "$_lg_shlib" ] && [ -f "$_lg_link_sig" ] && [ -f "$_lg_order" ] && \
+     [ -f "$_lg_ldd" ] && [ -f "$_lg_link_c" ] && [ -d "$_lg_static_dir" ] && \
+     grep -Fq "\"${_lg_install_libdir}\"" "$_lg_link_sig" 2>/dev/null && \
+     [ ! std/build-spec.ss -nt "$_lg_shlib" ] && \
+     [ ! std/build-config.ss -nt "$_lg_shlib" ] && \
+     [ ! build/build-libgerbil.ss -nt "$_lg_shlib" ] && \
+     [ ! "${GERBIL_BUILD_PREFIX}/lib/_gambit.c" -nt "$_lg_shlib" ] && \
+     [ ! "$_lg_static_dir" -nt "$_lg_shlib" ] && \
+     [ -z "$(find "$_lg_static_dir" -maxdepth 1 \( -name '*.scm' -o -name '*.c' -o -name '*.o' \) -newer "$_lg_shlib" -print -quit 2>/dev/null)" ]; then
+    echo "... up to date ${_lg_shlib}"
+  else
+    gxi ./build/build-libgerbil.ss || die
+  fi
 }
 
 build_lang () {
@@ -376,6 +404,55 @@ build_tools () {
   if [ ! -x "${GERBIL_BUILD_PREFIX}/bin/gxexec" ] || [ tools/gxexec.c -nt "${GERBIL_BUILD_PREFIX}/bin/gxexec" ]; then
     ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
     mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
+  fi
+  case "$(uname -s)" in
+    Darwin) _bt_shlib="${GERBIL_BUILD_PREFIX}/lib/libgerbil.dylib" ;;
+    *)      _bt_shlib="${GERBIL_BUILD_PREFIX}/lib/libgerbil.so" ;;
+  esac
+  _bt_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
+  _bt_link_c="${GERBIL_BUILD_PREFIX}/lib/libgerbil_.c"
+  _bt_stamp="${GERBIL_BUILD_PREFIX}/.bundle-obj/tools.stamp"
+  _bt_expected="aot=${GERBIL_BUILD_AOT_TOOLS:-no} build=${GERBIL_BUILD_PREFIX} prefix=${GERBIL_PREFIX:-${GERBIL_BUILD_PREFIX}}"
+  # Model 51 (`inv_ToolsFastPathSound`): skip booting `gxi` when the verified
+  # tools.stamp matches current AOT/prefix mode, all tool outputs & AOT binaries
+  # exist, and no tool source/dir, upstream `.ssi`, bundle, or libgerbil is newer.
+  _bt_fast=no
+  if [ -f "$_bt_stamp" ] && \
+     [ "$(cat "$_bt_stamp" 2>/dev/null)" = "$_bt_expected" ] && \
+     [ ! tools -nt "$_bt_stamp" ] && \
+     [ ! tools/gxhttpd -nt "$_bt_stamp" ] && \
+     [ ! std/build-config.ss -nt "$_bt_stamp" ] && \
+     [ ! "$_bt_bundle" -nt "$_bt_stamp" ] && \
+     [ ! "$_bt_shlib" -nt "$_bt_stamp" ] && \
+     [ ! "$_bt_link_c" -nt "$_bt_stamp" ] && \
+     [ -z "$(find tools -name '*.ss' -newer "$_bt_stamp" -print -quit 2>/dev/null)" ] && \
+     [ -z "$(find "${GERBIL_BUILD_PREFIX}/lib/std" "${GERBIL_BUILD_PREFIX}/lib/gerbil" \
+                  ! -path '*/gerbil/tools/*' -name '*.ssi' -newer "$_bt_stamp" -print -quit 2>/dev/null)" ]; then
+    _bt_fast=yes
+    for _bt_mod in env gxtest gxpkg gxtags gxhttpd/opt gxhttpd/config gxhttpd/server gxhttpd; do
+      if [ ! -f "${GERBIL_BUILD_PREFIX}/lib/gerbil/tools/${_bt_mod}.ssi" ]; then
+        _bt_fast=no
+        break
+      fi
+    done
+    if [ "$_bt_fast" = yes ] && [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
+      if [ ! -f "$_bt_shlib" ]; then
+        _bt_fast=no
+      else
+        for _bt_bin in gxpkg gxtags gxtest; do
+          if [ ! -x "${GERBIL_BUILD_PREFIX}/bin/${_bt_bin}" ] || \
+             [ -L "${GERBIL_BUILD_PREFIX}/bin/${_bt_bin}" ] || \
+             [ ! -f "${GERBIL_BUILD_PREFIX}/.bundle-obj/aot-${_bt_bin}.sig" ]; then
+            _bt_fast=no
+            break
+          fi
+        done
+      fi
+    fi
+  fi
+  if [ "$_bt_fast" = yes ]; then
+    echo "... up to date gerbil tools"
+    return 0
   fi
   # Model 50 (`inv_SingleVmToolsOrderingSound`): run `tools/build.ss` followed by
   # `build-aot-tools!` in one single `gxi` VM when AOT tools are enabled.
@@ -398,6 +475,9 @@ build_tools () {
           ;;
       esac
   done
+  mkdir -p "${GERBIL_BUILD_PREFIX}/.bundle-obj" || die
+  printf '%s\n' "$_bt_expected" > "${_bt_stamp}.tmp" || die
+  mv -f "${_bt_stamp}.tmp" "$_bt_stamp" || die
 }
 
 build_tags () {
