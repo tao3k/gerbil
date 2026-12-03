@@ -588,7 +588,15 @@ namespace: gxc
                      raw-plan cached-flags))
                (miss-plan (filter (lambda (e) (not (list-ref e 4))) plan))
                (plan-c (map cadr plan))
-               (plan-o (map caddr plan)))
+               (plan-o (map caddr plan))
+               ;; Model 60 (`inv_StubCasHitSkipsStubCompile`, `inv_StubCasRefIsolation`):
+               ;; Lookup `<bin>__exe.scm` -> (`output-c`, `output-o`) in exe-obj CAS, keyed by
+               ;; `stub-ref` so distinct binaries never collide on `___LNK_*` symbols.
+               (stub-ref (path-strip-directory (path-strip-extension output-scm)))
+               (stub-hit?
+                (and obj-lookup
+                     (obj-lookup output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)
+                     #t)))
           (def (generate-c entry)
             (match entry
               ([scm c _ ref _]
@@ -601,16 +609,24 @@ namespace: gxc
                (compile-obj #f c)
                (when obj-commit
                  (obj-commit scm ref gsc-link-opts obj-cc-sig c o)))))
+          (def (generate-stub-c)
+            (gsc-compile-to-c (gerbil-gsc)
+                              ["-c" "-o" output-c gsc-link-opts ... output-scm]))
+          (def (compile-and-commit-stub-obj)
+            (compile-obj #f output-c)
+            (when obj-commit
+              (obj-commit output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)))
           (def (prepare-link)
-            ;; Pass pre-generated .c files so gsc -link only reads link metadata
-            ;; and emits the executable stub. Under --enable-shared, link
-            ;; incrementally against libgerbil_.c so executables share libgerbil.
+            ;; Pass pre-generated .c files (including decoupled `output-c`) so gsc -link
+            ;; only reads link metadata and emits `<bin>__exe_.c` (Model 60).
+            ;; Under --enable-shared, link incrementally against libgerbil_.c so
+            ;; executables share libgerbil.
             (if shared-libgerbil?
               (invoke (gerbil-gsc)
                       ["-link" "-l" libgerbil_-c gsc-link-opts ...
-                       "-nopreload" plan-c ... "-preload" output-scm])
+                       "-nopreload" plan-c ... "-preload" output-c])
               (invoke (gerbil-gsc)
-                      ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-scm])))
+                      ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c])))
           (def (link-executable)
             (unwind-protect
               (begin
@@ -642,25 +658,45 @@ namespace: gxc
                                                      [generation])))
                              [generation object]))
                          miss-plan))
+                   ;; Model 60 (`inv_PrepareLinkRequiresAllCAndStubC`, `inv_LinkExecutableRequiresAllObjs`):
+                   ;; On stub CAS miss, generate `output-c` with zero deps and compile `output-o`
+                   ;; in parallel with `miss-plan` AND `prepare-link` (off the critical path!).
+                   (stub-gen
+                    (and (not stub-hit?)
+                         (add-compile-job! generate-stub-c
+                                           `(generate-executable-c ,output-c))))
+                   (stub-obj
+                    (and (not stub-hit?)
+                         (add-compile-job! compile-and-commit-stub-obj
+                                           `(compile-executable-object ,output-c)
+                                           [stub-gen])))
+                   (prep-deps
+                    (if stub-gen
+                      (cons stub-gen (map car entries))
+                      (map car entries)))
                    (preparation
                     (add-compile-job! prepare-link
                                       `(prepare-executable-link ,output-bin)
-                                      (map car entries)))
-                   (stub-objects
-                    (map (lambda (scm c)
-                           (add-compile-job! (cut compile-obj scm c)
-                                             `(compile-executable-object ,c)
-                                             [preparation]))
-                         [output-scm #f] [output-c output_-c])))
+                                      prep-deps))
+                   (stub_-obj
+                    (add-compile-job! (cut compile-obj #f output_-c)
+                                      `(compile-executable-object ,output_-c)
+                                      [preparation]))
+                   (link-deps
+                    (append (map cadr entries)
+                            (if stub-obj [stub-obj stub_-obj] [stub_-obj]))))
               (add-compile-job! link-executable
                                 `(link-executable ,output-bin)
-                                (append (map cadr entries) stub-objects)))
+                                link-deps))
             (unwind-protect
               (begin
                 (for-each generate-c miss-plan)
+                (unless stub-hit?
+                  (generate-stub-c))
                 (prepare-link)
                 (for-each compile-and-commit-obj miss-plan)
-                (compile-obj output-scm output-c)
+                (unless stub-hit?
+                  (compile-and-commit-stub-obj))
                 (compile-obj #f output_-c)
                 (link-executable))
               (when (file-exists? private)

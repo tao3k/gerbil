@@ -198,8 +198,8 @@
               (check st2 => 0)
               ;; Only `m25exe__main.c` generated (NOT m0..m7!)
               (check (count-substr out2 "generate-executable-c") => 1)
-              ;; Only `main.c` + `__exe.c` + `__exe_.c` compiled to `.o`!
-              (check (count-substr out2 "compile-executable-object") => 3)
+              ;; Only `main.c` + `__exe_.c` compiled to `.o` (`__exe.c` hits stub CAS under M26!)
+              (check (count-substr out2 "compile-executable-object") => 2)
               (let-values (((rst2 rout2) (run-cmd! (path-expand "bin/m25-bin" gp) [] env src)))
                 (check rst2 => 0)
                 (check (count-substr rout2 "(v2 39)") => 1))))

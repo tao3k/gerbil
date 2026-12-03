@@ -16,19 +16,11 @@
 ;;;   - Lock-free `atomic-fxbox` stats & lease/sequence counters
 ;;;   - Zero hardcoded host paths (defaults to `(path-expand "cache/cas" (gerbil-path))`)
 
-(import :std/crypto/digest
+(import :std/crypto/libcrypto
         :std/encoding/hex
         :std/error
         :std/ffi
-        :std/io
         :std/misc/ports
-        (only-in :std/net/http/client
-                 http-get
-                 http-head
-                 http-put
-                 Request-status
-                 Request-content
-                 Request-close)
         :std/os/pid
         :std/sync/atomic
         :std/sync/nursery)
@@ -269,13 +261,50 @@ END-C
      (string-append "." tag ".tmp." (number->string (getpid)) "." (number->string seq))
      dir)))
 
+;; Model 60 (`inv_ZeroOpenSslCtxLeak`): direct native OpenSSL `libcrypto` SHA-256
+;; without importing `:std/io` or `:std/crypto/digest`, always releasing `EVP_MD_CTX`
+;; inside `unwind-protect` on normal return and error paths.
+(def (cas-sha256-bytes (bytes : :u8vector))
+  (let ((ctx (EVP_MD_CTX_new)))
+    (unless ctx
+      (error "cas-sha256-bytes: EVP_MD_CTX_new failed"))
+    (unwind-protect
+      (let ((out (make-u8vector 32)))
+        (unless (fx= (EVP_DigestInit ctx (EVP_sha256)) 1)
+          (error "cas-sha256-bytes: EVP_DigestInit failed"))
+        (let ((len (u8vector-length bytes)))
+          (when (fx> len 0)
+            (unless (fx= (EVP_DigestUpdate ctx bytes 0 len) 1)
+              (error "cas-sha256-bytes: EVP_DigestUpdate failed"))))
+        (unless (fx= (EVP_DigestFinal ctx out) 1)
+          (error "cas-sha256-bytes: EVP_DigestFinal failed"))
+        out)
+      (foreign-release! ctx))))
+
 (def (cas-sha256-file path size)
   (if (fx<= size +cas-small-file-threshold+)
-    (hex-encode (sha256 (read-file-u8vector path)))
-    (using (reader (open-file-reader path) : Reader)
+    (hex-encode (cas-sha256-bytes (read-file-u8vector path)))
+    (let ((ctx (EVP_MD_CTX_new)))
+      (unless ctx
+        (error "cas-sha256-file: EVP_MD_CTX_new failed" path))
       (unwind-protect
-        (hex-encode (digest-from-reader! (Digest::sha256) reader))
-        (reader.close)))))
+        (begin
+          (unless (fx= (EVP_DigestInit ctx (EVP_sha256)) 1)
+            (error "cas-sha256-file: EVP_DigestInit failed" path))
+          (let ((buf (make-u8vector +cas-small-file-threshold+))
+                (out (make-u8vector 32)))
+            (call-with-input-file [path: path]
+              (lambda (port)
+                (let loop ()
+                  (let ((rd (read-subu8vector buf 0 +cas-small-file-threshold+ port)))
+                    (when (fx> rd 0)
+                      (unless (fx= (EVP_DigestUpdate ctx buf 0 rd) 1)
+                        (error "cas-sha256-file: EVP_DigestUpdate failed" path))
+                      (loop))))))
+            (unless (fx= (EVP_DigestFinal ctx out) 1)
+              (error "cas-sha256-file: EVP_DigestFinal failed" path))
+            (hex-encode out)))
+        (foreign-release! ctx)))))
 
 (def (cas-safe-unlink! path)
   (when (file-exists? path)
@@ -396,7 +425,7 @@ END-C
                      expected-digest: (expected-digest #f)
                      executable?: (executable? #f)
                      lease: (lease #f))
-  (let ((digest (hex-encode (sha256 bytes))))
+  (let ((digest (hex-encode (cas-sha256-bytes bytes))))
     (when (and expected-digest (not (string=? expected-digest digest)))
       (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest digest))
     (when lease (cas-lease-pin! store lease digest))
@@ -477,7 +506,7 @@ END-C
       (raise-cas-missing-blob 'cas-get-bytes digest))
     (let ((bytes (read-file-u8vector bp)))
       (when verify?
-        (let ((actual (hex-encode (sha256 bytes))))
+        (let ((actual (hex-encode (cas-sha256-bytes bytes))))
           (unless (string=? actual digest)
             (raise-cas-digest-mismatch 'cas-get-bytes digest actual))))
       bytes)))
@@ -871,14 +900,57 @@ END-C
 ;;;   - inv_HttpPullVerifiesSha256NoPoison:       Re-hash SHA-256 locally on every GET blob
 ;;;   - inv_LocalNoDanglingManifestAfterHttpPull: Publish local manifest ONLY after all blobs verified
 
+;; Model 60 (`inv_LocalCasNeverLoadsHttp`, `inv_HttpLazyInitAtMostOnce`):
+;; Load `:std/net/http/client` strictly on first `CasHttpRemote` operation via
+;; native Gerbil `load-module`, serialized by `+cas-http-client-mx+` so local-only
+;; CAS startup pays zero HTTP/TLS/`:std/io` import cost and concurrent remote sync
+;; workers initialize the dispatch table at most once.
+(def +cas-http-client-mx+ (make-mutex 'std/make/cas/http-client))
+(def +cas-http-client-ops+ #f)
+
+(def (cas-ensure-http-client!)
+  (with-lock +cas-http-client-mx+
+    (lambda ()
+      (or +cas-http-client-ops+
+          (begin
+            (load-module "std/net/http/client")
+            (let ((ops
+                   (vector
+                    (##global-var-ref (##make-global-var 'std/net/http/client/methods#http-get))
+                    (##global-var-ref (##make-global-var 'std/net/http/client/methods#http-head))
+                    (##global-var-ref (##make-global-var 'std/net/http/client/methods#http-put))
+                    (##global-var-ref (##make-global-var 'std/net/http/client/request#Request-status))
+                    (##global-var-ref (##make-global-var 'std/net/http/client/request#Request-content))
+                    (##global-var-ref (##make-global-var 'std/net/http/client/request#Request-close)))))
+              (set! +cas-http-client-ops+ ops)
+              ops))))))
+
+(def (cas-http-get url headers: (headers '()))
+  ((vector-ref (cas-ensure-http-client!) 0) url headers: headers))
+
+(def (cas-http-head url headers: (headers '()))
+  ((vector-ref (cas-ensure-http-client!) 1) url headers: headers))
+
+(def (cas-http-put url headers: (headers '()) body: (body #f))
+  ((vector-ref (cas-ensure-http-client!) 2) url headers: headers body: body))
+
+(def (cas-http-request-status req)
+  ((vector-ref (cas-ensure-http-client!) 3) req))
+
+(def (cas-http-request-content req)
+  ((vector-ref (cas-ensure-http-client!) 4) req))
+
+(def (cas-http-request-close req)
+  ((vector-ref (cas-ensure-http-client!) 5) req))
+
 (def (cas-http-ok-write-status? st)
   (or (fx= st 200) (fx= st 201) (fx= st 204)))
 
 (def (cas-http-head-present? (rem :- CasHttpRemote) url)
-  (let ((req (http-head url headers: (CasHttpRemote-headers rem))))
+  (let ((req (cas-http-head url headers: (CasHttpRemote-headers rem))))
     (unwind-protect
-      (fx= (Request-status req) 200)
-      (Request-close req))))
+      (fx= (cas-http-request-status req) 200)
+      (cas-http-request-close req))))
 
 (def (cas-http-put-blob! (rem :- CasHttpRemote) (local :- CasStore) (dig : :string))
   (let ((url (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig)))
@@ -887,13 +959,13 @@ END-C
       (let* ((bytes (cas-get-bytes local dig verify?: #t))
              (hdrs (cons '("Content-Type" . "application/octet-stream")
                          (CasHttpRemote-headers rem)))
-             (req (http-put url headers: hdrs body: bytes)))
+             (req (cas-http-put url headers: hdrs body: bytes)))
         (unwind-protect
-          (let ((st (Request-status req)))
+          (let ((st (cas-http-request-status req)))
             (unless (cas-http-ok-write-status? st)
               (error "HTTP CAS blob PUT failed" url st))
             #t)
-          (Request-close req))))))
+          (cas-http-request-close req))))))
 
 (def (cas-http-push-manifest! (local :- CasStore) (rem :- CasHttpRemote) (action-key : :string))
   (let ((man-url (string-append (CasHttpRemote-base-url rem) "/cas/manifests/" action-key)))
@@ -926,13 +998,13 @@ END-C
                                    (newline p)))))
                       (hdrs (cons '("Content-Type" . "application/octet-stream")
                                   (CasHttpRemote-headers rem)))
-                      (req (http-put man-url headers: hdrs body: payload)))
+                      (req (cas-http-put man-url headers: hdrs body: payload)))
                  (unwind-protect
-                   (let ((st (Request-status req)))
+                   (let ((st (cas-http-request-status req)))
                      (unless (cas-http-ok-write-status? st)
                        (error "HTTP CAS manifest PUT failed" man-url st))
                      (values #t uploaded))
-                   (Request-close req)))))))))))
+                   (cas-http-request-close req)))))))))))
 
 (def (cas-http-pull-manifest! (local :- CasStore)
                               (rem :- CasHttpRemote)
@@ -941,17 +1013,17 @@ END-C
   (if (cas-lookup-manifest-local local action-key lease: dst-lease)
     (values #f 0)
     (let* ((man-url (string-append (CasHttpRemote-base-url rem) "/cas/manifests/" action-key))
-           (req (http-get man-url headers: (CasHttpRemote-headers rem)))
-           (st (Request-status req)))
+           (req (cas-http-get man-url headers: (CasHttpRemote-headers rem)))
+           (st (cas-http-request-status req)))
       (cond
        ((fx= st 404)
-        (Request-close req)
+        (cas-http-request-close req)
         (values #f 0))
        ((not (fx= st 200))
-        (Request-close req)
+        (cas-http-request-close req)
         (error "HTTP CAS manifest GET failed" man-url st))
        (else
-        (let* ((body (Request-content req))
+        (let* ((body (cas-http-request-content req))
                (data (call-with-input-string (utf8->string body) read)))
           (if (not (and (pair? data)
                         (eq? (car data) +cas-manifest-magic+)
@@ -969,12 +1041,12 @@ END-C
                    (if (cas-has-blob? local dig)
                      (when dst-lease (cas-lease-pin! local dst-lease dig))
                      (let* ((burl (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig))
-                            (breq (http-get burl headers: (CasHttpRemote-headers rem)))
-                            (bst (Request-status breq)))
+                            (breq (cas-http-get burl headers: (CasHttpRemote-headers rem)))
+                            (bst (cas-http-request-status breq)))
                        (unless (fx= bst 200)
-                         (Request-close breq)
+                         (cas-http-request-close breq)
                          (raise-cas-missing-blob 'cas-http-pull-manifest! dig))
-                       (let ((bytes (Request-content breq)))
+                       (let ((bytes (cas-http-request-content breq)))
                          ;; Re-hashes SHA-256 locally: raises CasDigestMismatchError on ANY tamper!
                          (cas-put-bytes! local bytes
                                          expected-digest: dig
@@ -992,12 +1064,12 @@ END-C
 
 (def (cas-http-list-manifests (rem :- CasHttpRemote))
   (let* ((url (string-append (CasHttpRemote-base-url rem) "/cas/manifests"))
-         (req (http-get url headers: (CasHttpRemote-headers rem)))
-         (st (Request-status req)))
+         (req (cas-http-get url headers: (CasHttpRemote-headers rem)))
+         (st (cas-http-request-status req)))
     (unless (fx= st 200)
-      (Request-close req)
+      (cas-http-request-close req)
       (error "HTTP CAS manifest list GET failed" url st))
-    (let* ((body (Request-content req))
+    (let* ((body (cas-http-request-content req))
            (data (call-with-input-string (utf8->string body) read)))
       (if (list? data)
         (filter cas-valid-hex-key? data)
@@ -1181,7 +1253,7 @@ END-C
                     (list (file-info-size fi)
                           (time->seconds (file-info-last-modification-time fi)))))))))
     (hex-encode
-     (sha256
+     (cas-sha256-bytes
       (string->utf8
        (call-with-output-string
         (lambda (p)
@@ -1210,12 +1282,12 @@ END-C
              (bytes (read-file-u8vector abs-scm)))
         (if (cas-scm-has-c-include? bytes)
           #f
-          (let* ((scm-dig (hex-encode (sha256 bytes)))
+          (let* ((scm-dig (hex-encode (cas-sha256-bytes bytes)))
                  (key-obj (list 'gerbil-exe-obj-cas-v2
                                 abi-sig ref scm-dig
                                 gsc-link-opts cc-sig)))
             (hex-encode
-             (sha256
+             (cas-sha256-bytes
               (string->utf8
                (call-with-output-string (lambda (p) (write key-obj p))))))))))
     (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
