@@ -556,6 +556,12 @@ namespace: gxc
                          ['%#quote self.slot]]
                 stx))))))))))
 
+(defmethod {check-arguments !mutator}
+  (lambda (self ctx stx args)
+    (if self.checked?
+      (!procedure::check-arguments self ctx stx args)
+      #t)))
+
 (defmethod {optimize-call !mutator}
   (lambda (self ctx stx args)
     (let (arguments-ok? {self.check-arguments ctx stx args})
@@ -590,7 +596,7 @@ namespace: gxc
               ((!class-slot-find-struct klass self.slot)
                => (lambda (klass)
                     (xform-wrap-source
-                     [(if (or arguments-ok? (not self.slot))
+                     [(if (or arguments-ok? (not self.checked?))
                         '%#struct-unchecked-set!
                         '%#struct-set!)
                       ['%#ref self.id]
@@ -713,7 +719,7 @@ namespace: gxc
                                                   (xform-wrap-source
                                                    ['%#call '(%#ref make-symbolic-table)
                                                             ['%#quote (length kwargs)]
-                                                            '(%#quote (length kwvars))]
+                                                            '(%#quote 0)]
                                                    stx)]]
                                                 ['%#begin
                                                  kwset ...

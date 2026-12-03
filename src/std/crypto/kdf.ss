@@ -40,11 +40,15 @@
         (when maxmem
           (with-libcrypto-error scrypt (EVP_PKEY_CTX_set_scrypt_maxmem_bytes pctx maxmem)))
         (set! output (make-u8vector size))
-        (let (outlen (with-libcrypto-error scrypt (EVP_PKEY_derive pctx output)))
-          (when (fx< outlen size)
-            (u8vector-shrink! output outlen))
-          (set! success? #t)
-          output))
+        (if (fx= size 0)
+          (begin
+            (set! success? #t)
+            output)
+          (let (outlen (with-libcrypto-error scrypt (EVP_PKEY_derive pctx output) non-negative?))
+            (when (fx< outlen size)
+              (u8vector-shrink! output outlen))
+            (set! success? #t)
+            output)))
       (unwind-protect!
         (when (and output (not success?)) (OPENSSL_cleanse output))
         (foreign-release! pctx)))))

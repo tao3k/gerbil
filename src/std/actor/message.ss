@@ -64,8 +64,17 @@
   final: #t)
 
 (def (envelope-expired? (e : Envelope)
-                        (now #f :? :integer))
+                        (now #f :? :real))
   => :boolean
-  (and e.options
-       e.options.expire
-       (<= e.options.expire (or now (##current-time-point)))))
+  (let ((opts e.options))
+    (and opts
+         (using (opts :- Options)
+           (let ((exp opts.expire))
+             (and exp
+                  (let ((t (or now (##current-time-point))))
+                    (cond
+                     ((and (##fixnum? exp) (##flonum? t))
+                      (##fl<= (##fixnum->flonum exp) t))
+                     ((and (##fixnum? exp) (##fixnum? t))
+                      (##fx<= exp t))
+                     (else (<= exp t))))))))))

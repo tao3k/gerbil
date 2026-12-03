@@ -18,27 +18,38 @@
 ;; Snapshot the device io-condvar and timeout deadline while still holding the
 ;; read lock, then relinquish the read lock across ##wait-for-io! so another
 ;; thread can close or update timeouts on the socket without racing on dev.raw.
-(defsyntax-case do-basic-socket-wait-io! ()
-  ((_ sock mode)
-   (with-identifiers ((sock.dev   #'sock #'sock ".dev")
-                      (sock.timeo #'sock #'sock ".timeo-" #'mode)
-                      (sock.lock  #'sock #'sock ".lock")
-                      (get-ioc    #'sock "__device-" #'mode "put-condvar")
-                      (where      #'sock "__basic-socket-wait-" #'mode "put!"))
-     #'(let ((ioc (get-ioc where sock.dev))
-             (abs-timeo (device-timeout sock.timeo)))
+(defsyntax-case do-basic-socket-wait-io!/deadline ()
+  ((_ sock mode abs-timeo)
+   (with-identifiers ((sock.dev  #'sock #'sock ".dev")
+                      (sock.lock #'sock #'sock ".lock")
+                      (get-ioc   #'sock "__device-" #'mode "put-condvar")
+                      (where     #'sock "__basic-socket-wait-" #'mode "put!"))
+     #'(let ((ioc (get-ioc where sock.dev)))
          (do-with-rwlock sock.lock
            (##wait-for-io! ioc abs-timeo)
            rwlock-read-unlock!
            rwlock-read-lock!)))))
+
+(defsyntax-case do-basic-socket-wait-io! ()
+  ((_ sock mode)
+   (with-identifiers ((sock.timeo #'sock #'sock ".timeo-" #'mode))
+     #'(do-basic-socket-wait-io!/deadline sock mode (device-timeout sock.timeo)))))
 
 ;; PRECONDITION: caller holds read lock
 (def (__basic-socket-wait-input! (sock :- basic-socket))
   (do-basic-socket-wait-io! sock in))
 
 ;; PRECONDITION: caller holds read lock
+(def (__basic-socket-wait-input!/deadline (sock :- basic-socket) abs-timeo)
+  (do-basic-socket-wait-io!/deadline sock in abs-timeo))
+
+;; PRECONDITION: caller holds read lock
 (def (__basic-socket-wait-output! (sock :- basic-socket))
   (do-basic-socket-wait-io! sock out))
+
+;; PRECONDITION: caller holds read lock
+(def (__basic-socket-wait-output!/deadline (sock :- basic-socket) abs-timeo)
+  (do-basic-socket-wait-io!/deadline sock out abs-timeo))
 
 ;; Once populated, acquire-load avoids taking a write lock on every query.
 (def (basic-socket-local-address (sock : basic-socket))

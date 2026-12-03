@@ -16,7 +16,7 @@
 ;; buf:  lookahead buffer (returned with ungetc)
 ;; loc:  location of last character read with getc
 ;; lines: offsets of lines encountered in the stream
-(defstruct char-stream (port buf loc lines)
+(defstruct char-stream (port buf loc lines nlines)
   constructor: :init!
   final: #t)
 
@@ -32,13 +32,19 @@
   (lambda (self port)
     (unless (macro-character-input-port? port)
       (raise-bad-argument make-char-stream "input source; character-input-port" port))
-    (struct-instance-init! self port [] (make-location port 0 0 0 0) [])))
+    (struct-instance-init! self port [] (make-location port 0 0 0 0) [] 0)))
 
 (def (char-stream-close cs)
   (close-input-port (char-stream-port cs)))
 
+(def (take-prefix lst n)
+  (let loop ((rest lst) (k n) (acc []))
+    (if (or (##fx<= k 0) (null? rest))
+      (reverse acc)
+      (loop (cdr rest) (##fx- k 1) (cons (car rest) acc)))))
+
 (def (char-stream-getc cs)
-  (with ((char-stream port buf loc lines) cs)
+  (with ((char-stream port buf loc lines nlines) cs)
     (match buf
       ([char . rest]
        (set! (char-stream-buf cs)
@@ -52,14 +58,18 @@
          (unless (eof-object? char)
            (set! (char-stream-loc cs) loc)
            (when (eq? #\newline char)
-             ;; Keep only a bounded window of recent line offsets when no ungetc buffer
-             ;; is active, eliminating O(L^2) linear scans and unbounded memory growth.
-             (let ((next-lines (cons (location-xoff loc) lines)))
-               (set! (char-stream-lines cs)
-                 (if (and (null? buf) (pair? (cdr next-lines)) (pair? (cddr next-lines))
-                          (pair? (cdddr next-lines)) (pair? (cddddr next-lines)))
-                   (list (car next-lines) (cadr next-lines) (caddr next-lines) (cadddr next-lines))
-                   next-lines)))))
+             ;; Keep a generous sliding window of recent line offsets so multi-line
+             ;; lexer lookahead/ungetc preserves exact line/column numbers while still
+             ;; bounding memory usage on arbitrarily large inputs.
+             (let ((next-lines (cons (location-xoff loc) lines))
+                   (next-count (##fx+ nlines 1)))
+               (if (##fx>= next-count 1024)
+                 (begin
+                   (set! (char-stream-lines cs) (take-prefix next-lines 512))
+                   (set! (char-stream-nlines cs) 512))
+                 (begin
+                   (set! (char-stream-lines cs) next-lines)
+                   (set! (char-stream-nlines cs) next-count))))))
          char)))))
 
 (def (char-stream-ungetc cs char)

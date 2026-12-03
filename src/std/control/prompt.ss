@@ -19,9 +19,7 @@
   (kind          ; 'composable | 'noncomp | 'raw
    tag           ; ContinuationPromptTag or #f
    state-box     ; atomic-fxbox for one-shot continuations, or #f
-   marks-box     ; box of captured marks list (cleared on one-shot consumption)
-   stops-box     ; box of prompt-stops alist (cleared on one-shot consumption)
-   prefix-box    ; box of captured mc prefix (cleared on one-shot consumption)
+   meta-box      ; single box of #(marks stops prefix) or #f once consumed (tear-free)
    thunk-box)    ; box of thunk-invoker proc (cleared on one-shot consumption)
   final: #t)
 
@@ -201,13 +199,16 @@
             (if (and (eq? (&%ContMeta-kind m) 'noncomp)
                      (eq? (&%ContMeta-tag m) tag))
               #t
-              (let loop ((cur (unbox (&%ContMeta-prefix-box m))))
-                (cond
-                 ((null? cur) #f)
-                 ((and (eq? (&%MCFrame-kind (##car cur)) 'prompt)
-                       (eq? (&%MCFrame-tag (##car cur)) tag))
-                  #t)
-                 (else (loop (##cdr cur))))))))))))
+              (let ((meta (unbox (&%ContMeta-meta-box m))))
+                (if (not meta)
+                  #f
+                  (let loop ((cur (##vector-ref meta 2)))
+                    (cond
+                     ((null? cur) #f)
+                     ((and (eq? (&%MCFrame-kind (##car cur)) 'prompt)
+                           (eq? (&%MCFrame-tag (##car cur)) tag))
+                      #t)
+                     (else (loop (##cdr cur))))))))))))))
 
 (def (abort-current-continuation (tag : ContinuationPromptTag)
                                  (a1 : :t := %ABSENT)
@@ -290,7 +291,7 @@
                              "cannot capture across continuation barrier" tag))
       (let* ((pf-marks (&%MCFrame-marks pframe))
              (captured-marks (%list-prefix-until (&%TCState-marks st) pf-marks))
-             (captured-stops (%mc-extract-prompt-stops prefix pf-marks))
+             (captured-stops (%mc-extract-prompt-stops prefix (&%TCState-marks st)))
              (captured-handlers (%list-prefix-until (&%TCState-handlers st) (&%MCFrame-handlers pframe)))
              (prompt-denv (let ((pek (&%MCFrame-escape-k pframe)))
                             (and pek (##continuation? pek) (##continuation-denv pek))))
@@ -381,9 +382,7 @@
      (%register-cont-meta!
       composable-k
       (%ContMeta 'composable tag #f
-                 (box captured-marks)
-                 (box captured-stops)
-                 (box prefix)
+                 (box (##vector captured-marks captured-stops prefix))
                  (box thunk-invoker))))))
 
 (def (%capture-noncomp-raw proc tag on-captured)
@@ -393,8 +392,8 @@
         (raise-context-error call-with-non-composable-continuation "no prompt found for tag" tag))
       (let* ((pf-marks (&%MCFrame-marks pframe))
              (captured-marks (%list-prefix-until (&%TCState-marks st) pf-marks))
-             (captured-stops (%mc-extract-prompt-stops prefix pf-marks))
-             (captured-barriers (&%TCState-barriers st))
+             (captured-stops (%mc-extract-prompt-stops prefix (&%TCState-marks st)))
+             (captured-barriers (%list-prefix-until (&%TCState-barriers st) (&%MCFrame-barriers pframe)))
              (captured-handlers (%list-prefix-until (&%TCState-handlers st) (&%MCFrame-handlers pframe)))
              (prompt-denv (let ((pek (&%MCFrame-escape-k pframe)))
                             (and pek (##continuation? pek) (##continuation-denv pek))))
@@ -425,7 +424,10 @@
                              (if (null? captured-marks)
                                (&%MCFrame-marks cur-pframe)
                                (append captured-marks (&%MCFrame-marks cur-pframe))))
-                           (set! (&%TCState-barriers cst) captured-barriers)
+                           (set! (&%TCState-barriers cst)
+                             (if (null? captured-barriers)
+                               (&%MCFrame-barriers cur-pframe)
+                               (append captured-barriers (&%MCFrame-barriers cur-pframe))))
                            (set! (&%TCState-handlers cst)
                              (if (null? captured-handlers)
                                (&%MCFrame-handlers cur-pframe)
@@ -458,7 +460,10 @@
                              (if (null? captured-marks)
                                (&%MCFrame-marks cur-pframe)
                                (append captured-marks (&%MCFrame-marks cur-pframe))))
-                           (set! (&%TCState-barriers cst) captured-barriers)
+                           (set! (&%TCState-barriers cst)
+                             (if (null? captured-barriers)
+                               (&%MCFrame-barriers cur-pframe)
+                               (append captured-barriers (&%MCFrame-barriers cur-pframe))))
                            (set! (&%TCState-handlers cst)
                              (if (null? captured-handlers)
                                (&%MCFrame-handlers cur-pframe)
@@ -475,9 +480,7 @@
      (%register-cont-meta!
       noncomp-k
       (%ContMeta 'noncomp tag #f
-                 (box captured-marks)
-                 (box captured-stops)
-                 (box prefix)
+                 (box (##vector captured-marks captured-stops prefix))
                  (box thunk-invoker))))))
 
 ;;;----------------------------------------------------------------------------
@@ -487,16 +490,12 @@
   (let* ((state-box (make-atomic-fxbox %CONT-ONE-SHOT-LIVE))
          (raw-box (box raw-k))
          (thunk-box (box raw-thunk-invoker))
-         (marks-box (box captured-marks))
-         (stops-box (box captured-stops))
-         (prefix-box (box prefix))
+         (meta-box (box (##vector captured-marks captured-stops prefix)))
          (clear-consumed!
           (lambda ()
             (set-box! raw-box #f)
             (set-box! thunk-box #f)
-            (set-box! marks-box '())
-            (set-box! stops-box '())
-            (set-box! prefix-box '())))
+            (set-box! meta-box #f)))
          (guarded-k #f))
     (set! guarded-k
       (lambda ((v1 %ABSENT) (v2 %ABSENT) (v3 %ABSENT) . more)
@@ -565,7 +564,7 @@
                      (%raise-consumed-continuation! 'call-in-continuation "one-shot continuation already consumed" guarded-k))))))))))
       (%register-cont-meta!
        guarded-k
-       (%ContMeta kind tag state-box marks-box stops-box prefix-box (box guarded-thunk))))))
+       (%ContMeta kind tag state-box meta-box (box guarded-thunk))))))
 
 (def (call-with-one-shot-non-composable-continuation (proc : :procedure)
                                                      (tag : ContinuationPromptTag := %default-prompt-tag))
@@ -594,30 +593,45 @@
                (tag : ContinuationPromptTag := %default-prompt-tag))
   (if (continuation-prompt-available? tag)
     (call-with-one-shot-non-composable-continuation proc tag)
-    (let ((captured-barriers (&%TCState-barriers (%tc-current))))
+    (let* ((st (%tc-current))
+           (captured-mc (&%TCState-mc st))
+           (captured-marks (&%TCState-marks st))
+           (captured-stops (%mc-extract-prompt-stops captured-mc captured-marks))
+           (captured-barriers (&%TCState-barriers st))
+           (captured-handlers (&%TCState-handlers st)))
       (##continuation-capture
        (lambda (raw-k)
          (proc (%wrap-one-shot
                 (lambda ((v1 %ABSENT) (v2 %ABSENT) (v3 %ABSENT) . more)
-                  (when (%entering-barrier? captured-barriers (&%TCState-barriers (%tc-current)))
-                    (raise-context-error call/1cc
-                                         "continuation invocation blocked by continuation barrier"))
-                  (cond
-                   ((eq? v1 %ABSENT) (##continuation-return raw-k))
-                   ((eq? v2 %ABSENT) (##continuation-return raw-k v1))
-                   ((eq? v3 %ABSENT) (##continuation-return raw-k v1 v2))
-                   ((null? more) (##continuation-return raw-k v1 v2 v3))
-                   (else (##apply ##continuation-return raw-k v1 v2 v3 more))))
+                  (let ((cst (%tc-current)))
+                    (when (%entering-barrier? captured-barriers (&%TCState-barriers cst))
+                      (raise-context-error call/1cc
+                                           "continuation invocation blocked by continuation barrier"))
+                    (set! (&%TCState-mc cst) captured-mc)
+                    (set! (&%TCState-marks cst) captured-marks)
+                    (set! (&%TCState-barriers cst) captured-barriers)
+                    (set! (&%TCState-handlers cst) captured-handlers)
+                    (cond
+                     ((eq? v1 %ABSENT) (##continuation-return raw-k))
+                     ((eq? v2 %ABSENT) (##continuation-return raw-k v1))
+                     ((eq? v3 %ABSENT) (##continuation-return raw-k v1 v2))
+                     ((null? more) (##continuation-return raw-k v1 v2 v3))
+                     (else (##apply ##continuation-return raw-k v1 v2 v3 more)))))
                 'raw
                 #f
                 (lambda (thunk)
-                  (when (%entering-barrier? captured-barriers (&%TCState-barriers (%tc-current)))
-                    (raise-context-error call-in-continuation
-                                         "continuation invocation blocked by continuation barrier"))
-                  (##continuation-graft raw-k thunk))
-                '()
-                '()
-                '()
+                  (let ((cst (%tc-current)))
+                    (when (%entering-barrier? captured-barriers (&%TCState-barriers cst))
+                      (raise-context-error call-in-continuation
+                                           "continuation invocation blocked by continuation barrier"))
+                    (set! (&%TCState-mc cst) captured-mc)
+                    (set! (&%TCState-marks cst) captured-marks)
+                    (set! (&%TCState-barriers cst) captured-barriers)
+                    (set! (&%TCState-handlers cst) captured-handlers)
+                    (##continuation-graft raw-k thunk)))
+                captured-marks
+                captured-stops
+                captured-mc
                 (lambda ()
                   (when (%entering-barrier? captured-barriers (&%TCState-barriers (%tc-current)))
                     (raise-context-error call/1cc

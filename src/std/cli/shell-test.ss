@@ -34,4 +34,7 @@
         (begin (check (->envvar s) => e) ...))
       (checks ("foo" "FOO")
               ("bar baz" "BAR_BAZ"))
-      (check (->envvar '("bar " "+!@#$") #(#\@ #\! "#") "baz") => "BAR_BAZ"))))
+      (check (->envvar '("bar " "+!@#$") #(#\@ #\! "#") "baz") => "BAR_BAZ"))
+    (test-case "M22: empty shell token escaping"
+      (check (needs-shell-escape? "") => #t)
+      (check (escape-shell-token "") => "\"\""))))

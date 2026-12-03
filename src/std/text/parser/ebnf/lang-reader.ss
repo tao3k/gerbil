@@ -277,7 +277,7 @@
   ("\\("                           (LPAREN '|(|))
   ("\\)"                           (RPAREN '|)|))
   ("'[^']*'"                       (EQ (string->token-symbol @@)))
-  ("\"(\\\"|[^\"])*\""             (EQUAL (string->token-string @@)))
+  ("\"(\\\\.|[^\"\\\\])*\""        (EQUAL (string->token-string @@)))
   ("\\*"                           (STAR '*))
   ("\\+"                           (PLUS '+))
   ("\\?"                           (MAYBE '?))

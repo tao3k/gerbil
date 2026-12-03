@@ -163,7 +163,8 @@
   final: #t)
 
 (def (close-gxtest-worker! (w : gxtest-worker) (graceful? : :boolean))
-  (using (child w.child : Process)
+  (using ((child w.child : Process)
+          (reader w.reader : BufferedReader))
     (when graceful?
       (with-catch void
         (lambda ()
@@ -172,6 +173,7 @@
               (using (writer in : Writer)
                 (writer.close))))))
       (with-catch void (lambda () (child.wait))))
+    (with-catch void (lambda () (reader.close)))
     (with-catch void (lambda () (child.close)))))
 
 (def (run-isolated-tests (args : :list) (filter :? :string)
@@ -299,9 +301,14 @@
                            environment: worker-env
                            gxexec: #t cgroup: #f
                            stdin-redirection: #t stderr-to-stdout: #t)
-                         Process))
-               (reader (open-buffered-reader (using (c child : Process) (c.stdout)))))
-          (make-gxtest-worker child reader tok 0 0)))
+                         Process)))
+          (with-catch
+            (lambda (e)
+              (with-catch void (lambda () (using (c child : Process) (c.close))))
+              (raise e))
+            (lambda ()
+              (let (reader (open-buffered-reader (using (c child : Process) (c.stdout))))
+                (make-gxtest-worker child reader tok 0 0))))))
       (def (run-on-worker! (w : gxtest-worker) (file : :string) (buffer? : :boolean))
         (let* ((seq (fx1+ w.seq))
                (marker-prefix (u8vector-append #u8(0)

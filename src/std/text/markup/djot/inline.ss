@@ -205,6 +205,14 @@
     (vector-set! parser.openers slot
                  (cons (make-inline-opener i start end 'plain -1) (inline-openers parser slot)))))
 
+(def (active-destination-opener (parser : inline-parser)) => (Maybe inline-opener)
+  (let loop ((links (inline-openers parser inline-bracket-slot))) => (Maybe inline-opener)
+    (and (pair? links)
+         (let (link (:- (car links) inline-opener))
+           (if (eq? (inline-opener-mode link) 'destination)
+             link
+             (loop (cdr links)))))))
+
 (def (clear-inline-openers! (parser : inline-parser)
                             (start  : :fixnum)) => :void
   ;; Each opener is removed once; retained list spines must not be revalidated.
@@ -222,7 +230,8 @@
                      (inline-opener-mode-set! opener 'plain)
                      (inline-opener-middle-set! opener -1)))
                  (vector-set! stacks slot rest))))
-        (slots (fx+ slot 1))))))
+        (slots (fx+ slot 1))))
+    (set! parser.destination? (and (active-destination-opener parser) #t))))
 
 (def (ascii-punctuation? (c : :char)) => :boolean
   (or (char<=? #\! c #\/) (char<=? #\: c #\@)
@@ -275,11 +284,8 @@
       (begin
         ;; A closer blocked by the link boundary is literal, not a new opener.
         ;; Reopening it can wrongly discard balanced destination parentheses.
-        (if (and parser.destination?
-                 (let (links (inline-openers parser inline-bracket-slot))
-                   (and (pair? links)
-                        (eq? (inline-opener-mode (car links)) 'destination)
-                        (< (inline-opener-start opener) (inline-opener-start (car links))))))
+        (if (let (dest (and parser.destination? (active-destination-opener parser)))
+              (and dest (< (inline-opener-start opener) (inline-opener-start dest))))
           (emit-inline! parser p end default)
           (let* ((token (inline-token-at parser (inline-opener-index opener)))
                  (closer (emit-inline! parser p end 'close)))
@@ -389,9 +395,7 @@
     (inline-token-value-set! token (if reference? "reference" "destination"))
     (inline-token-middle-set! token opener.middle)
     (inline-token-mate-set! token (emit-inline! parser (- end 1) end 'close))
-    (clear-inline-openers! parser start)
-    ;; A reference inside a destination must not close the enclosing destination.
-    (unless reference? (set! parser.destination? #f))))
+    (clear-inline-openers! parser start)))
 
 (def (scan-inline-tokens! (parser                   : inline-parser)
                           (literal-attributes-until : :fixnum)) => :void
@@ -454,15 +458,24 @@
                   (match-inline-delimiter! parser p (+ p 1) #t))
                  ((and (char=? c #\{) (>= p no-attrs-before))
                   (let* ((attrs (new-attribute-parser))
-                         (q (scan-inline-attribute-end parser p attrs)))
-                    (if (eq? (attribute-parser-state attrs) 'done)
+                         (q (scan-inline-attribute-end parser p attrs))
+                         (state (attribute-parser-state attrs)))
+                    (if (eq? state 'done)
                       (begin
                         (inline-token-attributes-set!
                          (inline-token-at parser (emit-inline! parser p q 'attributes))
                          (attribute-parser-attributes attrs))
                         q)
                       (begin
-                        (set! no-attrs-before q)
+                        (cond
+                         ((eq? state 'fail)
+                          (set! no-attrs-before
+                            (if (and (fx> q (fx+ p 1))
+                                     (char=? (string-ref grammar (fx- q 1)) #\{))
+                              (fx- q 1)
+                              q)))
+                         ((not (memq state '(quoted escaped)))
+                          (set! no-attrs-before q)))
                         (emit-inline! parser p (+ p 1) 'text)
                         (+ p 1)))))
                  ((char=? c #\-)
@@ -552,17 +565,17 @@
                       (emit-inline! parser p (+ p 1) 'text)
                       (emit-inline! parser (+ p 1) (+ p 2) 'text)
                       (when (char=? next #\()
-                        (vector-set! parser.openers inline-paren-slot [])
                         (set! parser.destination? #t))
                       (+ p 2))
                      ((and opener (char=? next #\{) (>= (+ p 1) no-attrs-before)
                            (not (inline-delimiter? (inline-char parser (+ p 2)))))
                       (let* ((attrs (new-attribute-parser))
-                             (q (scan-inline-attribute-end parser (+ p 1) attrs)))
+                             (q (scan-inline-attribute-end parser (+ p 1) attrs))
+                             (state (attribute-parser-state attrs)))
                         ;; Bracket closure blocks crossing openers even when the
                         ;; required attribute later recovers as literal text.
                         (clear-inline-openers! parser (inline-opener-start opener))
-                        (if (eq? (attribute-parser-state attrs) 'done)
+                        (if (eq? state 'done)
                           (let ((token (inline-token-at parser (inline-opener-index opener)))
                                 (closer (emit-inline! parser p (+ p 1) 'close)))
                             (inline-token-kind-set! token 'span)
@@ -573,7 +586,15 @@
                              (attribute-parser-attributes attrs))
                             q)
                           (begin
-                            (set! no-attrs-before q)
+                            (cond
+                             ((eq? state 'fail)
+                              (set! no-attrs-before
+                                (if (and (fx> q (fx+ p 2))
+                                         (char=? (string-ref grammar (fx- q 1)) #\{))
+                                  (fx- q 1)
+                                  q)))
+                             ((not (memq state '(quoted escaped)))
+                              (set! no-attrs-before q)))
                             (emit-inline! parser p (+ p 1) 'text)
                             (+ p 1)))))
                      (else
@@ -584,13 +605,16 @@
                   (+ p 1))
                  ((and (char=? c #\)) parser.destination?)
                   (let ((parens (inline-openers parser inline-paren-slot))
-                        (links (inline-openers parser inline-bracket-slot)))
+                        (dest (active-destination-opener parser)))
                     (cond
-                     ((pair? parens)
+                     ((and (pair? parens)
+                           (or (not dest)
+                               (> (inline-opener-start (:- (car parens) inline-opener))
+                                  (inline-opener-start dest))))
                       (vector-set! parser.openers inline-paren-slot (cdr parens))
                       (emit-inline! parser p (+ p 1) 'text))
-                     ((and (pair? links) (eq? (inline-opener-mode (car links)) 'destination))
-                      (finish-inline-link! parser (car links) (+ p 1) #f))
+                     (dest
+                      (finish-inline-link! parser dest (+ p 1) #f))
                      (else
                       (emit-inline! parser p (+ p 1) 'text)))
                     (+ p 1)))

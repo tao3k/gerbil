@@ -9,6 +9,7 @@
            "<stdint.h>"
            "<pthread.h>"
            "<openssl/crypto.h>"
+           "<openssl/core_names.h>"
            "<openssl/kdf.h>"
            "<openssl/evp.h>"
            "<openssl/err.h>"
@@ -35,6 +36,34 @@
  * caching `EVP_MD_fetch()` / `EVP_CIPHER_fetch()` handles once under
  * `pthread_once` eliminates global namemap lock contention across all cores. */
 static pthread_once_t ffi_libcrypto_once = PTHREAD_ONCE_INIT;
+
+/* Process-wide OpenSSL 3 DRBG serialization mutex (also shared with libssl).
+ * OpenSSL 3.x chained per-thread DRBGs can deadlock on writer-preferring
+ * pthread_rwlock implementations (such as Darwin/macOS) when one OS thread
+ * instantiates a per-thread DRBG (acquiring a write lock on the primary DRBG)
+ * while another reseeds via get_parent_strength -> drbg_ctr_get_ctx_params
+ * (taking a nested read lock on the same primary DRBG). Serializing explicit
+ * and implicit DRBG entry points across VPs eliminates this deadlock. */
+static pthread_mutex_t ffi_rand_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+static EVP_MAC *ffi_hmac_mac = NULL;
+static EVP_MAC_CTX *ffi_make_hmac_tmpl (const char *digest_name)
+{
+  if (!ffi_hmac_mac || !digest_name) return NULL;
+  EVP_MAC_CTX *ctx = EVP_MAC_CTX_new (ffi_hmac_mac);
+  if (!ctx) return NULL;
+  OSSL_PARAM params[2];
+  params[0] = OSSL_PARAM_construct_utf8_string (OSSL_MAC_PARAM_DIGEST, (char *)digest_name, 0);
+  params[1] = OSSL_PARAM_construct_end ();
+  if (EVP_MAC_CTX_set_params (ctx, params) != 1) {
+    EVP_MAC_CTX_free (ctx);
+    ERR_clear_error ();
+    return NULL;
+  }
+  return ctx;
+}
+#endif
 
 static EVP_MD *ffi_fetch_md (const char *name, const EVP_MD *legacy)
 {
@@ -132,6 +161,14 @@ static struct {
   EVP_CIPHER *bf_cbc;
   EVP_CIPHER *bf_cfb;
   EVP_CIPHER *bf_ofb;
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+  EVP_MAC_CTX *hmac_md5;
+  EVP_MAC_CTX *hmac_sha1;
+  EVP_MAC_CTX *hmac_sha224;
+  EVP_MAC_CTX *hmac_sha256;
+  EVP_MAC_CTX *hmac_sha384;
+  EVP_MAC_CTX *hmac_sha512;
+#endif
 } ffi_evp_cache;
 
 static void ffi_libcrypto_init_once (void)
@@ -218,6 +255,43 @@ static void ffi_libcrypto_init_once (void)
   ffi_evp_cache.bf_cbc           = ffi_fetch_cipher ("BF-CBC", EVP_bf_cbc ());
   ffi_evp_cache.bf_cfb           = ffi_fetch_cipher ("BF-CFB", EVP_bf_cfb ());
   ffi_evp_cache.bf_ofb           = ffi_fetch_cipher ("BF-OFB", EVP_bf_ofb ());
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+  /* Pre-fetch HMAC EVP_MAC and read-only digest-bound templates so ffi_HMAC
+   * uses EVP_MAC_CTX_dup() without per-call EVP_MAC_fetch/EVP_MD_fetch locks. */
+  ffi_hmac_mac = EVP_MAC_fetch (NULL, "HMAC", NULL);
+  ffi_evp_cache.hmac_md5    = ffi_make_hmac_tmpl ("MD5");
+  ffi_evp_cache.hmac_sha1   = ffi_make_hmac_tmpl ("SHA1");
+  ffi_evp_cache.hmac_sha224 = ffi_make_hmac_tmpl ("SHA224");
+  ffi_evp_cache.hmac_sha256 = ffi_make_hmac_tmpl ("SHA256");
+  ffi_evp_cache.hmac_sha384 = ffi_make_hmac_tmpl ("SHA384");
+  ffi_evp_cache.hmac_sha512 = ffi_make_hmac_tmpl ("SHA512");
+  /* Warm-populate OpenSSL 3 method-store caches under pthread_once to prevent
+   * cold-start multi-core fetch rwlock contention across VPs. */
+  {
+    const char *km_names[] = { "ED25519", "X25519", "RSA", "EC", NULL };
+    const char *sig_names[] = { "ED25519", "RSA", "ECDSA", NULL };
+    const char *kex_names[] = { "X25519", "ECDH", NULL };
+    const char *kdf_names[] = { "SCRYPT", "HKDF", "TLS1-PRF", NULL };
+    for (int i = 0; km_names[i]; i++) {
+      EVP_KEYMGMT *km = EVP_KEYMGMT_fetch (NULL, km_names[i], NULL);
+      if (km) EVP_KEYMGMT_free (km);
+    }
+    for (int i = 0; sig_names[i]; i++) {
+      EVP_SIGNATURE *sig = EVP_SIGNATURE_fetch (NULL, sig_names[i], NULL);
+      if (sig) EVP_SIGNATURE_free (sig);
+    }
+    for (int i = 0; kex_names[i]; i++) {
+      EVP_KEYEXCH *kex = EVP_KEYEXCH_fetch (NULL, kex_names[i], NULL);
+      if (kex) EVP_KEYEXCH_free (kex);
+    }
+    for (int i = 0; kdf_names[i]; i++) {
+      EVP_KDF *kdf = EVP_KDF_fetch (NULL, kdf_names[i], NULL);
+      if (kdf) EVP_KDF_free (kdf);
+    }
+    EVP_CIPHER *chacha = EVP_CIPHER_fetch (NULL, "CHACHA20-POLY1305", NULL);
+    if (chacha) EVP_CIPHER_free (chacha);
+  }
+#endif
   /* Prime OpenSSL 3 primary/public/private DRBGs once during single-threaded
    * init so concurrent SMP worker threads never race cold-start instantiation. */
   {
@@ -231,6 +305,12 @@ static void ffi_libcrypto_init_once (void)
 static void ffi_libcrypto_init (void)
 {
   pthread_once (&ffi_libcrypto_once, ffi_libcrypto_init_once);
+}
+
+static uint64_t ffi_libcrypto_rand_mutex (void)
+{
+  ffi_libcrypto_init ();
+  return (uint64_t)(uintptr_t)&ffi_rand_mutex;
 }
 
 /* error strings */
@@ -456,6 +536,42 @@ static int ffi_HMAC (EVP_MD *type, ___SCMOBJ key, ___SCMOBJ bytes, int start, in
   if (start < 0 || end < start || (size_t)end > (size_t)U8_LEN (bytes)) return 0;
   md_size = EVP_MD_size (type);
   if (md_size <= 0 || (size_t)U8_LEN (digest) < (size_t)md_size) return 0;
+#if !defined (LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_MAJOR >= 3)
+  ffi_libcrypto_init ();
+  EVP_MAC_CTX *tmpl = NULL;
+  if (type == ffi_evp_cache.sha256) tmpl = ffi_evp_cache.hmac_sha256;
+  else if (type == ffi_evp_cache.sha512) tmpl = ffi_evp_cache.hmac_sha512;
+  else if (type == ffi_evp_cache.sha1) tmpl = ffi_evp_cache.hmac_sha1;
+  else if (type == ffi_evp_cache.sha384) tmpl = ffi_evp_cache.hmac_sha384;
+  else if (type == ffi_evp_cache.md5) tmpl = ffi_evp_cache.hmac_md5;
+  else if (type == ffi_evp_cache.sha224) tmpl = ffi_evp_cache.hmac_sha224;
+  if (tmpl) {
+    EVP_MAC_CTX *mctx = EVP_MAC_CTX_dup (tmpl);
+    if (!mctx) return 0;
+    size_t outl = 0;
+    int ok = EVP_MAC_init (mctx, U8_DATA (key), (size_t)U8_LEN (key), NULL) == 1
+          && EVP_MAC_update (mctx, U8_DATA (bytes) + start, (size_t)(end - start)) == 1
+          && EVP_MAC_final (mctx, U8_DATA (digest), &outl, (size_t)U8_LEN (digest)) == 1;
+    EVP_MAC_CTX_free (mctx);
+    return ok;
+  }
+  if (ffi_hmac_mac) {
+    const char *dname = EVP_MD_get0_name (type);
+    if (dname) {
+      EVP_MAC_CTX *mctx = EVP_MAC_CTX_new (ffi_hmac_mac);
+      if (!mctx) return 0;
+      OSSL_PARAM params[2];
+      params[0] = OSSL_PARAM_construct_utf8_string (OSSL_MAC_PARAM_DIGEST, (char *)dname, 0);
+      params[1] = OSSL_PARAM_construct_end ();
+      size_t outl = 0;
+      int ok = EVP_MAC_init (mctx, U8_DATA (key), (size_t)U8_LEN (key), params) == 1
+            && EVP_MAC_update (mctx, U8_DATA (bytes) + start, (size_t)(end - start)) == 1
+            && EVP_MAC_final (mctx, U8_DATA (digest), &outl, (size_t)U8_LEN (digest)) == 1;
+      EVP_MAC_CTX_free (mctx);
+      return ok;
+    }
+  }
+#endif
   return HMAC (type, U8_DATA (key), (int)U8_LEN (key),
                U8_DATA (bytes) + start, (size_t)(end - start),
                U8_DATA (digest), NULL) != NULL;
@@ -505,10 +621,15 @@ static ___SCMOBJ ffi_release_EVP_PKEY_CTX (void *ptr)
 static EVP_PKEY* ffi_EVP_PKEY_keygen (EVP_PKEY_CTX* ctx)
 {
   EVP_PKEY* pkey = NULL;
+  int ok;
   if (!ctx) return NULL;
-  if (EVP_PKEY_keygen(ctx, &pkey) == 1) {
+  pthread_mutex_lock (&ffi_rand_mutex);
+  ok = (EVP_PKEY_keygen(ctx, &pkey) == 1);
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  if (ok) {
     return pkey;
   } else {
+    ERR_clear_error ();
     return NULL;
   }
 }
@@ -723,15 +844,25 @@ static int ffi_EVP_DigestSign(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 {
   ___SCMOBJ ___temp;
   size_t siglen;
+  int r;
   if (!ctx || !___U8VECTORP (sig) || !___U8VECTORP (tbs)) return 0;
   siglen = U8_LEN(sig);
-  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs)) == 1 ? (int)siglen : 0;
+  pthread_mutex_lock (&ffi_rand_mutex);
+  r = EVP_DigestSign(ctx, U8_DATA(sig), &siglen, U8_DATA(tbs), U8_LEN(tbs));
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  return r == 1 ? (int)siglen : 0;
 }
 static int ffi_EVP_DigestVerify(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
 {
   ___SCMOBJ ___temp;
+  int r;
   if (!ctx || !___U8VECTORP (sig) || !___U8VECTORP (tbs)) return 0;
-  return EVP_DigestVerify(ctx, U8_DATA(sig), U8_LEN(sig), U8_DATA(tbs), U8_LEN(tbs));
+  ERR_clear_error ();
+  r = EVP_DigestVerify(ctx, U8_DATA(sig), U8_LEN(sig), U8_DATA(tbs), U8_LEN(tbs));
+  if (r != 1) {
+    ERR_clear_error ();
+  }
+  return r;
 }
 
 static int ffi_EVP_DigestSignInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
@@ -765,13 +896,19 @@ static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
   ___SCMOBJ ___temp;
   size_t outlen;
   int r;
-  if (!ctx || !___U8VECTORP (output)) return 0;
+  if (!ctx || !___U8VECTORP (output) || (size_t)U8_LEN(output) > (size_t)INT_MAX) return -1;
   outlen = U8_LEN(output);
   r = EVP_PKEY_derive(ctx, U8_DATA(output), &outlen);
-  if (r > 0) {
+  if (r > 0 && outlen <= (size_t)INT_MAX) {
     return (int)outlen;
   }
-  return r;
+  return -1;
+}
+
+static void ffi_EVP_MD_CTX_set_pkey_ctx(EVP_MD_CTX *ctx, EVP_PKEY_CTX *pctx)
+{
+  if (!ctx) return;
+  EVP_MD_CTX_set_pkey_ctx(ctx, pctx);
 }
 
 static int ffi_CRYPTO_memcmp(___SCMOBJ a, ___SCMOBJ b)
@@ -788,16 +925,7 @@ static void ffi_OPENSSL_cleanse(___SCMOBJ a)
   OPENSSL_cleanse(U8_DATA(a), (size_t)U8_LEN(a));
 }
 
-/* randomness
- *
- * OpenSSL 3.x chained per-thread DRBGs can deadlock on writer-preferring
- * pthread_rwlock implementations (such as Darwin/macOS) when one OS thread
- * instantiates a per-thread DRBG (acquiring a write lock on the primary DRBG)
- * while another reseeds via get_parent_strength -> drbg_ctr_get_ctx_params
- * (taking a nested read lock on the same primary DRBG). Serializing RAND_*
- * FFI entry points prevents concurrent primary-DRBG rwlock deadlocks across VPs. */
-static pthread_mutex_t ffi_rand_mutex = PTHREAD_MUTEX_INITIALIZER;
-
+/* randomness */
 static int ffi_RAND_bytes (___SCMOBJ bytes)
 {
   ___SCMOBJ ___temp;
@@ -1040,8 +1168,9 @@ END-C
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_maxmem_bytes")
 (def-C-lambda EVP_PKEY_derive (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_derive")
 
-(def-C-lambda EVP_MD_CTX_set_pkey_ctx (EVP_MD_CTX* EVP_PKEY_CTX*) void)
+(def-C-lambda EVP_MD_CTX_set_pkey_ctx (EVP_MD_CTX* EVP_PKEY_CTX*) void "ffi_EVP_MD_CTX_set_pkey_ctx")
 
 ;;; randomness
+(def-C-lambda __libcrypto_rand_mutex () unsigned-int64 "ffi_libcrypto_rand_mutex")
 (def-C-lambda RAND_bytes (scheme-object) int "ffi_RAND_bytes")
 (def-C-lambda RAND_priv_bytes (scheme-object unsigned-int) int "ffi_RAND_priv_bytes")

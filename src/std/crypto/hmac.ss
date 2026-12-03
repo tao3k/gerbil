@@ -2,7 +2,8 @@
 ;;; (C) vyzo at hackzen.org
 ;;; libcrypto hmac
 
-(import :std/ffi
+(import :std/error
+        :std/ffi
         ./libcrypto
         ./error)
 (export #t)
@@ -16,10 +17,12 @@
                   (end    :~ (in-range-inclusive? start (u8vector-length bytes))
                           :- :fixnum := (u8vector-length bytes)))
   => :u8vector
-  (let* ((size (EVP_MD_size md))
-         (digest (make-u8vector size)))
-    (with-libcrypto-error hmac-digest (HMAC md key bytes start end digest))
-    digest))
+  (let ((size (EVP_MD_size md)))
+    (unless (fx> size 0)
+      (raise-bad-argument hmac-digest "fixed-size EVP_MD" md))
+    (let ((digest (make-u8vector size)))
+      (with-libcrypto-error hmac-digest (HMAC md key bytes start end digest))
+      digest)))
 
 (defsyntax-case defhmac ()
   ((_ name evp-expr)
@@ -35,6 +38,8 @@
                     (end    :~ (in-range-inclusive? start (u8vector-length bytes))
                             :- :fixnum := (u8vector-length bytes)))
            => :u8vector
+           (unless (and md-handle (fx> md-size 0))
+             (raise-contract-violation name "digest not available"))
            (let ((digest (make-u8vector md-size)))
              (with-libcrypto-error name (HMAC md-handle key bytes start end digest))
              digest))))))

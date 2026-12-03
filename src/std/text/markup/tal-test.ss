@@ -703,4 +703,21 @@
       (let (results (compiled-hygiene-results))
         (if (string? results)
           (displayln "skipped: " results)
-          (check results => hygiene-expected))))))
+          (check results => hygiene-expected))))
+
+    (test-case "M22: UTF-8 spill buffer and character output port rendering"
+      (let ((mb (list->string (map integer->char '(#x4e2d #x6587 #x1f680)))))
+        ;; 1. Multibyte UTF-8 inside tal:on-error spill buffer (open-output-u8vector char-encoding: UTF-8)
+        (check (capture-tal (cut on-error-text (lambda () (tal:write mb) (error "boom"))))
+               => "<ul>Got</ul>")
+        (check (capture-tal (cut on-error-text (lambda () (tal:write mb) "ok")))
+               => (string-append "<ul><li>" mb "ok</li></ul>"))
+        ;; 2. Rendering directly into a character output string port
+        (let ((sp (open-output-string)))
+          (parameterize ((current-tal-output-port sp))
+            (render-content mb))
+          (check (get-output-string sp) => (string-append "<p><span>" mb "</span></p>")))
+        (let ((sp (open-output-string)))
+          (parameterize ((current-tal-output-port sp))
+            (on-error-text (lambda () (tal:write mb) "ok")))
+          (check (get-output-string sp) => (string-append "<ul><li>" mb "ok</li></ul>")))))))

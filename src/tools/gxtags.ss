@@ -57,18 +57,20 @@
   => :void
   (gerbil-load-expander!)
   (let* ((registry __module-registry)
-         (saved (hash-copy registry)))
+         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
     (unwind-protect
       (make-tags/context inputs tagfile append? format)
       (restore-tag-registry! registry saved))))
 
 (def (restore-tag-registry! (registry : HashTable) (saved : HashTable))
   => :void
-  (hash-clear! registry)
-  (hash-for-each
-    (lambda (key value)
-      (hash-put! registry key value))
-    saved))
+  (with-module-registry-lock
+   (lambda ()
+     (hash-clear! registry)
+     (hash-for-each
+       (lambda (key value)
+         (hash-put! registry key value))
+       saved))))
 
 (def (make-tags/context (inputs : :list) (tagfile : :string)
                         (append? : :boolean) (format : :symbol))
@@ -179,18 +181,19 @@
   ;; Release expanded source ASTs after each file while keeping compiled .ssi
   ;; interfaces cached for the remainder of the scan.
   (let* ((registry __module-registry)
-         (saved (hash-copy registry)))
+         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
     (unwind-protect
       (tag-source-file/context filename output)
-      (begin
-        (hash-for-each
-          (lambda (key value)
-            (when (and (module-context? value)
-                       (string? (module-context-path value))
-                       (equal? (path-extension (module-context-path value)) ".ssi"))
-              (hash-put! saved key value)))
-          registry)
-        (restore-tag-registry! registry saved)))))
+      (with-module-registry-lock
+       (lambda ()
+         (hash-for-each
+           (lambda (key value)
+             (when (and (module-context? value)
+                        (string? (module-context-path value))
+                        (equal? (path-extension (module-context-path value)) ".ssi"))
+               (hash-put! saved key value)))
+           registry)
+         (restore-tag-registry! registry saved))))))
 
 (def (tag-source-file/context (filename : :string) (output : :character-port))
   => :void

@@ -70,15 +70,24 @@
     (error "module does not export symbol" (expander-context-id ctx) id))))
 
 (def (profile fun args heartbeat output)
+  (##vector-set! samples 0 [])
   (try
    (dynamic-wind
        (cut profile-start! heartbeat)
        (cut apply fun args)
        profile-end!)
      (finally
-      (call-with-output-file output (cut write-samples samples <>)))))
+      (call-with-output-file output (cut write-samples (##vector-ref samples 0) <>)))))
 
-(def samples [])
+(def samples (##vector []))
+
+(def (push-sample! sample)
+  (declare (not interrupts-enabled))
+  (let lp ()
+    (let* ((head (##vector-ref samples 0))
+           (next (cons sample head)))
+      (unless (eq? (##vector-cas! samples 0 next head) head)
+        (lp)))))
 
 (def (profile-start! heartbeat)
   (##set-heartbeat-interval! heartbeat)
@@ -89,9 +98,10 @@
   (##interrupt-vector-set! 2 ##thread-heartbeat!))
 
 (def (profile-heartbeat!)
+  (declare (not interrupts-enabled))
   (##continuation-capture
    (lambda (cont)
-     (set! samples (cons (continuation->sample cont) samples))
+     (push-sample! (continuation->sample cont))
      (##thread-heartbeat!))))
 
 (def (continuation->sample cont)
@@ -108,10 +118,11 @@
   (def (trace->name trace)
     (cond
      ((hash-get traces trace))
-     (else
+     ((procedure? trace)
       (let (name (##procedure-name trace))
         (hash-put! traces trace name)
-        name))))
+        name))
+     (else trace)))
 
   (let (samples/names
         (map (lambda (bt) (map trace->name bt))
@@ -126,8 +137,10 @@
   (def sample-count
     (length samples))
   (def (pct cont-samples)
-    (format "~3,3f"
-            (* 100 (exact->inexact (/ cont-samples sample-count)))))
+    (if (fxzero? sample-count)
+      "0.000"
+      (format "~3,3f"
+              (* 100 (exact->inexact (/ cont-samples sample-count))))))
   (def (display-aggregate agg)
     (for-each
       (match <>

@@ -341,8 +341,18 @@ namespace: gxc
     (unless (and (list? dependencies) (andmap compile-job-handle? dependencies))
       (error "Invalid compiler task dependencies" name))
     (set! dependencies
-          (foldr (lambda (dep result) (if (memq dep result) result (cons dep result)))
-                 [] dependencies))
+          (if (or (null? dependencies) (null? (cdr dependencies)))
+            dependencies
+            (let ((seen (make-hash-table-eq)))
+              (let loop ((rest dependencies) (acc []))
+                (match rest
+                  ([dep . tl]
+                   (if (hash-get seen dep)
+                     (loop tl acc)
+                     (begin
+                       (hash-put! seen dep #t)
+                       (loop tl (cons dep acc)))))
+                  (else (reverse! acc)))))))
     (match (make-compile-job thunk name)
       ([body job-name]
        (let* ((handle (make-compile-job-handle mx #f #f []))
@@ -544,6 +554,8 @@ namespace: gxc
   ;; Capture compiler parameters at submission time so pooled workers observe
   ;; the same dynamic environment as per-job threads did.
   (let ((dir (current-directory))
+        (out-port (current-output-port))
+        (err-port (current-error-port))
         (target (current-compilation-target))
         (output-dir (current-compile-output-dir))
         (invoke-gsc (current-compile-invoke-gsc))
@@ -561,6 +573,8 @@ namespace: gxc
         (bundle-libdir (current-compile-bundle-libdir)))
     [(lambda ()
        (parameterize ((current-directory dir)
+                      (current-output-port out-port)
+                      (current-error-port err-port)
                       (current-compilation-target target)
                       (current-compile-output-dir output-dir)
                       (current-compile-invoke-gsc invoke-gsc)

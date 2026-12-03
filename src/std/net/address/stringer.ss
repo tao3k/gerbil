@@ -26,43 +26,96 @@
 ;; see RFC4291
 (def (ip6-address->string (addr : IP6Address))
   => :string
-  (let (ip6 addr.bytes)
-    (def (concat hexes)
-      (let recur ((rest hexes) (have-zeros? #f) (have-prefix? #f))
-        (match rest
-          (["0" . rest]
-           (recur rest #t have-prefix?))
-          (else
-           (if have-zeros?
-             (string-append (if have-prefix? ":" "::") (concat2 rest))
-             (match rest
-               ([hd . rest]
-                (string-append hd ":" (recur rest #f #t)))
-               (else "")))))))
-
-    (def (concat2 hexes)
-      (string-join hexes #\:))
-
-    (let lp ((rest (u8vector->list ip6)) (hexes []))
-      (match rest
-        ([b0 b1 . rest]
-         (let ((b0h (fxarithmetic-shift-right b0 4))
-               (b0l (fxand b0 #xf))
-               (b1h (fxarithmetic-shift-right b1 4))
-               (b1l (fxand b1 #xf)))
-           (match* (b0h b0l b1h b1l)
-             ((0 0 0 0)
-              (lp rest (cons "0" hexes)))
-             ((0 0 0 b1l)
-              (lp rest (cons (string (hex b1l)) hexes)))
-             ((0 0 b1h b1l)
-              (lp rest (cons (string (hex b1h) (hex b1l)) hexes)))
-             ((0 b0l b1h b1l)
-              (lp rest (cons (string (hex b0l) (hex b1h) (hex b1l)) hexes)))
-             (else
-              (lp rest (cons (string (hex b0h) (hex b0l) (hex b1h) (hex b1l)) hexes))))))
-        (else
-         (concat (reverse! hexes)))))))
+  (let ((ip6 addr.bytes))
+    (def (group-val (i :- :fixnum))
+      => :fixnum
+      (let ((idx (fxarithmetic-shift-left i 1)))
+        (fxior (fxarithmetic-shift-left (u8vector-ref ip6 idx) 8)
+               (u8vector-ref ip6 (fx+ idx 1)))))
+    (def (group-len (v :- :fixnum))
+      => :fixnum
+      (cond
+       ((fx< v #x10) 1)
+       ((fx< v #x100) 2)
+       ((fx< v #x1000) 3)
+       (else 4)))
+    (def (write-group! (out :- :string) (pos :- :fixnum) (v :- :fixnum))
+      => :fixnum
+      (cond
+       ((fx< v #x10)
+        (string-set! out pos (hex v))
+        (fx+ pos 1))
+       ((fx< v #x100)
+        (string-set! out pos (hex (fxarithmetic-shift-right v 4)))
+        (string-set! out (fx+ pos 1) (hex (fxand v #xf)))
+        (fx+ pos 2))
+       ((fx< v #x1000)
+        (string-set! out pos (hex (fxarithmetic-shift-right v 8)))
+        (string-set! out (fx+ pos 1) (hex (fxand (fxarithmetic-shift-right v 4) #xf)))
+        (string-set! out (fx+ pos 2) (hex (fxand v #xf)))
+        (fx+ pos 3))
+       (else
+        (string-set! out pos (hex (fxarithmetic-shift-right v 12)))
+        (string-set! out (fx+ pos 1) (hex (fxand (fxarithmetic-shift-right v 8) #xf)))
+        (string-set! out (fx+ pos 2) (hex (fxand (fxarithmetic-shift-right v 4) #xf)))
+        (string-set! out (fx+ pos 3) (hex (fxand v #xf)))
+        (fx+ pos 4))))
+    ;; Find the first zero run (matching original RFC4291 compression behavior)
+    (let-values (((zstart zend)
+                  (let find-z ((i 0 :- :fixnum))
+                    (cond
+                     ((fx= i 8) (values -1 -1))
+                     ((fx= (group-val i) 0)
+                      (let scan-end ((j (fx+ i 1) :- :fixnum))
+                        (if (and (fx< j 8) (fx= (group-val j) 0))
+                          (scan-end (fx+ j 1))
+                          (values i j))))
+                     (else (find-z (fx+ i 1)))))))
+      ;; Pass 1: compute exact output length
+      (let ((total-len
+             (if (fx< zstart 0)
+               (let lp ((i 0 :- :fixnum) (acc 7 :- :fixnum))
+                 (if (fx< i 8)
+                   (lp (fx+ i 1) (fx+ acc (group-len (group-val i))))
+                   acc))
+               (let ((prefix-len
+                      (let lp ((i 0 :- :fixnum) (acc 0 :- :fixnum))
+                        (if (fx< i zstart)
+                          (lp (fx+ i 1)
+                              (fx+ acc (group-len (group-val i)) (if (fx> i 0) 1 0)))
+                          acc)))
+                     (suffix-len
+                      (let lp ((i zend :- :fixnum) (acc 0 :- :fixnum))
+                        (if (fx< i 8)
+                          (lp (fx+ i 1)
+                              (fx+ acc (group-len (group-val i)) (if (fx> i zend) 1 0)))
+                          acc))))
+                 (fx+ prefix-len 2 suffix-len)))))
+        ;; Pass 2: fill single pre-sized output string
+        (let ((out (make-string total-len)))
+          (if (fx< zstart 0)
+            (let lp ((i 0 :- :fixnum) (pos 0 :- :fixnum))
+              (when (fx< i 8)
+                (let ((p (if (fx> i 0)
+                           (begin (string-set! out pos #\:) (fx+ pos 1))
+                           pos)))
+                  (lp (fx+ i 1) (write-group! out p (group-val i))))))
+            (let ((pos (let lp ((i 0 :- :fixnum) (pos 0 :- :fixnum))
+                         (if (fx< i zstart)
+                           (let ((p (if (fx> i 0)
+                                      (begin (string-set! out pos #\:) (fx+ pos 1))
+                                      pos)))
+                             (lp (fx+ i 1) (write-group! out p (group-val i))))
+                           pos))))
+              (string-set! out pos #\:)
+              (string-set! out (fx+ pos 1) #\:)
+              (let lp ((i zend :- :fixnum) (pos (fx+ pos 2) :- :fixnum))
+                (when (fx< i 8)
+                  (let ((p (if (fx> i zend)
+                             (begin (string-set! out pos #\:) (fx+ pos 1))
+                             pos)))
+                    (lp (fx+ i 1) (write-group! out p (group-val i))))))))
+          out)))))
 
 (def (inet-address->string (addr : InetAddress))
   => :string

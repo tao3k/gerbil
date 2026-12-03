@@ -663,16 +663,39 @@ namespace: gx
      (else
       (raise-syntax-error #f "Bad identifier" stx)))))
 
-(def (core-resolve-binding-in ctx phi src-phi key)
-  (let lp ((ctx (core-context-shift ctx phi)) (dphi (fx- phi src-phi)))
+(def __expander-mark-subst-mutex (make-mutex 'expander/mark-subst))
+(def __phi-context-shift-mutex (make-mutex 'expander/phi-shift))
+
+(def (core-context-shift-existing ctx phi)
+  (let K ((ctx ctx) (phi phi))
     (cond
-     ((core-context-resolve ctx key))
+     ((fxzero? phi) ctx)
+     ((&phi-context? ctx)
+      (if (fxpositive? phi)
+        (let (up (&phi-context-up ctx))
+          (and up (K up (fx1- phi))))
+        (let (down (&phi-context-down ctx))
+          (and down (K down (fx1+ phi))))))
+     (else ctx))))
+
+(def (core-context-resolve-at ctx phi key)
+  (let lp ((ctx ctx))
+    (cond
+     ((let (shifted (core-context-shift-existing ctx phi))
+        (and shifted (core-context-get shifted key))))
+     ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
+     (else #f))))
+
+(def (core-resolve-binding-in ctx phi src-phi key)
+  (let lp ((phi phi) (dphi (fx- phi src-phi)))
+    (cond
+     ((core-context-resolve-at ctx phi key))
      ((fxzero? dphi) #f)
      ;; phi-displaced macro
      ((fxpositive? dphi)
-      (lp (core-context-shift ctx -1) (fx1- dphi)))
+      (lp (fx1- phi) (fx1- dphi)))
      (else
-      (lp (core-context-shift ctx +1) (fx1+ dphi))))))
+      (lp (fx1+ phi) (fx1+ dphi))))))
 
 ;; identifier key:
 ;;  original source: id
@@ -682,7 +705,9 @@ namespace: gx
     (if (pair? rest)
       (let* ((hd (car rest))
              (subst (&expander-mark-subst hd)))
-        (or (let (key (and subst (hash-get subst id)))
+        (or (let (key (and subst
+                           (with-lock __expander-mark-subst-mutex
+                             (lambda () (hash-get subst id)))))
               (and key (core-resolve-binding-in ctx phi src-phi key)))
             (lp (&expander-mark-context hd)
                 (&expander-mark-phi hd)
@@ -729,15 +754,18 @@ namespace: gx
   (def (subst! key)
     (match key
       ([id . mark]
-       (with ((expander-mark subst) mark)
-         (cond
-          ((not subst)
-           (let (subst (make-hash-table-eq size: 4))
-             (set! (&expander-mark-subst mark) subst)
-             (gensubst subst id)))
-          ((hash-get subst id))
-          (else
-           (gensubst subst id)))))
+       (with-lock __expander-mark-subst-mutex
+         (lambda ()
+           (let (subst (&expander-mark-subst mark))
+             (cond
+              ((not subst)
+               (let (subst (make-hash-table-eq size: 4))
+                 (let (eid (gensubst subst id))
+                   (set! (&expander-mark-subst mark) subst)
+                   eid)))
+              ((hash-get subst id))
+              (else
+               (gensubst subst id)))))))
       (else key)))
 
   (when (and __DEBUG-EXPANDER __DEBUG-VERBOSE)
@@ -776,23 +804,50 @@ namespace: gx
 
 (def (core-context-shift-up ctx super)
   (let (ctx+1 (make-phi-context (gensym 'phi) super))
-    (set! (&phi-context-up ctx) ctx+1)
+    ;; Initialize back-pointer before publishing up link to concurrent readers.
     (set! (&phi-context-down ctx+1) ctx)
+    (set! (&phi-context-up ctx) ctx+1)
     ctx+1))
 
 (def (core-context-shift-down ctx super)
   (let (ctx-1 (make-phi-context (gensym 'phi) super))
+    ;; Initialize back-pointer before publishing down link to concurrent readers.
     (set! (&phi-context-up ctx-1) ctx)
     (set! (&phi-context-down ctx) ctx-1)
     ctx-1))
 
+(def (core-context-shift-alloc/locked ctx delta make-delta-context)
+  (let (existing (if (fxpositive? delta)
+                   (&phi-context-up ctx)
+                   (&phi-context-down ctx)))
+    (or existing
+        (let (super (&phi-context-super ctx))
+          (if super
+            (let* ((super (core-context-shift/locked super delta))
+                   (ctx+d (make-delta-context ctx super)))
+              ctx+d)
+            (error "Bad context" ctx))))))
+
+(def (core-context-shift/locked ctx phi)
+  (let K ((ctx ctx) (phi phi))
+    (cond
+     ((fxzero? phi) ctx)
+     ((&phi-context? ctx)
+      (if (fxpositive? phi)
+        (let (up (or (&phi-context-up ctx)
+                     (core-context-shift-alloc/locked ctx +1 core-context-shift-up)))
+          (K up (fx1- phi)))
+        (let (down (or (&phi-context-down ctx)
+                       (core-context-shift-alloc/locked ctx -1 core-context-shift-down)))
+          (K down (fx1+ phi)))))
+     (else ctx))))
+
 (def (core-context-shift-alloc ctx delta make-delta-context phi)
-  (let (super (&phi-context-super ctx))
-    (if super
-      (let* ((super (core-context-shift super delta))
-             (ctx+d (make-delta-context ctx super)))
-        (core-context-shift ctx+d (fx- phi delta)))
-      (error "Bad context" ctx))))
+  (let (ctx+d
+        (with-lock __phi-context-shift-mutex
+          (lambda ()
+            (core-context-shift-alloc/locked ctx delta make-delta-context))))
+    (core-context-shift ctx+d (fx- phi delta))))
 
 (def (core-context-shift ctx phi)
   (let K ((ctx ctx) (phi phi))

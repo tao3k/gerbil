@@ -491,6 +491,8 @@
          (and p-denv
               (eq? (##vector-ref sub-denv 0) (##vector-ref p-denv 0))
               (eq? (##vector-ref sub-denv 0) (##vector-ref cur-denv 0))
+              (eq? (##vector-ref p-denv 1) (##vector-ref cur-denv 1))
+              (eq? (##vector-ref p-denv 4) (##vector-ref cur-denv 4))
               (eq? (##vector-ref sub-denv 5) (##vector-ref cur-denv 5))
               (eq? (##vector-ref sub-denv 6) (##vector-ref cur-denv 6))))))
 

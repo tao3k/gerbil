@@ -167,31 +167,31 @@
        (pkg-new .?package .?name .?link))
       ((build)
        (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                   .?build-optimized .?build-debug .?global))
+                   .?build-optimized .?build-debug .?global-env))
       ((clean)
-       (clean-pkgs .pkg .?global))
+       (clean-pkgs .pkg .?global-env))
       ((deps)
-       (manage-deps .deps .?add .?install .?update .?remove .?global))
+       (manage-deps .deps .?add .?install .?update .?remove .?global-env))
       ((link)
-       (link-pkg .pkg .src .?global))
+       (link-pkg .pkg .src .?global-env))
       ((unlink)
-       (unlink-pkgs .pkg .?force .?global))
+       (unlink-pkgs .pkg .?force .?global-env))
       ((install)
-       (install-pkgs .pkg .?global))
+       (install-pkgs .pkg .?global-env))
       ((uninstall)
-       (uninstall-pkgs .pkg .?force .?global))
+       (uninstall-pkgs .pkg .?force .?global-env))
       ((update)
-       (update-pkgs .pkg .?global))
+       (update-pkgs .pkg .?global-env))
       ((list)
-       (list-pkgs .?global))
+       (list-pkgs .?global-env))
       ((retag)
-       (retag-pkgs .?global))
+       (retag-pkgs .?global-env))
       ((search)
        (search-pkgs .keywords .?directory .?as-list))
       ((dir)
-       (manage-dirs .directories .?add .?remove .?global))
+       (manage-dirs .directories .?add .?remove .?global-env))
       ((env)
-       (env-exec .command .command-args .?global)))))
+       (env-exec .command .command-args .?global-env)))))
 
 ;;; commands
 (def (env-exec command args global?)
@@ -289,7 +289,7 @@
    (if (null? pkgs)
      ;; do local build
      (pkg-build "." dependencies? dependents?)
-     (for-each pkg-build pkgs))))
+     (for-each (cut pkg-build <> dependencies? dependents?) pkgs))))
 
 (def (clean-pkgs pkgs global?)
   (with-pkg-build-env
@@ -597,6 +597,24 @@
       (pkg-clean pkg)
       (delete-file dest))))
 
+(def (pkg-topo-sort pkgs)
+  ;; DFS post-order topological sort: dependencies appear before their dependents.
+  (let ((state (make-hash-table))
+        (order []))
+    (def (visit pkg)
+      (let (st (hash-get state pkg))
+        (cond
+         ((eq? st 'done) (void))
+         ((eq? st 'visiting)
+          (error "Circular dependency between packages" pkg))
+         (else
+          (hash-put! state pkg 'visiting)
+          (for-each visit (pkg-dependents pkg pkgs))
+          (hash-put! state pkg 'done)
+          (set! order (cons pkg order))))))
+    (for-each visit pkgs)
+    order))
+
 (def (pkg-build pkg (dependencies? #f) (dependents? #f))
   (def build-options
     (let* ((options [])
@@ -613,11 +631,7 @@
   (with-pkg-build-env
    (cond
     ((equal? pkg "all")
-     (let* ((pkgs (pkg-list))
-            (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-            (pkgs+deps (map cons pkgs deps))
-            (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-       (for-each (cut pkg-build <> #f) (map car sorted))))
+     (for-each (cut pkg-build <> #f #f) (pkg-topo-sort (pkg-list))))
     ((equal? pkg ".")
      (displayln "... build in current directory")
      (pkg-manifest! pkg)
@@ -728,11 +742,7 @@
 (def (pkg-clean pkg)
   (cond
    ((equal? pkg "all")
-    (let* ((pkgs (pkg-list))
-           (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-           (pkgs+deps (map cons pkgs deps))
-           (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-      (for-each (cut pkg-clean <>) (map car sorted))))
+    (for-each pkg-clean (pkg-topo-sort (pkg-list))))
    ((equal? pkg ".")
     (displayln "... clean current package")
     (let (build.ss (path-expand "build.ss" (current-directory)))
@@ -941,8 +951,9 @@
                      (lambda () (call-with-input-string (request-text req) read))))
            (append result pkgs))
          (begin
-           (displayln/err "error retrieving packages from " url
-                          ": " (request-status-text req))
+           (when req
+             (displayln/err "error retrieving packages from " url
+                            ": " (request-status-text req)))
            result))))))
 
 (def (pkg-directory-list dir)
@@ -985,11 +996,11 @@
       (let ((values xpkg _) (pkg+tag dep))
         (let lp ((rest current-deps))
           (match rest
-            ([hd . rest]
+            ([hd . tl]
              (let ((values dpkg _) (pkg+tag hd))
                (if (equal? xpkg dpkg)
-                  (set! (car rest) dep)
-                  (lp rest))))
+                 (set! (car rest) dep)
+                 (lp tl))))
             (else
              (set! current-deps (append current-deps [dep])))))))
 

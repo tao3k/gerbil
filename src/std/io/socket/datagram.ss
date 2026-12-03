@@ -69,5 +69,7 @@
       (let (errno (socket-device-connect sock.dev sa))
         (when (fx< errno 0)
           (raise-os-error datagram-socket-connect errno))
+        (struct-atomic-set! SocketDevice sock.dev remote #f release)
+        (struct-atomic-set! SocketDevice sock.dev local #f release)
         (struct-atomic-set! basic-socket sock remote ep release)
         (struct-atomic-set! basic-socket sock local #f release)))))

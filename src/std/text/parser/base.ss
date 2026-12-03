@@ -61,13 +61,14 @@
                          (obj (write obj) (newline)))
                        rest))))
         (else
-         (if where
-           (displayln "Parse error at " where ": " msg)
-           (displayln "Parse error: " msg))
-         (unless (null? irritants)
-           (display "--- irritants: ")
-           (for-each (lambda (obj) (write obj) (display " "))
-                     irritants)))))))
+         (parameterize ((current-output-port port))
+           (if where
+             (displayln "Parse error at " where ": " msg)
+             (displayln "Parse error: " msg))
+           (unless (null? irritants)
+             (display "--- irritants: ")
+             (for-each (lambda (obj) (write obj) (display " "))
+                       irritants))))))))
 
 (def (location->source-location loc)
   (with ((location port line col off) loc)

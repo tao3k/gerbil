@@ -21,7 +21,8 @@
      ((string? source)
       (call-with-input-string source (cut ssax:xml->sxml <> ns)))
      ((u8vector? source)
-      (call-with-input-u8vector source (cut ssax:xml->sxml <> ns)))
+      (call-with-input-u8vector [init: source char-encoding: 'UTF-8]
+                                (cut ssax:xml->sxml <> ns)))
      (else
       (error "Bad input source; expected port, string, or u8vector" source)))))
 

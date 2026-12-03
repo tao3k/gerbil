@@ -122,7 +122,7 @@
          (EVP-update (cipher-context cipher)
                      out out-start
                      in in-start in-end)
-         (? (not negative?))))
+         non-negative?))
      :fixnum))
 
 (defrule (cipher-final! cipher out out-start EVP-final)
@@ -131,7 +131,7 @@
          (unwind-protect
            (with-libcrypto-error cipher-final!
              (EVP-final ctx out out-start)
-             (? (not negative?)))
+             non-negative?)
            (begin
              (set! (Cipher-ctx cipher) #f)
              (foreign-release! ctx)))))

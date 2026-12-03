@@ -34,7 +34,7 @@ namespace: gxc
         (identifier? #'symbol))
    (optimizer-declare-method! 'type-t 'method 'symbol rebind?))
   ((recur type-t method symbol)
-   (recur type-t method symbol rebind?)))
+   (recur type-t method symbol #f)))
 
 (defrules declare-method* ()
   ((_ (type-t method symbol) ...)
@@ -110,7 +110,7 @@ namespace: gxc
   ((_ proc rules)
    (let (type (optimizer-lookup-type 'proc))
      (if (!lambda? type)
-       (set! (!lambda-inline type) rules)
+       (optimizer-declare-type! 'proc (clone-!lambda-with-inline type rules))
        (displayln "*** WARNING unknown procedure " 'proc "; ignoring inline rule")))))
 
 (defrules declare-primitive-predicates ()
@@ -178,7 +178,7 @@ namespace: gxc
       ((args return effect: effect unchecked:)
        (make-signature #'args #'return #'effect (make-symbol "##" (stx-e proc))))
       ((args return effect: effect unchecked: unchecked-proc)
-       (make-signature #'args #'return #f (stx-e #'unchecked-proc)))
+       (make-signature #'args #'return #'effect (stx-e #'unchecked-proc)))
       ((args return unchecked:)
        (make-signature #'args #'return #f (make-symbol "##" (stx-e proc))))
       ((args return unchecked: unchecked-proc)

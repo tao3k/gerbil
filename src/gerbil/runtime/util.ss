@@ -432,15 +432,21 @@ namespace: #f
                         (perms : :fixnum := #o755 ))
   => :void
   (def (create1 (path :- :string))
-    (cond
-     ((file-exists? path)
+    (def (verify-dir)
       (unless (eq? (file-type path) 'directory)
         (abort! (raise-contract-violation-error "Path component is not a directory"
                                                 value: path))))
-     (perms
-      (create-directory [path: path permissions: perms]))
-     (else
-      (create-directory path))))
+    (if (file-exists? path)
+      (verify-dir)
+      (with-exception-catcher
+       (lambda (e)
+         (if (file-exists-exception? e)
+           (verify-dir)
+           (raise e)))
+       (lambda ()
+         (if perms
+           (create-directory [path: path permissions: perms])
+           (create-directory path))))))
 
   (unless (file-exists? dir)
     (let lp ((start 0))

@@ -450,7 +450,7 @@ TODO:
     (def pkg-bundle-path
       (and pkg-bundle-dir (path-expand "libgerbil-bundle.o1" pkg-bundle-dir)))
     (def (mark-bundle-stale!)
-      (set! bundle-stale? #t))
+      (with-lock import-mx (lambda () (set! bundle-stale? #t))))
     (def (build? spec)
       (or (settings-force settings)
           (not (spec-outputs-complete? spec settings pkg-bundle-dir mark-bundle-stale!))
@@ -503,23 +503,19 @@ TODO:
               (if (eq? cached 'missing)
                 (error "cannot find library module" id)
                 cached)
-              ;; drop the srcdir from the load path and then get the library timestamp
-              (let (current-load-path (load-path))
-                (let (ts (with-catch
+              ;; resolve without mutating process-global load-path
+              (let* ((search-path
+                      (cons (settings-libdir settings)
+                            (filter (lambda (p) (not (equal? p (settings-srcdir settings))))
+                                    (load-path))))
+                     (ts (with-catch
                           (lambda (exn)
                             (hash-put! dep-timestamps id 'missing)
                             (raise exn))
                           (lambda ()
-                            (dynamic-wind
-                                (lambda ()
-                                  (set-load-path!
-                                   (cons (settings-libdir settings)
-                                         (filter (lambda (p) (not (equal? p (settings-srcdir settings))))
-                                                 current-load-path))))
-                                (lambda () (library-timestamp id))
-                                (lambda () (set-load-path! current-load-path))))))
-                  (hash-put! dep-timestamps id ts)
-                  ts)))))))
+                            (library-timestamp id search-path)))))
+                (hash-put! dep-timestamps id ts)
+                ts))))))
 
     ;; the build worker itself
     (def rebuilt-any? #f)
@@ -532,7 +528,7 @@ TODO:
                (completion-try-error! (hash-ref completions id) e)
                (raise e))
              (lambda ()
-               (set! rebuilt-any? #t)
+               (with-lock import-mx (lambda () (set! rebuilt-any? #t)))
                (build spec settings)
                (invalidate-dependency-timestamp! id)
                (completion-post! (hash-ref completions id) 'done)))))))
@@ -642,12 +638,14 @@ TODO:
           ;; staged object / pure loader is newer than the existing bundle, or
           ;; the bundle does not exist yet.
           (when (and pkg-bundle-dir
-                     (or rebuilt-any?
-                         bundle-stale?
+                     (or (with-lock import-mx (lambda () (or rebuilt-any? bundle-stale?)))
                          (not (file-exists? pkg-bundle-path))))
             (build-directory-bundle! pkg-bundle-dir)))
-        (when pkg-bundle-dir
-          (gsc-worker-pool-shutdown!)))))))
+        (begin
+          (when (> (settings-parallelize settings) 1)
+            (with-catch void execute-pending-compile-jobs!))
+          (when pkg-bundle-dir
+            (gsc-worker-pool-shutdown!))))))))
 
 (def (bundle-find-executable name)
   (let loop ((dirs (string-split (getenv "PATH" "") #\:)))
@@ -662,15 +660,18 @@ TODO:
       (else #f))))
 
 (def (bundle-invoke program args (capture? #f))
-  (let* ((proc (open-process [path: program arguments: args
-                                    stdout-redirection: capture?
-                                    stderr-redirection: #f]))
-         (output (and capture? (read-line proc #f)))
-         (status (process-status proc)))
-    (close-port proc)
-    (unless (zero? status)
-      (error "process exited abnormally" program status))
-    (if (eof-object? output) "" output)))
+  (let (proc (open-process [path: program arguments: args
+                                  stdout-redirection: capture?
+                                  stderr-redirection: #f]))
+    (let-values (((output status)
+                  (unwind-protect
+                    (let* ((output (and capture? (read-line proc #f)))
+                           (status (process-status proc)))
+                      (values output status))
+                    (with-catch void (lambda () (close-port proc))))))
+      (unless (zero? status)
+        (error "process exited abnormally" program status))
+      (if (eof-object? output) "" output))))
 
 (def (bundle-file-digests files)
   (def (cmd)
@@ -864,9 +865,9 @@ TODO:
   => :flonum
   (time->seconds (file-info-last-modification-time (file-info file))))
 
-(def (library-timestamp (id : :symbol))
+(def (library-timestamp (id : :symbol) (lpath (load-path)))
   => :flonum
-  (file-timestamp (core-resolve-library-module-path (library-symbol id))))
+  (file-timestamp (core-resolve-library-module-path/load-path (library-symbol id) lpath)))
 
 (def (module-strip-nesting id)
   (let (name (symbol->string id))
@@ -910,7 +911,7 @@ TODO:
                        (c
                         (match spec
                           ([gxc: name (? pair? plist) . args]
-                           [gxc: name (psetq plist submodules: (append (pgetq plist submodules:) s))])
+                           [gxc: name (psetq plist submodules: (append (pgetq submodules: plist []) s)) . args])
                           ([gxc: name . args]
                            [gxc: name [submodules: s] . args])
                           ((? string? spec)
@@ -922,11 +923,17 @@ TODO:
     (no-submodules #!eof)))
 
 (def (shell-config cmd . args)
-  (let* ((proc (open-input-process [path: cmd arguments: args]))
-         (status (process-status proc)))
-    (unless (zero? status)
-      (error "Error executing config script" cmd args status))
-    (read-line proc)))
+  (let (proc (open-input-process [path: cmd arguments: args]))
+    (let-values (((line status)
+                  (unwind-protect
+                    (let* ((line (read-line proc))
+                           (_ (read-line proc #f))
+                           (status (process-status proc)))
+                      (values line status))
+                    (with-catch void (lambda () (close-port proc))))))
+      (unless (zero? status)
+        (error "Error executing config script" cmd args status))
+      line)))
 
 (def (env-ldflags)
   (cond
@@ -1050,8 +1057,9 @@ TODO:
   (let* ((proc (open-process [path: (gerbil-gsc)
                                     arguments: ["-o" libpath gsc-opts ... srcpath]
                                     stdout-redirection: #f]))
-         (status (process-status proc)))
-    (close-port proc)
+         (status (unwind-protect
+                   (process-status proc)
+                   (with-catch void (lambda () (close-port proc))))))
     (unless (zero? status)
       (error "Compilation error; gsc exited with nonzero status" status)))
   ;; just copy to libdir/static/ with properly mangled module name

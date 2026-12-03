@@ -12,7 +12,8 @@
 
 (def (needs-shell-escape? token)
   ;; maybe also accept ^ and ~ in non-start position?
-  (not (string-every easy-shell-character? token)))
+  (or (string-empty? token)
+      (not (string-every easy-shell-character? token))))
 
 (def (write-double-quoted-shell-string-content
       (writer : BufferedWriter) (string : :string))

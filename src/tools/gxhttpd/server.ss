@@ -3,6 +3,7 @@
 ;;; The Gerbil HTTP Daemon
 (import :gerbil/expander
         :std/net/http/server
+        (only-in :std/net/http/server/handlers/file http-resolve-realpath)
         :std/sync/rwlock
         :std/iter
         :std/log
@@ -17,13 +18,11 @@
   (make-parameter #f))
 
 (def (run-server! (cfg : Config))
-    (let* ((sockopts [[SOL_SOCKET.SO_REUSEADDR . 1] [SOL_SOCKET.SO_REUSEPORT . 1]])
-           (mux (new-mux cfg))
-           (addresses cfg.listen))
-    (parameterize ((current-http-server-config cfg))
+  (parameterize ((current-http-server-config cfg))
+    (let ((mux (new-mux cfg)))
       (using (srv (new-http-server
                    (ServerConfig
-                    mux: (new-mux cfg)
+                    mux: mux
                     log: (new-log-rotate-sink (httpd-log-options cfg.log))
                     listen: cfg.listen))
                   : Server)
@@ -32,6 +31,25 @@
 
 (def (new-mux cfg)
   (ServerMux (make-dynamic-mux cfg)))
+
+(def (normalize-httpd-root (root : :string))
+  => :string
+  (let (norm (or (with-catch (lambda (_) #f)
+                   (lambda () (http-resolve-realpath root)))
+                 (with-catch (lambda (_) (path-expand root))
+                   (lambda () (path-normalize root)))))
+    (if (string-suffix? "/" norm)
+      norm
+      (string-append norm "/"))))
+
+(def (path-within-root? (root-prefix : :string) (file-path : :string))
+  => :boolean
+  (let (resolved (with-catch (lambda (_) #f)
+                   (lambda () (http-resolve-realpath file-path))))
+    (and (string? resolved)
+         (or (string-prefix? root-prefix resolved)
+             (and (fx= (fx+ (string-length resolved) 1) (string-length root-prefix))
+                  (string-prefix? resolved root-prefix))))))
 
 (defstruct dynamic-mux ((root :- :string)
                         (handlers :- HashTable)
@@ -50,7 +68,7 @@
 
 (defmethod {:init! dynamic-mux}
   (lambda (self (cfg : Config))
-    (set! self.root cfg.root)
+    (set! self.root (normalize-httpd-root cfg.root))
     (set! self.cache-lock (make-rwlock 'mux-cache))
     (set! self.cache (make-hash-table-string))
     (set! self.cache-ttl (inexact cfg.cache-ttl))
@@ -102,15 +120,19 @@
     (defrule (file-cache-entry file-path expire created handler)
       (let (preserve?
             (lambda ()
-              (and (file-exists? file-path)
-                   (fl< (time->seconds
-                         (file-info-last-modification-time
-                          (file-info file-path #t)))
-                        created))))
+              (with-catch
+               (lambda (_) #f)
+               (lambda ()
+                 (and (path-within-root? self.root file-path)
+                      (fl<= (time->seconds
+                             (file-info-last-modification-time
+                              (file-info file-path #t)))
+                            created))))))
         (cache-entry handler expire preserve?)))
 
     (let* ((now (##current-time-point))
-           (expire (+ now self.cache-ttl))
+           (wall-now (time->seconds (current-time)))
+           (expire (fl+ now self.cache-ttl))
            (entry
             (let (server-path (server-request-path path))
               (cond
@@ -120,13 +142,17 @@
                 => (lambda (handler)
                      (cache-entry handler expire (lambda () #t))))
                (else
-                (let (file-path (string-append self.root server-path))
-                  (if (file-exists? file-path)
+                (let* ((rel (if (string-prefix? "/" server-path)
+                              (substring server-path 1 (string-length server-path))
+                              server-path))
+                       (file-path (string-append self.root rel)))
+                  (if (and (file-exists? file-path)
+                           (path-within-root? self.root file-path))
                     (if (and self.servlets (equal? ".ss" (path-extension file-path)))
-                      (file-cache-entry file-path expire now
+                      (file-cache-entry file-path expire wall-now
                                         (find-servlet-handler self.servlets self.mx file-path))
-                      (file-cache-entry file-path expire now
-                                        (file-handler file-path)))
+                      (file-cache-entry file-path expire wall-now
+                                        (file-handler self.root file-path)))
                     (not-found-cache-entry expire))))))))
       (do-with-write-lock self.cache-lock
         (begin
@@ -172,12 +198,13 @@
      (else
       (servlet-handler (load-servlet! file-path #f))))))
 
-(def (file-handler path)
+(def (file-handler root path)
   => RequestHandler
   (let (info (file-info path #t))
     (if (eq? (file-info-type info) 'directory)
       (let (index-html-path (path-expand "index.html" path))
-        (if (file-exists? index-html-path)
+        (if (and (file-exists? index-html-path)
+                 (path-within-root? root index-html-path))
           (serve-file index-html-path (file-info index-html-path #t))
           Forbidden-handler))
       (serve-file path info))))

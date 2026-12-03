@@ -4,7 +4,16 @@
 
 (import :std/test
         :std/encoding/hex
+        :std/encoding/base32
+        :std/encoding/base64
+        :std/sync/barrier
+        :std/ensemble/ucan/did
+        :std/ensemble/network/tls
         ./libcrypto
+        ./digest
+        ./hmac
+        ./kdf
+        ./random
         ./pkey)
 (export pkey-test)
 
@@ -76,4 +85,54 @@
        ("833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42"
         "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf"
         "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
-        "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704")))))
+        "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704")))
+    (test-case "M22: 12-VP OpenSSL 3 DRBG/provider storm, 0-len digest/hmac/scrypt, and did->hostname parity"
+      ;; 0-length scrypt pass/salt and 0-length digest/hmac slices
+      (check (u8vector-length (scrypt #u8() #u8() 16 1024 8 1)) => 16)
+      (let ((d (Digest (EVP_sha256)))
+            (expected (sha256 #u8())))
+        (digest-update! d #u8(1 2 3) 2 2)
+        (check (digest-final! d) => expected))
+      (check (hmac-sha256 #u8(1 2 3) #u8()) => (hmac-sha256 #u8(1 2 3) #u8(9 9) 1 1))
+      ;; did->hostname matches Ed25519 multicodec payload directly without EVP_PKEY roundtrip
+      (let* ((kp (generate-ed25519-key))
+             (did (private-key->did kp))
+             (pub (private-key->public-bytes kp))
+             (payload (u8vector-append #u8(#xed #x01) pub))
+             (expected-host (string-append (base32-encode payload padding: #f lowercase: #t) ".internal")))
+        (check (did->hostname did) => expected-host))
+      ;; 12-VP (>512 total iterations) concurrent OpenSSL 3 DRBG + HMAC + keygen storm
+      (let* ((vm-cores (##current-vm-processor-count))
+             (cores (max 6 vm-cores))
+             (nworkers (fx* 2 cores))
+             (iters 50)
+             (bar (make-barrier (fx+ nworkers 1)))
+             (key (string->utf8 "m22-smp-hmac-key-0123456789"))
+             (msg (string->utf8 "m22-smp-payload"))
+             (expected-mac (hmac-sha256 key msg))
+             (workers
+              (let mk ((w 0) (acc '()))
+                (if (fx< w nworkers)
+                  (mk (fx+ w 1)
+                      (cons
+                       (spawn/name `(m22-crypto-w ,w)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (let lp ((k 0))
+                             (when (fx< k iters)
+                               (let ((r (random-bytes 16))
+                                     (m (hmac-sha256 key msg))
+                                     (kp (generate-ed25519-key)))
+                                 (unless (and (fx= (u8vector-length r) 16)
+                                              (equal? m expected-mac)
+                                              (string-suffix? ".internal"
+                                                              (did->hostname (private-key->did kp))))
+                                   (error "crypto SMP mismatch")))
+                               (lp (fx+ k 1))))
+                           'ok))
+                       acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) workers)))))

@@ -491,5 +491,92 @@
                       (begin
                         (when cli (ignore-errors (Closer-close cli)))
                         (when srv (ignore-errors (Closer-close srv))))))
-                  (ignore-errors (listener.close)))))))))
+                  (ignore-errors (listener.close))))))))
+
+    (test-case "M22: ffi_ssl_verify_actor caroot-only path accepts CA-signed leaf and rejects rogue cert"
+      (let* ((tmpdir (make-temporary-file-name "actor-caroot-m22"))
+             (emptydir (path-expand "empty-capath" tmpdir))
+             (ca-key (path-expand "ca.key" tmpdir))
+             (ca-crt (path-expand "ca.crt" tmpdir))
+             (leaf-key (path-expand "leaf.key" tmpdir))
+             (leaf-csr (path-expand "leaf.csr" tmpdir))
+             (leaf-crt (path-expand "leaf.crt" tmpdir))
+             (rogue-key (path-expand "rogue.key" tmpdir))
+             (rogue-crt (path-expand "rogue.crt" tmpdir)))
+        (unwind-protect
+          (begin
+            (create-directory* emptydir)
+            (invoke "openssl" ["req" "-x509" "-newkey" "rsa:2048" "-nodes" "-days" "1"
+                               "-subj" "/CN=m22-actor-ca"
+                               "-addext" "basicConstraints=critical,CA:TRUE"
+                               "-addext" "keyUsage=critical,keyCertSign,cRLSign"
+                               "-keyout" ca-key "-out" ca-crt])
+            (invoke "openssl" ["req" "-newkey" "rsa:2048" "-nodes"
+                               "-subj" "/CN=m22-actor-peer"
+                               "-keyout" leaf-key "-out" leaf-csr])
+            (call-with-output-file (path-expand "leaf.ext" tmpdir)
+              (lambda (p)
+                (display "basicConstraints=CA:FALSE\nsubjectAltName=DNS:m22-actor-peer\n" p)))
+            (invoke "openssl" ["x509" "-req" "-in" leaf-csr "-CA" ca-crt "-CAkey" ca-key
+                               "-CAcreateserial" "-extfile" (path-expand "leaf.ext" tmpdir)
+                               "-out" leaf-crt "-days" "1"])
+            (invoke "openssl" ["req" "-x509" "-newkey" "rsa:2048" "-nodes" "-days" "1"
+                               "-subj" "/CN=m22-actor-peer"
+                               "-addext" "subjectAltName=DNS:m22-actor-peer"
+                               "-keyout" rogue-key "-out" rogue-crt])
+            ;; Note: cafile="" (not trusted in default store) and capath=emptydir,
+            ;; so verification MUST succeed exclusively via caroot in ffi_ssl_verify_actor!
+            (let ((srv-ctx (check-pointer m22-caroot
+                                          (make-actor-tls-context ca-crt "" emptydir leaf-crt leaf-key)))
+                  (cli-ctx (check-pointer m22-caroot
+                                          (make-actor-tls-context ca-crt "" emptydir leaf-crt leaf-key)))
+                  (rogue-ctx (check-pointer m22-caroot
+                                            (make-actor-tls-context ca-crt "" emptydir rogue-crt rogue-key))))
+              (unwind-protect
+                (using (listener (ssl-listen (string->address "inet4:127.0.0.1:0") srv-ctx)
+                                 :- ServerSocket)
+                  (unwind-protect
+                    (begin
+                      ;; 1. CA-signed leaf must pass mutual TLS verification via caroot
+                      (let ((srv #f) (cli #f) (acc #f))
+                        (unwind-protect
+                          (begin
+                            (set! acc (spawn (lambda () (set! srv (listener.accept)))))
+                            (set! cli (ssl-connect (listener.address)
+                                                   timeout: (timeout->deadline 5)
+                                                   context: cli-ctx
+                                                   host: "m22-actor-peer"))
+                            (thread-join! acc 5.0)
+                            (StreamSocket-send cli #u8(42 43))
+                            (let ((buf (make-u8vector 2 0)))
+                              (check (StreamSocket-recv srv buf) => 2)
+                              (check buf => #u8(42 43))))
+                          (begin
+                            (when cli (ignore-errors (Closer-close cli)))
+                            (when srv (ignore-errors (Closer-close srv))))))
+                      ;; 2. Untrusted rogue self-signed cert must be rejected
+                      (let ((acc (spawn (lambda ()
+                                          (with-catch (lambda (_) 'rejected)
+                                            (lambda ()
+                                              (let ((s (listener.accept)))
+                                                (ignore-errors (Closer-close s))
+                                                'accepted)))))))
+                        (check-exception
+                          (let ((c (ssl-connect (listener.address)
+                                                timeout: (timeout->deadline 5)
+                                                context: rogue-ctx
+                                                host: "m22-actor-peer")))
+                            ;; TLS 1.3 delivers post-handshake client-cert alert on first read
+                            (unwind-protect
+                              (StreamSocket-recv c (make-u8vector 1 0))
+                              (ignore-errors (Closer-close c))))
+                          (lambda (e) (or (ssl-error? e) (io-error? e))))
+                        (check (thread-join! acc 5.0 'hung) => 'rejected)))
+                    (ignore-errors (listener.close))))
+                (begin
+                  (ignore-errors (foreign-release! rogue-ctx))
+                  (ignore-errors (foreign-release! cli-ctx))
+                  (ignore-errors (foreign-release! srv-ctx))))))
+          (when (file-exists? tmpdir)
+            (ignore-errors (delete-file-or-directory tmpdir #t)))))))
     ))

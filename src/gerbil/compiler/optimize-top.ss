@@ -166,10 +166,12 @@ namespace: gxc
 (def (collect-top-level-decl-begin-annotation% self stx)
   (ast-case stx (@inline %#quote)
     ((_ (@inline proc) (%#quote rules))
-     (let (type (optimizer-lookup-type (identifier-symbol #'proc)))
+     (let* ((sym (identifier-symbol #'proc))
+            (type (optimizer-lookup-type sym)))
        (if (!lambda? type)
-         (set! (!lambda-inline type)
-           (eval-in-ssxi-context #'rules))
+         (optimizer-declare-type!
+          sym
+          (clone-!lambda-with-inline type (eval-in-ssxi-context #'rules)))
          (raise-compile-error "inline rule for non lambda procedure" stx #'proc))))
     ((_ ann body) (void))))
 
@@ -305,7 +307,7 @@ namespace: gxc
                                 (identifier-symbol #'impl)
                                 (stx-e #'rebind?)))
     ((_ (%#ref -bind-method!) (%#ref type-t) (%#quote method) (%#ref impl))
-     (runtime-identifier=? #'-bind-method 'bind-method!)
+     (runtime-identifier=? #'-bind-method! 'bind-method!)
      (optimizer-declare-method! (identifier-symbol #'type-t)
                                 (stx-e #'method)
                                 (identifier-symbol #'impl)
@@ -689,7 +691,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 (defmethod {apply-return-type !kw-lambda}
   (lambda (self ctx stx args)
@@ -698,7 +701,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.apply-return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.apply-return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.apply-return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 (def (extract-keyword-args args)
   (let loop ((rest args) (result []))
@@ -1364,7 +1368,7 @@ namespace: gxc
          (xform-wrap-source
           [#'form hd body]
           stx))))
-    (_ (xform-let-values% self stx))))
+    (_ (xform-letrec-values% self stx))))
 
 (def (lift-top-lambda-binding? bind)
   (ast-case bind ()

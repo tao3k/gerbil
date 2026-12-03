@@ -23,17 +23,66 @@
                     (ERR_get_error)
                     irritants ...))))
 
-(defsyntax-case with-libcrypto-error ()
+(defsyntax-case with-libcrypto-error (positive? non-negative?)
+  ((_ where (prim arg ...) positive?)
+   (with-syntax ((($arg ...) (gentemps #'(arg ...))))
+     #'(let (($arg arg) ...)
+         (let-values (((ok? res)
+                       (let ()
+                         (declare (not interrupts-enabled)
+                                  (mostly-fixnum))
+                         (##check-heap-limit)
+                         (ERR_clear_error)
+                         (let ((result (prim $arg ...)))
+                           (if (and (##fixnum? result) (##fx> result 0))
+                             (values #t result)
+                             (values #f (ERR_get_error)))))))
+           (if ok?
+             res
+             (abort!
+              (raise
+               (LibCryptoError (exception-context where)
+                               res
+                               'prim $arg ...))))))))
+  ((_ where (prim arg ...) non-negative?)
+   (with-syntax ((($arg ...) (gentemps #'(arg ...))))
+     #'(let (($arg arg) ...)
+         (let-values (((ok? res)
+                       (let ()
+                         (declare (not interrupts-enabled)
+                                  (mostly-fixnum))
+                         (##check-heap-limit)
+                         (ERR_clear_error)
+                         (let ((result (prim $arg ...)))
+                           (if (and (##fixnum? result) (##fx>= result 0))
+                             (values #t result)
+                             (values #f (ERR_get_error)))))))
+           (if ok?
+             res
+             (abort!
+              (raise
+               (LibCryptoError (exception-context where)
+                               res
+                               'prim $arg ...))))))))
   ((_ where (prim arg ...) success?)
    (with-syntax ((($arg ...) (gentemps #'(arg ...))))
      #'(let (($arg arg) ...)
-         (declare (not interrupts-enabled)
-                  (mostly-fixnum))
-         (##check-heap-limit)
-         (ERR_clear_error)
-         (let (result (prim $arg ...))
-           (if (success? result)
-             result
-             (raise-libcrypto-error where 'prim $arg ...))))))
+         (let-values (((ok? res)
+                       (let ()
+                         (declare (not interrupts-enabled)
+                                  (mostly-fixnum))
+                         (##check-heap-limit)
+                         (ERR_clear_error)
+                         (let ((result (prim $arg ...)))
+                           (if (success? result)
+                             (values #t result)
+                             (values #f (ERR_get_error)))))))
+           (if ok?
+             res
+             (abort!
+              (raise
+               (LibCryptoError (exception-context where)
+                               res
+                               'prim $arg ...))))))))
   ((_ where primop)
    #'(with-libcrypto-error where primop positive?)))

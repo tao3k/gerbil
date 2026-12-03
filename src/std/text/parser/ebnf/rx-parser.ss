@@ -26,40 +26,42 @@
            (datum->syntax stx sym (location->source-location loc))))
      (else sym))))
 
+(def (apply-suffix e suffix)
+  (let (op (unwrap-ast suffix))
+    (if op [op e] e)))
+
 (defparser parse-rx
   lexer: lex-chars
-  (RX (@cat (@rep* (L $1)) $$)
+  (RX (@cat (@rep* (Term $1)) $$)
       => (simplify ['@cat $1 ...]))
-  (L  (@cat (L1 $1) (@eq #\*))
-      => ['@rep* $1]
-      (@cat (L1 $1) (@eq #\+))
-      => ['@rep+ $1]
-      (@cat (L1 $1) (@eq #\?))
-      => ['@maybe $1]
-      (@cat (L1 $1) (@rep* (L1+ $2)))
-      => (simplify ['@cat $1 $2 ...]))
-  (L1+ (@cat L1 SuffixOpChar)
-       !
-       L1)
-  (L1 (@cat (@eq #\() (L $1) (@rep* (@cat (@eq #\|) (L $2))) (@eq #\)))
-      => (simplify ['@alt $1 $2 ...])
-      (@cat (@eq #\{) (@rep+ (IdentifierChar $1)) (@eq #\}))
-      => (wrap-identifier-e $1 @loc)
-      (@cat (L2 $1) (@rep* (L2+ $2)))
-      => (simplify ['@cat $1 $2 ...]))
-  (L2+ (@cat L2 SuffixOpChar)
-       !
-       L2)
-  (L2 (EscapedChar $1)
-      => ['@char $1]
-      NegSet
-      CharSet
-      (@eq #\.)
-      => '@dot
-      SpecialChar
-      !
-      (Char $1)
-      => ['@char $1])
+  (Alt (@cat (Seq $1) (@rep* (@cat (@eq #\|) (Seq $2))))
+       => (simplify ['@alt $1 $2 ...]))
+  (Seq (@rep+ (Term $1))
+       => (simplify ['@cat $1 ...]))
+  (Term (@cat (Atom $1) (@maybe (SuffixOp $2)))
+        => (apply-suffix $1 $2))
+  (SuffixOp
+   (@eq #\*)
+   => '@rep*
+   (@eq #\+)
+   => '@rep+
+   (@eq #\?)
+   => '@maybe)
+  (Atom
+   (@cat (@eq #\() (Alt $1) (@eq #\)))
+   => $1
+   (@cat (@eq #\{) (@rep+ (IdentifierChar $1)) (@eq #\}))
+   => (wrap-identifier-e $1 @loc)
+   (EscapedChar $1)
+   => ['@char $1]
+   NegSet
+   CharSet
+   (@eq #\.)
+   => '@dot
+   SpecialChar
+   !
+   (Char $1)
+   => ['@char $1])
   (EscapedChar
    (@cat (@eq #\\) (Char $1))
    => (escape-char $1))
@@ -75,9 +77,9 @@
    => ['@negset ['quote (apply append (map unwrap-ast $1))]])
   (CharRange
    (@cat (CharRangeChar $1) (@eq #\-) (CharRangeChar $2))
-   => (make-char-range $1 $2 @loc)
+   => (make-char-range (unwrap-ast $1) (unwrap-ast $2) @loc)
    (CharRangeChar $1)
-   => [$1])
+   => [(unwrap-ast $1)])
   (CharRangeChar
    (@eq #\]) !                      ; cut, we hit the end of the range
    (@eq #\-)
@@ -101,10 +103,6 @@
    (@eq #\|)
    (@eq #\{)
    (@eq #\}))
-  (SuffixOpChar
-   (@eq #\*)
-   (@eq #\+)
-   (@eq #\?))
   (Char %))
 
 (def (escape-char char)
@@ -119,8 +117,12 @@
         (end (char->integer char-end)))
     (if (fx<= start end)
       (let lp ((k start) (chars []))
-        (if (fx<= k end)
-          (lp (fx1+ k) (cons (integer->char k) chars))
-          (reverse chars)))
+        (cond
+         ((fx> k end)
+          (reverse chars))
+         ((and (fx>= k #xD800) (fx<= k #xDFFF))
+          (lp #xE000 chars))
+         (else
+          (lp (fx1+ k) (cons (integer->char k) chars)))))
       (raise-parse-error parse-rx "Illegal character range"
                          (make-token 'CharRange [char-start char-end] loc)))))

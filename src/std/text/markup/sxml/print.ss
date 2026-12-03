@@ -26,18 +26,20 @@
       indent: (indent #f)
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\"))
-  (def args [port: port indent: indent xml?: xml? quote-char: quote-char])
-
   (match sxml
     ([(? symbol? sym) _ ...]
      (let ((s (symbol->string sym)))
        (if (and (fx> (string-length s) 0) (eqv? (string-ref s 0) #\*))
-         (apply write-sxml-special-tag sxml args)
-         (apply write-sxml-element sxml args))))
-    ((? pair?) (for-each (cut apply write-sxml <> args) sxml))
+         (write-sxml-special-tag sxml port: port indent: indent xml?: xml? quote-char: quote-char)
+         (write-sxml-element sxml port: port indent: indent xml?: xml? quote-char: quote-char))))
+    ((? pair?)
+     (for-each (lambda (x)
+                 (write-sxml x port: port indent: indent xml?: xml? quote-char: quote-char))
+               sxml))
     ((? (or null? not)) (void))
-    ((? procedure?) (apply write-sxml (sxml) args))
-    (else (write-sxml-atom sxml port: port in-attribute?: #f))))
+    ((? procedure?)
+     (write-sxml (sxml) port: port indent: indent xml?: xml? quote-char: quote-char))
+    (else (write-sxml-atom sxml port: port in-attribute?: #f quote-char: quote-char))))
 
 
 ; ** Atoms
@@ -47,58 +49,55 @@
 
 ;; Inside an attribute the quote character needs escaping as well.
 
+(def (write-sxml-escaped-char char port in-attribute? quote-char)
+  (case char
+    ((#\<) (write-string "&lt;" port))
+    ((#\>) (write-string "&gt;" port))
+    ((#\&) (write-string "&amp;" port))
+    ((#\") (if (and in-attribute? (eqv? char quote-char))
+             (write-string "&quot;" port)
+             (write-char #\" port)))
+    ((#\') (if (and in-attribute? (eqv? char quote-char))
+             (write-string "&apos;" port)
+             (write-char #\' port)))
+    (else (write-char char port))))
 
 (def (write-sxml-atom
       thing
       port: (port (current-sxml-output-port))
       in-attribute?: (in-attribute? #f)
       quote-char: (quote-char #\"))
-
-  (def html-character-escapes
-    '((#\< . "&lt;")
-      (#\> . "&gt;")
-      (#\& . "&amp;")
-      (#\" . "&quot;")
-      (#\' . "&apos;")))
-
-  (def (escape-char? char)
-    (case char
-      ((#\" #\') in-attribute?)
-      ((#\< #\> #\&) #t)
-      (else #f)))
-
   (cond
    ((char? thing)
-    (case thing
-      ((#\' #\") (if (and in-attribute? (eqv? thing quote-char))
-		   (write-string (aget thing html-character-escapes) port)
-		   (write-char thing port)))
-      ((#\< #\> #\&)
-       (write-string (aget thing html-character-escapes) port))
-      (else (write-char thing port))))
+    (write-sxml-escaped-char thing port in-attribute? quote-char))
    ((string? thing)
-    (let* ((str thing)
-	   (start 0)
-           (end (string-length str)))
-      (let lp ((from start) (to start))
-        (if (>= to end)
-          (display (substring str from to) port)
-	  (let (char (string-ref str to))
-            (cond
-             ((escape-char? char)
-              (display (substring str from to) port)
-              (write-sxml-atom
-	       char port: port in-attribute?: in-attribute? quote-char: quote-char)
-              (lp (+ to 1) (+ to 1)))
-             (else
-              (lp from (+ to 1)))))))))
+    (let ((end (string-length thing)))
+      (let lp ((from 0) (to 0))
+        (if (fx>= to end)
+          (cond
+           ((fx= from 0)
+            (when (fx> end 0)
+              (write-string thing port)))
+           ((fx< from end)
+            (write-substring thing from end port)))
+          (let ((char (string-ref thing to)))
+            (if (or (eqv? char #\<)
+                    (eqv? char #\>)
+                    (eqv? char #\&)
+                    (and in-attribute? (eqv? char quote-char)))
+              (begin
+                (when (fx< from to)
+                  (write-substring thing from to port))
+                (write-sxml-escaped-char char port in-attribute? quote-char)
+                (lp (fx+ to 1) (fx+ to 1)))
+              (lp from (fx+ to 1))))))))
    (else (write-sxml-atom
           (if (symbol? thing)
-	    (symbol->string thing)
-	    (call-with-output-string "" (cut write thing <>)))
-	    port: port
-	    in-attribute?: in-attribute?
-	    quote-char: quote-char))))
+            (symbol->string thing)
+            (call-with-output-string "" (cut write thing <>)))
+          port: port
+          in-attribute?: in-attribute?
+          quote-char: quote-char))))
 
 
 ; ** Attributes
@@ -208,16 +207,23 @@
    '(area base br col command embed hr img input keygen
      link meta param source track wbr)))
 
+(def (symbol-ci-member? name tags)
+  (let ((sname (symbol->string name)))
+    (let lp ((rest tags))
+      (and (pair? rest)
+           (let ((tag (car rest)))
+             (or (eq? name tag)
+                 (string-ci=? sname (symbol->string tag))
+                 (lp (cdr rest))))))))
+
 (def (html-void-tag? name)
-  (member name (current-html-void-tags)
-	  (lambda xy (apply string-ci= (map symbol->string xy)))))
+  (symbol-ci-member? name (current-html-void-tags)))
 
 (def current-html-raw-tags
   (make-parameter '(script style xmp)))
 
 (def (html-raw-tag? name)
-  (member name (current-html-raw-tags)
-	  (lambda xy (apply string-ci= (map symbol->string xy)))))
+  (symbol-ci-member? name (current-html-raw-tags)))
 
 (def (write-sxml-element
       el
@@ -228,28 +234,31 @@
   (def name (car el))
   (def attrs (sxml-element-attributes el))
   (def body (if attrs (cddr el) (cdr el)))
+  (def void-tag? (html-void-tag? name))
+  (def outer-width (current-indentation-width))
+  (def inner-width (if maybe-level (fx+ outer-width maybe-level) outer-width))
 
   (def (indent (end #f))
-    (def n (if end maybe-level (current-indentation-width)))
     (when maybe-level
       (write-char #\newline port)
-      (let lp ((n n)) (write-char #\space port)
-	   (when (>= n 1) (lp (1- n))))))
+      (let lp ((n (if end outer-width inner-width)))
+        (when (fx> n 0)
+          (write-char #\space port)
+          (lp (fx- n 1))))))
 
-  (parameterize ((current-indentation-width
-		  (+ (current-indentation-width) (or maybe-level 0))))
+  (parameterize ((current-indentation-width inner-width))
     ;; Open Tag
     (write-char #\< port)
     (write-string (symbol->string name) port)
     (when attrs
       (for-each
-	(lambda (attr)
-	  (write-char #\space port)
-	  (write-sxml-attribute
-	   attr port: port xml?: xml? quote-char: quote-char))
-	attrs))
-    (unless (html-void-tag? name) (indent))
-    (when (and xml? (html-void-tag? name))
+        (lambda (attr)
+          (write-char #\space port)
+          (write-sxml-attribute
+           attr port: port xml?: xml? quote-char: quote-char))
+        attrs))
+    (unless void-tag? (indent))
+    (when (and xml? void-tag?)
       (write-char #\space port)
       (write-char #\/ port))
     (write-char #\> port)
@@ -259,9 +268,9 @@
       (write-sxml
        body port: port xml?: xml?
        quote-char: quote-char
-       indent: (and maybe-level (current-indentation-width))))
+       indent: maybe-level))
     ;; End Tag
-    (unless (html-void-tag? name)
+    (unless void-tag?
       (write-char #\< port) (write-char #\/ port)
       (write-string (symbol->string name) port)
       (indent #t) (write-char #\> port)))

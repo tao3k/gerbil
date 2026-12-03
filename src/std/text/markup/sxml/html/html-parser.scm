@@ -175,9 +175,12 @@
         (reverse res))
        ((eqv? #\& (peek-char in))
         (let ((x (read-entity in)))
-          (lp (cons (or (and (eq? 'entity (car x))
-                             (get-entity entities (cdr x)))
-                        (string-append "&" (cdr x)))
+          (lp (cons (if (eq? 'entity (car x))
+                        (or (get-entity entities (cdr x))
+                            (if (number? (cdr x))
+                                (string-append "&#" (number->string (cdr x)))
+                                (string-append "&" (cdr x))))
+                        (cdr x))
                     res))))
        (else
         (lp (cons (read-until (lambda (c) (or (eqv? #\& c) (eqv? terminator c))) in)
@@ -251,8 +254,8 @@
                  ((eqv? (peek-char in) #\=)
                   (read-char in)
                   (let ((value (if (memv (peek-char in) '(#\" #\'))
-                                   (apply string-append
-                                          (read-quoted in entities))
+                                   (string-concatenate
+                                    (read-quoted in entities))
                                    (read-until
                                     (lambda (c)
                                       (or (char-whitespace? c)

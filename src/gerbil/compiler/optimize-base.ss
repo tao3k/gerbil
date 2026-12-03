@@ -336,6 +336,29 @@ namespace: gxc
                   effect: '(pure)
                   arguments: '(t::t)))))
 
+(def (clone-!class-with-methods klass new-methods)
+  (##structure !class::t
+               (!type-id klass)
+               (!class-super klass)
+               (!class-precedence-list klass)
+               (!class-slots klass)
+               (!class-fields klass)
+               (!class-constructor klass)
+               (!class-struct? klass)
+               (!class-final? klass)
+               (!class-system? klass)
+               (!class-metaclass klass)
+               new-methods))
+
+(def (clone-!lambda-with-inline type rules)
+  (##structure (##structure-type type)
+               (!type-id type)
+               (!procedure-signature type)
+               (!lambda-arity type)
+               (!lambda-dispatch type)
+               rules
+               (!lambda-inline-typedecl type)))
+
 (def (!class-method-table klass)
   (let (ov (current-compile-class-methods-overlay))
     (if ov

@@ -431,8 +431,10 @@ namespace: gxc
                  (locked #f)
                  (unlock
                   (lambda ()
-                    (close-port locked)
-                    (delete-file lock))))
+                    (when locked
+                      (with-catch void (lambda () (close-port locked)))
+                      (set! locked #f)
+                      (with-catch void (lambda () (delete-file lock)))))))
             (let retry ()
               (if (file-exists? lock)
                 (begin
@@ -440,8 +442,14 @@ namespace: gxc
                   (retry))
                 (begin
                   (set! locked
-                    (with-catch false (cut open-file [path: lock create: #t])))
+                    (with-catch
+                     (lambda (e)
+                       (if (file-exists-exception? e)
+                         #f
+                         (raise e)))
+                     (cut open-file [path: lock create: #t])))
                   (unless locked
+                    (thread-sleep! .01)
                     (retry)))))
 
             (unwind-protect
@@ -1291,16 +1299,18 @@ namespace: gxc
 
 (def (query-gambuild-var gambuild var environment)
   (with-catch
-   (lambda (_) #f)
+   (lambda (e)
+     (if (terminated-thread-exception? e) (raise e) #f))
    (lambda ()
-     (let* ((proc (open-process [path: gambuild arguments: [var]
-                                       (if environment [environment: environment] []) ...
-                                       stdout-redirection: #t
-                                       stderr-redirection: #f]))
-            (out (read-line proc #f))
-            (status (process-status proc)))
-       (close-port proc)
-       (and (zero? status) (string? out) out)))))
+     (let (proc (open-process [path: gambuild arguments: [var]
+                                     (if environment [environment: environment] []) ...
+                                     stdout-redirection: #t
+                                     stderr-redirection: #f]))
+       (unwind-protect
+         (let* ((out (read-line proc #f))
+                (status (process-status proc)))
+           (and (zero? status) (string? out) out))
+         (with-catch void (lambda () (close-port proc))))))))
 
 (def (gambuild-obj-config program environment)
   (cond-expand
@@ -1569,7 +1579,8 @@ namespace: gxc
         ([scm-abs out-abs init-e-args opts]
          (let* ((prog-abs (path-expand program))
                 (key (list prog-abs init-e-args environment))
-                (w (with-catch (lambda (_) #f)
+                (w (with-catch (lambda (e)
+                                 (if (terminated-thread-exception? e) (raise e) #f))
                      (lambda () (gsc-worker-checkout key program init-e-args environment)))))
            (if (not w)
              (invoke program args environment: environment)
@@ -1577,7 +1588,12 @@ namespace: gxc
                     (proc (gsc-worker-proc w))
                     (reply
                      (with-catch
-                      (lambda (_) #f)
+                      (lambda (e)
+                        (if (terminated-thread-exception? e)
+                          (begin
+                            (gsc-worker-close! w)
+                            (raise e))
+                          #f))
                       (lambda ()
                         (set! (gsc-worker-seq w) seq)
                         (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
@@ -2063,14 +2079,17 @@ namespace: gxc
              stderr-redirection: (stderr-redirection #t)
              environment: (environment #f))
   (verbose "invoke " [program . args])
-  (let* ((proc (open-process [path: program arguments: args
-                                    (if environment [environment: environment] []) ...
-                                    stdout-redirection: stdout-redirection
-                                    stderr-redirection: stderr-redirection]))
-         (output (and (or stdout-redirection stderr-redirection)
-                      (read-line proc #f))))
-    (let (status (process-status proc))
-      (close-port proc)
+  (let (proc (open-process [path: program arguments: args
+                                  (if environment [environment: environment] []) ...
+                                  stdout-redirection: stdout-redirection
+                                  stderr-redirection: stderr-redirection]))
+    (let-values (((output status)
+                  (unwind-protect
+                    (let* ((output (and (or stdout-redirection stderr-redirection)
+                                        (read-line proc #f)))
+                           (status (process-status proc)))
+                      (values output status))
+                    (with-catch void (lambda () (close-port proc))))))
       (cond
        ((and (not stdout-redirection) stderr-redirection)
         ;; Always forward captured stderr to (current-error-port) so warnings

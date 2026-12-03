@@ -9,8 +9,11 @@
         :std/io/bio/api
         :std/sync/barrier
         ./env
+        ./util
         ./api)
 (export json-test)
+
+(defstruct m22-json-pt (x y) transparent: #t)
 
 ;;;
 ;;; Check macros
@@ -490,6 +493,29 @@ END
             (barrier-post! bar)
             (barrier-wait! bar)
             (for-each (lambda (th) (check (thread-join! th 15.0 'hung) => 'ok)) workers)))))
+
+    (test-case "M22: trivial-json->object on HashTable, empty input error, RFC8259 whitespace, and scan cycle rejection"
+      ;; 1. trivial-json->object accepts HashTable (object-as-hash: #t) and AList
+      (let* ((ht (list->hash-table '(("x" . 10) ("y" . 20))))
+             (pt (trivial-json->object m22-json-pt::t ht)))
+        (check (m22-json-pt? pt) => #t)
+        (check (m22-json-pt-x pt) => 10)
+        (check (m22-json-pt-y pt) => 20))
+      ;; 2. Empty u8vector->json raises IOError (not silent EOF)
+      (check-exception (u8vector->json #u8()) io-error?)
+      ;; 3. RFC 8259 whitespace: space/tab/CR/LF valid; vertical tab (0x0b) / form-feed (0x0c) rejected
+      (check (string->json " \t\r\n 42 \t\r\n") => 42)
+      (check-exception (string->json "\x0b;42") true)
+      (check-exception (string->json "\x0c;42") true)
+      ;; 4. scan: #t cycle detection rejects cyclic vector & hash-table cleanly
+      (let ((cyc-vec (vector #f))
+            (wopts (JSONWriteOptions scan: #t)))
+        (vector-set! cyc-vec 0 cyc-vec)
+        (check-exception (json->u8vector cyc-vec wopts) true))
+      (let ((cyc-ht (make-hash-table))
+            (wopts (JSONWriteOptions scan: #t)))
+        (hash-put! cyc-ht "self" cyc-ht)
+        (check-exception (json->u8vector cyc-ht wopts) true)))
 
     ;;; v0.19-TODO: trivial-struct->json / trivial-json->struct
     ;;; when struct reflection is available, port the trivial-struct test cases.

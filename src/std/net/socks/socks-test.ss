@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; SOCKS test
 (import :std/test
+        :std/error
         :std/io
         :std/io/bio/cache
         :std/log

@@ -72,8 +72,13 @@
 (def (same-origin? (a :- URL) (b :- URL))
   => :boolean
   (and (string-ci=? a.proto b.proto)
-       (string-ci=? a.host b.host)
-       (equal? a.address b.address)))
+       (let ((aa a.address)
+             (ba b.address))
+         (if (and (DNSAddress? aa) (DNSAddress? ba))
+           (using ((aa :- DNSAddress) (ba :- DNSAddress))
+             (and (string-ci=? aa.host ba.host)
+                  (fx= aa.port ba.port)))
+           (equal? aa ba)))))
 
 (def (strip-sensitive-headers (headers : :list))
   => :list
@@ -133,67 +138,25 @@
                 (writer.flush)
                 ;; Consume interim 1xx (except 101 Switching Protocols) before selecting
                 ;; final response framing; cap interim heads to prevent infinite loops.
-                (let* (((values status status-line headers)
-                        (let read-head ((interim 0))
-                          => :values
-                          (let* (((values status status-line)
-                                  (read-status-line! reader (box max-status-line-length)))
-                                 (headers (read-headers! reader (box max-headers-length))))
-                            (if (and (fx>= status 100) (fx< status 200) (not (fx= status 101)))
-                              (if (fx>= interim 16)
-                                (raise-io-error http-request "too many interim 1xx responses" status: status)
-                                (read-head (fx1+ interim)))
-                              (values status status-line headers)))))
-                       (no-body?
-                        (or (string-ci=? method "HEAD")
-                            (fx= status 204)
-                            (fx= status 304)))
-                       (transfer-encoding
-                        (aget "Transfer-Encoding" headers))
-                       (chunked?
-                        (and (not no-body?)
-                             transfer-encoding
-                             (string-contains-ci? transfer-encoding "chunked")))
-                       (content-length
-                        (and (not no-body?) (not chunked?)
-                             (aget "Content-Length" headers)))
-                       (r
-                        (cond
-                         (no-body?
-                          (reader.delimit 0))
-                         (chunked?
-                          (let ((cr (open-chunked-reader reader)))
-                            (set! active-reader cr)
-                            cr))
-                         (content-length
-                          (reader.delimit (parse-response-content-length content-length)))
-                         (else reader)))
-                       (content-encoding
-                        (and (not no-body?) (aget "Content-Encoding" headers)))
-                       (r
-                        (if content-encoding
-                          (cond-expand
-                            (config-have-zlib
-                             (if (or (string-contains-ci? content-encoding "gzip")
-                                     (string-contains-ci? content-encoding "deflate"))
-                               (let ((zr (open-inflate-reader r)))
-                                 (set! active-reader zr)
-                                 zr)
-                               r))
-                            (else r))
-                          r))
-                       ;; rewrap buffer (avoid redundant buffer if r is already a BufferedReader)
-                       (wrapped-reader
-                        (if (BufferedReader? r) r (open-buffered-reader r))))
-                  (set! active-reader wrapped-reader)
-                  (set! reader wrapped-reader)
+                (let-values (((status status-line headers)
+                              (let read-head ((interim 0))
+                                => :values
+                                (let* (((values status status-line)
+                                        (read-status-line! reader (box max-status-line-length)))
+                                       (headers (read-headers! reader (box max-headers-length))))
+                                  (if (and (fx>= status 100) (fx< status 200) (not (fx= status 101)))
+                                    (if (fx>= interim 16)
+                                      (raise-io-error http-request "too many interim 1xx responses" status: status)
+                                      (read-head (fx1+ interim)))
+                                    (values status status-line headers))))))
                   (if (and follow? (memv status '(301 302 303 307 308)))
-                    (let* (location (aget "Location" headers))
+                    (let (location (aget "Location" headers))
                       (unless location
                         (raise-io-error http-request "redirect without location"))
                       (unless (fxpositive? max-redirects)
                         (raise-io-error http-request "too many redirects"))
-                      ;; Release this hop's buffers and socket before recursing.
+                      ;; Release this hop's buffers and socket before recursing,
+                      ;; without allocating body framing or zlib inflate streams.
                       (close-hop!)
                       (set! handed-off? #t)
                       (let* ((next-url (URL-relative location url))
@@ -210,18 +173,61 @@
                                       redirect-history: (cons url history)
                                       max-redirects: (fx1- max-redirects)
                                       ssl-context: ssl-ctx)))
-                    (let ((req (Request
-                                url: url
-                                method: method
-                                history: history
-                                status: status
-                                status-line: status-line
-                                headers: headers
-                                sock: sock
-                                reader: wrapped-reader
-                                writer: writer)))
-                      (set! handed-off? #t)
-                      req)))))
+                    (let* ((no-body?
+                            (or (string-ci=? method "HEAD")
+                                (fx= status 204)
+                                (fx= status 304)))
+                           (transfer-encoding
+                            (aget "Transfer-Encoding" headers))
+                           (chunked?
+                            (and (not no-body?)
+                                 transfer-encoding
+                                 (string-contains-ci? transfer-encoding "chunked")))
+                           (content-length
+                            (and (not no-body?) (not chunked?)
+                                 (aget "Content-Length" headers)))
+                           (r
+                            (cond
+                             (no-body?
+                              (reader.delimit 0))
+                             (chunked?
+                              (let ((cr (open-chunked-reader reader)))
+                                (set! active-reader cr)
+                                cr))
+                             (content-length
+                              (reader.delimit (parse-response-content-length content-length)))
+                             (else reader)))
+                           (content-encoding
+                            (and (not no-body?) (aget "Content-Encoding" headers)))
+                           (r
+                            (if content-encoding
+                              (cond-expand
+                                (config-have-zlib
+                                 (if (or (string-contains-ci? content-encoding "gzip")
+                                         (string-contains-ci? content-encoding "deflate"))
+                                   (let ((zr (open-inflate-reader r)))
+                                     (set! active-reader zr)
+                                     zr)
+                                   r))
+                                (else r))
+                              r))
+                           ;; rewrap buffer (avoid redundant buffer if r is already a BufferedReader)
+                           (wrapped-reader
+                            (if (BufferedReader? r) r (open-buffered-reader r))))
+                      (set! active-reader wrapped-reader)
+                      (set! reader wrapped-reader)
+                      (let ((req (Request
+                                  url: url
+                                  method: method
+                                  history: history
+                                  status: status
+                                  status-line: status-line
+                                  headers: headers
+                                  sock: sock
+                                  reader: wrapped-reader
+                                  writer: writer)))
+                        (set! handed-off? #t)
+                        req))))))
             (unless handed-off?
               (close-hop!)))
           Request))))
@@ -250,9 +256,16 @@
            (using (sock (proxy (resolve->endpoint url.address))
                         : StreamSocket)
              (if tls?
-               (ssl-client-upgrade sock
-                                   context: (or ssl-ctx (default-client-ssl-context))
-                                   host: (resolve->host url.address))
+               (let ((upgraded? #f))
+                 (:- (unwind-protect
+                       (let ((tls-sock (ssl-client-upgrade sock
+                                                           context: (or ssl-ctx (default-client-ssl-context))
+                                                           host: (resolve->host url.address))))
+                         (set! upgraded? #t)
+                         tls-sock)
+                       (unless upgraded?
+                         (ignore-errors (sock.close))))
+                     StreamSocket))
                sock))))
      (tls?
       (ssl-connect url.address context: (or ssl-ctx (default-client-ssl-context))))

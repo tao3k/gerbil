@@ -1,9 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; libssl FFI
-(export (except-out #t EVP_PKEY?))
+(export (except-out #t EVP_PKEY? __libcrypto_rand_mutex __ssl_set_rand_mutex))
 (import :std/ffi
-        (runtime: :std/crypto/libcrypto))
+        (only-in :std/crypto/libcrypto __libcrypto_rand_mutex))
 
 (def SSL_ERROR_WANT_READ  #\r)
 (def SSL_ERROR_WANT_WRITE #\w)
@@ -17,11 +17,13 @@
 
 
 (C-ffi-macrology)
-(C-include "<pthread.h>"
+(C-include "<stdint.h>"
+           "<pthread.h>"
            "<openssl/ssl.h>"
            "<openssl/conf.h>"
            "<openssl/err.h>"
            "<openssl/bio.h>"
+           "<openssl/rand.h>"
            "<openssl/x509v3.h>")
 
 ;; SYSCALL does not preserve errno in the existing result representation, so it
@@ -54,6 +56,38 @@ static pthread_once_t ffi_libssl_init_once = PTHREAD_ONCE_INIT;
  * Serializing only SSL_CTX_new() (pure C, ~20us, zero Scheme/GC interaction)
  * eliminates the deadlock while keeping SSL_new/read/write/handshake 100% parallel. */
 static pthread_mutex_t ffi_ssl_ctx_new_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t *ffi_shared_rand_mx = &ffi_ssl_ctx_new_mx;
+static __thread int ffi_tls_drbg_primed = 0;
+
+static void ffi_ssl_set_rand_mutex(uint64_t mx_addr)
+{
+ if (mx_addr) {
+  __atomic_store_n(&ffi_shared_rand_mx, (pthread_mutex_t *)(uintptr_t)mx_addr, __ATOMIC_RELEASE);
+ }
+}
+
+static inline void ffi_rand_lock(void)
+{
+ pthread_mutex_lock(__atomic_load_n(&ffi_shared_rand_mx, __ATOMIC_ACQUIRE));
+}
+
+static inline void ffi_rand_unlock(void)
+{
+ pthread_mutex_unlock(__atomic_load_n(&ffi_shared_rand_mx, __ATOMIC_ACQUIRE));
+}
+
+static inline void ffi_ensure_tls_drbg_primed(void)
+{
+ if (!ffi_tls_drbg_primed) {
+  unsigned char probe = 0;
+  ffi_rand_lock();
+  (void)RAND_bytes(&probe, 1);
+  (void)RAND_priv_bytes_ex(NULL, &probe, 1, 0);
+  ffi_rand_unlock();
+  ffi_tls_drbg_primed = 1;
+ }
+}
+
 static int ffi_ssl_gerbil_data_index = -1;
 static int ffi_ssl_ctx_catrust_index = -1;
 
@@ -86,10 +120,11 @@ static void ffi_libssl_ensure_init(void)
 static SSL_CTX *ffi_ssl_ctx_new_serialized(const SSL_METHOD *method)
 {
  ffi_libssl_ensure_init();
+ ffi_ensure_tls_drbg_primed();
  ERR_clear_error();
- pthread_mutex_lock(&ffi_ssl_ctx_new_mx);
+ ffi_rand_lock();
  SSL_CTX *ctx = SSL_CTX_new(method);
- pthread_mutex_unlock(&ffi_ssl_ctx_new_mx);
+ ffi_rand_unlock();
  return ctx;
 }
 
@@ -125,10 +160,13 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
    default: {
    ___processor_state ___ps = ___GET_PSTATE();
    ___SCMOBJ tail = ___EXT(___make_pair)(___ps, ___FIX(last), ___NUL);
+   if (___FIXNUMP(tail)) return ___FAL;
    ___SCMOBJ mid = ___EXT(___make_pair)(___ps, ___FIX(err), tail);
    ___EXT(___release_scmobj)(tail);
+   if (___FIXNUMP(mid)) return ___FAL;
    ___SCMOBJ result = ___EXT(___make_pair)(___ps, ___FIX(r), mid);
    ___EXT(___release_scmobj)(mid);
+   if (___FIXNUMP(result)) return ___FAL;
    ___EXT(___release_scmobj)(result);
    return result;
    }
@@ -137,6 +175,9 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
 
 static SSL* ffi_ssl_new(SSL_CTX *ctx)
 {
+ if (!ctx) {
+  return NULL;
+ }
  ffi_libssl_ensure_init();
  ERR_clear_error();
  SSL *ssl = SSL_new(ctx);
@@ -161,8 +202,18 @@ static SSL* ffi_ssl_new(SSL_CTX *ctx)
  * operation, keeping the operation and its error capture in the same C call. */
 static ___SCMOBJ ffi_ssl_connect(SSL *ssl)
 {
+ if (!ssl) {
+  return ___FAL;
+ }
+ ffi_ensure_tls_drbg_primed();
  ERR_clear_error();
+#ifdef __APPLE__
+ ffi_rand_lock();
+#endif
  int r = SSL_connect(ssl);
+#ifdef __APPLE__
+ ffi_rand_unlock();
+#endif
  if (r > 0) {
   return ___FIX(r);
  }
@@ -172,8 +223,18 @@ static ___SCMOBJ ffi_ssl_connect(SSL *ssl)
 
 static ___SCMOBJ ffi_ssl_accept(SSL *ssl)
 {
+ if (!ssl) {
+  return ___FAL;
+ }
+ ffi_ensure_tls_drbg_primed();
  ERR_clear_error();
+#ifdef __APPLE__
+ ffi_rand_lock();
+#endif
  int r = SSL_accept(ssl);
+#ifdef __APPLE__
+ ffi_rand_unlock();
+#endif
  if (r > 0) {
   return ___FIX(r);
  }
@@ -184,13 +245,17 @@ static ___SCMOBJ ffi_ssl_accept(SSL *ssl)
 static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
 {
  ___SCMOBJ ___temp;
- if (!___U8VECTORP(buf)) {
+ if (!ssl || !___U8VECTORP(buf)) {
   return ___FAL;
  }
  size_t len = (size_t)U8_LEN(buf);
  if (start < 0 || end < start || (size_t)end > len) {
   return ___FAL;
  }
+ if (start == end) {
+  return ___FIX(0);
+ }
+ ffi_ensure_tls_drbg_primed();
  ERR_clear_error();
  int r = SSL_read(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -203,13 +268,17 @@ static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
 static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end)
 {
  ___SCMOBJ ___temp;
- if (!___U8VECTORP(buf)) {
+ if (!ssl || !___U8VECTORP(buf)) {
   return ___FAL;
  }
  size_t len = (size_t)U8_LEN(buf);
  if (start < 0 || end < start || (size_t)end > len) {
   return ___FAL;
  }
+ if (start == end) {
+  return ___FIX(0);
+ }
+ ffi_ensure_tls_drbg_primed();
  ERR_clear_error();
  int r = SSL_write(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -221,6 +290,9 @@ static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end)
 
 static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl)
 {
+ if (!ssl) {
+  return ___FAL;
+ }
  ERR_clear_error();
  int r = SSL_shutdown(ssl);
  if (r > 0) {
@@ -232,6 +304,9 @@ static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl)
 
 static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
 {
+ if (!ssl || !hostname) {
+  return ___FAL;
+ }
  ERR_clear_error();
  int r = SSL_set1_host(ssl, hostname);
  if (r <= 0) {
@@ -248,6 +323,9 @@ static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
 
 static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd)
 {
+ if (!ssl) {
+  return ___FAL;
+ }
  ERR_clear_error();
  int r = SSL_set_fd(ssl, fd);
  if (r > 0) {
@@ -255,7 +333,7 @@ static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd)
  }
 
  return ffi_ssl_error(ssl, r);
- }
+}
 
 static SSL_CTX *ffi_client_ssl_ctx(int min_protocol_version)
 {
@@ -330,8 +408,12 @@ static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
  if (preverify) {
   return 1;
  }
+ if (!ctx) {
+  return 0;
+ }
 
- // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
+ // Verify against the self-signed root CA stack using a fresh X509_STORE_CTX;
+ // calling X509_verify_cert(ctx) recursively on an active ctx returns -1 in OpenSSL 3.
  if (ffi_ssl_gerbil_data_index < 0) {
   return 0;
  }
@@ -343,15 +425,41 @@ static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
  if (!catrust) {
   return 0;
  }
-
- X509_STORE_CTX_set0_trusted_stack(ctx, catrust);
- return X509_verify_cert(ctx);
+ X509 *leaf = X509_STORE_CTX_get0_cert(ctx);
+ if (!leaf) {
+  return 0;
+ }
+ X509_STORE_CTX *sub = X509_STORE_CTX_new();
+ if (!sub) {
+  return 0;
+ }
+ if (X509_STORE_CTX_init(sub, NULL, leaf, X509_STORE_CTX_get0_untrusted(ctx)) != 1) {
+  X509_STORE_CTX_free(sub);
+  return 0;
+ }
+ X509_VERIFY_PARAM *orig_param = X509_STORE_CTX_get0_param(ctx);
+ X509_VERIFY_PARAM *sub_param = X509_STORE_CTX_get0_param(sub);
+ if (orig_param && sub_param) {
+  (void)X509_VERIFY_PARAM_set1(sub_param, orig_param);
+ }
+ X509_STORE_CTX_set0_trusted_stack(sub, catrust);
+ int ok = (X509_verify_cert(sub) == 1);
+ X509_STORE_CTX_free(sub);
+ if (ok) {
+  X509_STORE_CTX_set_error(ctx, X509_V_OK);
+  ERR_clear_error();
+  return 1;
+ }
+ return 0;
 }
 
 
 __thread char openssl_x509_name_buf[16384];
 static char *ffi_X509_get_common_name(X509 *cert)
 {
+ if (!cert) {
+  return NULL;
+ }
  X509_NAME *name = X509_get_subject_name(cert);
  if (!name) {
   return NULL;
@@ -368,6 +476,9 @@ static char *ffi_X509_get_common_name(X509 *cert)
 static char *ffi_X509_get_san_uris(X509 *cert)
 {
  size_t cursor = 0;
+ if (!cert) {
+  return NULL;
+ }
 
  STACK_OF(GENERAL_NAME) *san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
  if (san_names == NULL) {
@@ -379,7 +490,7 @@ static char *ffi_X509_get_san_uris(X509 *cert)
           i < count;
           i++) {
   const GENERAL_NAME *name = ffi_sk_GENERAL_NAME_value(san_names, i);
-  if (name->type == GEN_URI) {
+  if (name && name->type == GEN_URI) {
    int len = ASN1_STRING_length(name->d.uniformResourceIdentifier);
    if (len >= 0 && (size_t)len < sizeof(openssl_x509_name_buf) - 2 - cursor) {
     const unsigned char *uri = ASN1_STRING_get0_data(name->d.uniformResourceIdentifier);
@@ -409,6 +520,9 @@ static char *ffi_X509_get_san_uris(X509 *cert)
 
 static X509 *ffi_X509_read(const char *path)
 {
+ if (!path) {
+  return NULL;
+ }
  ERR_clear_error();
  BIO *bp = BIO_new(BIO_s_file());
  if (!bp) {
@@ -527,8 +641,14 @@ static int ffi_ssl_verify_self_signed(int preverify, X509_STORE_CTX *ctx)
  if (preverify) {
   return 1;
  }
+ if (!ctx) {
+  return 0;
+ }
 
  X509 *cert = X509_STORE_CTX_get_current_cert(ctx);
+ if (!cert) {
+  return 0;
+ }
 
  int err = X509_STORE_CTX_get_error(ctx);
  int depth = X509_STORE_CTX_get_error_depth(ctx);
@@ -547,6 +667,9 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
  int r;
  X509 *x509 = NULL;
  X509_NAME * name;
+ if (!pkey || !hostname) {
+  return NULL;
+ }
 
  SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
@@ -584,8 +707,13 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
                                (unsigned char *)"Mighty Gerbils", -1, -1, 0) != 1 ||
      X509_NAME_add_entry_by_txt(name, "L", MBSTRING_ASC,
                                (unsigned char *)"Internet", -1, -1, 0) != 1 ||
-     X509_set_issuer_name(x509, name) != 1 ||
-     X509_sign(x509, pkey, NULL) <= 0) {
+     X509_set_issuer_name(x509, name) != 1) {
+  goto error;
+ }
+ ffi_rand_lock();
+ r = X509_sign(x509, pkey, NULL);
+ ffi_rand_unlock();
+ if (r <= 0) {
   goto error;
  }
 
@@ -662,3 +790,5 @@ END-C
 (def-C-lambda X509_get_common_name (X509*) char-string "ffi_X509_get_common_name")
 (def-C-lambda X509_get_san_uris (X509*) char-string "ffi_X509_get_san_uris")
 (def-C-lambda X509_read (char-string) X509* "ffi_X509_read")
+(def-C-lambda __ssl_set_rand_mutex (unsigned-int64) void "ffi_ssl_set_rand_mutex")
+(__ssl_set_rand_mutex (__libcrypto_rand_mutex))

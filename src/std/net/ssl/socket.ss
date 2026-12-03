@@ -156,7 +156,7 @@
                   (do-check-ssl-open ssl-socket-send ssl
                     (SSL_write ssl input input-start input-end))))))
         (cond
-         ((and (fixnum? result) (fx> result 0)) result)
+         ((and (fixnum? result) (fx>= result 0)) result)
          ((eq? result SSL_ERROR_WANT_READ)
           (if (__basic-socket-wait-input! self)
             (loop)
@@ -213,6 +213,13 @@
    (ssl-socket-reader
     (read
      (lambda (self output output-start output-end input-need)
+       (let ((len (u8vector-length output)))
+         (unless (and (fx<= 0 output-start) (fx<= output-start output-end) (fx<= output-end len))
+           (raise-bad-argument ssl-socket-read "0 <= start <= end <= u8vector-length"
+                               output-start output-end len))
+         (unless (and (fx<= 0 input-need) (fx<= input-need (fx- output-end output-start)))
+           (raise-bad-argument ssl-socket-read "0 <= need <= end - start"
+                               input-need output-start output-end)))
        (let (sock self.sock)
          (let loop ((output-start output-start :- :fixnum)
                     (input-need input-need :- :fixnum)
@@ -234,11 +241,17 @@
    (ssl-socket-writer
     (write
      (lambda (self input input-start input-end)
+       (let ((len (u8vector-length input)))
+         (unless (and (fx<= 0 input-start) (fx<= input-start input-end) (fx<= input-end len))
+           (raise-bad-argument ssl-socket-write "0 <= start <= end <= u8vector-length"
+                               input-start input-end len)))
        (let (sock self.sock)
          (let loop ((input-start input-start :- :fixnum)
                     (result 0 :- :fixnum))
            => :fixnum
            (if (fx< input-start input-end)
              (let (wrote (ssl-socket-send sock input input-start input-end 0))
+               (when (fx= wrote 0)
+                 (raise-io-closed ssl-socket-write "ssl socket closed during write"))
                (loop (fx+ input-start wrote) (fx+ result wrote)))
              result))))))))

@@ -1,8 +1,11 @@
 (import :std/test
         :std/error
+        :std/serde/marshal
+        :std/serde/unmarshal
         :std/string/stringer
         :std/text/pregexp
         ./types
+        ./serde
         ./parser
         ./stringer
         ./resolver)
@@ -135,4 +138,20 @@
       (let ((err (with-catch values (lambda () (string->ip6-address "randomjunk:DB8::1")))))
         (check (ContractViolation? err) => #t)
         (check (and (member "randomjunk:DB8::1" (Error-irritants err)) #t) => #t)
-        (check (and (memq string (Error-irritants err)) #t) => #f)))))
+        (check (and (memq string (Error-irritants err)) #t) => #f)))
+    (test-case "M22: all-non-zero IPv6 stringer, DNSAddress equality/hash, and serde untaint"
+      ;; All-non-zero IPv6 must not emit trailing ':'
+      (test-ip6<->string "2001:db8:1:2:3:4:5:6"
+                         #u8(#x20 #x01 #x0d #xb8 #x00 #x01 #x00 #x02 #x00 #x03 #x00 #x04 #x00 #x05 #x00 #x06))
+      ;; DNSAddress equality & equal?-hash compare (host port) and ignore .resolved cache
+      (let ((a (DNSAddress "example.com" 443))
+            (b (DNSAddress "example.com" 443)))
+        (set! (DNSAddress-resolved a) (list (InetAddress localhost4 443)))
+        (check (equal? a b) => #t)
+        (check (equal?-hash a) => (equal?-hash b))
+        ;; Deserialization untaint clears untrusted cached resolutions
+        (let* ((bytes (marshal a))
+               (rt (unmarshal bytes)))
+          (check (DNSAddress? rt) => #t)
+          (check (equal? rt b) => #t)
+          (check (DNSAddress-resolved rt) => []))))))

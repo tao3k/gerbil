@@ -18,11 +18,14 @@
 (def (%alist-replace alist key val)
   (let loop ((xs alist) (acc '()))
     (cond
-     ((null? xs) (cons (cons key val) (reverse acc)))
-     ((eq? (caar xs) key)
-      (append (reverse acc) (cons (cons key val) (cdr xs))))
+     ((null? xs) (cons (cons key val) alist))
+     ((eq? (##caar xs) key)
+      (let rev ((r acc) (tail (cons (cons key val) (##cdr xs))))
+        (if (null? r)
+          tail
+          (rev (##cdr r) (cons (##car r) tail)))))
      (else
-      (loop (cdr xs) (cons (car xs) acc))))))
+      (loop (##cdr xs) (cons (##car xs) acc))))))
 
 (def (%alist-replace-many alist kv-list)
   (let loop ((kvs kv-list) (cur alist))
@@ -175,9 +178,9 @@
           (if pframe
             (let ((stop (&%MCFrame-marks pframe)))
               (%make-mark-set (%list-prefix-until ms stop)
-                              (%mc-extract-prompt-stops prefix stop)))
+                              (%mc-extract-prompt-stops prefix ms)))
             (%make-mark-set ms
-                            (%mc-extract-prompt-stops mc '()))))))))
+                            (%mc-extract-prompt-stops mc ms))))))))
 
 (def (continuation-marks cont (tag : ContinuationPromptTag := %default-prompt-tag))
   => ContinuationMarkSet
@@ -193,10 +196,13 @@
                    (fx= (atomic-fxbox-ref sb (memory-order acquire))
                         %CONT-ONE-SHOT-CONSUMED))
             (%make-mark-set '() '())
-            (let ((full (%make-mark-set (unbox (&%ContMeta-marks-box m))
-                                        (unbox (&%ContMeta-stops-box m)))))
-              (%make-mark-set (%mark-set-slice-frames full tag)
-                              (&ContinuationMarkSet-prompts full)))))
+            (let ((meta (unbox (&%ContMeta-meta-box m))))
+              (if (not meta)
+                (%make-mark-set '() '())
+                (let ((full (%make-mark-set (##vector-ref meta 0)
+                                            (##vector-ref meta 1))))
+                  (%make-mark-set (%mark-set-slice-frames full tag)
+                                  (&ContinuationMarkSet-prompts full)))))))
         (current-continuation-marks tag))))))
 
 (def (continuation-mark-set->list mark-set key (tag : ContinuationPromptTag := %default-prompt-tag))
@@ -211,6 +217,17 @@
           (loop (##cdr fs)
                 (if entry (cons (##cdr entry) acc) acc)))))))
 
+(def (%frame-match-keys alist key-list n none-v)
+  (let kloop ((ks key-list) (i 0) (vec #f))
+    (if (null? ks)
+      vec
+      (let ((entry (assq (##car ks) alist)))
+        (if entry
+          (let ((v (or vec (make-vector n none-v))))
+            (vector-set! v i (##cdr entry))
+            (kloop (##cdr ks) (fx+ i 1) v))
+          (kloop (##cdr ks) (fx+ i 1) vec))))))
+
 (def (continuation-mark-set->list* mark-set key-list (none-v : :t := #f) (tag : ContinuationPromptTag := %default-prompt-tag))
   => :list
   (let ((frames (if (ContinuationMarkSet? mark-set)
@@ -220,18 +237,9 @@
     (let loop ((fs frames) (acc '()))
       (if (null? fs)
         (reverse acc)
-        (let ((alist (##car fs))
-              (vec (make-vector n none-v))
-              (found? #f))
-          (let kloop ((ks key-list) (i 0))
-            (when (pair? ks)
-              (let ((entry (assq (##car ks) alist)))
-                (when entry
-                  (vector-set! vec i (##cdr entry))
-                  (set! found? #t)))
-              (kloop (##cdr ks) (fx+ i 1))))
+        (let ((vec (%frame-match-keys (##car fs) key-list n none-v)))
           (loop (##cdr fs)
-                (if found? (cons vec acc) acc)))))))
+                (if vec (cons vec acc) acc)))))))
 
 (def (continuation-mark-set-first mark-set key (none-v : :t := #f) (tag : ContinuationPromptTag := %default-prompt-tag))
   (let ((frames (if (ContinuationMarkSet? mark-set)
@@ -245,6 +253,10 @@
             (##cdr entry)
             (loop (##cdr fs))))))))
 
+(def %empty-mark-iter
+  (letrec ((done (lambda () (values #f done))))
+    done))
+
 (def (continuation-mark-set->iterator mark-set key-list (none-v : :t := #f) (tag : ContinuationPromptTag := %default-prompt-tag))
   (let ((frames (if (ContinuationMarkSet? mark-set)
                   (%mark-set-slice-frames mark-set tag)
@@ -252,28 +264,25 @@
         (n (length key-list)))
     (letrec ((make-iter
               (lambda (fs)
-                (lambda ()
-                  (let loop ((cur fs))
-                    (if (null? cur)
-                      (values #f (make-iter '()))
-                      (let ((alist (##car cur))
-                            (vec (make-vector n none-v))
-                            (found? #f))
-                        (let kloop ((ks key-list) (i 0))
-                          (when (pair? ks)
-                            (let ((entry (assq (##car ks) alist)))
-                              (when entry
-                                (vector-set! vec i (##cdr entry))
-                                (set! found? #t)))
-                            (kloop (##cdr ks) (fx+ i 1))))
-                        (if found?
-                          (values vec (make-iter (##cdr cur)))
-                          (loop (##cdr cur))))))))))
+                (if (null? fs)
+                  %empty-mark-iter
+                  (lambda ()
+                    (let loop ((cur fs))
+                      (if (null? cur)
+                        (values #f %empty-mark-iter)
+                        (let ((vec (%frame-match-keys (##car cur) key-list n none-v)))
+                          (if vec
+                            (values vec (make-iter (##cdr cur)))
+                            (loop (##cdr cur)))))))))))
       (make-iter frames))))
 
 (def (call-with-immediate-continuation-mark key (proc : :procedure) (default : :t := #f))
   (let ((st (##thread-control-state)))
-    (if (or (not (%TCState? st)) (null? (&%TCState-marks st)))
+    (if (or (not (%TCState? st))
+            (null? (&%TCState-marks st))
+            (let ((mc (&%TCState-mc st)))
+              (and (pair? mc)
+                   (eq? (&%MCFrame-marks (##car mc)) (&%TCState-marks st)))))
       (proc default)
       (let ((entry (assq key (##car (&%TCState-marks st)))))
         (proc (if entry (##cdr entry) default))))))

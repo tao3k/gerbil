@@ -15,6 +15,7 @@
         :std/interface
         :std/cache
         :std/io/interface
+        :std/io/tempfile
         :std/io/bio/api
         :std/serde/interned
         :std/format/ioutil
@@ -28,7 +29,8 @@
         :gerbil/runtime/table
         :gerbil/runtime/error
         :gerbil/runtime/eval
-        :gerbil/runtime/init)
+        :gerbil/runtime/init
+        (only-in :gerbil/expander import-module eval-module))
 (export smp-runtime-test)
 
 (def (smp-core-count)
@@ -1833,4 +1835,62 @@
                         (set! total (fx+ total 1))
                         (lp (fx+ k 1)))))))
               workers)
-            (check total => (fx* nworkers per-worker))))))))
+            (check total => (fx* nworkers per-worker)))))
+
+      (test-case "M22: expander/module.ss concurrent import-module + eval-module anti-AB-BA-deadlock and create-directory* 12-VP stress"
+        (let* ((cores (smp-core-count))
+               (nworkers (fx* 2 cores))
+               (tmp (make-temporary-file-name "m22-mod-race"))
+               (shared-deep (path-expand "a/b/c/d/e/f" tmp))
+               (mod-a (path-expand "mod-a.ss" tmp))
+               (mod-b (path-expand "mod-b.ss" tmp))
+               (mod-c (path-expand "mod-c.ss" tmp)))
+          (unwind-protect
+            (begin
+              ;; 1. 12-VP concurrent create-directory* race on identical nested path
+              (let* ((bar (make-barrier (+ nworkers 1)))
+                     (workers
+                      (map (lambda (w)
+                             (spawn/name `(m22-mkdir-w ,w)
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (create-directory* shared-deep)
+                                 'ok)))
+                           (iota nworkers))))
+                (barrier-post! bar)
+                (barrier-wait! bar)
+                (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) workers)
+                (check (file-exists? shared-deep) => #t))
+              ;; 2. 12-VP concurrent import-module + eval-module on fresh interdependent modules
+              ;;    verifying leaf __module-registry-mutex + per-path single-flight never AB-BA deadlocks
+              (call-with-output-file mod-a
+                (lambda (p)
+                  (display "(export a-val)\n(def a-val 19)\n" p)))
+              (call-with-output-file mod-b
+                (lambda (p)
+                  (display "(import \"mod-a.ss\")\n(export b-val)\n(def b-val (+ a-val 23))\n" p)))
+              (call-with-output-file mod-c
+                (lambda (p)
+                  (display "(import \"mod-b.ss\")\n(export c-val)\n(def c-val (* b-val 2))\n" p)))
+              (let* ((bar (make-barrier (+ nworkers 1)))
+                     (mods (vector mod-a mod-b mod-c))
+                     (workers
+                      (map (lambda (w)
+                             (spawn/name `(m22-import-w ,w)
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (let lp ((k 0))
+                                   (when (fx< k 8)
+                                     (let* ((path (vector-ref mods (fxmodulo (+ w k) 3)))
+                                            (ctx (import-module path #f #t)))
+                                       (eval-module ctx))
+                                     (lp (fx+ k 1))))
+                                 'ok)))
+                           (iota nworkers))))
+                (barrier-post! bar)
+                (barrier-wait! bar)
+                (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) workers)))
+            (when (file-exists? tmp)
+              (with-catch void (lambda () (delete-file-or-directory tmp #t))))))))))

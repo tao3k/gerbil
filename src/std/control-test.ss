@@ -7,6 +7,7 @@
         :std/iter
         :std/control
         :std/sync/atomic
+        :std/sync/barrier
         :std/sync/spinlock
         :std/sync/rwlock
         :std/sync/channel)
@@ -1062,4 +1063,130 @@
                           (fx+ r 1)))
                       pt)))
               (loop (fx+ i 1) (fx+ acc v)))
-            (check acc => 512))))))))
+            (check acc => 512)))))
+
+    (test-case "M22: cross-thread denv[4] EH rebasing, barrier preservation, nested mark slicing, unprompted call/1cc, and 12-VP generator lifecycle"
+      ;; 1. Cross-thread continuation invocation preserves caller's exception handler (denv[4])
+      ;;    even after capturing thread exits!
+      (let* ((pt (make-continuation-prompt-tag 'm22-xthread))
+             (cap-box (box #f))
+             (t-cap (spawn (lambda ()
+                             (with-catch
+                              (lambda (_) 'stale-dead-thread-eh)
+                              (lambda ()
+                                (call-with-continuation-prompt
+                                 (lambda ()
+                                   (let ((x (call-with-composable-continuation
+                                             (lambda (k) (set-box! cap-box k) 'captured)
+                                             pt)))
+                                     (if (eq? x 'boom) (raise 'xthread-err) (+ x 1))))
+                                 pt)))))))
+        (thread-join! t-cap 5.0)
+        (let ((k (unbox cap-box)))
+          (check (k 41) => 42)
+          (check (with-catch (lambda (e) (list 'caller-caught e))
+                             (lambda () (k 'boom)))
+                 => '(caller-caught xthread-err))))
+
+      ;; 2. Non-composable continuation jump preserves outer continuation barrier outside prompt
+      (let ((pt-outer (make-continuation-prompt-tag 'm22-bar-outer))
+            (pt-inner (make-continuation-prompt-tag 'm22-bar-inner))
+            (saved-nc #f))
+        (call-with-continuation-prompt
+         (lambda ()
+           (call-with-continuation-barrier
+            (lambda ()
+              (call-with-continuation-prompt
+               (lambda ()
+                 (let ((v (call-with-non-composable-continuation
+                           (lambda (k) (set! saved-nc k) 'init)
+                           pt-inner)))
+                   (when (eq? v 'jump)
+                     ;; Outer barrier MUST still block capturing across it to pt-outer!
+                     (check-exception
+                      (call-with-composable-continuation (lambda (k) (k 0)) pt-outer)
+                      ContextError?))
+                   v))
+               pt-inner)
+              (check (call-with-continuation-prompt
+                      (lambda () (saved-nc 'jump))
+                      pt-inner)
+                     => 'jump))))
+         pt-outer))
+
+      ;; 3. Nested prompt-tag mark slicing on a captured composable continuation
+      (let ((pt-a (make-continuation-prompt-tag 'm22-mk-a))
+            (pt-b (make-continuation-prompt-tag 'm22-mk-b))
+            (mk (make-continuation-mark-key 'm22-mk))
+            (saved-k #f))
+        (call-with-continuation-prompt
+         (lambda ()
+           (with-continuation-mark mk 'outer-val
+             (call-with-continuation-prompt
+              (lambda ()
+                (with-continuation-mark mk 'inner-val
+                  (call-with-composable-continuation
+                   (lambda (k) (set! saved-k k) 'ok)
+                   pt-a)))
+              pt-b)))
+         pt-a)
+        (check (continuation-mark-set->list (continuation-marks saved-k pt-a) mk pt-a)
+               => '(inner-val outer-val))
+        (check (continuation-mark-set->list (continuation-marks saved-k pt-b) mk pt-b)
+               => '(inner-val)))
+
+      ;; 4. Unprompted call/1cc works outside any prompt and enforces one-shot consumption
+      (let ((k1-box (box #f)))
+        (let ((r (call/1cc (lambda (k) (set-box! k1-box k) 'first))))
+          (when (eq? r 'first)
+            (check (one-shot-continuation-state (unbox k1-box)) => 'live)))
+        ;; Note: after returning normally from call/1cc without jumping, test direct jump:
+        (check (let ((res (call/1cc (lambda (k) (k 'jumped)))))
+                 res)
+               => 'jumped))
+
+      ;; 5. Generator exception transitions cleanly to DONE and survives 12-VP concurrent storm
+      (let ((g-err (make-generator
+                    (lambda ()
+                      (yield 1)
+                      (raise 'gen-boom)
+                      (yield 2)))))
+        (check (g-err) => 1)
+        (check-exception (g-err) (lambda (e) (eq? e 'gen-boom)))
+        (check (eof-object? (g-err)) => #t)
+        (check (eof-object? (g-err)) => #t))
+      (let* ((vm-cores (##current-vm-processor-count))
+             (cores (max 6 vm-cores))
+             (nworkers (fx* 2 cores))
+             (bar (make-barrier (fx+ nworkers 1)))
+             (shared-gen (make-generator
+                          (lambda ()
+                            (let lp ((i 0))
+                              (when (fx< i 200)
+                                (yield i)
+                                (lp (fx+ i 1)))))))
+             (workers
+              (let mk ((w 0) (acc '()))
+                (if (fx< w nworkers)
+                  (mk (fx+ w 1)
+                      (cons
+                       (spawn/name `(m22-gen-w ,w)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           ;; Race on shared generator (re-entry must raise ContextError, never corrupt!)
+                           (let ((got 0))
+                             (let lp ()
+                               (let ((v (with-catch (lambda (e) 'busy)
+                                                    (lambda () (shared-gen)))))
+                                 (cond
+                                  ((eof-object? v) got)
+                                  ((eq? v 'busy) (thread-yield!) (lp))
+                                  (else (set! got (fx+ got 1)) (lp))))))))
+                       acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (let ((total (apply + (map (lambda (th) (thread-join! th 15.0 0)) workers))))
+          (check (eof-object? (shared-gen)) => #t)
+          (check total => 200)))))))

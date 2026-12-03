@@ -190,12 +190,79 @@
   (let ((eh (%make-escaping-cleanup-eh-ctor #f #f #f #f)))
     (and (##closure? eh) (##closure-code eh))))
 
+(def (%mc-prompt-guard-dispatch tag outer-eh entry-dw exc)
+  ;; Dynamically resolve the active outer prompt or composable underflow
+  ;; frame on the CURRENT thread so exceptions raised inside replayed
+  ;; composable continuations or generators always deliver to the live
+  ;; invoker's exception handler instead of a dead capture-site handler.
+  (let* ((cst0 (%tc-current))
+         (mc0 (&%TCState-mc cst0)))
+    (let-values (((_ pf0 _rest0) (%mc-split-at-tag mc0 tag)))
+      (let-values (((target-f0)
+                    (if pf0
+                      pf0
+                      (let-values (((_ uf0 _urest0) (%mc-split-at-underflow mc0)))
+                        uf0))))
+        (let* ((ek0 (and target-f0 (&%MCFrame-escape-k target-f0)))
+               (ek-denv (and ek0 (##continuation? ek0) (##continuation-denv ek0)))
+               (live-eh (if ek-denv (##cdr (##vector-ref ek-denv 4)) outer-eh))
+               (target-dw (if ek-denv (##vector-ref ek-denv 1) entry-dw))
+               (pop-and-forward!
+                (lambda ()
+                  (let* ((cst (%tc-current))
+                         (prev-mc (&%TCState-mc cst))
+                         (prev-marks (&%TCState-marks cst))
+                         (prev-barriers (&%TCState-barriers cst))
+                         (prev-handlers (&%TCState-handlers cst)))
+                    (let-values (((_ pf rest) (%mc-split-at-tag prev-mc tag)))
+                      (let-values (((tf trest)
+                                    (if pf
+                                      (values pf rest)
+                                      (let-values (((_ uf urest) (%mc-split-at-underflow prev-mc)))
+                                        (values uf urest)))))
+                        (let ((saved
+                               (if tf
+                                 (begin
+                                   (set! (&%TCState-mc cst) trest)
+                                   (set! (&%TCState-marks cst) (&%MCFrame-marks tf))
+                                   (set! (&%TCState-barriers cst) (&%MCFrame-barriers tf))
+                                   (set! (&%TCState-handlers cst) (&%MCFrame-handlers tf))
+                                   (##vector prev-mc prev-marks prev-barriers prev-handlers))
+                                 #f)))
+                          (let ((r (##with-exception-handler live-eh (lambda () (live-eh exc)))))
+                            (when saved
+                              (let ((rst (%tc-current)))
+                                (set! (&%TCState-mc rst) (##vector-ref saved 0))
+                                (set! (&%TCState-marks rst) (##vector-ref saved 1))
+                                (set! (&%TCState-barriers rst) (##vector-ref saved 2))
+                                (set! (&%TCState-handlers rst) (##vector-ref saved 3))))
+                            r))))))))
+          (if (%mc-escaping-eh? live-eh)
+            (let ((cur-dw (%current-dynwind)))
+              (if (and cur-dw target-dw
+                       (not (eq? cur-dw target-dw))
+                       (fx> (%dw-level cur-dw) (%dw-level target-dw)))
+                (%mc-unwind-dw-to! cur-dw target-dw pop-and-forward!)
+                (pop-and-forward!)))
+            (pop-and-forward!)))))))
+
+(def %make-escaping-prompt-guard-eh-ctor #f)
+(set! %make-escaping-prompt-guard-eh-ctor
+  (lambda (tag outer-eh entry-dw)
+    (lambda (exc)
+      (%mc-prompt-guard-dispatch tag outer-eh entry-dw exc))))
+
+(def %mc-escaping-prompt-guard-eh-code
+  (let ((eh (%make-escaping-prompt-guard-eh-ctor #f #f #f)))
+    (and (##closure? eh) (##closure-code eh))))
+
 (def (%mc-escaping-eh? eh)
   (and (##closure? eh)
        (let ((c (##closure-code eh)))
          (or (eq? c %gambit-catcher-eh-code)
              (eq? c %gerbil-catch-eh-code)
-             (eq? c %mc-escaping-cleanup-eh-code)))))
+             (eq? c %mc-escaping-cleanup-eh-code)
+             (eq? c %mc-escaping-prompt-guard-eh-code)))))
 
 (def (%mc-make-cleanup-eh cur-eh entry-dw cleanup! restore!)
   (if (%mc-escaping-eh? cur-eh)
@@ -215,10 +282,25 @@
 (def (%make-mark-set frames (prompts '()))
   (ContinuationMarkSet frames prompts))
 
-;; Record intermediate prompt boundaries `(tag . stop-tail)` within `prefix`
-;; so `continuation-mark-set->list*` / `first` / `iterator` can truncate a
-;; mark set at any nested prompt tag without rescanning the live stack.
-(def (%mc-extract-prompt-stops mc-prefix stop-marks)
+(def (%list-distance-until xs target)
+  (let loop ((cur xs) (n 0))
+    (if (or (eq? cur target) (null? cur))
+      n
+      (loop (##cdr cur) (fx+ n 1)))))
+
+(def (%take-n xs n)
+  (if (or (fx<= n 0) (null? xs))
+    '()
+    (let loop ((cur xs) (k n) (acc '()))
+      (if (or (fx<= k 0) (null? cur))
+        (reverse acc)
+        (loop (##cdr cur) (fx- k 1) (cons (##car cur) acc))))))
+
+;; Record intermediate prompt boundaries `(tag . frame-count)` within `mc-prefix`
+;; relative to the live mark stack top `top-marks`, so `continuation-mark-set->list*`
+;; / `first` / `iterator` can truncate a copied mark list accurately without
+;; retaining live mark-stack tails for GC.
+(def (%mc-extract-prompt-stops mc-prefix top-marks)
   (let loop ((fs mc-prefix) (acc '()))
     (if (null? fs)
       (reverse acc)
@@ -227,12 +309,12 @@
           (let ((pm (&%MCFrame-marks f)))
             (loop (##cdr fs)
                   (cons (cons (&%MCFrame-tag f)
-                              (if (eq? pm stop-marks) '() pm))
+                              (%list-distance-until top-marks pm))
                         acc)))
           (loop (##cdr fs) acc))))))
 
 ;; Compute the relative prefix of `frames` up to the earliest prompt boundary
-;; matching `tag` in `prompts` (an alist of `(prompt-tag . tail-in-frames)`).
+;; matching `tag` in `prompts` (an alist of `(prompt-tag . frame-count)`).
 (def (%mark-set-slice-frames mark-set tag)
   (let ((frames (&ContinuationMarkSet-frames mark-set))
         (prompts (&ContinuationMarkSet-prompts mark-set)))
@@ -242,10 +324,7 @@
         (cond
          ((null? ps) frames)
          ((eq? (##caar ps) tag)
-          (let ((stop (##cdar ps)))
-            (if (null? stop)
-              frames
-              (%list-prefix-until frames stop))))
+          (%take-n frames (##cdar ps)))
          (else (loop (##cdr ps))))))))
 
 ;;;----------------------------------------------------------------------------
@@ -256,11 +335,14 @@
     #f
     (let* ((cap-local (##vector-ref cap-denv 0))
            (prompt-local (##vector-ref prompt-denv 0))
+           (cap-eh (##vector-ref cap-denv 4))
+           (prompt-eh (##vector-ref prompt-denv 4))
            (cap-in (##vector-ref cap-denv 5))
            (prompt-in (##vector-ref prompt-denv 5))
            (cap-out (##vector-ref cap-denv 6))
            (prompt-out (##vector-ref prompt-denv 6)))
       (if (and (eq? cap-local prompt-local)
+               (eq? cap-eh prompt-eh)
                (eq? cap-in prompt-in)
                (eq? cap-out prompt-out))
         #f
@@ -275,12 +357,14 @@
                        (loop (##cdr xs)
                              (if (eq? pv p-entry) acc (cons pv acc))))))))
               (in-delta (if (eq? cap-in prompt-in) %ABSENT cap-in))
-              (out-delta (if (eq? cap-out prompt-out) %ABSENT cap-out)))
+              (out-delta (if (eq? cap-out prompt-out) %ABSENT cap-out))
+              (eh-delta (if (eq? cap-eh prompt-eh) %ABSENT cap-eh)))
           (if (and (null? local-delta)
                    (eq? in-delta %ABSENT)
-                   (eq? out-delta %ABSENT))
+                   (eq? out-delta %ABSENT)
+                   (eq? eh-delta %ABSENT))
             #f
-            (##vector local-delta in-delta out-delta #f)))))))
+            (##vector local-delta in-delta out-delta #f eh-delta)))))))
 
 (def (%mc-relativize-prefix-denv prefix prompt-denv)
   (if (or (null? prefix) (not prompt-denv))
@@ -302,24 +386,29 @@
     (##vector (##vector-ref sub-delta 0)
               (##vector-ref sub-delta 1)
               (##vector-ref sub-delta 2)
-              prefix-deltas))
+              prefix-deltas
+              (##vector-ref sub-delta 4)))
    (else
-    (##vector '() %ABSENT %ABSENT prefix-deltas))))
+    (##vector '() %ABSENT %ABSENT prefix-deltas %ABSENT))))
 
 (def (%mc-rebase-cont-denv sub-k denv-delta base-denv)
   (if (or (not base-denv) (not (##continuation? sub-k)))
     sub-k
     (let* ((sub-denv (##continuation-denv sub-k))
            (base-local (##vector-ref base-denv 0))
+           (base-eh (##vector-ref base-denv 4))
            (base-in (##vector-ref base-denv 5))
            (base-out (##vector-ref base-denv 6))
            (local-delta (if denv-delta (##vector-ref denv-delta 0) '()))
            (in-delta (if denv-delta (##vector-ref denv-delta 1) %ABSENT))
-           (out-delta (if denv-delta (##vector-ref denv-delta 2) %ABSENT)))
+           (out-delta (if denv-delta (##vector-ref denv-delta 2) %ABSENT))
+           (eh-delta (if denv-delta (##vector-ref denv-delta 4) %ABSENT)))
       (if (and (null? local-delta)
                (eq? in-delta %ABSENT)
                (eq? out-delta %ABSENT)
+               (eq? eh-delta %ABSENT)
                (eq? (##vector-ref sub-denv 0) base-local)
+               (eq? (##vector-ref sub-denv 4) base-eh)
                (eq? (##vector-ref sub-denv 5) base-in)
                (eq? (##vector-ref sub-denv 6) base-out))
         sub-k
@@ -328,6 +417,7 @@
                   (if (null? ds)
                     env
                     (loop (##cdr ds) (##env-insert env (##car ds))))))
+               (new-eh (if (eq? eh-delta %ABSENT) base-eh eh-delta))
                (new-in (if (eq? in-delta %ABSENT) base-in in-delta))
                (new-out (if (eq? out-delta %ABSENT) base-out out-delta))
                (new-denv
@@ -335,7 +425,7 @@
                           (##vector-ref sub-denv 1)
                           (##vector-ref base-denv 2)
                           (##vector-ref base-denv 3)
-                          (##vector-ref sub-denv 4)
+                          new-eh
                           new-in
                           new-out
                           (##vector-ref base-denv 7))))
@@ -463,39 +553,25 @@
 (def (%barrier-between? current-barriers pframe-barriers)
   (not (eq? current-barriers pframe-barriers)))
 
+(def (%mc-split-at-underflow mc)
+  (let loop ((cur mc) (rev-prefix '()))
+    (cond
+     ((null? cur)
+      (values #f #f #f))
+     ((eq? (&%MCFrame-kind (##car cur)) 'underflow)
+      (values (reverse rev-prefix) (##car cur) (##cdr cur)))
+     (else
+      (loop (##cdr cur) (cons (##car cur) rev-prefix))))))
+
 (def (%call-with-prompt-exception-guard tag thunk)
-  (let ((outer-eh (##current-exception-handler))
-        (entry-dw (%current-dynwind)))
-    (##with-exception-handler
-     (%mc-make-cleanup-eh
-      outer-eh
-      entry-dw
-      (lambda ()
-        ;; Transactional prompt unwind: inner dynamic-wind after-thunks have
-        ;; already executed with the enclosing prompt/marks/barriers/handlers
-        ;; intact; now locate and pop up to `tag` on the CURRENT thread's %TCState.
-        (let* ((cst (%tc-current))
-               (prev-mc (&%TCState-mc cst))
-               (prev-marks (&%TCState-marks cst))
-               (prev-barriers (&%TCState-barriers cst))
-               (prev-handlers (&%TCState-handlers cst)))
-          (let-values (((_ pf rest) (%mc-split-at-tag prev-mc tag)))
-            (if pf
-              (begin
-                (set! (&%TCState-mc cst) rest)
-                (set! (&%TCState-marks cst) (&%MCFrame-marks pf))
-                (set! (&%TCState-barriers cst) (&%MCFrame-barriers pf))
-                (set! (&%TCState-handlers cst) (&%MCFrame-handlers pf))
-                (##vector prev-mc prev-marks prev-barriers prev-handlers))
-              #f))))
-      (lambda (saved)
-        (when saved
-          (let ((rst (%tc-current)))
-            (set! (&%TCState-mc rst) (##vector-ref saved 0))
-            (set! (&%TCState-marks rst) (##vector-ref saved 1))
-            (set! (&%TCState-barriers rst) (##vector-ref saved 2))
-            (set! (&%TCState-handlers rst) (##vector-ref saved 3))))))
-     thunk)))
+  (let* ((outer-eh (##current-exception-handler))
+         (entry-dw (%current-dynwind))
+         (guard-eh
+          (if (%mc-escaping-eh? outer-eh)
+            (%make-escaping-prompt-guard-eh-ctor tag outer-eh entry-dw)
+            (lambda (exc)
+              (%mc-prompt-guard-dispatch tag outer-eh entry-dw exc)))))
+    (##with-exception-handler guard-eh thunk)))
 
 (def (capture-parallel-control-context)
   (let ((st (##thread-control-state)))

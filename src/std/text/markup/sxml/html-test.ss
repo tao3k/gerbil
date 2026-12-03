@@ -78,4 +78,9 @@
       ;; 1-element special SXML tags must render cleanly without cadr crash
       (check (sxml->html '(*TOP*)) => "")
       (check (sxml->html '(*COMMENT*)) => "<!---->")
-      (check (sxml->html '(*UNENCODED*)) => ""))))
+      (check (sxml->html '(*UNENCODED*)) => ""))
+
+    (test-case "M22: malformed &&# and numeric unknown entities inside quoted HTML attributes"
+      (let ((doc (html->sxml "<p a=\"&&#\" b=\"&#99999999;\">&&#</p>")))
+        (check (eq? (car doc) '*TOP*) => #t)
+        (check (eq? (car (cadr doc)) 'p) => #t)))))

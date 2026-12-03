@@ -95,7 +95,9 @@
    ((getopt? processor)
     (call-with-getopt-parse processor (getopt-parse processor command-line) function))
    ((list? processor)
-    (call-with-processed-command-line (apply getopt processor) command-line function))))
+    (call-with-processed-command-line (apply getopt processor) command-line function))
+   (else
+    (apply function command-line))))
 
 (def (->getopt-spec spec)
   (cond

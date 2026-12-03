@@ -144,11 +144,13 @@
                    (end   :~ (in-range-inclusive? start (u8vector-length bytes))
                           :- :fixnum := (u8vector-length bytes)))
   => :u8vector
-  (let* ((size (EVP_MD_size type))
-         (out  (make-u8vector size)))
-    (with-libcrypto-error digest-bytes
-      (EVP_Digest type bytes start end out))
-    out))
+  (let ((size (EVP_MD_size type)))
+    (unless (fx> size 0)
+      (raise-bad-argument digest-bytes "fixed-size EVP_MD" type))
+    (let ((out (make-u8vector size)))
+      (with-libcrypto-error digest-bytes
+        (EVP_Digest type bytes start end out))
+      out)))
 
 (defsyntax-case defdigest ()
   ((_ name)

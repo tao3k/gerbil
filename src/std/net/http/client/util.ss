@@ -21,12 +21,18 @@
 
 (def (http-cookie-header (cookies : :list))
   => :pair
-  (def (fold-cookie cookie str)
-    (with ([key . value] cookie)
-      (if (string-empty? str)
-        (string-append key "=" (to-string value))
-        (string-append key "=" (to-string value) "; " str))))
-  (cons "Cookie" (foldr fold-cookie "" cookies)))
+  (cons "Cookie"
+        (call-with-output-string
+          (lambda (port)
+            (let loop ((rest cookies) (first? #t))
+              (when (pair? rest)
+                (with ([key . value] (car rest))
+                  (unless first?
+                    (write-string "; " port))
+                  (write-string key port)
+                  (write-char #\= port)
+                  (write-string (to-string value) port))
+                (loop (cdr rest) #f)))))))
 
 (def (http-form-data-header)
   => :pair

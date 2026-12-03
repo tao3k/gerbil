@@ -1079,4 +1079,53 @@
                                (lambda (e) (or (eq? e abort-tag)
                                                (eq? e 'compile-worker-aborted))))
               (check (< (- (##current-time-point) t0) 2.5) => #t))
-            (check (unbox dep-ran) => 0)))))))
+            (check (unbox dep-ran) => 0))))
+
+    (test-case "M22: rest-arg kw-lambda method specializer and 12-VP atomic specializer invocation"
+      (let* ((tmp (create-temporary-directory))
+             (libdir (path-expand "lib" tmp))
+             (src (path-expand "m22spec.ss" tmp))
+             (saved-lp (load-path)))
+        (create-directory* libdir)
+        (add-load-path! libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file src
+              (lambda (p)
+                (display #<<END
+package: m22-spec-test
+(import :std/sync/barrier)
+(export run-m22-spec-test)
+(defclass M22Box (base) final: #t)
+(defmethod {compute M22Box}
+  (lambda (self x scale: (scale 1) . rest)
+    (+ (* (+ (M22Box-base self) x) scale) (apply + rest))))
+(def (invoke-box (b : M22Box) x)
+  {compute b x scale: 3 1 2 3})
+(def (run-m22-spec-test)
+  (let* ((b (make-M22Box 10))
+         (n 12)
+         (bar (make-barrier (+ n 1)))
+         (ws (map (lambda (i)
+                    (spawn (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (let lp ((k 0) (s 0))
+                               (if (< k 200)
+                                 (lp (+ k 1) (+ s (invoke-box b 5)))
+                                 s)))))
+                  (iota n))))
+    (barrier-post! bar)
+    (barrier-wait! bar)
+    (apply + (map (lambda (th) (thread-join! th 10.0 0)) ws))))
+END
+                         p)))
+            (compile-module src [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (execute-pending-compile-jobs!)
+            (let ((res (eval '(begin (import :m22-spec-test/m22spec) (run-m22-spec-test)))))
+              ;; (10 + 5) * 3 + (1 + 2 + 3) = 51; 12 * 200 * 51 = 122400
+              (check res => 122400)))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t)))))))))

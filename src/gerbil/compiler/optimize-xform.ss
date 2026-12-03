@@ -71,7 +71,7 @@ namespace: gxc
   (%#begin                   find-body%)
   (%#begin-annotation        apply-begin-annotation%)
   (%#lambda                       apply-body-lambda%)
-  (%#case-lambda                  apply-body-case-lambda%)
+  (%#case-lambda                  find-case-lambda%)
   (%#let-values              find-let-values%)
   (%#letrec-values           find-let-values%)
   (%#letrec*-values          find-let-values%)
@@ -204,6 +204,11 @@ namespace: gxc
   (ast-case stx ()
     ((_ expr ...)
      (ormap (cut compile-e self <>) #'(expr ...)))))
+
+(def (find-case-lambda% self stx)
+  (ast-case stx ()
+    ((_ (_ body) ...)
+     (ormap (cut compile-e self <>) #'(body ...)))))
 
 (def (find-let-values% self stx)
   (ast-case stx ()

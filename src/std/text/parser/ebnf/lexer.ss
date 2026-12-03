@@ -129,7 +129,7 @@
     (let (tok (token-e 'ERROR (chars->string chars) start end))
       (raise-parse-error lex "No lexeme matching input" tok)))
 
-  (def (loop Ls chars start E)
+  (def (loop Ls chars len start E)
     (let (next (char-stream-getc cs))
       (if (eof-object? next)
         (if (null? chars)
@@ -147,8 +147,9 @@
                     (lp rest-Ls rest-Rs)))))
               (else
                ;; no match, fail with incomplete parse
-               (E chars)))))
+               (E chars len)))))
         (let* ((chars (cons next chars))
+               (len (##fx+ len 1))
                (Ls* (map (cut deriv <> next) Ls))
                (deltas (map delta Ls*)))
           (cond
@@ -156,9 +157,9 @@
             ;; some lexeme has matched
             ;; try for longer match with an E that returns the current lexeme
             (let* ((end (char-stream-loc cs))
-                   (E (lambda (xchars)
+                   (E (lambda (xchars xlen)
                         ;; return extra chars to the stream
-                        (let (count (##fx- (length xchars) (length chars)))
+                        (let (count (##fx- xlen len))
                           (let lp ((rest xchars) (k 0))
                             (when (##fx< k count)
                               (match rest
@@ -174,18 +175,18 @@
                                 (if hd
                                   (R (chars->string chars) (location-delta start end))
                                   (lp rest-deltas rest-Rs))))))))))
-              (loop Ls* chars start E)))
+              (loop Ls* chars len start E)))
            ((ormap (? (not @nul?)) Ls*)
             ;; some lexeme is still matching, continue
-            (loop Ls* chars start E))
+            (loop Ls* chars len start E))
            (else
             ;; no lexeme matches, continue with E
-            (E chars)))))))
+            (E chars len)))))))
 
   (let* ((first (char-stream-getc cs)) ; get the right starting location!
          (start (char-stream-loc cs))
          (_ (char-stream-ungetc cs first))
-         (E (lambda (chars)
+         (E (lambda (chars _len)
               (let (end (char-stream-loc cs))
                 (raise-e chars start end)))))
-    (loop Ls [] start E)))
+    (loop Ls [] 0 start E)))

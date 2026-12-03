@@ -20,24 +20,27 @@
 ;; This function transform an association list ((k1 . v1) (k2 . v2) ...) into
 ;; an association list (k1 v1 k2 v2 ...)
 (def (alist->plist alist)
-  (let loop ((p alist))
+  (let loop ((p alist) (acc []))
     (match p
-      ([[k . v] . rest] (cons* k v (loop rest)))
-      ([] [])
+      ([[k . v] . rest] (loop rest (cons* v k acc)))
+      ([] (reverse! acc))
       (else
        (raise-bad-argument alist->plist "proper alist" alist)))))
 
-;; The plist definitions below are patterned after pgetq and friends from gerbil/runtime/gx-gambc0.scm
+;; Scan-first functional update: zero garbage allocation on key miss.
 (defrule (define-pset pset cmp)
   (def (pset lst key val)
-     (let lp ((rest lst) (rhd []))
-       (match rest
-         ([k v . rest]
-          (if (cmp k key)
-            (foldl cons (cons* key val rest) rhd)
-            (lp rest (cons* v k rhd))))
-         (else
-          (cons* key val lst))))))
+    (let scan ((cur lst))
+      (match cur
+        ([k _ . tail]
+         (if (cmp k key)
+           (let copy ((p lst) (rhd []))
+             (if (eq? p cur)
+               (foldl cons (cons* key val tail) rhd)
+               (copy (##cddr p) (cons* (##cadr p) (##car p) rhd))))
+           (scan tail)))
+        (else
+         (cons* key val lst))))))
 
 (define-pset psetq eq?)
 (define-pset psetv eqv?)
@@ -67,9 +70,15 @@
 
 (defrule (define-prem prem cmp)
   (def (prem key lst)
-    (let lp ((tl lst) (rhd []))
-      (match tl
-        ([k v . r] (if (cmp key k) (foldl cons r rhd) (lp r (cons* v k rhd))))
+    (let scan ((cur lst))
+      (match cur
+        ([k _ . tail]
+         (if (cmp key k)
+           (let copy ((p lst) (rhd []))
+             (if (eq? p cur)
+               (foldl cons tail rhd)
+               (copy (##cddr p) (cons* (##cadr p) (##car p) rhd))))
+           (scan tail)))
         ([] lst)
         (_ (raise-bad-argument prem "valid plist" lst key))))))
 
@@ -88,7 +97,7 @@
            (if prev
              (set-cdr! prev r)
              (match r
-               ([k2 . v2r] (set-car! p k2) (set-cdr! p v2r))
+               ([k2 _ . _] (set-car! p k2) (set-cdr! p (##cdr r)))
                ([] (raise-bad-argument prem! "key: cannot remove last key from plist" lst key))
                (_ (invalid))))
            (lp r (cdr p))))

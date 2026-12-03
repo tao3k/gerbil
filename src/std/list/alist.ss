@@ -21,24 +21,28 @@
 ;; This function transform a property list (k1 v1 k2 v2 ...) into
 ;; an association list ((k1 . v1) (k2 . v2) ...).
 (def (plist->alist plist)
-  (let loop ((p plist))
+  (let loop ((p plist) (acc []))
     (match p
-      ([k v . rest] (acons k v (loop rest)))
-      ([] [])
+      ([k v . rest] (loop rest (cons (cons k v) acc)))
+      ([] (reverse! acc))
       (else
        (raise-bad-argument plist->alist "proper plist" plist)))))
 
-;; The alist definitions below are patterned after pgetq and friends from gerbil/runtime/gx-gambc0.scm
+;; Scan-first functional update: zero garbage allocation on key miss,
+;; and reuses existing [k . v] cells on hit.
 (defrule (define-aset aset cmp)
   (def (aset lst key val)
-     (let lp ((rest lst) (rhd []))
-       (match rest
-         ([[k . v] . rest]
-          (if (cmp k key)
-            (foldl cons [[key . val] . rest] rhd)
-            (lp rest [[k . v] . rhd])))
-         (else
-          [[key . val] . lst])))))
+    (let scan ((cur lst))
+      (match cur
+        ([[k . _] . tail]
+         (if (cmp k key)
+           (let copy ((p lst) (rhd []))
+             (if (eq? p cur)
+               (foldl cons [[key . val] . tail] rhd)
+               (copy (##cdr p) (cons (##car p) rhd))))
+           (scan tail)))
+        (else
+         [[key . val] . lst])))))
 
 (def (acons k v acc) [[k . v] . acc])
 
@@ -57,7 +61,12 @@
       (raise-bad-argument aset! "non empty alist" lst key val))
     (let lp ((l lst))
       (match l
-        ([kv . r] (if (cmp key (car kv)) (set-cdr! kv val) (lp r)))
+        ([kv . r]
+         (unless (pair? kv)
+           (raise-bad-argument aset! "alist" lst key val))
+         (if (cmp key (##car kv))
+           (set-cdr! kv val)
+           (lp r)))
         ([] (match lst ([k1v1 . r] (set-car! lst [key . val]) (set-cdr! lst [k1v1 . r]))))
         (_ (raise-bad-argument aset! "alist" lst key val))))))
 
@@ -67,9 +76,15 @@
 
 (defrule (define-arem arem cmp)
   (def (arem key lst)
-    (let lp ((tl lst) (rhd []))
-      (match tl
-        ([kv . r] (if (cmp key (car kv)) (foldl cons r rhd) (lp r [kv . rhd])))
+    (let scan ((cur lst))
+      (match cur
+        ([[k . _] . tail]
+         (if (cmp key k)
+           (let copy ((p lst) (rhd []))
+             (if (eq? p cur)
+               (foldl cons tail rhd)
+               (copy (##cdr p) (cons (##car p) rhd))))
+           (scan tail)))
         ([] lst)
         (_ (raise-bad-argument arem "alist" lst key))))))
 
@@ -84,11 +99,15 @@
     (let lp ((p lst) (prev #f))
       (match p
         ([k1v1 . r]
-         (if (cmp key (car k1v1))
+         (unless (pair? k1v1) (invalid))
+         (if (cmp key (##car k1v1))
            (if prev
              (set-cdr! prev r)
              (match r
-               ([k2v2 . rr] (set-car! p k2v2) (set-cdr! p rr))
+               ([k2v2 . rr]
+                (unless (pair? k2v2) (invalid))
+                (set-car! p k2v2)
+                (set-cdr! p rr))
                ([] (raise-bad-argument arem! "key: cannot remove last key from alist" lst key))
                (_ (invalid))))
            (lp r p)))

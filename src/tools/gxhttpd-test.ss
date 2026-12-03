@@ -10,7 +10,9 @@
         (only-in :std/os/socket SocketConnectError?)
         (only-in :std/time/timeout timeout->deadline timeout->abs-timeout)
         :std/sync/barrier
-        :std/net/request)
+        :std/io/tempfile
+        :std/net/request
+        :gerbil/tools/gxhttpd/config)
 (export gxhttpd-server-test test-setup! test-cleanup!)
 
 (def httpd-process #f)
@@ -135,4 +137,20 @@
                   acc))))
         (barrier-post! bar)
         (barrier-wait! bar)
-        (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers)))))
+        (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers)))
+
+    (test-case "M22: httpd-config-path honors custom base and symlink escape outside root is blocked"
+      (check (httpd-config-path "/custom/base") => "/custom/base/httpd/config")
+      (let* ((outside (make-temporary-file-name "gxhttpd-outside"))
+             (link (path-expand "content/escape-link.txt" test-directory)))
+        (unwind-protect
+          (begin
+            (call-with-output-file outside (lambda (p) (display "secret" p)))
+            (when (file-exists? link) (delete-file link))
+            (create-symbolic-link outside link)
+            (let ((req (http-get "http://127.0.0.1:8080/escape-link.txt")))
+              (check (request-status req) => 404)
+              (request-close req)))
+          (begin
+            (ignore-errors (when (file-exists? link) (delete-file link)))
+            (ignore-errors (when (file-exists? outside) (delete-file outside)))))))))
