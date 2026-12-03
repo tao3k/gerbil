@@ -936,6 +936,76 @@ TODO:
           (completion-try-error! c err))
         completions))
 
+    ;; Model 50 (`inv_LibdirFirstResolutionSound`, `inv_HiddenMacroImportReexpandSound`):
+    ;; Track modules whose on-disk `.ssi` is guaranteed current (every clean spec outside
+    ;; `active-ids` is pre-marked completed; every active spec is marked completed only
+    ;; AFTER its compile finishes and its `.ssi` cache entry is invalidated).
+    (def completed-mx (make-mutex 'make/completed))
+    (def completed-ids (make-hash-table-eq))
+    (def active-id-set #f)
+    (def active-pre-deps (make-hash-table-eq))
+    (def active-ssi-paths (make-hash-table-eq))
+    (def active-src-paths (make-hash-table-eq))
+    (def libdir-first? #f)
+
+    (def (mark-completed! mod-id)
+      (with-lock completed-mx
+        (lambda () (hash-put! completed-ids mod-id #t))))
+
+    (def (snapshot-completed-ids)
+      (with-lock completed-mx
+        (lambda () (hash-copy completed-ids))))
+
+    (def (spec-ssi-path spec)
+      (cond
+       ((string? spec) (library-path spec ".ssi" settings))
+       ((and (pair? spec) (eq? (car spec) gxc:) (pair? (cdr spec)) (string? (cadr spec)))
+        (library-path (cadr spec) ".ssi" settings))
+       (else #f)))
+
+    ;; Lightweight top-level `(import ...)` header scan for locally dirty specs under
+    ;; selective `libdir`-first builds so dirty modules wait on any concurrently-dirty
+    ;; upstream dependency BEFORE calling `import-module` (`inv_LibdirFirstResolutionSound`).
+    (def (spec-active-import-hints file self-id active-tbl path->id)
+      (let ((seen (make-hash-table-eq))
+            (dir (path-directory file)))
+        (def (add-if-active! dep-id)
+          (when dep-id
+            (let ((top (module-strip-nesting dep-id)))
+              (when (and (not (eq? top self-id))
+                         (hash-get active-tbl top))
+                (hash-put! seen top #t)))))
+        (def (hint! datum)
+          (cond
+           ((symbol? datum)
+            (let ((s (symbol->string datum)))
+              (cond
+               ((and (fx> (string-length s) 1) (eqv? (string-ref s 0) #\:))
+                (add-if-active! (string->symbol (substring s 1 (string-length s)))))
+               ((or (string-prefix? "./" s) (string-prefix? "../" s))
+                (let* ((cand (string-append s ".ss"))
+                       (resolved (path-expand cand dir)))
+                  (when (file-exists? resolved)
+                    (add-if-active! (hash-get path->id (path-normalize resolved)))))))))
+           ((pair? datum) (for-each hint! datum))))
+        (def (form! syntax)
+          (when (stx-pair? syntax)
+            (case (stx-e (stx-car syntax))
+              ((import) (for-each hint! (syntax->datum (stx-cdr syntax))))
+              ((begin) (for-each form! (syntax->list (stx-cdr syntax))))
+              ((module)
+               (for-each form! (syntax->list (stx-cdr (stx-cdr syntax)))))
+              ((cond-expand)
+               (for-each
+                 (lambda (branch)
+                   (when (stx-pair? branch)
+                     (for-each form! (syntax->list (stx-cdr branch)))))
+                 (syntax->list (stx-cdr syntax)))))))
+        (when (and (equal? (path-extension file) ".ss") (file-exists? file))
+          (alet (body (core-read-module-declaration file))
+            (for-each form! (syntax->list body))))
+        (hash-keys seen)))
+
     ;; the build worker itself
     (def rebuilt-any? #f)
     (def (build-worker)
@@ -948,7 +1018,11 @@ TODO:
            (lambda ()
              (set! rebuilt-any? #t)
              (build spec settings)
+             (alet (ssi (spec-ssi-path spec))
+               (when (core-module-cached? ssi)
+                 (core-invalidate-module! ssi)))
              (invalidate-dependency-timestamp! id)
+             (mark-completed! id)
              (completion-try-post! (hash-ref completions id) 'done))))))
 
     ;; the build coordinator
@@ -1073,7 +1147,9 @@ TODO:
                (if fresh?
                  ;; All inputs, includes, #lang reader, native outputs, and post-expansion
                  ;; .ssi deps are fresh: skip full macro expansion and unblock dependents.
-                 (completion-try-post! (hash-ref completions id) 'done)
+                 (begin
+                   (mark-completed! id)
+                   (completion-try-post! (hash-ref completions id) 'done))
                  (begin
                    ;; If this source uses `#lang :<reader>` built in the same buildspec,
                    ;; wait for `<reader>` to finish compiling BEFORE `import-module` loads it.
@@ -1084,18 +1160,76 @@ TODO:
                            (unless (eq? rdr-top id)
                              (alet (completion (hash-get completions rdr-top))
                                (completion-wait! completion)))))))
-                   (let* ((mod (import-module file #f #f))
+                   ;; Model 50 (`inv_LibdirFirstResolutionSound`): when selective `libdir`-first
+                   ;; resolution is active, wait for all known in-`active-ids` dependencies BEFORE
+                   ;; calling `import-module` so `libdir/<dep>.ssi` is guaranteed fresh on disk!
+                   (when libdir-first?
+                     (for-each
+                       (lambda (dep-top)
+                         (unless (eq? dep-top id)
+                           (alet (completion (hash-get completions dep-top))
+                             (completion-wait! completion))))
+                       (hash-ref active-pre-deps id [])))
+                   (let* ((pre-done (and libdir-first? (snapshot-completed-ids)))
+                          (mod (import-module file #f #f))
                           (expanded-id (expander-context-id mod)))
                      (when (member ext '(".ss" ".ssi"))
                        (core-module-record-extra-inputs! file (spec-inputs spec settings)))
                      (when (with-lock source-id-mx (lambda () (hash-key? source-identities file)))
                        (unless (eq? id expanded-id)
                          (error "module identity changed between header read and expansion" file)))
-                     ;; Wait for custom preludes built in the same buildspec before compiling.
-                     (alet (prelude (core-context-prelude mod))
-                       (consider prelude expanded-id))
-                     (for (in (module-context-import mod))
-                       (consider in expanded-id))
+                     ;; Wait for custom preludes and all discovered imports in the same buildspec.
+                     (let ((discovered-deps []))
+                       (def (collect-and-wait! in)
+                         (cond
+                          ((or (module-context? in) (prelude-context? in))
+                           (alet* ((dep-id (expander-context-id in))
+                                   (dep-top (module-strip-nesting dep-id)))
+                             (unless (eq? dep-top expanded-id)
+                               (set! discovered-deps (cons dep-top discovered-deps))
+                               (alet (completion (hash-get completions dep-top))
+                                 (completion-wait! completion)))))
+                          ((module-import? in)   (collect-and-wait! (module-import-source in)))
+                          ((module-export? in)   (collect-and-wait! (module-export-context in)))
+                          ((import-set? in)      (collect-and-wait! (import-set-source in)))
+                          (else (error "unexpected import" in))))
+                       (alet (prelude (core-context-prelude mod))
+                         (collect-and-wait! prelude))
+                       (for (in (module-context-import mod))
+                         (collect-and-wait! in))
+                       ;; Model 50 (`inv_HiddenMacroImportReexpandSound`): if a hidden
+                       ;; macro-generated import referenced an active dep that had NOT completed
+                       ;; before `import-module` started, invalidate its stale `.ssi` and `file`
+                       ;; and re-expand ONCE now that every discovered dep has finished compiling!
+                       (when (and libdir-first? active-id-set pre-done)
+                         (let ((late-deps
+                                (filter (lambda (d)
+                                          (and (hash-get active-id-set d)
+                                               (not (hash-get pre-done d))))
+                                        discovered-deps)))
+                           (unless (null? late-deps)
+                             (for-each
+                               (lambda (d)
+                                 (alet (d-ssi (hash-get active-ssi-paths d))
+                                   (when (core-module-cached? d-ssi)
+                                     (core-invalidate-module! d-ssi)))
+                                 ;; Evict BOTH `d-ssi` and `d-src` (clearing stale `:pkg/mod` keys)
+                                 ;; and re-evaluate fresh phi=+1 syntax directly from source!
+                                 (alet (d-src (hash-get active-src-paths d))
+                                   (when (and (equal? (path-extension d-src) ".ss")
+                                              (file-exists? d-src))
+                                     (when (core-module-cached? d-src)
+                                       (core-invalidate-module! d-src))
+                                     (import-module d-src #f #t))))
+                               late-deps)
+                             (when (member ext '(".ss" ".ssi"))
+                               (core-invalidate-module! file))
+                             (set! mod (import-module file #f #f))
+                             (set! expanded-id (expander-context-id mod))
+                             (alet (prelude (core-context-prelude mod))
+                               (consider prelude expanded-id))
+                             (for (in (module-context-import mod))
+                               (consider in expanded-id))))))
                      (let* ((needs-build? (or stale? include-newer? (build? spec)))
                             (dep-changed? (and (not needs-build?) (build-dependent? spec mod))))
                        (if (or needs-build? dep-changed?)
@@ -1109,7 +1243,9 @@ TODO:
                            ;; it needs to be built, put it to the work channel
                            (channel-put workch spec))
                          ;; no need to build, unblock dependents
-                         (completion-try-post! (hash-ref completions id) 'done))))))))))))
+                         (begin
+                           (mark-completed! id)
+                           (completion-try-post! (hash-ref completions id) 'done)))))))))))))
 
     (def (consider in self)
       (cond
@@ -1240,19 +1376,55 @@ TODO:
                            (else
                             (hash-put! active-ids (car consumers) #t)
                             (inner (cdr consumers) (cons (car consumers) nq))))))))
-                  ;; Immediately unblock every verified-clean spec outside active-ids!
-                  (let lp ((rows inspected) (act []))
-                    (if (null? rows)
-                      (reverse act)
-                      (let* ((row (car rows))
-                             (spec (vector-ref row 0))
-                             (id   (vector-ref row 1))
-                             (dirty? (vector-ref row 2)))
-                        (if (hash-get active-ids id)
-                          (lp (cdr rows) (cons (cons spec (not dirty?)) act))
-                          (begin
-                            (completion-try-post! (hash-ref completions id) 'done)
-                            (lp (cdr rows) act)))))))))
+                  ;; Immediately unblock every verified-clean spec outside active-ids,
+                  ;; mark them completed, and populate `active-pre-deps` for sound
+                  ;; `libdir`-before-`srcdir` resolution (Model 50)!
+                  (set! active-id-set active-ids)
+                  (let ((path->id (make-hash-table)))
+                    (for-each
+                      (lambda (row)
+                        (let* ((spec (vector-ref row 0))
+                               (id   (vector-ref row 1))
+                               (f    (spec-file spec settings)))
+                          (when (file-exists? f)
+                            (hash-put! path->id (path-normalize f) id)
+                            (hash-put! active-src-paths id f))
+                          (alet (ssi (spec-ssi-path spec))
+                            (hash-put! active-ssi-paths id ssi))))
+                      inspected)
+                    (let lp ((rows inspected) (act []))
+                      (if (null? rows)
+                        (reverse act)
+                        (let* ((row (car rows))
+                               (spec (vector-ref row 0))
+                               (id   (vector-ref row 1))
+                               (dirty? (vector-ref row 2))
+                               (deps (vector-ref row 4)))
+                          (if (hash-get active-ids id)
+                            (begin
+                              (let* ((ssi (hash-get active-ssi-paths id))
+                                     (prior-ssi-deps
+                                      (if (and dirty? ssi (file-exists? ssi))
+                                        (let ((sd (fastpath-read-ssi-deps/db fp-db ssi)))
+                                          (if sd (cdr sd) []))
+                                        []))
+                                     (raw-pre
+                                      (if dirty?
+                                        (append (spec-active-import-hints (spec-file spec settings) id active-ids path->id)
+                                                prior-ssi-deps)
+                                        deps))
+                                     (pre
+                                      (filter (lambda (d)
+                                                (let ((top (module-strip-nesting d)))
+                                                  (and (not (eq? top id))
+                                                       (hash-get active-ids top))))
+                                              raw-pre)))
+                                (hash-put! active-pre-deps id (map module-strip-nesting pre)))
+                              (lp (cdr rows) (cons (cons spec (not dirty?)) act)))
+                            (begin
+                              (mark-completed! id)
+                              (completion-try-post! (hash-ref completions id) 'done)
+                              (lp (cdr rows) act))))))))))
              (zero-thread-clean? (and active-specs (null? active-specs))))
         (unwind-protect
           (begin
@@ -1264,25 +1436,39 @@ TODO:
                        (map (lambda (s) (cons s #f))
                             (if (or (settings-force settings) (> local-dirty-count 16))
                               (dependency-build-order buildspec module-id (cut spec-file <> settings) build-worker-count)
-                              buildspec)))))
-                ;; Nested native :std/sync/nursery structured concurrency (Model 29):
-                ;; outer nursery supervises build workers; inner nursery supervises
-                ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
-                ;; Any worker or coordinator error triggers `abort-build!`, waking
-                ;; blocked siblings and deterministically reaping every thread.
-                (with-nursery
-                 (lambda (worker-nursery)
-                   (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
-                     (nursery-spawn/name worker-nursery `(worker ,i) build-worker))
-                   (unwind-protect
-                     (with-nursery
-                      (lambda (coord-nursery)
-                        (for (pair ordered-pairs)
-                          (let ((spec (car pair))
-                                (known-clean? (cdr pair)))
-                            (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
-                              (lambda () (build-coordinator spec known-clean?)))))))
-                     (with-catch void (lambda () (channel-close workch))))))
+                              buildspec))))
+                    (orig-load-path (load-path)))
+                ;; Model 50 (`inv_LibdirFirstResolutionSound`, `inv_LoadPathRestoredOnExit`):
+                ;; When selective `active-specs` proved every non-active module fresh on disk,
+                ;; place `libdir` ahead of `srcdir` in `(load-path)` so unchanged `:pkg/*` and
+                ;; `./*` imports load compiled `.ssi` interfaces instead of recursively re-expanding
+                ;; 100+ raw `.ss` sources; ALWAYS restore `orig-load-path` in `unwind-protect`!
+                (unwind-protect
+                  (begin
+                    (when (and active-specs (fx< (length active-specs) spec-count))
+                      (set! libdir-first? #t)
+                      (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) orig-load-path))))
+                    ;; Nested native :std/sync/nursery structured concurrency (Model 29):
+                    ;; outer nursery supervises build workers; inner nursery supervises
+                    ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
+                    ;; Any worker or coordinator error triggers `abort-build!`, waking
+                    ;; blocked siblings and deterministically reaping every thread.
+                    (with-nursery
+                     (lambda (worker-nursery)
+                       (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
+                         (nursery-spawn/name worker-nursery `(worker ,i) build-worker))
+                       (unwind-protect
+                         (with-nursery
+                          (lambda (coord-nursery)
+                            (for (pair ordered-pairs)
+                              (let ((spec (car pair))
+                                    (known-clean? (cdr pair)))
+                                (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
+                                  (lambda () (build-coordinator spec known-clean?)))))))
+                         (with-catch void (lambda () (channel-close workch)))))))
+                  (when libdir-first?
+                    (set! libdir-first? #f)
+                    (set-load-path! orig-load-path)))
                 ;; Drain parallel gsc compile jobs before linking the shared package bundle
                 ;; so all staged .c/.o/.ldd objects exist on disk.
                 (when (> (settings-parallelize settings) 1)

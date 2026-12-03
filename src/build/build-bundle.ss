@@ -561,8 +561,13 @@ END
            (tmp-out (path-expand (string-append bundle-name ".tmp") stage-dir))
            (final-out (path-expand bundle-name libdir))
            (link-sig-path (path-expand (string-append bundle-name ".link-sig") stage-dir))
-           (link-sig-tmp (string-append link-sig-path ".tmp"))
            (new-link-sig (object->string [rows rel-os ld-opts install-libdir (gerbil-shared?)]))
+           (write-bundle-link-sig!
+            (lambda ()
+              (let ((tmp (string-append link-sig-path ".tmp")))
+                (call-with-output-file tmp
+                  (lambda (port) (display new-link-sig port)))
+                (rename-file tmp link-sig-path #t))))
            (bundle-up-to-date?
             (and (zero? compiled)
                  (file-exists? final-out)
@@ -574,10 +579,15 @@ END
                                    (file-newer? o final-out)))
                              compiled-os)))))
       (if bundle-up-to-date?
-        (displayln "... up to date " final-out " (" (length entries) " modules, "
-                   (length disk-entries) " disk-verified, "
-                   (- (length compiled-entries) (length disk-entries)) " bundle-only, "
-                   (length pure-entries) " manifest loaders)")
+        (begin
+          ;; Model 50 (`inv_BundleVerifiedStampSound`): advance the verified `link-sig-path`
+          ;; stamp mtime WITHOUT touching `final-out`, so subsequent NO-OP `build.sh stdlib`
+          ;; runs skip `build-bundle.ss` while downstream `libgerbil`/`tools` stay fresh!
+          (write-bundle-link-sig!)
+          (displayln "... up to date " final-out " (" (length entries) " modules, "
+                     (length disk-entries) " disk-verified, "
+                     (- (length compiled-entries) (length disk-entries)) " bundle-only, "
+                     (length pure-entries) " manifest loaders)"))
         (begin
           (write-manifest-scm manifest-scm rows)
           (invoke gsc ["-c" "-o" manifest-c
@@ -610,9 +620,7 @@ END
                      (string-append "@" rsp-file)
                      ld-opts ...]))
           (rename-file tmp-out final-out #t)
-          (call-with-output-file link-sig-tmp
-            (lambda (port) (display new-link-sig port)))
-          (rename-file link-sig-tmp link-sig-path #t)
+          (write-bundle-link-sig!)
           (displayln "... built " final-out " (" (length entries) " modules, "
                      (length disk-entries) " disk-verified, "
                      (- (length compiled-entries) (length disk-entries)) " bundle-only, "

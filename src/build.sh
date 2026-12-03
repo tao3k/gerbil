@@ -325,11 +325,20 @@ build_stdlib () {
       if grep -q '(compilation-output (files) (gsc))' "$plan_dir/output" 2>/dev/null && \
          [ "$(wc -c < "$plan_dir/output")" -le 48 ]; then
         bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
+        bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std.o1.link-sig"
+        # Model 50 (`inv_BundleVerifiedStampSound`): when `build-bundle.ss` verified
+        # `bundle-up-to-date?` and advanced `bundle_sig`, compare core `.ssi` and `.scm`
+        # against the verified stamp so NO-OP skips redundant `build-bundle.ss` VMs
+        # without touching `$bundle` (preserving downstream `libgerbil`/`tools` freshness).
+        bundle_stamp="$bundle"
+        if [ -f "$bundle" ] && [ -f "$bundle_sig" ] && [ "$bundle_sig" -nt "$bundle" ]; then
+          bundle_stamp="$bundle_sig"
+        fi
         if [ ! -f "$bundle" ] || \
-           [ "${GERBIL_BUILD_PREFIX}/lib/gerbil/compiler/driver.ssi" -nt "$bundle" ] || \
+           [ "${GERBIL_BUILD_PREFIX}/lib/gerbil/compiler/driver.ssi" -nt "$bundle_stamp" ] || \
            [ -n "$(find "${GERBIL_BUILD_PREFIX}/lib/std" "${GERBIL_BUILD_PREFIX}/lib/gerbil" \
                         ! -path '*/gerbil/tools/*' ! -path '*/gerbil/polydactyl*' \
-                        -name '*.scm' -newer "$bundle" -print -quit 2>/dev/null)" ]; then
+                        -name '*.scm' -newer "$bundle_stamp" -print -quit 2>/dev/null)" ]; then
           (cd .. && gxi ./build/build-bundle.ss)
         else
           echo "... up to date ${bundle} (empty native plan)"
@@ -363,14 +372,17 @@ build_lang () {
 build_tools () {
   feedback_low "Building gerbil tools"
   enable_gcc_fast_macro_flags
-  (cd tools && gxi ./build.ss) || die
   # Model 48 (`inv_GxexecFreshnessSound`): recompile gxexec only when missing or stale.
   if [ ! -x "${GERBIL_BUILD_PREFIX}/bin/gxexec" ] || [ tools/gxexec.c -nt "${GERBIL_BUILD_PREFIX}/bin/gxexec" ]; then
     ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
     mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
   fi
+  # Model 50 (`inv_SingleVmToolsOrderingSound`): run `tools/build.ss` followed by
+  # `build-aot-tools!` in one single `gxi` VM when AOT tools are enabled.
   if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
-    (cd tools && gxi ./build-aot.ss) || die
+    (cd tools && gxi -e '(load "./build.ss") (main) (gx#import-module (path-expand "build-aot.ss") #t #t) ((eval (quote gerbil/tools/build-aot#build-aot-tools!)))') || die
+  else
+    (cd tools && gxi ./build.ss) || die
   fi
   for tool in tools/gx*.ss; do
       # Test modules are run by gxtest, not installed as commands.

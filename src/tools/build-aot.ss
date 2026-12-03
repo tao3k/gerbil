@@ -81,9 +81,9 @@
       (lambda (port) (display (aot-tool-expected-sig libdir) port)))
     (rename-file tmp-path sig-path #t)))
 
-(def (main . args)
-  (unless (null? args)
-    (error "unexpected arguments" args))
+;; Model 50 (`inv_SingleVmToolsOrderingSound`): callable both standalone (`./build-aot.ss`)
+;; and inside the same `gxi` VM immediately after `tools/build.ss` completes.
+(def (build-aot-tools!)
   (let* ((srcdir (current-directory))
          (build-prefix (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
          (libdir (path-expand "lib" build-prefix))
@@ -127,3 +127,8 @@
             (begin
               (gsc-worker-pool-shutdown!)
               (delete-file-or-directory staging #t))))))))
+
+(def (main . args)
+  (unless (null? args)
+    (error "unexpected arguments" args))
+  (build-aot-tools!))
