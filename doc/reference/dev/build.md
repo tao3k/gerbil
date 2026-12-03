@@ -614,9 +614,11 @@ $ ./build.ss compile --cas
 $ ./build.ss compile --cas --remote-cas /path/to/shared-cas
 $ ./build.ss compile --cas --remote-cas http://127.0.0.1:8989 --push-cas --auth-token "$CAS_TOKEN"
 
-# Two-phase concurrent dependency install & shared cross-project CAS via native gxpkg
-$ gerbil deps -i
+# Two-phase concurrent dependency install, deterministic manifest.lock & shared cross-project CAS via native gxpkg
+$ gerbil deps -i                                # concurrent BFS fetch + hybrid B8 CAS build + writes manifest.lock
+$ gerbil deps -i --frozen                       # deterministic CI mode (fails on missing/drifted manifest.lock; skips network if local SHA matches)
 $ gerbil deps -i --remote-cas http://127.0.0.1:8989 --auth-token "$CAS_READ_TOKEN" --no-tags
+$ gerbil build                                  # watch-safe manifest.ss + auto-attach to live daemon or in-process B5 CAS (`--no-daemon`/`--no-cas` opt out)
 $ gerbil pkg build --cas all
 
 # Run a standalone zero-trust HTTP/1.1 Remote CAS server with optional read/write Bearer RBAC

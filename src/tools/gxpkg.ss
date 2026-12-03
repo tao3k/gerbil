@@ -30,9 +30,13 @@
         :std/list/plist
         :std/make/broker
         :std/make/cas
+        :std/make/compiler-graph
+        :std/make/daemon
         :std/make/vfs
         :std/make/workspace
+        :std/misc/ports
         :std/misc/process
+        :std/os/pid
         (only-in :gerbil/expander current-expander-context make-top-context eval-syntax)
         :std/string/misc
         :std/sync/atomic
@@ -52,6 +56,9 @@
         pkg-plist pkg-dependents pkg-dependents*
         pkg-build-cas? pkg-build-cas-dir pkg-build-remote-cas
         pkg-build-push-cas? pkg-build-auth-token pkg-no-tags?
+        pkg-deps-frozen? pkg-deps-no-lock? pkg-build-no-daemon?
+        pkg-manifest-lock-path pkg-manifest-lock-read pkg-manifest-lock-write!
+        pkg-try-daemon-port
         pkg-last-fetch-count)
 
 ;; TODO: have a generic version command, and a DSL to describe the API
@@ -75,11 +82,18 @@
     (option 'auth-token "--auth-token" help: "Bearer token for authenticated HTTP remote CAS"))
   (def no-tags-flag
     (flag 'no-tags "--no-tags" help: "skip gxtags retagging after install/update"))
+  (def frozen-flag
+    (flag 'frozen "--frozen" help: "fail if manifest.lock is missing, incomplete, or drifted"))
+  (def no-lock-flag
+    (flag 'no-lock "--no-lock" help: "do not read or write manifest.lock"))
+  (def no-daemon-flag
+    (flag 'no-daemon "--no-daemon" help: "bypass resident workspace daemon auto-attach"))
   (def version-cmd
     (command 'version help: "print version"))
   (def install-cmd
     (command 'install help: "install one or more packages (two-phase concurrent fetch + CAS build)"
       global-env-flag cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt no-tags-flag
+      frozen-flag no-lock-flag
       (rest-arguments 'pkg help: "package to install; use @tag to checkout a specific tag")))
   (def uninstall-cmd
     (command 'uninstall help: "uninstall one or more packages"
@@ -88,6 +102,7 @@
   (def update-cmd
     (command 'update help: "update one or more packages"
       global-env-flag cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt no-tags-flag
+      no-lock-flag
       (rest-arguments 'pkg help: "package to update; use @tag to checkout a specific tag; all for all packages")))
   (def link-cmd
     (command 'link help: "link a local development package"
@@ -107,7 +122,7 @@
       (flag 'build-release "-R" "--release" help: "build released (static) executables")
       (flag 'build-optimized "-O" "--optimized" help: "build full program optimized executables")
       (flag 'build-debug "--debug" help: "build with debug symbols")
-      cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt
+      cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt no-daemon-flag
       (rest-arguments 'pkg help: "package to build; all for all packages, omit to build in current directory")))
   (def clean-cmd
     (command 'clean help: "clean compilation artefacts from one or more packages"
@@ -132,6 +147,7 @@
       (flag 'remove "-r" "--remove"
         help: "remove dependencies")
       cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt no-tags-flag
+      frozen-flag no-lock-flag
       (rest-arguments 'deps
         help: "the list of dependencies to add, update or remove; empty for all; if no flags are specified it displays current deps")))
   (def list-cmd
@@ -192,12 +208,17 @@
                        (.?no-cas #f)
                        ((or .?build-cas .?cas-dir .?remote-cas .?push-cas) #t)
                        (else default-cas?))))
+        (when (and .?frozen .?no-lock)
+          (error "--frozen cannot be combined with --no-lock"))
         (parameterize ((pkg-build-cas? eff-cas?)
                        (pkg-build-cas-dir .?cas-dir)
                        (pkg-build-remote-cas .?remote-cas)
                        (pkg-build-push-cas? (and .?push-cas #t))
                        (pkg-build-auth-token .?auth-token)
-                       (pkg-no-tags? (and .?no-tags #t)))
+                       (pkg-no-tags? (and .?no-tags #t))
+                       (pkg-deps-frozen? (and .?frozen #t))
+                       (pkg-deps-no-lock? (and .?no-lock #t))
+                       (pkg-build-no-daemon? (and .?no-daemon #t)))
           (thunk))))
     (case cmd
       ((version)
@@ -205,7 +226,8 @@
       ((new)
        (pkg-new .?package .?name .?link))
       ((build)
-       (with-cas-opts #f
+       ;; Unified `gerbil build`: shared CAS + transparent resident daemon auto-attach by default (`--no-cas` / `--no-daemon` opt out).
+       (with-cas-opts #t
          (lambda ()
            (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
                        .?build-optimized .?build-debug .?global))))
@@ -272,12 +294,13 @@
    (unless global?
      (setup-local-pkg-env! #t))
    (when (pair? pkgs)
-     ;; Model 44 Two-Phase Concurrent Install:
-     ;;   Phase 1: Concurrent BFS fetch with single-flight diamond dedup (`pkg-fetch-graph!`)
+     ;; Model 44 + Model 45 Two-Phase Concurrent Install with `manifest.lock`:
+     ;;   Phase 1: Concurrent BFS fetch with single-flight diamond dedup & lockfile pinning (`pkg-fetch-graph!`)
      ;;   Phase 2: Kahn topological parallel build with hybrid B8 in-process CAS (`pkg-build-graph!`)
      (let ((fetched (pkg-fetch-graph! pkgs)))
        (when (pair? fetched)
          (pkg-build-graph! fetched)
+         (pkg-maybe-write-project-lock! fetched)
          (unless (pkg-no-tags?)
            (pkg-retag)))))))
 
@@ -302,9 +325,152 @@
 (def pkg-build-push-cas? (make-parameter #f))
 (def pkg-build-auth-token (make-parameter #f))
 (def pkg-no-tags? (make-parameter #f))
+(def pkg-deps-frozen? (make-parameter #f))
+(def pkg-deps-no-lock? (make-parameter #f))
+(def pkg-deps-ignore-lock-read? (make-parameter #f))
+(def pkg-build-no-daemon? (make-parameter #f))
 (def +pkg-last-fetch-count+ (make-atomic-fxbox 0))
+(def +pkg-tmp-seq+ (make-atomic-fxbox 0))
 (def (pkg-last-fetch-count)
   (atomic-fxbox-ref +pkg-last-fetch-count+ (memory-order acquire)))
+
+;; Model 45 (`inv_LockfileAtomicNoTornRead`, `inv_ManifestWriteIfChangedNoWatchStorm`):
+;; Atomic tmp.<pid>.<seq> + POSIX rename(2) write, skipping FS writes completely when
+;; disk bytes already match (eliminates spurious kqueue/inotify watch storms!).
+(def (pkg-write-file-atomic! path content)
+  (let* ((dir (path-directory path))
+         (seq (atomic-fxbox-fetch-add! +pkg-tmp-seq+ 1 (memory-order relaxed)))
+         (tmp (string-append path ".tmp." (number->string (getpid)) "." (number->string seq)))
+         (ok? #f))
+    (create-directory* dir)
+    (unwind-protect
+      (begin
+        (call-with-output-file [path: tmp create: 'maybe truncate: #t]
+          (lambda (port) (display content port)))
+        (rename-file tmp path)
+        (set! ok? #t))
+      (unless ok?
+        (when (file-exists? tmp)
+          (delete-file tmp))))))
+
+(def (pkg-write-file-if-changed! path content)
+  (let ((same? (and (file-exists? path)
+                    (string=? (read-file-string path) content))))
+    (unless same?
+      (pkg-write-file-atomic! path content))
+    (not same?)))
+
+;; Model 45 (`inv_FrozenFailsOnMissingOrDriftedLock`, `inv_LockedCheckoutMatchesExactCommit`,
+;;           `inv_LockedLocalCommitSkipsNetworkFetch`, `inv_LockfileAtomicNoTornRead`):
+;; Deterministic `manifest.lock` extending upstream's `manifest.ss` / `<pkg>.manifest` family.
+(def (pkg-manifest-lock-path (dir (current-directory)))
+  (path-expand "manifest.lock" dir))
+
+(def (pkg-git-head-sha dir)
+  (and (file-exists? (path-expand ".git" dir))
+       (with-catch
+        (lambda (_) #f)
+        (lambda ()
+          (let ((sha (run-process ["git" "rev-parse" "HEAD"]
+                                  directory: dir
+                                  coprocess: read-line)))
+            (and (string? sha) (> (string-length sha) 0) sha))))))
+
+(def (pkg-manifest-lock-read (dir (current-directory)))
+  (let ((path (pkg-manifest-lock-path dir)))
+    (if (not (file-exists? path))
+      #f
+      (let ((data (call-with-input-file path read)))
+        (match data
+          (['gerbil-manifest-lock-v1 . entries]
+           (let ((tbl (make-hash-table)))
+             (for-each
+              (lambda (entry)
+                (match entry
+                  ([(and (? string?) pkg) . plist]
+                   (hash-put! tbl pkg plist))
+                  (_ (error "Malformed manifest.lock entry" path entry))))
+              entries)
+             tbl))
+          (_ (error "Unsupported or malformed manifest.lock format" path data)))))))
+
+(def (pkg-manifest-lock-write! pkgs (dir (current-directory)))
+  (let* ((root (pkg-root-dir))
+         (sorted (list-sort string<? (remove-duplicates pkgs)))
+         (entries
+          (filter-map
+           (lambda (p)
+             (let ((dest (path-expand p root)))
+               (and (file-exists? dest)
+                    (not (file-symbolic-link? dest))
+                    (let ((sha (pkg-git-head-sha dest)))
+                      (and sha
+                           (let* ((tag (pkg-tag-get p))
+                                  (deps (if (file-exists? (pkg-plist-path p))
+                                          (list-sort string<?
+                                                     (map (lambda (d) (let-values (((dn _) (pkg+tag d))) dn))
+                                                          (pgetq depend: (pkg-plist p) [])))
+                                          '())))
+                             [p commit: sha tag: tag deps: deps]))))))
+           sorted))
+         (content (call-with-output-string
+                    (lambda (port)
+                      (pretty-print (cons 'gerbil-manifest-lock-v1 entries) port)))))
+    (pkg-write-file-if-changed! (pkg-manifest-lock-path dir) content)))
+
+(def (pkg-collect-transitive-deps initial-specs)
+  (let ((seen (make-hash-table))
+        (ordered '()))
+    (let lp ((queue initial-specs))
+      (unless (null? queue)
+        (let-values (((pkg _) (pkg+tag (car queue))))
+          (if (hash-get seen pkg)
+            (lp (cdr queue))
+            (begin
+              (hash-put! seen pkg #t)
+              (set! ordered (cons pkg ordered))
+              (let ((deps (if (file-exists? (pkg-plist-path pkg))
+                            (pgetq depend: (pkg-plist pkg) [])
+                            [])))
+                (lp (append (cdr queue) deps))))))))
+    (reverse ordered)))
+
+(def (pkg-maybe-write-project-lock! fallback-pkgs)
+  (when (and (not (pkg-deps-frozen?))
+             (not (pkg-deps-no-lock?))
+             (file-exists? (path-expand "gerbil.pkg" (current-directory))))
+    (let* ((proj-deps (pgetq depend: (pkg-plist ".") []))
+           (all-pkgs (if (pair? proj-deps)
+                       (pkg-collect-transitive-deps proj-deps)
+                       fallback-pkgs)))
+      (when (pair? all-pkgs)
+        (pkg-manifest-lock-write! all-pkgs)))))
+
+;; Model 45 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`):
+;; Probe live resident `B7_WorkspaceDaemon` on `state-dir` via loopback `(ping)` RPC.
+(def (pkg-try-daemon-port state-dir)
+  (let ((ep (path-expand "daemon.endpoint" state-dir)))
+    (and (file-exists? ep)
+         (with-catch
+          (lambda (_) #f)
+          (lambda ()
+            (let ((data (call-with-input-file ep read)))
+              (match data
+                (['gerbil-daemon-v1 _ port _]
+                 (let ((pong (workspace-daemon-rpc-request port '(ping))))
+                   (and (pair? pong) (eq? (car pong) 'pong) port)))
+                (_ #f))))))))
+
+(def (pkg-build-has-daemon-override?)
+  (or (pkg-build-no-daemon?)
+      (not (pkg-build-cas?))
+      (pkg-build-cas-dir)
+      (pkg-build-remote-cas)
+      (pkg-build-push-cas?)
+      (pkg-build-auth-token)
+      (getenv "GERBIL_BUILD_RELEASE" #f)
+      (getenv "GERBIL_BUILD_OPTIMIZED" #f)
+      (getenv "GERBIL_BUILD_DEBUG" #f)))
 
 (def (pkg-shared-cas-dir)
   (or (pkg-build-cas-dir)
@@ -333,16 +499,18 @@
   (with-pkg-build-env
    (unless global?
      (setup-local-pkg-env! #t))
-   (when (fold-pkgs pkgs pkg-update)
-     ;; the package dependencies might have changed, so fetch missing deps in parallel
-     (let* ((targets (if (member "all" pkgs) (pkg-list) pkgs))
-            (dep-specs (apply append (map (lambda (p) (pgetq depend: (pkg-plist p) [])) targets)))
-            (fetched (if (pair? dep-specs) (pkg-fetch-graph! dep-specs) '()))
-            (to-build (remove-duplicates (append fetched targets))))
-       ;; rebuild packages in parallel topological layers with hybrid B8 CAS!
-       (pkg-build-graph! to-build)
-       (unless (pkg-no-tags?)
-         (pkg-retag))))))
+   (parameterize ((pkg-deps-ignore-lock-read? #t))
+     (when (fold-pkgs pkgs pkg-update)
+       ;; the package dependencies might have changed, so fetch missing deps in parallel
+       (let* ((targets (if (member "all" pkgs) (pkg-list) pkgs))
+              (dep-specs (apply append (map (lambda (p) (pgetq depend: (pkg-plist p) [])) targets)))
+              (fetched (if (pair? dep-specs) (pkg-fetch-graph! dep-specs) '()))
+              (to-build (remove-duplicates (append fetched targets))))
+         ;; rebuild packages in parallel topological layers with hybrid B8 CAS!
+         (pkg-build-graph! to-build)
+         (pkg-maybe-write-project-lock! to-build)
+         (unless (pkg-no-tags?)
+           (pkg-retag)))))))
 
 (def (link-pkg pkg src global?)
   (with-pkg-build-env
@@ -475,18 +643,31 @@
                      (car kdr)))))
     (values pkg tag)))
 
-;; Model 44 Phase 1 (`inv_DiamondDepFetchedOncePerSession`, `inv_AllTransitiveDepsFetchedBeforeTopoBuild`):
-;; Concurrent BFS dependency graph fetcher with single-flight diamond deduplication
-;; and SemVer tag resolution across the entire transitive dependency graph!
+;; Model 44 + Model 45 Phase 1 (`inv_DiamondDepFetchedOncePerSession`,
+;; `inv_AllTransitiveDepsFetchedBeforeTopoBuild`, `inv_FrozenFailsOnMissingOrDriftedLock`,
+;; `inv_LockedCheckoutMatchesExactCommit`, `inv_LockedLocalCommitSkipsNetworkFetch`):
+;; Concurrent BFS dependency graph fetcher with single-flight diamond deduplication,
+;; deterministic `manifest.lock` pinning, `--frozen` drift rejection, and zero-network-RTT
+;; skip when local HEAD already matches the locked commit SHA!
 (def (pkg-fetch-graph! initial-specs)
   (atomic-fxbox-set! +pkg-last-fetch-count+ 0 (memory-order release))
-  (let ((fetched-tbl (make-hash-table)) ; pkg-name -> chosen-tag-or-#t
-        (ordered '()))
+  (when (and (pkg-deps-frozen?) (pkg-deps-no-lock?))
+    (error "--frozen cannot be combined with --no-lock"))
+  (let* ((frozen? (pkg-deps-frozen?))
+         (lock-tbl (and (not (pkg-deps-no-lock?))
+                        (not (pkg-deps-ignore-lock-read?))
+                        (pkg-manifest-lock-read)))
+         (root (pkg-root-dir))
+         (fetched-tbl (make-hash-table)) ; pkg-name -> chosen-tag-or-#t
+         (ordered '()))
+    (when (and frozen? (not lock-tbl))
+      (error "manifest.lock is required under --frozen" (pkg-manifest-lock-path)))
     (let wave-loop ((frontier initial-specs))
       (if (null? frontier)
         (reverse ordered)
         (let ((wave '()))
-          ;; Deduplicate this frontier wave against session `fetched-tbl` + validate SemVer!
+          ;; Deduplicate this frontier wave against session `fetched-tbl`, validate SemVer,
+          ;; and enforce Model 45 `manifest.lock` / `--frozen` invariants BEFORE any mutation!
           (for-each
            (lambda (spec)
              (let-values (((pkg tag) (pkg+tag spec)))
@@ -496,39 +677,51 @@
                    (let ((prev-tag (if (eq? prev #t) #f prev)))
                      (when (pkg-tag-incompatible? prev-tag tag)
                        (error "Incompatible dependency tags in session" pkg tag prev-tag)))
-                   (let ((cur-tag (pkg-tag-get pkg)))
-                     (when (and cur-tag (pkg-tag-incompatible? cur-tag tag))
-                       (error "Package already installed with an incompatible tag" pkg tag cur-tag))
-                     (let ((chosen (if cur-tag
-                                     (or (pkg-tag-choose cur-tag tag) tag)
-                                     tag)))
-                       (hash-put! fetched-tbl pkg (or chosen #t))
-                       (set! ordered (cons pkg ordered))
-                       (set! wave (cons (cons pkg chosen) wave))))))))
+                   (let* ((lock-entry (and lock-tbl (hash-get lock-tbl pkg)))
+                          (locked-commit (and lock-entry (pgetq commit: lock-entry)))
+                          (dest (path-expand pkg root))
+                          (local-sha (and (file-exists? dest)
+                                          (not (file-symbolic-link? dest))
+                                          (pkg-git-head-sha dest))))
+                     (when (and frozen? (not locked-commit))
+                       (error "Package missing from manifest.lock under --frozen" pkg))
+                     (when (and frozen? local-sha (not (equal? local-sha locked-commit)))
+                       (error "Local package commit drifted from manifest.lock under --frozen"
+                              pkg local-sha locked-commit))
+                     (let ((cur-tag (pkg-tag-get pkg)))
+                       (when (and (not locked-commit) cur-tag (pkg-tag-incompatible? cur-tag tag))
+                         (error "Package already installed with an incompatible tag" pkg tag cur-tag))
+                       (let ((chosen (if cur-tag
+                                       (or (pkg-tag-choose cur-tag tag) tag)
+                                       tag)))
+                         (hash-put! fetched-tbl pkg (or chosen #t))
+                         (set! ordered (cons pkg ordered))
+                         (set! wave (cons (vector pkg chosen locked-commit) wave)))))))))
            frontier)
           (if (null? wave)
             (reverse ordered)
-            (begin
+            (let ((do-fetch-item
+                   (lambda (item)
+                     (when (pkg-fetch (vector-ref item 0) (vector-ref item 1)
+                                      locked-commit: (vector-ref item 2))
+                       (atomic-fxbox-fetch-add! +pkg-last-fetch-count+ 1 (memory-order relaxed))))))
               ;; Fetch all unique packages in this BFS frontier IN PARALLEL!
+              ;; Locked packages already at exact local SHA return #f (ZERO network fetch!).
               (if (null? (cdr wave))
-                (let ((item (car wave)))
-                  (pkg-fetch (car item) (cdr item))
-                  (atomic-fxbox-fetch-add! +pkg-last-fetch-count+ 1 (memory-order relaxed)))
+                (do-fetch-item (car wave))
                 (with-nursery
                  (lambda (nur)
                    (for-each
                     (lambda (item)
                       (nursery-spawn/name nur 'gxpkg-fetch
-                        (lambda ()
-                          (pkg-fetch (car item) (cdr item))
-                          (atomic-fxbox-fetch-add! +pkg-last-fetch-count+ 1 (memory-order relaxed)))))
+                        (lambda () (do-fetch-item item))))
                     wave))
                  name: 'gxpkg-fetch-wave))
               ;; Invalidate cached plists for freshly fetched packages & gather next BFS wave!
               (let ((next-frontier '()))
                 (for-each
                  (lambda (item)
-                   (let ((pkg (car item)))
+                   (let ((pkg (vector-ref item 0)))
                      (pkg-plist-invalidate! pkg)
                      (let ((deps (pgetq depend: (pkg-plist pkg) [])))
                        (for-each (lambda (d) (set! next-frontier (cons d next-frontier))) deps))))
@@ -592,9 +785,9 @@
     (and (not (file-symbolic-link? dest))
          (pkg-fetch-git pkg tag))))
 
-(def (pkg-fetch pkg tag)
+(def (pkg-fetch pkg tag locked-commit: (locked-commit #f))
   ;; TODO: Insert any package name validation or support for "all"
-  (pkg-fetch-git pkg tag))
+  (pkg-fetch-git pkg tag locked-commit: locked-commit))
 
 (def +pkg-git-mirror-mx+ (make-mutex 'gxpkg-git-mirror))
 
@@ -624,46 +817,78 @@
                                   stdout-redirection: #f))))))
            (and (file-exists? mirror) mirror)))))
 
-(def (pkg-fetch-git pkg tag)
+(def (pkg-fetch-git pkg tag locked-commit: (locked-commit #f))
   (let* ((root (pkg-root-dir))
          (dest (path-expand pkg root))
          (existed? (file-exists? dest)))
-    (if existed?
-      (begin
-        (displayln "... fetching " pkg)
-        (run-process ["git" "fetch" "-q"]
-                     directory: dest
-                     coprocess: void
-                     stdout-redirection: #f))
-      (let* ((path (path-directory dest))
-             (clone-url (git-clone-url pkg))
-             (mirror (pkg-ensure-git-mirror pkg clone-url)))
-        (displayln "... cloning " pkg)
-        (create-directory* path)
-        (if mirror
-          (run-process ["git" "clone" "-q" "--reference-if-able" mirror clone-url dest]
-                       coprocess: void
-                       stdout-redirection: #f)
-          (run-process ["git" "clone" "-q" clone-url dest]
-                       coprocess: void
-                       stdout-redirection: #f))))
-    (when tag
-      (displayln "... checking out " tag)
-      (run-process ["git" "checkout" "-q" tag]
-                   directory: dest
-                   coprocess: void
-                   stdout-redirection: #f)
-      (call-with-output-file (pkg-tag-file pkg)
-        (cut write tag <>)))
-    ;; Only pull on already-existing repos (fresh `git clone` is already at remote HEAD!).
-    (when existed?
-      (let (cur-tag (pkg-tag-get pkg))
-        (when (and cur-tag (not (pkg-tag-semver? cur-tag)))
-          (displayln "... pulling")
-          (run-process ["git" "pull" "-q" "origin" cur-tag]
+    (cond
+     ((and existed? (file-symbolic-link? dest))
+      #f)
+     ;; Model 45 (`inv_LockedLocalCommitSkipsNetworkFetch`):
+     ;; Exact locked commit already checked out locally -> ZERO git network RTT!
+     ((and locked-commit existed? (equal? (pkg-git-head-sha dest) locked-commit))
+      #f)
+     (else
+      (if existed?
+        (begin
+          (displayln "... fetching " pkg)
+          (run-process ["git" "fetch" "-q"]
                        directory: dest
                        coprocess: void
-                       stdout-redirection: #f))))))
+                       stdout-redirection: #f))
+        (let* ((path (path-directory dest))
+               (clone-url (git-clone-url pkg))
+               (mirror (pkg-ensure-git-mirror pkg clone-url)))
+          (displayln "... cloning " pkg)
+          (create-directory* path)
+          (if mirror
+            (run-process ["git" "clone" "-q" "--reference-if-able" mirror clone-url dest]
+                         coprocess: void
+                         stdout-redirection: #f)
+            (run-process ["git" "clone" "-q" clone-url dest]
+                         coprocess: void
+                         stdout-redirection: #f))))
+      (if locked-commit
+        ;; Model 45 (`inv_LockedCheckoutMatchesExactCommit`):
+        ;; Pin to exact locked commit SHA; never float to remote HEAD!
+        (begin
+          (displayln "... checking out locked " pkg "@" (substring locked-commit 0 (min 12 (string-length locked-commit))))
+          (run-process ["git" "checkout" "-q" locked-commit]
+                       directory: dest
+                       coprocess: void
+                       stdout-redirection: #f)
+          (let ((actual (pkg-git-head-sha dest)))
+            (unless (equal? actual locked-commit)
+              (error "Locked checkout commit mismatch" pkg locked-commit actual)))
+          (when tag
+            (pkg-write-file-if-changed! (pkg-tag-file pkg)
+                                        (call-with-output-string (cut write tag <>)))))
+        (begin
+          (when tag
+            (displayln "... checking out " tag)
+            (run-process ["git" "checkout" "-q" tag]
+                         directory: dest
+                         coprocess: void
+                         stdout-redirection: #f)
+            (pkg-write-file-if-changed! (pkg-tag-file pkg)
+                                        (call-with-output-string (cut write tag <>))))
+          ;; Only pull on already-existing repos (fresh `git clone` is already at remote HEAD!).
+          (when existed?
+            (let (cur-tag (pkg-tag-get pkg))
+              (cond
+               ((and cur-tag (not (pkg-tag-semver? cur-tag)))
+                (displayln "... pulling")
+                (run-process ["git" "pull" "-q" "origin" cur-tag]
+                             directory: dest
+                             coprocess: void
+                             stdout-redirection: #f))
+               ((and (not cur-tag) (not tag))
+                ;; Previously detached at a locked commit -> advance to remote default HEAD on explicit update.
+                (run-process ["git" "checkout" "-q" "origin/HEAD"]
+                             directory: dest
+                             coprocess: void
+                             stdout-redirection: #f)))))))
+      #t))))
 
 (def (pkg-tag-file pkg)
   (let* ((root (pkg-root-dir))
@@ -677,9 +902,10 @@
      ((file-exists? tagf)
       (call-with-input-file tagf read))
      ((file-exists? top)
-      (run-process ["git" "branch" "--show-current"]
-                   directory: top
-                   coprocess: read-line))
+      (let ((b (run-process ["git" "branch" "--show-current"]
+                            directory: top
+                            coprocess: read-line)))
+        (and (string? b) (> (string-length b) 0) b)))
      (else #f))))
 
 (def (pkg-tag-incompatible? current other)
@@ -963,10 +1189,87 @@
      (pkg-build-graph! (pkg-list)))
     ((equal? pkg ".")
      (displayln "... build in current directory")
+     ;; Model 45 (`inv_ManifestWriteIfChangedNoWatchStorm`):
+     ;; Watch-safe manifest update (skips FS write when bytes already match).
      (pkg-manifest! pkg)
-     (let (build.ss (path-expand "build.ss" (current-directory)))
-       (run-process [build.ss "compile" build-options ...]
-                    stdout-redirection: #f)))
+     (let* ((cwd (path-normalize (current-directory)))
+            (build.ss (path-expand "build.ss" cwd)))
+       (let-values (((mods exes keys pure?) (workspace-parse-build-script-static cwd)))
+         (let* ((state-dir (vfs-canonicalize-path
+                            (path-expand (or (pgetq daemon-dir: keys) ".gerbil/daemon") cwd)))
+                ;; Model 45 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`):
+                ;; Auto-attach to live resident B7_WorkspaceDaemon ONLY when no override flag was
+                ;; given, build.ss is pure static modules, and loopback (ping) succeeds!
+                (dport (and pure?
+                            (pair? mods)
+                            (null? exes)
+                            (not dependencies?)
+                            (not dependents?)
+                            (not (pkg-build-has-daemon-override?))
+                            (pkg-try-daemon-port state-dir))))
+           (cond
+            (dport
+             (let ((reply (workspace-daemon-rpc-request dport '(build))))
+               (match reply
+                 (['ok built-mods]
+                  (displayln "... [daemon] built " (length built-mods) " module(s)"))
+                 (['error . msg]
+                  (error "daemon build failed" msg))
+                 (_ (error "unexpected daemon reply" reply)))))
+            ;; Fast-Path 2: Zero-subprocess in-process B5 CompilerGraph + shared CAS!
+            ((and (pkg-build-cas?) pure? (or (pair? mods) (pair? exes)))
+             (let* ((srcdir (if (pgetq srcdir: keys)
+                              (path-expand (pgetq srcdir: keys) cwd)
+                              cwd))
+                    (libdir (if (pgetq libdir: keys)
+                              (path-expand (pgetq libdir: keys) cwd)
+                              (force +pkg-lib-dir+)))
+                    (bindir (if (pgetq bindir: keys)
+                              (path-expand (pgetq bindir: keys) cwd)
+                              (force +pkg-bin-dir+)))
+                    (opt? (if (memq optimize: keys) (and (pgetq optimize: keys) #t) #t))
+                    (bopt? (or (and (getenv "GERBIL_BUILD_OPTIMIZED" #f) #t)
+                               (and (pgetq build-optimized: keys) #t)))
+                    (rel? (or (and (getenv "GERBIL_BUILD_RELEASE" #f) #t)
+                              (and (pgetq release: keys) #t)))
+                    (dbg? (or (and (getenv "GERBIL_BUILD_DEBUG" #f) #t)
+                              (and (pgetq debug: keys) #t)))
+                    (cas-dir (or (pkg-build-cas-dir)
+                                 (pgetq cas-dir: keys)
+                                 (pkg-shared-cas-dir)))
+                    (remote (or (pkg-build-remote-cas)
+                                (pgetq remote-cas: keys)))
+                    (push? (or (pkg-build-push-cas?)
+                               (and (pgetq write-through-cas: keys) #t)))
+                    (tok (or (pkg-build-auth-token)
+                             (pgetq auth-token: keys)))
+                    (cas (open-cas-store cas-dir
+                                         remote: remote
+                                         write-through?: push?
+                                         auth-token: tok)))
+               (create-directory* libdir)
+               (add-load-path! libdir)
+               (let ((cg (make-compiler-graph
+                          srcdir: srcdir
+                          libdir: libdir
+                          specs: mods
+                          optimize: opt?
+                          debug: dbg?
+                          invoke-gsc?: #t
+                          cas: cas)))
+                 (when (pair? mods)
+                   (compiler-graph-build! cg))
+                 (when (pair? exes)
+                   (create-directory* bindir)
+                   (compiler-graph-build-exes! cg exes
+                                               bindir: bindir
+                                               optimized?: bopt?
+                                               release?: rel?
+                                               debug?: dbg?)))))
+            ;; Fallback: custom dynamic build.ss or explicit `--no-cas`
+            (else
+             (run-process [build.ss "compile" build-options ...]
+                          stdout-redirection: #f)))))))
     (else
      (case (pkg-build-env-status pkg)
        ((built) (void)) ;; already built, do not rebuild.
@@ -1050,9 +1353,9 @@
              (manifest1
               (cons (path-strip-directory
                      (path-normalize (current-directory)))
-                    version)))
-        (call-with-output-file [path: "manifest.ss" create: 'maybe truncate: #t]
-          (cut write-version-manifest manifest1 <>)))
+                    version))
+             (content (call-with-output-string (cut write-version-manifest manifest1 <>))))
+        (pkg-write-file-if-changed! (path-expand "manifest.ss" (current-directory)) content))
       (let (pkg-path (path-expand pkg (pkg-root-dir)))
         (when (file-exists? pkg-path)
           (let* ((version
@@ -1060,13 +1363,11 @@
                                directory: pkg-path
                                coprocess: read-line))
                  (manifest1
-                  (cons pkg version)))
-            (call-with-output-file [path: (path-expand "manifest.ss" pkg-path)
-                                          create: 'maybe truncate: #t]
-              (cut write-version-manifest manifest1 <>))
-            (call-with-output-file [path: (string-append pkg-path ".manifest")
-                                          create: 'maybe truncate: #t]
-              (cut write-pkg-manifest manifest1 <>))))))))
+                  (cons pkg version))
+                 (ver-content (call-with-output-string (cut write-version-manifest manifest1 <>)))
+                 (pkg-content (call-with-output-string (cut write-pkg-manifest manifest1 <>))))
+            (pkg-write-file-if-changed! (path-expand "manifest.ss" pkg-path) ver-content)
+            (pkg-write-file-if-changed! (string-append pkg-path ".manifest") pkg-content)))))))
 
 (def (pkg-clean pkg)
   (cond
