@@ -97,6 +97,10 @@
 ;;   slot 5 = waiters   (0/1; SeqCst Dekker flag)
 ;;   slot 6 = err-state (0=none, 1=claiming, 2=published)
 ;;   slot 7 = first-err
+;;   slot 8 = spawning  (packed closed-bit #x1000000 | in-flight spawn count; SeqCst CAS)
+(def %ACTOR-NURSERY-CLOSED-BIT #x1000000)
+(def %ACTOR-NURSERY-SPAWN-MASK #xffffff)
+
 (defstruct ActorNursery
   ((tgroup    :- :thread-group)
    (active    :- :fixnum)
@@ -104,7 +108,8 @@
    sync
    (waiters   :- :fixnum)
    (err-state :- :fixnum)
-   first-err)
+   first-err
+   (spawning  :- :fixnum))
   final: #t)
 
 (defalias actor-nursery? ActorNursery?)
@@ -193,36 +198,83 @@
   (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%actor-nursery-child-done! n)))
 
+(def (%actor-nursery-spawn-enter! (n :- ActorNursery) (entered-box :- :vector))
+  (declare (not safe) (not interrupts-enabled))
+  (let loop ()
+    (let ((cur (:- (struct-atomic-ref ActorNursery n spawning sequentially-consistent) :fixnum)))
+      (if (##fx= (##fxand cur %ACTOR-NURSERY-CLOSED-BIT) 0)
+        (if (##fx= (:- (struct-atomic-cas! ActorNursery n spawning cur (##fx+ cur 1) sequentially-consistent) :fixnum) cur)
+          (begin
+            (##vector-set! entered-box 0 #t)
+            #t)
+          (begin
+            (__cpu-relax!)
+            (loop)))
+        #f))))
+
+(def (%actor-nursery-spawn-leave! (n :- ActorNursery) (entered-box :- :vector))
+  (declare (not safe) (not interrupts-enabled))
+  (when (##vector-ref entered-box 0)
+    (##vector-set! entered-box 0 #f)
+    (let loop ()
+      (let ((cur (:- (struct-atomic-ref ActorNursery n spawning sequentially-consistent) :fixnum)))
+        (unless (##fx= (:- (struct-atomic-cas! ActorNursery n spawning cur (##fx- cur 1) sequentially-consistent) :fixnum) cur)
+          (__cpu-relax!)
+          (loop))))))
+
+(def (%actor-nursery-close-and-drain-spawns! (n :- ActorNursery))
+  (let close-loop ()
+    (let ((cur (:- (struct-atomic-ref ActorNursery n spawning sequentially-consistent) :fixnum)))
+      (when (fx= (fxand cur %ACTOR-NURSERY-CLOSED-BIT) 0)
+        (unless (fx= (:- (struct-atomic-cas! ActorNursery n spawning cur (fxior cur %ACTOR-NURSERY-CLOSED-BIT) sequentially-consistent) :fixnum) cur)
+          (__cpu-relax!)
+          (close-loop)))))
+  (let drain ((k 0))
+    (let ((cur (:- (struct-atomic-ref ActorNursery n spawning acquire) :fixnum)))
+      (unless (fx= (fxand cur %ACTOR-NURSERY-SPAWN-MASK) 0)
+        (if (fx< k 64)
+          (__cpu-relax!)
+          (thread-yield!))
+        (drain (fx+ k 1))))))
+
 (def (nursery-spawn-actor/name (n : ActorNursery) name (f : :procedure) . args)
   => LocalActor
   (let ((inherited-ctx (current-actor-context))
         (done-box (##vector 1))
+        (entered-box (##vector #f))
         (started? #f))
-    (with-catch
-     (lambda (e)
-       (unless started?
-         (%actor-nursery-child-done-once! n done-box))
-       (raise e))
-     (lambda ()
-       (%actor-nursery-active-inc-into! n done-box)
-       (let ((thr
-              (spawn-actor
-               (lambda ()
-                 (unwind-protect
-                   (with-catch
-                    (lambda (e) (%actor-nursery-record-error! n e))
-                    (lambda ()
-                      (let ((run (lambda ()
-                                   (if (null? args) (f) (apply f args)))))
-                        (if inherited-ctx
-                          (call-with-continuation-mark actor-context-key inherited-ctx run)
-                          (run)))))
-                   (%actor-nursery-child-done-once! n done-box)))
-               '()
-               name
-               n.tgroup)))
-         (set! started? #t)
-         (LocalActor thr))))))
+    (unwind-protect
+      (begin
+        (unless (%actor-nursery-spawn-enter! n entered-box)
+          (raise-context-error nursery-spawn-actor/name "ActorNursery is closed" n))
+        (with-catch
+         (lambda (e)
+           (unless started?
+             (%actor-nursery-child-done-once! n done-box))
+           (raise e))
+         (lambda ()
+           (let ()
+             (declare (not interrupts-enabled))
+             (%actor-nursery-active-inc-into! n done-box)
+             (let ((thr
+                    (spawn-actor
+                     (lambda ()
+                       (unwind-protect
+                         (with-catch
+                          (lambda (e) (%actor-nursery-record-error! n e))
+                          (lambda ()
+                            (let ((run (lambda ()
+                                         (if (null? args) (f) (apply f args)))))
+                              (if inherited-ctx
+                                (call-with-continuation-mark actor-context-key inherited-ctx run)
+                                (run)))))
+                         (%actor-nursery-child-done-once! n done-box)))
+                     '()
+                     name
+                     n.tgroup)))
+               (set! started? #t)
+               (LocalActor thr))))))
+      (%actor-nursery-spawn-leave! n entered-box))))
 
 (def (nursery-spawn-actor (n : ActorNursery) (f : :procedure) . args)
   => LocalActor
@@ -231,7 +283,7 @@
 (def (with-actor-nursery (proc : :procedure) name: (name : :t := 'actor-nursery))
   (let* ((parent-tg (current-thread-group))
          (tgroup (make-thread-group name parent-tg))
-         (n (ActorNursery tgroup 1 0 #f 0 0 #f))
+         (n (ActorNursery tgroup 1 0 #f 0 0 #f 0))
          (parent-res #f))
     ;; Single-site unwind-protect teardown guarantees thread-group-kill! and
     ;; %actor-tgroup-detach-from-parent! each run at most once on all exits.
@@ -261,7 +313,9 @@
                   (wait-loop)))
               (struct-atomic-set! ActorNursery n waiters 0 release))))))
       (unwind-protect
-        (thread-group-kill! tgroup)
+        (begin
+          (%actor-nursery-close-and-drain-spawns! n)
+          (thread-group-kill! tgroup))
         (%actor-tgroup-detach-from-parent! tgroup parent-tg)))
     (let spin-err ()
       (when (fx= (:- (struct-atomic-ref ActorNursery n err-state acquire) :fixnum) 1)

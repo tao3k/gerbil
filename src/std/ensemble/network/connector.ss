@@ -102,32 +102,47 @@
                                (let (address (car pending))
                                  ;; Monitor errors are outside the transport-fallback catch.
                                  (monitor.connecting! address attempt-start)
-                                 (let-values (((connected? retry? result)
-                                               (connector-setup context tls-context host peer address
-                                                                attempt-start deadline min-auth-expire
-                                                                parent config limits monitor adaptive?: adaptive?)))
-                                   (if (not connected?)
-                                     (begin
-                                       (monitor.failed! address result)
-                                       (if (and retry? (pair? (cdr pending)))
-                                         (next-address (cdr pending) (current-time-seconds))
-                                         (raise result)))
-                                     (using (candidate result :- Handshake)
-                                       (let (target #f)
-                                         ;; Capture the actual endpoint while its socket is live,
-                                         ;; so a DNS credential retry starts at the same address.
-                                         (try
-                                           (set! target (candidate.socket.peer-address))
-                                           (catch (e)
-                                             (ignore-errors (handshake-close! candidate))
-                                             (monitor.closed! candidate)
-                                             (raise e)))
-                                         (if (run-handshake! candidate monitor)
-                                           candidate
-                                           (and (connector-retry-credential? candidate)
-                                                (next-credential
-                                                 (cons target (remq1 address sequence))
-                                                 (current-time-seconds))))))))))))))
+                                 (let ((released? #f)
+                                       (cand #f))
+                                   (unwind-protect
+                                     (let-values (((connected? retry? result)
+                                                   (connector-setup context tls-context host peer address
+                                                                    attempt-start deadline min-auth-expire
+                                                                    parent config limits monitor adaptive?: adaptive?)))
+                                       (if (not connected?)
+                                         (begin
+                                           (set! released? #t)
+                                           (monitor.failed! address result)
+                                           (if (and retry? (pair? (cdr pending)))
+                                             (next-address (cdr pending) (current-time-seconds))
+                                             (raise result)))
+                                         (using (candidate result :- Handshake)
+                                           (set! cand candidate)
+                                           (let (target #f)
+                                             ;; Capture the actual endpoint while its socket is live,
+                                             ;; so a DNS credential retry starts at the same address.
+                                             (try
+                                               (set! target (candidate.socket.peer-address))
+                                               (catch (e)
+                                                 (set! released? #t)
+                                                 (ignore-errors (handshake-close! candidate))
+                                                 (monitor.closed! candidate)
+                                                 (raise e)))
+                                             (set! released? #t)
+                                             (if (run-handshake! candidate monitor)
+                                               candidate
+                                               (and (connector-retry-credential? candidate)
+                                                    (next-credential
+                                                     (cons target (remq1 address sequence))
+                                                     (current-time-seconds))))))))
+                                     (unless released?
+                                       (if cand
+                                         (begin
+                                           (ignore-errors (handshake-close! cand))
+                                           (ignore-errors (monitor.closed! cand)))
+                                         (ignore-errors
+                                          (monitor.failed! address
+                                           (Closed "Connector attempt aborted" where: 'connector-connect!)))))))))))))
                   (connector-close-credentials! credentials)))))
 
 ;; Retry endpoint failures, never resource exhaustion or unrelated OS operations.

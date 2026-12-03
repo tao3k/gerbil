@@ -81,6 +81,10 @@
 ;;   slot 5 = waiters   (0 = parent not parking, 1 = parent entering/parked; SeqCst)
 ;;   slot 6 = err-state (0 = none, 1 = claiming, 2 = published; CAS latch)
 ;;   slot 7 = first-err (written with interrupts disabled before err-state = 2)
+;;   slot 8 = spawning  (packed closed-bit #x1000000 | in-flight spawn count; SeqCst CAS)
+(def %NURSERY-CLOSED-BIT #x1000000)
+(def %NURSERY-SPAWN-MASK #xffffff)
+
 (defstruct Nursery
   ((tgroup    :- :thread-group)
    (active    :- :fixnum)
@@ -88,7 +92,8 @@
    sync
    (waiters   :- :fixnum)
    (err-state :- :fixnum)
-   first-err)
+   first-err
+   (spawning  :- :fixnum))
   final: #t)
 
 (defalias nursery? Nursery?)
@@ -176,30 +181,80 @@
   (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%nursery-child-done! n)))
 
+(def (%nursery-spawn-enter! (n :- Nursery) (entered-box :- :vector))
+  (declare (not safe) (not interrupts-enabled))
+  (let loop ()
+    (let ((cur (:- (struct-atomic-ref Nursery n spawning sequentially-consistent) :fixnum)))
+      (if (##fx= (##fxand cur %NURSERY-CLOSED-BIT) 0)
+        (if (##fx= (:- (struct-atomic-cas! Nursery n spawning cur (##fx+ cur 1) sequentially-consistent) :fixnum) cur)
+          (begin
+            (##vector-set! entered-box 0 #t)
+            #t)
+          (begin
+            (__cpu-relax!)
+            (loop)))
+        #f))))
+
+(def (%nursery-spawn-leave! (n :- Nursery) (entered-box :- :vector))
+  (declare (not safe) (not interrupts-enabled))
+  (when (##vector-ref entered-box 0)
+    (##vector-set! entered-box 0 #f)
+    (let loop ()
+      (let ((cur (:- (struct-atomic-ref Nursery n spawning sequentially-consistent) :fixnum)))
+        (unless (##fx= (:- (struct-atomic-cas! Nursery n spawning cur (##fx- cur 1) sequentially-consistent) :fixnum) cur)
+          (__cpu-relax!)
+          (loop))))))
+
+(def (%nursery-close-and-drain-spawns! (n :- Nursery))
+  ;; Set %NURSERY-CLOSED-BIT atomically so no new spawns can enter after teardown begins.
+  (let close-loop ()
+    (let ((cur (:- (struct-atomic-ref Nursery n spawning sequentially-consistent) :fixnum)))
+      (when (fx= (fxand cur %NURSERY-CLOSED-BIT) 0)
+        (unless (fx= (:- (struct-atomic-cas! Nursery n spawning cur (fxior cur %NURSERY-CLOSED-BIT) sequentially-consistent) :fixnum) cur)
+          (__cpu-relax!)
+          (close-loop)))))
+  ;; Drain any in-flight spawns before killing the thread-group (zero-orphan guarantee).
+  (let drain ((k 0))
+    (let ((cur (:- (struct-atomic-ref Nursery n spawning acquire) :fixnum)))
+      (unless (fx= (fxand cur %NURSERY-SPAWN-MASK) 0)
+        (if (fx< k 64)
+          (__cpu-relax!)
+          (thread-yield!))
+        (drain (fx+ k 1))))))
+
 (def (nursery-spawn/name (n : Nursery) name (f : :procedure) . args)
   => :thread
   (let ((done-box (##vector 1))
+        (entered-box (##vector #f))
         (started? #f))
-    (with-catch
-     (lambda (e)
-       (unless started?
-         (%nursery-child-done-once! n done-box))
-       (raise e))
-     (lambda ()
-       (%nursery-active-inc-into! n done-box)
-       (let ((thr
-              (spawn-actor
-               (lambda ()
-                 (unwind-protect
-                   (with-catch
-                    (lambda (e) (%nursery-record-error! n e))
-                    (lambda () (if (null? args) (f) (apply f args))))
-                   (%nursery-child-done-once! n done-box)))
-               '()
-               name
-               n.tgroup)))
-         (set! started? #t)
-         thr)))))
+    (unwind-protect
+      (begin
+        (unless (%nursery-spawn-enter! n entered-box)
+          (raise-context-error nursery-spawn/name "Nursery is closed" n))
+        (with-catch
+         (lambda (e)
+           (unless started?
+             (%nursery-child-done-once! n done-box))
+           (raise e))
+         (lambda ()
+           ;; Zero ___POLL between spawn-actor returning and (set! started? #t).
+           (let ()
+             (declare (not interrupts-enabled))
+             (%nursery-active-inc-into! n done-box)
+             (let ((thr
+                    (spawn-actor
+                     (lambda ()
+                       (unwind-protect
+                         (with-catch
+                          (lambda (e) (%nursery-record-error! n e))
+                          (lambda () (if (null? args) (f) (apply f args))))
+                         (%nursery-child-done-once! n done-box)))
+                     '()
+                     name
+                     n.tgroup)))
+               (set! started? #t)
+               thr)))))
+      (%nursery-spawn-leave! n entered-box))))
 
 (def (nursery-spawn (n : Nursery) (f : :procedure) . args)
   => :thread
@@ -210,7 +265,7 @@
 (def (with-nursery (proc : :procedure) name: (name : :t := 'nursery))
   (let* ((parent-tg (current-thread-group))
          (tgroup (make-thread-group name parent-tg))
-         (n (Nursery tgroup 1 0 #f 0 0 #f))
+         (n (Nursery tgroup 1 0 #f 0 0 #f 0))
          (parent-res #f))
     ;; Single-site unwind-protect teardown guarantees thread-group-kill! and
     ;; %tgroup-detach-from-parent! each run at most once on both normal and abort paths.
@@ -242,7 +297,9 @@
                   (wait-loop)))
               (struct-atomic-set! Nursery n waiters 0 release))))))
       (unwind-protect
-        (thread-group-kill! tgroup)
+        (begin
+          (%nursery-close-and-drain-spawns! n)
+          (thread-group-kill! tgroup))
         (%tgroup-detach-from-parent! tgroup parent-tg)))
     ;; Wait if a faulting child is mid-claim (interrupts disabled -> nanoseconds)
     (let spin-err ()

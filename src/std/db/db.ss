@@ -74,13 +74,16 @@
                (args : :list))
   => :list
   (let* ((driver (snapshot-driver! db-query self))
-         (stmt (Driver-prepare driver sql)))
+         (stmt (Driver-prepare driver sql))
+         (q #f))
     (try
      (unless (null? args)
        (Statement-bind! stmt args))
-     (for/collect (row (Statement-query stmt))
+     (set! q (Statement-query stmt))
+     (for/collect (row q)
        row)
      (finally
+      (when q (ignore-errors (Query-close q)))
       (ignore-errors (Statement-close stmt))))))
 
 (defrule (db-txn-do where self sql getf)

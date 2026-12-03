@@ -70,11 +70,14 @@
    ((string-prefix? "did:key:u" did)
     (normalize-did did))
    ((string-prefix? "did:key:z" did)
-    (with-capability-context capability-context-normalize-did self
-      (or (lru-cache-get self.normalized-dids did)
-          (let (canonical (normalize-did did))
-            (lru-cache-put! self.normalized-dids did canonical)
-            canonical))))
+    (or (with-capability-context capability-context-normalize-did self
+          (lru-cache-get self.normalized-dids did))
+        (let (canonical (normalize-did did))
+          (with-capability-context capability-context-normalize-did self
+            (or (lru-cache-get self.normalized-dids did)
+                (begin
+                  (lru-cache-put! self.normalized-dids did canonical)
+                  canonical))))))
    (else
     (raise-bad-argument capability-context-normalize-did "invalid Ed25519 did:key prefix" did))))
 
@@ -117,11 +120,14 @@
 (def (capability-context-public-key (self : capability-context)
                                     (did : :string))
   => PubKey
-  (with-capability-context capability-context-public-key self
-    (or (lru-cache-get self.public-keys did)
-        (let (key (did->public-key did))
-          (lru-cache-put! self.public-keys did key)
-          key))))
+  (or (with-capability-context capability-context-public-key self
+        (lru-cache-get self.public-keys did))
+      (let (key (did->public-key did))
+        (with-capability-context capability-context-public-key self
+          (or (lru-cache-get self.public-keys did)
+              (begin
+                (lru-cache-put! self.public-keys did key)
+                key))))))
 
 ;; Sign the supplied chain without choosing an output anchor or saving the token.
 ;; The helper reenters get-principal, so the context mutex is not held around it.

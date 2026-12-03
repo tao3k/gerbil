@@ -104,12 +104,16 @@
 ;; the worker logs failures, which remain available through an explicit join.
 (def (listener-close! (self : Listener))
   => :void
-  (when (do-with-lock self.mutex
-          (and (not self.closed?)
-               (begin (set! self.closed? #t) #t)))
-    (ignore-errors (self.socket.close))
-    (when (and self.worker (not (eq? self.worker (current-thread))))
-      (ignore-errors (network-thread-join! self.worker))))
+  (let-values (((first? worker)
+                (do-with-lock self.mutex
+                  (let ((was-open? (not self.closed?)))
+                    (when was-open?
+                      (set! self.closed? #t))
+                    (values was-open? self.worker)))))
+    (when first?
+      (ignore-errors (self.socket.close)))
+    (when (and worker (not (eq? worker (current-thread))))
+      (ignore-errors (network-thread-join! worker))))
   (void))
 
 (def (listener-thread (self : Listener))

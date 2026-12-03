@@ -29,6 +29,8 @@
   final: #t)
 
 (def (make-wg cores)
+  (unless (and (fixnum? cores) (fx>= cores 1) (fx<= cores %WG-SPIN-MASK))
+    (raise-bad-argument make-wg "fixnum in 1..4095" cores))
   (let* ((q (make-lf-queue))
          ;; state[0] = closed flag, state[16] = packed park-state (128B apart)
          (state (make-vector 32 0))
@@ -206,7 +208,11 @@
                   (thunk2)
                   (loop 0))
                  ((fx= rc 2)
-                  (void))
+                  ;; Drain any final item enqueued concurrently after dq-rc=0 and before closed=1
+                  (let-values (((ok3 thunk3) (lf-queue-try-dequeue! q)))
+                    (when ok3
+                      (thunk3)
+                      (loop 0))))
                  ((fx= rc 3)
                   (thread-yield!)
                   (loop 0))
@@ -239,8 +245,15 @@
         (with-internal-mutex-uninterruptible! mx
           (%mx-unlock! mx)
           (%cv-broadcast! cv)))
-      (for (w wg.workers)
-        (with-catch
-          (lambda (e) (raise (if (uncaught-exception? e) (uncaught-exception-reason e) e)))
-          (cut thread-join! w))))
+      (let ((has-err? #f)
+            (first-err #f))
+        (for (w wg.workers)
+          (with-catch
+            (lambda (e)
+              (unless has-err?
+                (set! has-err? #t)
+                (set! first-err (if (uncaught-exception? e) (uncaught-exception-reason e) e))))
+            (cut thread-join! w)))
+        (when has-err?
+          (raise first-err))))
     (void)))

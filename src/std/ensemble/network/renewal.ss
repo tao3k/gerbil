@@ -163,20 +163,26 @@
    (operation.provide?
     (set! operation.provide? #f)
     (values #t #f))
+   ((null? operation.parents)
+    (values #f #f))
    (else
-    (let loop ()
-      (if (null? operation.parents)
-        (values #f #f)
-        (let* ((ordered (list-sort (lambda ((a :- Token)
-                                            (b :- Token))
-                                     (> a.expire b.expire))
-                                   (reverse operation.parents)))
-               (parent (car ordered)))
-          (set! operation.parents (reverse (cdr ordered)))
-          (using (parent :- Token)
-            (if (and (> parent.expire now) (>= parent.expire required) (>= parent.expire headroom))
-              (values #t parent)
-              (loop)))))))))
+    (let ((ordered (list-sort (lambda ((a :- Token)
+                                       (b :- Token))
+                                (> a.expire b.expire))
+                              (reverse operation.parents))))
+      (let loop ((rest ordered))
+        (if (null? rest)
+          (begin
+            (set! operation.parents [])
+            (values #f #f))
+          (let ((parent (car rest))
+                (tail (cdr rest)))
+            (using (parent :- Token)
+              (if (and (> parent.expire now) (>= parent.expire required) (>= parent.expire headroom))
+                (begin
+                  (set! operation.parents (reverse tail))
+                  (values #t parent))
+                (loop tail))))))))))
 
 ;; The concrete owner supplies a predicate for its control records; this is a
 ;; nonescaping observation, not a configurable protocol-dispatch procedure slot.

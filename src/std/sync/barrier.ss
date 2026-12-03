@@ -154,10 +154,12 @@
          (mx (##car sync))
          (cv (##cdr sync)))
     (with-internal-mutex-uninterruptible! mx
-      (unless b.failed?
-        (set! b.failed? #t)
+      (when (and (##not b.failed?)
+                 (##fx= (:- (struct-atomic-ref Barrier b tripped acquire) :fixnum) 0))
         (set! b.exn exn)
-        (struct-atomic-set! Barrier b tripped 2 sequentially-consistent))
+        ;; Monotonic CAS 0 -> 2 preserves terminal tripped=1 (passed) against split-brain overwrite.
+        (when (##fx= (:- (struct-atomic-cas! Barrier b tripped 0 2 sequentially-consistent) :fixnum) 0)
+          (set! b.failed? #t)))
       (let ((wake? (##fx> (:- (struct-atomic-ref Barrier b waiters sequentially-consistent) :fixnum) 0)))
         (%mx-unlock! mx)
         (when wake?

@@ -282,9 +282,10 @@
 ;; A payload codec has no stream ID or phase information; validate its header too.
 (def (frame-payload-size (type   : :fixnum)
                          (fields : :list)
-                         (limits : ConnectionLimits))
+                         (limits : ConnectionLimits)
+                         unix?: (unix? : :boolean := #f))
   => :fixnum
-  (write-payload-fields (payload-layout type #f) fields #f
+  (write-payload-fields (payload-layout type unix?) fields #f
                         (:- (min (payload-limit type limits) (##greatest-fixnum)) :fixnum)))
 
 (def (encode-frame-payload (type           : :fixnum)

@@ -198,6 +198,7 @@
     (let ((has-err? #f)
           (err-val #f)
           (done? #f)
+          (in-thunk? #f)
           (res #!void))
       (let loop ()
         (##continuation-capture
@@ -205,14 +206,22 @@
            (##with-exception-handler
             (lambda (e)
               (declare (not interrupts-enabled))
-              (unless (or has-err? (%abandoned-mutex-exc? e))
-                (set! has-err? #t)
-                (set! err-val e))
+              (if in-thunk?
+                (begin
+                  (%mx-unlock-if-owned! mx self)
+                  (set! done? #t)
+                  (unless has-err?
+                    (set! has-err? #t)
+                    (set! err-val e)))
+                (unless (or has-err? (%abandoned-mutex-exc? e))
+                  (set! has-err? #t)
+                  (set! err-val e)))
               (##continuation-return cont #f))
             (lambda ()
               (declare (not interrupts-enabled))
               (unless (%mx-owned-by? mx self)
                 (macro-mutex-lock! mx #f self))
+              (set! in-thunk? #t)
               (set! res (thunk))
               (set! done? #t)
               #t))))

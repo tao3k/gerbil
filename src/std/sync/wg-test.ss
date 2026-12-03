@@ -258,4 +258,26 @@
                 (wait2))))
           (check (atomic-fxbox-ref wave2-done (memory-order acquire)) => wave2-total)
           ;; Cleanly close and drain surviving workers
-          (with-catch void (lambda () (wg-wait! wg))))))))
+          (with-catch void (lambda () (wg-wait! wg))))))
+
+    (test-case "M21: WG cores bounds, multi-worker failure joins all workers, and close drain"
+      (check-exception (make-wg 0) ContractViolation?)
+      (check-exception (make-wg 4096) ContractViolation?)
+      ;; Multi-worker failure: wg-wait! must join ALL workers before re-raising first error
+      (let* ((wg (make-wg 4))
+             (slow-done (make-atomic-fxbox 0)))
+        (wg-add! wg (lambda () (error "worker-boom")))
+        (wg-add! wg (lambda ()
+                      (thread-sleep! 0.03)
+                      (atomic-fxbox-set! slow-done 1 (memory-order release))))
+        (check-exception (wg-wait! wg) Error?)
+        ;; All sibling workers must already have completed and been joined!
+        (check (atomic-fxbox-ref slow-done (memory-order acquire)) => 1))
+      ;; Repeated tiny burst + immediate close must never drop items on rc==2 exit path
+      (for (_ (in-range 40))
+        (let* ((wg (make-wg 4))
+               (cnt (make-atomic-fxbox 0)))
+          (for (_ (in-range 20))
+            (wg-add! wg (lambda () (atomic-fxbox-fetch-add! cnt 1 (memory-order acquire-release)))))
+          (wg-wait! wg)
+          (check (atomic-fxbox-ref cnt (memory-order acquire)) => 20))))))

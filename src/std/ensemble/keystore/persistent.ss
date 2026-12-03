@@ -217,8 +217,8 @@
                     (raise-io-error persistent-keystore
                       "keystore created; parent directory fsync failed" e))
                   (lambda ()
-                    (let (parent (open-input-file/lock (path-directory path)
-                                   flags: (fxior O_RDONLY O_DIRECTORY)))
+                    (let (parent (open-file-device (path-directory path)
+                                   (fxior O_RDONLY O_DIRECTORY) 0))
                       (unwind-protect!
                         (file-device-sync parent)
                         (device-close parent))))))

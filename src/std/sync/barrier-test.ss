@@ -97,4 +97,14 @@
                 (lp (fx+ k 1) (cdr ws))))
             (for-each (lambda (t) (check (thread-join! t 5.0 'hung) => 'ok))
                       (list-tail waiters kill-n))
-            (check (using (b :- Barrier) b.waiters) => 0)))))))
+            (check (using (b :- Barrier) b.waiters) => 0))))
+
+    (test-case "M21: barrier-error! after passed state is monotonic no-op (no 1->2 split-brain)"
+      (let ((b (make-barrier 2)))
+        (barrier-post! b)
+        (barrier-post! b)
+        (check (barrier-wait! b) => (void))
+        ;; Late error must NOT overwrite passed state (tripped=1 -> 2)
+        (barrier-error! b (Error "late-error"))
+        (check (using (b :- Barrier) b.tripped) => 1)
+        (check (barrier-wait! b) => (void)))))))

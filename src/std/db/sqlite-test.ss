@@ -6,6 +6,7 @@
   (config-have-sqlite
    (import :std/test
            :std/iter
+           :std/io/interface
            :std/error
            :std/sync/barrier
            ./interface
@@ -193,4 +194,36 @@
            (check (sqlite3_bind_text #f 1 #f) => SQLITE_MISUSE)
            (check (sqlite3_ptr #f) => #f)
            (check (sqlite3_stmt_ptr #f) => #f)
-           (check (sqlite3_column_blob #f 0 "not-u8vector") => #!void))))))
+           (check (sqlite3_column_blob #f 0 "not-u8vector") => #!void)
+           ;; M21: query-iterator Closer-close and concurrent SMP next! safety
+           (let ((d (new-db (sqlite-open ":memory:"))))
+             (unwind-protect
+               (begin
+                 (DB-exec! d "CREATE TABLE qi (n INTEGER)" [])
+                 (for (i (in-range 100))
+                   (DB-exec! d "INSERT INTO qi VALUES (?)" [i]))
+                 (using (stmt (DB-prepare d "SELECT n FROM qi ORDER BY n") : Statement)
+                   (unwind-protect
+                     (let* ((q (stmt.query))
+                            (it (iter q))
+                            (seen (make-vector 100 0))
+                            (mx (make-mutex 'qi-seen))
+                            (workers
+                             (for/collect (_ (in-range 4))
+                               (spawn (lambda ()
+                                        (let loop ()
+                                          (let ((v (Iterator-next! it)))
+                                            (unless (eof-object? v)
+                                              (do-with-lock mx
+                                                (vector-set! seen v (fx+ 1 (vector-ref seen v))))
+                                              (loop)))))))))
+                       (for-each (lambda (t) (thread-join! t 5.0)) workers)
+                       (Closer-close it)
+                       ;; Idempotent close and post-close EOF
+                       (Closer-close it)
+                       (check (Iterator-next! it) => #!eof)
+                       (let ((sum (let lp ((i 0) (s 0))
+                                    (if (fx< i 100) (lp (fx+ i 1) (fx+ s (vector-ref seen i))) s))))
+                         (check sum => 100)))
+                     (stmt.close))))
+               (DB-close d))))))))

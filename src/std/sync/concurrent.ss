@@ -125,6 +125,7 @@
 (def %lfq-compiled? (not (##interp-procedure? %make-lfq-seg)))
 
 (def (%lfq-seg-try-push-interp! (seg :- :vector) val)
+  (declare (not interrupts-enabled))
   (let* ((buf (##vector-ref seg 0))
          (seq (##vector-ref seg 1))
          (meta (##vector-ref seg 2))
@@ -442,7 +443,9 @@
       (##vector-set! meta 17 t)
       (cond
        ((fx< t b)
-        (__atomic-slot-load slots idx (__memory-order-code acquire)))
+        (let ((val (__atomic-slot-load slots idx (__memory-order-code acquire))))
+          (__atomic-slot-exchange! slots idx #f (__memory-order-code relaxed))
+          val))
        ((fx= t b)
         (let* ((val (__atomic-slot-load slots idx (__memory-order-code acquire)))
                (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) (__memory-order-code sequentially-consistent)) :fixnum)))
@@ -469,7 +472,10 @@
       ___WORD ___t = ___INT(___atomic_word_load(___top_p, ___SRFI230_ORDER_RELAXED));
       ___meta[17] = ___FIX(___t);
       if (___t < ___b) {
-        ___RESULT = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), ___SRFI230_ORDER_ACQUIRE);
+        ___WORD *___slot = ___slots_p + (___b & ___mask);
+        ___RESULT = ___gc_atomic_slot_load(___slot, ___SRFI230_ORDER_ACQUIRE);
+        ___GC_WRITE_BARRIER(___ps, ___ARG1, ___slot, ___FAL);
+        ___WORD_STORE_RELAXED(___slot, ___FAL);
       } else if (___t == ___b) {
         ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), ___SRFI230_ORDER_ACQUIRE);
         ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), ___SRFI230_ORDER_SEQ_CST));
