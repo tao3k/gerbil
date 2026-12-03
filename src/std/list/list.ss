@@ -97,7 +97,7 @@
             ((fxzero? n) #f)
             (else (loop (cdr x) (fx- n 1)))))))
    ((real? n)
-    (and (positive? n)
+    (and (not (negative? n))
          (or (< (##greatest-fixnum) n)
              (length<=n? x (inexact->exact (floor n))))))
    (else (raise-bad-argument length<=n? "real number" n))))
@@ -292,15 +292,17 @@
 (def (take-until! pred list) (take-while! (? (not pred)) list))
 
 (def (take-while pred lst)
-  (let loop ((rest lst))
+  (let loop ((rest lst) (acc []))
     (match rest
       ([hd . tl]
        (if (pred hd)
-         (cons hd (loop tl))))
-      (else rest))))
+         (loop tl (cons hd acc))
+         (reverse! acc)))
+      (else (reverse! acc)))))
 
 (def (take-while! pred lst)
   (match lst
+    ([] [])
     ([hd . tl]
      (if (pred hd)
        (let loop ((rest tl) (prev lst))
@@ -312,8 +314,10 @@
                 (set! (cdr prev) [])
                 lst)))
            (else
-            (set! (cdr prev) rest))))
-       []))))
+            (set! (cdr prev) rest)
+            lst)))
+       []))
+    (else [])))
 
 ;; drop-until returns a list with all elements from the point on pred returns #t.
 ;;
@@ -353,10 +357,26 @@
 ;; The last element of the list returned may have fewer than n elements.
 ;; : Nat+ (List X) -> (List (List X))
 (def (group-n-consecutive n list)
-  (cond
-   ((null? list) [])
-   ((length<=n? list n) [list])
-   (else (let-values (((head tail) (split-at list n))) (cons head (group-n-consecutive n tail))))))
+  (unless (and (fixnum? n) (fx> n 0))
+    (raise-bad-argument group-n-consecutive "positive fixnum" n))
+  (let loop ((rest list) (groups []))
+    (cond
+     ((null? rest) (reverse! groups))
+     ((not (pair? rest))
+      (if (pair? groups)
+        (reverse! (cons (append (car groups) rest) (cdr groups)))
+        [rest]))
+     (else
+      (let take ((r rest) (k n) (chunk []))
+        (cond
+         ((fx= k 0)
+          (if (or (null? r) (pair? r))
+            (loop r (cons (reverse! chunk) groups))
+            (reverse! (cons (foldl cons r chunk) groups))))
+         ((pair? r)
+          (take (cdr r) (fx1- k) (cons (car r) chunk)))
+         (else
+          (reverse! (cons (foldl cons r chunk) groups)))))))))
 
 ;; Given a list l of X, a function key from X to Y, and a presumably empty table of Y to a list of X
 ;; (by default an empty hash-table), add the elements in l to t, then return the list for each added

@@ -154,9 +154,9 @@
 (defcollect wacollect   __walist)
 (defcollect wacollectq  __walistq)
 (defcollect wacollectv  __walistv)
-(defcollect wacollect!  __walist)
-(defcollect wacollectq! __walistq)
-(defcollect wacollectv! __walistv)
+(defcollect wacollect!  __walist!)
+(defcollect wacollectq! __walistq!)
+(defcollect wacollectv! __walistv!)
 
 ;; list extraction
 (def walist->list ConcreteAList-alist)

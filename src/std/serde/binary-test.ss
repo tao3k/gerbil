@@ -8,6 +8,8 @@
 	./deserialize
         ./marshal
         ./unmarshal
+        ./util
+        ./scan
         ./serde-test-support)
 (export binary-serde-test)
 
@@ -153,4 +155,12 @@
       (let ((deep (let lp ((n 40) (acc 0)) (if (fx= n 0) acc (lp (fx- n 1) (box acc))))))
         (check-exception
          (unmarshal (marshal deep) (unmarshal-environment max-depth: 16))
-         ContractViolation?)))))
+         ContractViolation?))
+      ;; M21: load-class on unbound interned symbol must raise ContractViolation (never C SIGSEGV)
+      (check-exception (load-class 'gerbil-m21-nonexistent-global-class-id) ContractViolation?)
+      ;; M21: scan-object! on long shared list completes linearly via O(1) active cycle table
+      (let* ((leaf (cons 'a 'b))
+             (xs (make-list 10000 leaf))
+             (ctx (ScanContext #t #t #f)))
+        (scan-object! xs ctx)
+        (check (fx>= (hash-length (ScanContext-scanned ctx)) 10001) => #t)))))

@@ -272,61 +272,68 @@
        ((fx= r 0) e=)
        (else e+))))
 
+(def (make-black tree)
+  (match tree
+    ((Tree 'red a b k v)
+     (Tree 'black a b k v))
+    (else tree)))
+
 (def (tree-insert cmp root key value)
-  (let ins ((root root))
-    (match root
-      ((Empty)
-       (Tree 'red +empty+ +empty+ key value))
-      ((Tree color a b yk y)
-       (dispatch-on-key (cmp key yk)
-         ;; Case 1: key < yk
-         (match a
-           ((Tree 'red c d zk z)
-            (dispatch-on-key (cmp key zk)
-              ;; Case 1.1: key < zk
-              (let (c1 (ins c))
-                (match c1
-                  ((Tree 'red e f wk w)
-                   (Tree 'red (Tree 'black e f wk w) (Tree 'black d b yk y) zk z))
-                  (else
-                   (Tree 'black (Tree 'red c1 d zk z) b yk y))))
-              ;; Case 1.2: key = zk
-              (Tree color (Tree 'red c d key value) b yk y)
-              ;; Case 1.3: key > zk
-              (let (d1 (ins d))
-                (match d1
-                  ((Tree 'red e f wk w)
-                   (Tree 'red (Tree 'black c e zk z) (Tree 'black f b yk y) wk w))
-                  (else
-                   (Tree 'black (Tree 'red c d1 zk z) b yk y))))))
-           (else
-            (let (a1 (ins a))
-              (Tree 'black a1 b yk y))))
-         ;; Case 2: key = yk
-         (Tree color a b key value)
-         ;; Case 3: key > yk
-         (match b
-           ((Tree 'red c d zk z)
-            (dispatch-on-key (cmp key zk)
-              ;; Case 3.1: key < zk
-              (let (c1 (ins c))
-                (match c1
-                  ((Tree 'red e f wk w)
-                   (Tree 'red (Tree 'black a e yk y) (Tree 'black f d zk z) wk w))
-                  (else
-                   (Tree 'black a (Tree 'red c1 d zk z) yk y))))
-              ;; Case 3.2: key = zk
-              (Tree color a (Tree 'red c d key value) yk y)
-              ;; Case 3.3: key > zk
-              (let (d1 (ins d))
-                (match d1
-                  ((Tree 'red e f wk w)
-                   (Tree 'red (Tree 'black a c yk y) (Tree 'black e f wk w) zk z))
-                  (else
-                   (Tree 'black a (Tree 'red c d1 zk z) yk y))))))
+  (make-black
+   (let ins ((root root))
+     (match root
+       ((Empty)
+        (Tree 'red +empty+ +empty+ key value))
+       ((Tree color a b yk y)
+        (dispatch-on-key (cmp key yk)
+          ;; Case 1: key < yk
+          (match a
+            ((Tree 'red c d zk z)
+             (dispatch-on-key (cmp key zk)
+               ;; Case 1.1: key < zk
+               (let (c1 (ins c))
+                 (match c1
+                   ((Tree 'red e f wk w)
+                    (Tree 'red (Tree 'black e f wk w) (Tree 'black d b yk y) zk z))
+                   (else
+                    (Tree 'black (Tree 'red c1 d zk z) b yk y))))
+               ;; Case 1.2: key = zk
+               (Tree color (Tree 'red c d key value) b yk y)
+               ;; Case 1.3: key > zk
+               (let (d1 (ins d))
+                 (match d1
+                   ((Tree 'red e f wk w)
+                    (Tree 'red (Tree 'black c e zk z) (Tree 'black f b yk y) wk w))
+                   (else
+                    (Tree 'black (Tree 'red c d1 zk z) b yk y))))))
+            (else
+             (let (a1 (ins a))
+               (Tree 'black a1 b yk y))))
+          ;; Case 2: key = yk
+          (Tree color a b key value)
+          ;; Case 3: key > yk
+          (match b
+            ((Tree 'red c d zk z)
+             (dispatch-on-key (cmp key zk)
+               ;; Case 3.1: key < zk
+               (let (c1 (ins c))
+                 (match c1
+                   ((Tree 'red e f wk w)
+                    (Tree 'red (Tree 'black a e yk y) (Tree 'black f d zk z) wk w))
+                   (else
+                    (Tree 'black a (Tree 'red c1 d zk z) yk y))))
+               ;; Case 3.2: key = zk
+               (Tree color a (Tree 'red c d key value) yk y)
+               ;; Case 3.3: key > zk
+               (let (d1 (ins d))
+                 (match d1
+                   ((Tree 'red e f wk w)
+                    (Tree 'red (Tree 'black a c yk y) (Tree 'black e f wk w) zk z))
+                   (else
+                    (Tree 'black a (Tree 'red c d1 zk z) yk y))))))
             (else
              (let (b1 (ins b))
-               (Tree 'black a b1 yk y)))))))))
+               (Tree 'black a b1 yk y))))))))))
 
 (def (tree-ref cmp root key default)
   (let loop ((root root))
@@ -352,41 +359,46 @@
   ;; returns a boolean that is true if there is still a deficit
   ;; and the zipped tree.
   (def (bbZip zipper tree)
-    (match zipper
-      ((Top)
-       (cons #t tree))
-      ;; case 1L
-      ((Left 'black xk x (Tree 'red c d yk y) z)
-       (bbZip (Left 'red xk x c (Left 'black yk y d z)) tree))
-      ;; case 3L
-      ((Left color xk x (Tree 'black (Tree 'red c d yk y) e wk w) z)
-       (bbZip (Left color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z) tree))
-      ;; case 4L
-      ((Left color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z)
-       (cons #f (zip z (Tree color (Tree 'black tree c xk x) (Tree 'black d e wk w) yk y))))
-      ;; case 2L
-      ((Left 'red xk x (Tree 'black c d yk y) z)
-       (cons #f (zip z (Tree 'black tree (Tree 'red c d yk y) xk x))))
-      ;; case 2L
-      ((Left 'black xk x (Tree 'black c d yk y) z)
-       (bbZip z (Tree 'black tree (Tree 'red c d yk y) xk x)))
-      ;; case 1R
-      ((Right color xk x (Tree 'red c d yk y) z)
-       (bbZip (Right 'red xk x d (Right 'black yk y c z)) tree))
-      ;; case 3R
-      ((Right color xk x (Tree 'black (Tree 'red c d wk w) e yk y) z)
-       (bbZip (Right color xk x (Tree 'black c (Tree 'red d e yk y) wk w) z) tree))
-      ;; case 4R
-      ((Right color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z)
-       (cons #f (zip z (Tree color c (Tree 'black (Tree 'red d e wk w) tree xk x) yk y))))
-      ;; case 2R
-      ((Right 'red xk x (Tree 'black c d yk y) z)
-       (cons #f (zip z (Tree 'black (Tree 'red c d yk y) tree xk x))))
-      ;; case 2R
-      ((Right 'black xk x (Tree 'black c d yk y) z)
-       (bbZip z (Tree 'black (Tree 'red c d yk y) tree xk x)))
+    (match tree
+      ;; A red subtree directly absorbs the black deficit by recoloring to black.
+      ((Tree 'red a b k v)
+       (cons #f (zip zipper (Tree 'black a b k v))))
       (else
-       (cons #f (zip zipper tree)))))
+       (match zipper
+         ((Top)
+          (cons #t tree))
+         ;; case 1L
+         ((Left 'black xk x (Tree 'red c d yk y) z)
+          (bbZip (Left 'red xk x c (Left 'black yk y d z)) tree))
+         ;; case 4L (checked before 3L so two red nephews resolve in one step)
+         ((Left color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z)
+          (cons #f (zip z (Tree color (Tree 'black tree c xk x) (Tree 'black d e wk w) yk y))))
+         ;; case 3L
+         ((Left color xk x (Tree 'black (Tree 'red c d yk y) e wk w) z)
+          (bbZip (Left color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z) tree))
+         ;; case 2L (red parent)
+         ((Left 'red xk x (Tree 'black c d yk y) z)
+          (cons #f (zip z (Tree 'black tree (Tree 'red c d yk y) xk x))))
+         ;; case 2L (black parent)
+         ((Left 'black xk x (Tree 'black c d yk y) z)
+          (bbZip z (Tree 'black tree (Tree 'red c d yk y) xk x)))
+         ;; case 1R
+         ((Right 'black xk x (Tree 'red c d yk y) z)
+          (bbZip (Right 'red xk x d (Right 'black yk y c z)) tree))
+         ;; case 4R (mirror of 4L: outer-left red nephew)
+         ((Right color xk x (Tree 'black (Tree 'red c d wk w) e yk y) z)
+          (cons #f (zip z (Tree color (Tree 'black c d wk w) (Tree 'black e tree xk x) yk y))))
+         ;; case 3R (mirror of 3L: inner-right red nephew, outer-left black)
+         ((Right color xk x (Tree 'black c (Tree 'red d e wk w) yk y) z)
+          (bbZip (Right color xk x (Tree 'black (Tree 'red c d yk y) e wk w) z) tree))
+         ;; case 2R (red parent)
+         ((Right 'red xk x (Tree 'black c d yk y) z)
+          (cons #f (zip z (Tree 'black (Tree 'red c d yk y) tree xk x))))
+         ;; case 2R (black parent)
+         ((Right 'black xk x (Tree 'black c d yk y) z)
+          (bbZip z (Tree 'black (Tree 'red c d yk y) tree xk x)))
+         (else
+          (cons #f (zip zipper tree)))))))
 
   (def (delMin tree z)
     (match tree
@@ -401,6 +413,10 @@
     (match* (color a b z)
       (('red (Empty) (Empty) z)
        (zip z (Empty)))
+      (('red a (Empty) z)
+       (zip z a))
+      (('red (Empty) b z)
+       (zip z b))
       ((_ a (Empty) z)
        (cdr (bbZip z a)))
       ((_ (Empty) b z)
@@ -409,7 +425,7 @@
        (let ((values xk x b) (delMin b (Top)))
          (with ([r . b1] b)
            (if r
-             (cdr (bbZip z (Tree color a b1 xk x)))
+             (cdr (bbZip (Right color xk x a z) b1))
              (zip z (Tree color a b1 xk x))))))))
 
   (def (del tree key z)
@@ -421,4 +437,5 @@
          (join color a b z)
          (del b key (Right color yk y a z))))))
 
-  (del root key (Top)))
+  (let ((res (del root key (Top))))
+    (and res (make-black res))))

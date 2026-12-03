@@ -64,14 +64,15 @@
 (def (ll1-decimal
       (reader : BufferedReader)
       sign-allowed?: (sign-allowed? : :boolean := #t)
-      decimal-mark: (decimal-mark #\.)
+      decimal-mark: (decimal-mark_ #\.)
       group-separator: (group-separator_ #f)
       exponent-allowed: (exponent-allowed_ #f))
-  (check-argument (or (char? decimal-mark) (boolean? decimal-mark)) "char or boolean" decimal-mark)
+  (check-argument (or (char? decimal-mark_) (boolean? decimal-mark_)) "char or boolean" decimal-mark_)
   (check-argument (or (boolean? group-separator_) (char? group-separator_))
                   "boolean or char" group-separator_)
   (check-argument (or (boolean? exponent-allowed_) (string? exponent-allowed_))
                   "boolean or string" exponent-allowed_)
+  (def decimal-mark (if (eq? decimal-mark_ #t) #\. decimal-mark_))
   (def group-separator (if (eq? group-separator_ #t) #\, group-separator_))
   (def exponent-allowed (if (eq? exponent-allowed_ #t) "eE" exponent-allowed_))
   (check-argument (not (and decimal-mark group-separator (char=? decimal-mark group-separator)))
@@ -83,7 +84,7 @@
                             (string-index exponent-allowed group-separator)))
                   "group-separator not in exponent-allowed" [group-separator exponent-allowed])
   (def numerator 0)
-  (def denominator 1)
+  (def frac-digits 0)
   (def sign 1)
   (def exponent 0)
   (def exponent-sign 1)
@@ -97,7 +98,11 @@
   (let/cc return
     (when (eof-object? c) (raise-parse-error ll1-decimal "Unexpected EOF" #!eof reader))
     (when sign-allowed? (set! sign (ll1-sign)))
-    (def (done) (return (* sign (/ numerator denominator) (expt 10 (* exponent-sign exponent)))))
+    (def (done)
+      (if (zero? numerator)
+        (return 0)
+        (let ((net-exp (- (* exponent-sign exponent) frac-digits)))
+          (return (* sign numerator (expt 10 net-exp))))))
     (def (ll1-left-digit-or-group-separator)
       (cond
        ((char-ascii-digit c) =>
@@ -112,7 +117,7 @@
        (else (maybe-decimal-mark))))
     (def (maybe-decimal-mark)
       (cond
-       ((eqv? c decimal-mark)
+       ((and decimal-mark (eqv? c decimal-mark))
         (next)
         (if valid? ;; if we have seen a left digit
           (maybe-right-digit)
@@ -126,7 +131,7 @@
        ((char-ascii-digit c) =>
         (lambda (d)
           (set! numerator (+ (* numerator 10) d))
-          (set! denominator (* denominator 10))
+          (set! frac-digits (fx1+ frac-digits))
           (set! valid? #t)
           (next)
           (maybe-right-digit)))
@@ -136,7 +141,7 @@
        ((char-ascii-digit c) =>
         (lambda (d)
           (set! numerator (+ (* numerator 10) d))
-          (set! denominator (* denominator 10))
+          (set! frac-digits (fx1+ frac-digits))
           (set! valid? #t)
           (next)
           (maybe-right-digit)))
@@ -333,10 +338,24 @@
     (def extra-width (if width (max 0 (- total-length width)) 0))
     ;; How many digits can we throw away and still show the minimum required number of fractional digits?
     (def throwable-digits (- total-fractional-digits fractional-digits))
-    ;; What is the effective length of the string?
-    (def effective-length (- total-length extra-width))
-    ;; How many fractional digits will we actually copy?
-    (def effective-fractional-digits (min fractional-digits-copied (- effective-length fractional-digits-start)))
+    ;; If all fractional digits are dropped and decimal mark is optional, we also drop the decimal mark!
+    (def drop-mark?
+      (and decimal-mark?
+           (not always-decimal?)
+           (zero? fractional-digits)
+           (> extra-width 0)
+           (>= extra-width throwable-digits)))
+    (def throwable-chars
+      (+ throwable-digits (if (and decimal-mark? (not always-decimal?) (zero? fractional-digits)) 1 0)))
+    (def effective-decimal-mark? (and decimal-mark? (not drop-mark?)))
+    (def effective-length
+      (if drop-mark?
+        total-integral-digits
+        (- total-length extra-width)))
+    (def effective-fractional-digits
+      (if drop-mark?
+        0
+        (min fractional-digits-copied (- effective-length fractional-digits-start))))
 
     (def (digits)
       ;; A string with the significant digits
@@ -344,8 +363,8 @@
       ;; The target string
       (def string (make-string effective-length #\0))
       (string-copy! string integral-left-padding significant-digits 0 integral-digits-copied)
-      (when decimal-mark?
-        (string-set! string (+ integral-left-padding integral-digits-copied) decimal-mark))
+      (when effective-decimal-mark?
+        (string-set! string total-integral-digits decimal-mark))
       (when (positive? effective-fractional-digits)
         (string-copy! string fractional-digits-start significant-digits
                       integral-digits-copied (+ integral-digits-copied effective-fractional-digits)))
@@ -358,7 +377,7 @@
     (cond
      ((>= 0 extra-width)
       (digits))
-     ((< throwable-digits extra-width)
+     ((< throwable-chars extra-width)
       (disallowed-loss-of-precision))
      (else
       (case precision-loss-behavior
@@ -366,14 +385,17 @@
         ((truncate)
          (digits))
         ((round)
-         (let-values (((rounded-all-digits remainder)
-                       (round/ all-digits (expt 10 extra-width))))
-           (%decimal->digits rounded-all-digits
-                             scale: (- extra-width total-fractional-digits)
-                             width: width
-                             integral-digits: integral-digits
-                             fractional-digits: fractional-digits
-                             always-decimal?: always-decimal?)))
+         (let* ((dropped-digits (if drop-mark? total-fractional-digits extra-width)))
+           (let-values (((rounded-all-digits remainder)
+                         (round/ all-digits (expt 10 dropped-digits))))
+             (%decimal->digits rounded-all-digits
+                               scale: (- dropped-digits total-fractional-digits)
+                               width: width
+                               integral-digits: integral-digits
+                               fractional-digits: fractional-digits
+                               always-decimal?: always-decimal?
+                               decimal-mark: decimal-mark
+                               precision-loss-behavior: precision-loss-behavior))))
         (else (error "Invalid precision-loss-behavior")))))))
 
 ;; Given
@@ -423,14 +445,21 @@
                                   always-decimal?: always-decimal?
                                   decimal-mark: decimal-mark
                                   precision-loss-behavior: precision-loss-behavior))
-    (when width
-      (decrement! spaceleft (string-length digits))
-      (when (positive? spaceleft)
-        (for ((i (in-range spaceleft))) (writer.write-char-utf8 pad))))
-    (cond
-     ((negative? number) (writer.write-char-utf8 #\-))
-     ((zero? number) (void))
-     (always-sign? (writer.write-char-utf8 #\+)))
+    (let ((write-sign!
+           (lambda ()
+             (cond
+              ((negative? number) (writer.write-char-utf8 #\-))
+              ((zero? number) (void))
+              (always-sign? (writer.write-char-utf8 #\+)))))
+          (write-pad!
+           (lambda ()
+             (when width
+               (decrement! spaceleft (string-length digits))
+               (when (positive? spaceleft)
+                 (for ((i (in-range spaceleft))) (writer.write-char-utf8 pad)))))))
+      (if (char=? pad #\0)
+        (begin (write-sign!) (write-pad!))
+        (begin (write-pad!) (write-sign!))))
     (writer.write-string-utf8 digits)))
 
 ;; Given

@@ -111,5 +111,71 @@
         ;; clear!
         (t.clear!)
         (check (rbtree-empty? t-raw) => #t)
-        (check (t.length) => 0)))))
+        (check (t.length) => 0)))
+
+    (test-case "M21: RBTree full structural RB invariant verifier across 10000 random insert/delete ops"
+      ;; Verify BST ordering, black root, zero red-red parent-child, and uniform black-height
+      (def (check-node node lo hi)
+        (if (fx= (##structure-length node) 1) ;; Empty leaf
+          1
+          (let ((color (##unchecked-structure-ref node 1 #f #f))
+                (left  (##unchecked-structure-ref node 2 #f #f))
+                (right (##unchecked-structure-ref node 3 #f #f))
+                (k     (##unchecked-structure-ref node 4 #f #f)))
+            (check (or (eq? color 'red) (eq? color 'black)) => #t)
+            (when lo (check (fx< lo k) => #t))
+            (when hi (check (fx< k hi) => #t))
+            (when (eq? color 'red)
+              (when (fx> (##structure-length left) 1)
+                (check (eq? (##unchecked-structure-ref left 1 #f #f) 'black) => #t))
+              (when (fx> (##structure-length right) 1)
+                (check (eq? (##unchecked-structure-ref right 1 #f #f) 'black) => #t)))
+            (let ((lh (check-node left lo k))
+                  (rh (check-node right k hi)))
+              (check lh => rh)
+              (if (eq? color 'black) (fx1+ lh) lh)))))
+      (def (verify-rb! tree)
+        (let ((root (##unchecked-structure-ref tree 1 #f #f)))
+          (when (fx> (##structure-length root) 1)
+            (check (eq? (##unchecked-structure-ref root 1 #f #f) 'black) => #t))
+          (check-node root #f #f))
+        (let ((prev #f)
+              (cnt 0))
+          (rbtree-for-each
+            (lambda (k v)
+              (when prev (check (fx< prev k) => #t))
+              (check v => (fx* k 3))
+              (set! prev k)
+              (set! cnt (fx1+ cnt)))
+            tree)
+          cnt))
+      (let ((tree (make-RBTree fx-))
+            (ref (make-hash-table-eqv))
+            (state 123456789))
+        (def (next-rand!)
+          (set! state (bitwise-and (+ (* state 1103515245) 12345) #x3fffffff))
+          state)
+        ;; 10000 interleaved puts and deletes over key domain [0..499], checking full RB invariants periodically
+        (for (step (in-range 10000))
+          (let* ((r (next-rand!))
+                 (k (fxmodulo r 500))
+                 (del? (fx= (fxand (fxarithmetic-shift r -10) 1) 1)))
+            (if del?
+              (begin
+                (rbtree-remove! tree k)
+                (hash-remove! ref k))
+              (begin
+                (rbtree-put! tree k (fx* k 3))
+                (hash-put! ref k (fx* k 3))))
+            (when (fx= (fxand step 255) 0)
+              (check (verify-rb! tree) => (hash-length ref)))))
+        (check (verify-rb! tree) => (hash-length ref))
+        (for (k (in-range 500))
+          (check (rbtree-ref tree k #f) => (hash-ref ref k #f)))
+        ;; Drain every remaining key one by one, checking invariants on every delete!
+        (for (k (in-range 500))
+          (rbtree-remove! tree k)
+          (hash-remove! ref k)
+          (check (verify-rb! tree) => (hash-length ref)))
+        (check (rbtree-empty? tree) => #t)))))
 

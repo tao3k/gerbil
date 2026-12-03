@@ -10,6 +10,24 @@
   (only-in :std/number/misc uint? integer-digit-count)
   (only-in :std/text/parser/char-set digit-char))
 
+(def __digits-lower (string->utf8 "0123456789abcdefghijklmnopqrstuvwxyz"))
+(def __digits-upper (string->utf8 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+(def __zeros-64  (make-u8vector 64 48))
+(def __spaces-64 (make-u8vector 64 32))
+
+(def (%write-repeat-u8! (writer :- BufferedWriter) (byte :- :fixnum) (count :- :fixnum))
+  (when (fx> count 0)
+    (let ((chunk (cond
+                  ((fx= byte 48) __zeros-64)
+                  ((fx= byte 32) __spaces-64)
+                  (else (make-u8vector (fxmin count 64) byte)))))
+      (let ((clen (u8vector-length chunk)))
+        (let loop ((rem count))
+          (when (fx> rem 0)
+            (let ((n (fxmin rem clen)))
+              (writer.write chunk 0 n)
+              (loop (fx- rem n)))))))))
+
 ;; Compute the exact number of characters write-integer produces for n.
 ;; upper-case? and align are accepted for symmetry but don't affect length.
 ;; pad is also accepted but does not affect length.
@@ -22,22 +40,14 @@
                            width:       (width       :? :fixnum := #f)
                            align:       (align       : :symbol  := 'right))
   => :fixnum
+  (unless (and (fx>= base 2) (fx<= base 36))
+    (raise-bad-argument integer-write-length "base in 2..36" base))
   (let* ((digits  (integer-digit-count (abs n) base))
          (digits  (if min-digits (fxmax digits min-digits) digits))
          (content (if (or sign? (negative? n)) (fx+ digits 1) digits)))
     (if width (fxmax content width) content)))
 
 ;; Write exact integer n in the given base to writer.
-;; base:        radix 2-36; lowercase letters for digits above 9 (unless upper-case?).
-;; width:       field width (codepoints). Soft: wider output is never truncated.
-;; min-digits:  minimum digit count (zero-pads digit section; sign not counted).
-;;              C printf %.N semantics: %.6x 42 → "00002a", %.6x -42 → "-00002a".
-;; sign?:       #t = always write +/- sign; #f = sign only for negative n.
-;; pad:         ASCII fill char for width padding (default #\space; non-ASCII is an error).
-;;              #\0 with align: 'right puts sign before zeros, any other char puts pad before sign.
-;; align:       'right (default), 'left, or 'center.
-;; upper-case?: #t = use uppercase A-F for hex digits.
-;; TODO: add digit-group: (grouping separator) once format has syntax for it.
 (def (write-integer (writer      : BufferedWriter)
                     (n           : :integer)
                     base:        (base        : :fixnum  := 10)
@@ -47,49 +57,91 @@
                     align:       (align       : :symbol  := 'right)
                     upper-case?: (upper-case? : :boolean := #f)
                     min-digits:  (min-digits  :? :fixnum := #f)) => :fixnum
-  (let* ((neg?    (negative? n))
-         (absn    (abs n))
-         (nd      (integer-digit-count absn base))
-         (mdzeros (if min-digits (fxmax 0 (fx- min-digits nd)) 0))
-         (content (integer-write-length n base: base sign?: sign? min-digits: min-digits)))
-
-    (def (do-sign!)
-      (when (or sign? neg?)
-        (writer.write-char-utf8 (if neg? #\- #\+))))
-
-    (def (do-digits!)
-      (when (fx> mdzeros 0)
-        (for (_ (in-range mdzeros))
-          (writer.write-char-utf8 #\0)))
-      (if (zero? absn)
-        (writer.write-char-utf8 #\0)
-        (let loop ((m absn))
-          (unless (zero? m)
-            (let-values (((q r) (floor/ m base)))
-              (loop q)
-              (writer.write-char-utf8 (digit-char r base upper-case?)))))))
-
-    (if (not width)
-      (begin (do-sign!) (do-digits!) content)
-      (let* ((pad-u8  (char->integer pad))
-             (_       (unless (fx< pad-u8 128)
-                        (raise-bad-argument write-integer "ASCII pad character" pad)))
-             (padding (fxmax 0 (fx- width content))))
-        (def (do-pad! k)
-          (when (fx> k 0)
-            (for (_ (in-range k))
-              (writer.write-u8 pad-u8))))
-        (cond
-         ((fx= padding 0)
-          (do-sign!) (do-digits!))
-         ((eq? align 'left)
-          (do-sign!) (do-digits!) (do-pad! padding))
-         ((eq? align 'center)
-          (let* ((lpad (fxquotient padding 2))
-                 (rpad (fx- padding lpad)))
-            (do-pad! lpad) (do-sign!) (do-digits!) (do-pad! rpad)))
-         ((fx= pad-u8 48)
-          (do-sign!) (do-pad! padding) (do-digits!))
-         (else
-          (do-pad! padding) (do-sign!) (do-digits!)))
-        (fx+ content padding)))))
+  (unless (and (fx>= base 2) (fx<= base 36))
+    (raise-bad-argument write-integer "base in 2..36" base))
+  (let* ((neg? (negative? n))
+         (absn (abs n))
+         (has-sign? (or sign? neg?))
+         (sign-u8 (if neg? 45 43))
+         (tbl (if upper-case? __digits-upper __digits-lower)))
+    (if (fixnum? absn)
+      ;; Single-pass fixnum fast path: fills ASCII digits backwards into a 65-byte
+      ;; scratch buffer and emits bulk writes (zero integer-log / floor/ recursion).
+      (let ((buf (make-u8vector 65)))
+        (let lp ((m (:- absn :fixnum)) (pos 65))
+          (let* ((pos1 (fx- pos 1))
+                 (q (##fxquotient m base))
+                 (r (##fxremainder m base)))
+            (##u8vector-set! buf pos1 (##u8vector-ref tbl r))
+            (if (fx= q 0)
+              (let* ((nd (fx- 65 pos1))
+                     (mdzeros (if min-digits (fxmax 0 (fx- min-digits nd)) 0))
+                     (content (fx+ nd mdzeros (if has-sign? 1 0))))
+                (cond
+                 ((and (not width) (fx= mdzeros 0))
+                  (if has-sign?
+                    (let ((spos (fx- pos1 1)))
+                      (##u8vector-set! buf spos sign-u8)
+                      (writer.write buf spos 65))
+                    (writer.write buf pos1 65))
+                  content)
+                 ((not width)
+                  (when has-sign? (writer.write-u8 sign-u8))
+                  (%write-repeat-u8! writer 48 mdzeros)
+                  (writer.write buf pos1 65)
+                  content)
+                 (else
+                  (let* ((pad-u8 (char->integer pad))
+                         (_ (unless (fx< pad-u8 128)
+                              (raise-bad-argument write-integer "ASCII pad character" pad)))
+                         (padding (fxmax 0 (fx- width content))))
+                    (def (do-sign!) (when has-sign? (writer.write-u8 sign-u8)))
+                    (def (do-digits!)
+                      (when (fx> mdzeros 0) (%write-repeat-u8! writer 48 mdzeros))
+                      (writer.write buf pos1 65))
+                    (cond
+                     ((fx= padding 0) (do-sign!) (do-digits!))
+                     ((eq? align 'left) (do-sign!) (do-digits!) (%write-repeat-u8! writer pad-u8 padding))
+                     ((eq? align 'center)
+                      (let* ((lpad (fxquotient padding 2))
+                             (rpad (fx- padding lpad)))
+                        (%write-repeat-u8! writer pad-u8 lpad)
+                        (do-sign!) (do-digits!)
+                        (%write-repeat-u8! writer pad-u8 rpad)))
+                     ((fx= pad-u8 48) (do-sign!) (%write-repeat-u8! writer 48 padding) (do-digits!))
+                     (else (%write-repeat-u8! writer pad-u8 padding) (do-sign!) (do-digits!)))
+                    (fx+ content padding)))))
+              (lp q pos1)))))
+      ;; Bignum path (computes digit count once)
+      (let* ((nd      (integer-digit-count absn base))
+             (mdzeros (if min-digits (fxmax 0 (fx- min-digits nd)) 0))
+             (content (fx+ nd mdzeros (if has-sign? 1 0))))
+        (def (do-sign!)
+          (when has-sign?
+            (writer.write-u8 sign-u8)))
+        (def (do-digits!)
+          (when (fx> mdzeros 0)
+            (%write-repeat-u8! writer 48 mdzeros))
+          (let loop ((m absn))
+            (unless (zero? m)
+              (let-values (((q r) (floor/ m base)))
+                (loop q)
+                (writer.write-u8 (##u8vector-ref tbl (:- r :fixnum)))))))
+        (if (not width)
+          (begin (do-sign!) (do-digits!) content)
+          (let* ((pad-u8  (char->integer pad))
+                 (_       (unless (fx< pad-u8 128)
+                            (raise-bad-argument write-integer "ASCII pad character" pad)))
+                 (padding (fxmax 0 (fx- width content))))
+            (cond
+             ((fx= padding 0) (do-sign!) (do-digits!))
+             ((eq? align 'left) (do-sign!) (do-digits!) (%write-repeat-u8! writer pad-u8 padding))
+             ((eq? align 'center)
+              (let* ((lpad (fxquotient padding 2))
+                     (rpad (fx- padding lpad)))
+                (%write-repeat-u8! writer pad-u8 lpad)
+                (do-sign!) (do-digits!)
+                (%write-repeat-u8! writer pad-u8 rpad)))
+             ((fx= pad-u8 48) (do-sign!) (%write-repeat-u8! writer 48 padding) (do-digits!))
+             (else (%write-repeat-u8! writer pad-u8 padding) (do-sign!) (do-digits!)))
+            (fx+ content padding)))))))

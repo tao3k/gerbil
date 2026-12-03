@@ -84,14 +84,14 @@
     (when (fx> ll (vector-length v))
       (let (vv (make-vector ll iv))
         (set! e.vector vv)
-        (vector-copy! vv 0 v 0 (##vector-length v))
+        (vector-copy! vv 0 v 0 e.fill-pointer)
         (void)))))
 
 (def (ExtensibleVector-set-fill-pointer! (e : ExtensibleVector)
                                          (fp :~ nonnegative-fixnum? :- :fixnum)
                                          (iv #f)
                                          (extend #t)) => (Maybe :fixnum)
-  (let (l (vector-length e.vector))
+  (let ((l (vector-length e.vector)))
     (let/cc return
       (when (fx> fp l)
         (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
@@ -118,22 +118,36 @@
   (vector-copy e.vector 0 e.fill-pointer))
 
 (def (ExtensibleVector->list (e : ExtensibleVector)) => :list
-  (vector->list e.vector))
+  (let ((v e.vector))
+    (let loop ((i (fx1- e.fill-pointer)) (acc []))
+      (if (fx< i 0)
+        acc
+        (loop (fx1- i) (cons (##vector-ref v i) acc))))))
 
 ;;; memoize the start of a recursively defined sequence
 (def (memoize-recursive-sequence (fun : :procedure)
                                  init: (init : :list := [])
                                  cache: (cache : ExtensibleVector := (list->ExtensibleVector init)))
-  (lambda ((n :~ nonnegative-fixnum? :- :fixnum))
-    (def m cache.fill-pointer)
-    (if (fx< n m)
-      (##vector-ref cache.vector n)
-      (begin
-        (__ExtensibleVector-set-fill-pointer! cache (fx1+ n) (void) #t)
-        (let loop ((i m))
-          (def v (fun i))
-          (##vector-set! cache.vector i v)
-          (if (fx= i n) v (loop (fx1+ i))))))))
+  (let ((mx (make-mutex 'memoize-recursive-sequence)))
+    (lambda ((n :~ nonnegative-fixnum? :- :fixnum))
+      ;; Compute incrementally and push each element AFTER computation so exceptions
+      ;; never leave stale #!void entries below fill-pointer.
+      (let ((cached
+             (do-with-lock mx
+               (if (fx< n cache.fill-pointer)
+                 (cons #t (##vector-ref cache.vector n))
+                 #f))))
+        (if cached
+          (cdr cached)
+          (let loop ()
+            (let ((m (do-with-lock mx cache.fill-pointer)))
+              (if (fx< n m)
+                (do-with-lock mx (##vector-ref cache.vector n))
+                (let ((v (fun m)))
+                  (do-with-lock mx
+                    (when (fx= cache.fill-pointer m)
+                      (ExtensibleVector-push! cache v)))
+                  (if (fx= m n) v (loop)))))))))))
 
 (def (u8vector->ExtensibleU8Vector (b : :u8vector)) => ExtensibleU8Vector
   (make-ExtensibleU8Vector b (u8vector-length b)))
@@ -167,9 +181,9 @@
                                            (fp :~ nonnegative-fixnum? :- :fixnum)
                                            (iv :~ uint8? :- :fixnum := 0)
                                            (extend #t))
-  (let (l (u8vector-length e.u8vector))
+  (let ((l (u8vector-length e.u8vector)))
     (let/cc return
-      (when (> fp l)
+      (when (fx> fp l)
         (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
           (return #f))
         (__ExtensibleU8Vector-extend! e (if (eq? extend #t)
@@ -184,15 +198,23 @@
                                (iv :~ uint8? :- :fixnum := 0)
                                (extend #t))
   (let (i e.fill-pointer)
-    (def bb (cond
-             ((u8vector? x) x)
-             ((uint8? x) (make-u8vector 1 x))
-             ((string? x) (string->utf8 x))))
-    (def ll (u8vector-length bb))
-    (and (ExtensibleU8Vector-set-fill-pointer! e (+ i ll) iv extend)
-         (begin
-           (subu8vector-move! bb 0 ll e.u8vector i)
-           i))))
+    (cond
+     ((uint8? x)
+      (and (ExtensibleU8Vector-set-fill-pointer! e (fx1+ i) iv extend)
+           (begin
+             (##u8vector-set! e.u8vector i (:- x :fixnum))
+             i)))
+     (else
+      (let ((bb (cond
+                 ((u8vector? x) x)
+                 ((string? x) (string->utf8 x))
+                 (else (raise-bad-argument ExtensibleU8Vector-push!
+                                           "u8vector, uint8, or string" x)))))
+        (let ((ll (u8vector-length bb)))
+          (and (ExtensibleU8Vector-set-fill-pointer! e (+ i ll) iv extend)
+               (begin
+                 (subu8vector-move! bb 0 ll e.u8vector i)
+                 i))))))))
 
 (def (ExtensibleU8Vector->u8vector (e : ExtensibleU8Vector)) => :u8vector
   (subu8vector e.u8vector 0 e.fill-pointer))
@@ -234,11 +256,20 @@
                                   (ll :~ nonnegative-fixnum?)
                                   (iv :~ uint1? :- :fixnum := 0))
   (let ((b e.bits)
-        (bl (n-bits->n-u8 ll)))
+        (bl (n-bits->n-u8 ll))
+        (fp e.fill-pointer))
     (when (fx> bl (u8vector-length b))
-      (let (bb (make-u8vector bl (if (fxzero? iv) 0 255)))
+      (let* ((fill-byte (if (fxzero? iv) 0 255))
+             (bb (make-u8vector bl fill-byte))
+             (full-bytes (fxarithmetic-shift fp -3))
+             (rem-bits (fxand fp 7)))
+        (subu8vector-move! b 0 full-bytes bb 0)
+        (when (fx> rem-bits 0)
+          (let* ((mask (fx1- (fxarithmetic-shift 1 rem-bits)))
+                 (old-b (##u8vector-ref b full-bytes))
+                 (merged (fxior (fxand old-b mask) (fxand fill-byte (fxnot mask)))))
+            (##u8vector-set! bb full-bytes merged)))
         (set! (ExtensibleBitVector-bits e) bb)
-        (subu8vector-move! b 0 (n-bits->n-u8 e.fill-pointer) bb 0)
         (void)))))
 
 (def (ExtensibleBitVector-set-fill-pointer! (e : ExtensibleBitVector)

@@ -8,9 +8,13 @@
 (def (load-class (name : :string))
   => class
   (def (reference-it)
-    (try (##global-var-ref (weak-string->symbol name))
-	 (catch (e)
-	   (runtime-contract-violation! load-class (global-ref name) e))))
+    (try
+     (let ((sym (weak-string->symbol name)))
+       (if (##global-var? sym)
+         (##global-var-ref sym)
+         #!unbound))
+     (catch (e)
+       (runtime-contract-violation! load-class (global-ref name) e))))
 
   ;; get namespace to find the appropriate module; if empty, it is builtin
   (let (klass

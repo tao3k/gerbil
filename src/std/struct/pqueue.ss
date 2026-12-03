@@ -27,6 +27,8 @@
 ;; cmp: heap comparison function, defaults to < (min-heap)
 (defmethod {:init! PQueue}
   (lambda (self (prio : :procedure) (cmp : :procedure := <) (isz 15))
+    (unless (and (fixnum? isz) (fx>= isz 0))
+      (raise-bad-argument make-PQueue "non-negative fixnum" isz))
     (let (e (make-vector (fx1+ isz)))
       (set! (heap-size e) 0)
       (struct-instance-init! self e cmp prio))))
@@ -62,9 +64,7 @@
 
 (def (pqueue-copy (pq : PQueue))
   => PQueue
-  (using (new (make-PQueue pq.prio pq.cmp) :- PQueue)
-    (set! new.e (vector-copy pq.e))
-    new))
+  (:- (##structure PQueue::t (vector-copy pq.e) pq.cmp pq.prio) PQueue))
 
 (defstruct PQueueIterator ((pq :- PQueue))
   final: #t)
@@ -102,12 +102,10 @@
   (vector-set! e 0 sz))
 
 (def (heap-top (e : :vector))
-  => :fixnum
-  (:- (cdr (vector-ref e 1)) :fixnum))
+  (cdr (vector-ref e 1)))
 
 (def (heap-prio (e : :vector) (i : :fixnum))
-  => :fixnum
-  (:- (car (vector-ref e i)) :fixnum))
+  (car (vector-ref e i)))
 
 (def (heap-parent (i : :fixnum))
   => :fixnum
@@ -125,24 +123,27 @@
   (let* ((sz (heap-size e))
          (sz-1 (fx- sz 1)))
     (set! (heap-size e) sz-1)
-    (unless (fxzero? sz-1)
-      (vector-set! e 1 (vector-ref e sz))
-      (let lp ((i 1))
-        (let* ((l (heap-left i))
-               (r (heap-right i))
-               (xchg
-                (if (and (fx<= l sz-1)
-                         (cmp (heap-prio e l)
-                              (heap-prio e i)))
-                  l i))
-               (xchg
-                (if (and (fx<= r sz-1)
-                         (cmp (heap-prio e r)
-                              (heap-prio e xchg)))
-                  r xchg)))
-          (when (not (fx= xchg i))
-            (heap-swap! e xchg i)
-            (lp xchg)))))))
+    (if (fxzero? sz-1)
+      (vector-set! e 1 #f)
+      (begin
+        (vector-set! e 1 (vector-ref e sz))
+        (vector-set! e sz #f)
+        (let lp ((i 1))
+          (let* ((l (heap-left i))
+                 (r (heap-right i))
+                 (xchg
+                  (if (and (fx<= l sz-1)
+                           (cmp (heap-prio e l)
+                                (heap-prio e i)))
+                    l i))
+                 (xchg
+                  (if (and (fx<= r sz-1)
+                           (cmp (heap-prio e r)
+                                (heap-prio e xchg)))
+                    r xchg)))
+            (when (not (fx= xchg i))
+              (heap-swap! e xchg i)
+              (lp xchg))))))))
 
 (def (heap-push! (e : :vector) (cmp : :procedure) prio obj)
   => :vector
@@ -174,7 +175,7 @@
       (begin
         (set! (heap-size e) sz+1)
         e)
-      (let (new (make-vector (fxquotient (fx* 3 len) 2)))
+      (let (new (make-vector (fxmax (fx+ sz+1 1) (fxquotient (fx* 3 len) 2))))
         (set! (heap-size new) sz+1)
         (##subvector-move! e 1 len new 1)
         new))))

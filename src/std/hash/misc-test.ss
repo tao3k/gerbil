@@ -116,4 +116,17 @@
       (check (post-increment! (hash-ref h "a") 10) => 1)
       (check (post-increment! (hash-ref h "a" 0)) => 11)
       (check (post-increment! (hash-ref h "c" 0)) => 0)
-      (check (post-increment! (hash-ref h "c" 0)) => 1))))
+      (check (post-increment! (hash-ref h "c" 0)) => 1))
+
+    (test-case "M21: invert-hash<-vector/fold preserves bucket values & hash-value-map preserves eq table"
+      (let* ((v (vector (cons 'a 1) (cons 'b 2) (cons 'a 3)))
+             (inv (invert-hash<-vector/fold v key: car)))
+        (check (hash-ref inv 'a) => '(2 0))
+        (check (hash-ref inv 'b) => '(1)))
+      (let* ((eqh (make-hash-table-eq))
+             (k1 (string-copy "key"))
+             (k2 (string-copy "key"))
+             (_ (hash-put! eqh k1 10))
+             (mapped (hash-value-map eqh (lambda (v) (fx* v 2)))))
+        (check (hash-ref mapped k1) => 20)
+        (check (hash-key? mapped k2) => #f)))))

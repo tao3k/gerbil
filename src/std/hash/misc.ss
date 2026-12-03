@@ -50,20 +50,21 @@
                  (lambda (stx)
                    (syntax-case stx ()
                      ((_ id)
-                      (let (str (symbol->string (stx-e #'id)))
+                      (let* ((str (symbol->string (stx-e #'id)))
+                             (len (string-length str)))
                         (def (str->symbol start)
-                          (string->symbol (substring str start (string-length str))))
+                          (string->symbol (substring str start len)))
                         (def (substr start)
-                          (substring str start (string-length str)))
-                        (if (eq? (string-ref str 0) #\.) ; hash accessor?
+                          (substring str start len))
+                        (if (and (fx> len 1) (eq? (string-ref str 0) #\.)) ; hash accessor?
                           (cond
                            ((eq? (string-ref str 1) #\.) ; escape
                             (with-syntax ((sym (str->symbol 1)))
                               #'(var-ref sym)))
-                           ((eq? (string-ref str 1) #\?) ; weak
+                           ((and (fx> len 2) (eq? (string-ref str 1) #\?)) ; weak
                             (with-syntax ((sym (str->symbol 2)))
                               #'(hash-get ht 'sym)))
-                           ((eq? (string-ref str 1) #\$) ; string weak
+                           ((and (fx> len 2) (eq? (string-ref str 1) #\$)) ; string weak
                             (with-syntax ((sub (substr 2)))
                               #'(hash-get ht 'sub)))
                            (else
@@ -155,12 +156,14 @@
 (def (invert-hash<-vector
       (from : :vector)
       start: (start : :fixnum := 0)
-      end: (end :? :fixnum := (vector-length from))
-      to: (to : HashTable := (make-hash-table size: (- end start)))
+      end: (end_ :? :fixnum := #f)
+      to: (to_ :? HashTable := #f)
       key: (key : :procedure := identity))
   => HashTable
-  (for (i (in-range start end)) (hash-put! to (key (vector-ref from i)) i))
-  to)
+  (let* ((end (or end_ (vector-length from)))
+         (to (or to_ (make-hash-table size: (fxmax 0 (fx- end start))))))
+    (for (i (in-range start end)) (hash-put! to (key (vector-ref from i)) i))
+    to))
 
 ;; Given a vector from and a hash-table to (a new equal? hash-table by default, but an existing table,
 ;; possibly an eqv? or eq? hash-table could be given instead), compute a "right invert" (or section)
@@ -177,16 +180,20 @@
 (def (invert-hash<-vector/fold
       (from : :vector)
       start: (start : :fixnum := 0)
-      end: (end : :fixnum := (vector-length from))
-      to: (to : HashTable := (make-hash-table size: (- end start)))
+      end: (end_ :? :fixnum := #f)
+      to: (to_ :? HashTable := #f)
       key: (key : :procedure := identity)
       nil: (nil [])
       cons: (cons : :procedure := cons))
   => HashTable
-  (for (i (in-range start end))
-    (def val (vector-ref from i))
-    (to.set! (key val) (cons i (to.ref val nil))))
-  to)
+  (let* ((end (or end_ (vector-length from)))
+         (to (or to_ (make-hash-table size: (fxmax 0 (fx- end start))))))
+    (using (to :- HashTable)
+      (for (i (in-range start end))
+        (let* ((val (vector-ref from i))
+               (k (key val)))
+          (to.set! k (cons i (to.ref k nil)))))
+      to)))
 
 ;; Create a new hash-table the keys of which are restricted to those specified (if any).
 ;; TODO: find a better name. subhash ?
@@ -202,9 +209,9 @@
 ;;; Map a function f on all the values of a map
 ;; : (Table W K) <- (Table V K) (W <- V)
 (def (hash-value-map (h : HashTable) (f : :procedure))
-  (list->hash-table
-   (map (match <> ([k . v] (cons k (f v))))
-        (hash->list h))))
+  (using (to (HashTable-new h) : HashTable)
+    (h.for-each (lambda (k v) (to.set! k (f v))))
+    to))
 
 ;;; Map a function f on all the key-value pairs of a map, creating a new map
 ;; : (Table W <- L) <- (Fun (OrFalse (Cons L W)) <- K V) (Table V <- K) ?(Table W <- L)
