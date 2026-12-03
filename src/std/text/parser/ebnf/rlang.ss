@@ -43,12 +43,22 @@
 (def @dot
   (@negset []))
 
+(def (%alt-contains? L target)
+  (or (equal? L target)
+      (and (alt? L)
+           (or (%alt-contains? (alt-L1 L) target)
+               (%alt-contains? (alt-L2 L) target)))))
+
 (def* @alt
   ((L) L)
   ((L1 L2)
    (cond
     ((@nul? L1) L2)
     ((@nul? L2) L1)
+    ((%alt-contains? L2 L1) L2)
+    ((%alt-contains? L1 L2) L1)
+    ((alt? L1)
+     (@alt (alt-L1 L1) (@alt (alt-L2 L1) L2)))
     (else
      (make-alt L1 L2))))
   ((L1 L2 . rest)
@@ -57,16 +67,22 @@
 (def* @cat
   ((L) L)
   ((L1 L2)
-   (if (or (@nul? L1) (@nul? L2))
-     @nul
-     (make-cat L1 L2)))
+   (cond
+    ((or (@nul? L1) (@nul? L2)) @nul)
+    ((@eps? L1) L2)
+    ((@eps? L2) L1)
+    ((cat? L1)
+     (@cat (cat-L1 L1) (@cat (cat-L2 L1) L2)))
+    (else
+     (make-cat L1 L2))))
   ((L1 L2 . rest)
    (@cat L1 (apply @cat L2 rest))))
 
 (def (@rep* L)
-  (if (@nul? L)
-    @eps
-    (make-rep L)))
+  (cond
+   ((or (@nul? L) (@eps? L)) @eps)
+   ((rep? L) L)
+   (else (make-rep L))))
 
 (def (@rep+ L)
   (@cat L (@rep* L)))

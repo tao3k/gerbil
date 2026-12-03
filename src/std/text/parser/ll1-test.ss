@@ -88,4 +88,12 @@ Game 5: 6 red, 1 blue, 3 green; 2 blue, 1 red, 2 green" =>
                                 (char-strict-whitespace? ll1-skip-space*) ; NB: contains \r\n
                                 (char-ascii-digit ll1-uint)) ll1-eof)
           "\nred3   45\r\nred" => '("\n" "red" 3 #!void 45 "\r\n" "red")
-        (ll1-case (#\r (ll1-string "ro"))) "o" =>! ParseError?))))
+        (ll1-case (#\r (ll1-string "ro"))) "o" =>! ParseError?))
+
+    (test-case "M21: ll1 negation predicates stop cleanly at EOF and ll1-string matches directly"
+      (let ((not-newline? (lambda (c) (not (eqv? c #\newline)))))
+        (check-function ll1
+          (ll1-char* not-newline?) "abc" => "abc"
+          (ll1-char+ not-newline?) "abc" => "abc"
+          (ll1-list (ll1-skip-char* not-newline?) ll1-eof) "abc" => '(#!void #!eof)
+          (ll1-string "hello") "hello" => "hello")))))

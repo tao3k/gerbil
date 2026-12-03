@@ -90,4 +90,18 @@
         (check (xml->string el)
                => "<p:e xmlns:p=\"urn:x\" k=\"&lt;&amp;&quot;\">a<![CDATA[b]]><!--c--><?t d?></p:e>"))
       (check-exception (make-xml-comment "a--b") contract-violation-error?)
-      (check-exception (read-xml "<r>") xml-parse-error?))))
+      (check-exception (read-xml "<r>") xml-parse-error?))
+
+    (test-case "M21: XML emitter rejects malformed PI/CDATA/DOCTYPE/duplicate attrs"
+      (check-exception (make-xml-pi "xml" "bad") contract-violation-error?)
+      (check-exception (make-xml-pi "target" "bad?>") contract-violation-error?)
+      (check-exception (make-xml-cdata "bad]]>") contract-violation-error?)
+      (check-exception
+       (make-xml-element (make-xml-name "e")
+                         [(make-xml-attribute (make-xml-name "a") "1")
+                          (make-xml-attribute (make-xml-name "a") "2")]
+                         [])
+       contract-violation-error?)
+      (check-exception
+       (make-xml-doctype "root" "-//W3C//DTD XHTML 1.0//EN" #f)
+       contract-violation-error?))))

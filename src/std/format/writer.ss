@@ -309,19 +309,22 @@ END-C
            0
            (writer.serialize real ctx))
          (cond
-          ((= imag 1)
+          ((and (exact? imag) (= imag 1))
            (do-write (wr 0)
              (writer.write-u8 (@char->int #\+))
              (writer.write-u8 (@char->int #\i))
              wr))
-          ((= imag -1)
+          ((and (exact? imag) (= imag -1))
            (do-write (wr 0)
              (writer.write-u8 (@char->int #\-))
              (writer.write-u8 (@char->int #\i))
              wr))
           (else
            (do-write (wr 0)
-             (if (not (negative? imag)) (writer.write-plus) 0)
+             (if (or (negative? imag)
+                     (and (flonum? imag) (not (##flfinite? imag))))
+               0
+               (writer.write-plus))
              (writer.serialize imag ctx)
              (writer.write-u8 (@char->int #\i))
              wr)))

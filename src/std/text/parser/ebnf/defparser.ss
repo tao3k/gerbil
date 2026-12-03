@@ -23,9 +23,9 @@
          (lp rest))))))
 
 (def (parser-fail where ts toks)
-  (let (last (car toks))
+  (let (last (if (pair? toks) (car toks) #!eof))
     (for-each (cut token-stream-unget ts <>) toks)
-    (if ($$? last)
+    (if (or (eof-object? last) ($$? last))
       (raise-parse-error where "Premature end of input" last)
       (raise-parse-error where "Failed to parse input" last))))
 
@@ -216,9 +216,11 @@
                              ((var ...) vars)
                              ((xarg ...) xargs)
                              ((rarg ...)
-                              (if (null? xargs) '(_) xargs))
-                             ((karg ...)
-                              (if (null? vars) '$ vars)))
+                              (if (null? xargs) ['_] xargs))
+                             ((kval ...)
+                              (if (null? vars)
+                                ['$ ]
+                                (map (lambda (v) ['reverse v]) vars))))
                  (let (defn (wrap-source
                              #'(def (prod-id ts toks wrap-e K E)
                                  (let lp ((toks toks) (var []) ...)
@@ -227,7 +229,7 @@
                                              (lp toks (cons xarg var) ...))
                                            (lambda (xtoks)
                                              (parser-rewind ts xtoks toks)
-                                             (K toks (reverse karg) ...)))))
+                                             (K toks kval ...)))))
                              #'prod-id))
                    (K (cons defn defs)))))))))
       ((@rep+ prod)
@@ -242,9 +244,11 @@
                              ((xarg ...) xargs)
                              ((init ...) xargs)
                              ((rarg ...)
-                              (if (null? xargs) '_ xargs))
-                             ((karg ...)
-                              (if (null? vars) '$ vars)))
+                              (if (null? xargs) ['_] xargs))
+                             ((kval ...)
+                              (if (null? vars)
+                                ['$ ]
+                                (map (lambda (v) ['reverse v]) vars))))
                  (let (defn (wrap-source
                              #'(def (prod-id ts toks wrap-e K E)
                                  (prod-e ts toks wrap-e
@@ -255,7 +259,7 @@
                                                           (lp toks (cons xarg var) ...))
                                                         (lambda (xtoks)
                                                           (parser-rewind ts xtoks toks)
-                                                          (K toks (reverse karg) ...)))))
+                                                          (K toks kval ...)))))
                                             E))
                              #'prod-id))
                    (K (cons defn defs)))))))))

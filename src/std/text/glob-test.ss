@@ -109,4 +109,11 @@
         "*a*a*a*a*b" (make-string 30 #\a) => #f
         "*a*a*a*a*a" (make-string 30 #\a) => #t
         "*a*a*a*a*b" (string-append (make-string 30 #\a) "b") => #t
-        "*?*?*?*?*x" (make-string 30 #\y) => #f))))
+        "*?*?*?*?*x" (make-string 30 #\y) => #f))
+
+    (test-case "M21: KMP linear-time literal segments & redundant wildcard collapsing"
+      (let* ((pat (string-append "***" (make-string 2000 #\a) "b***"))
+             (miss (make-string 5000 #\a))
+             (hit (string-append (make-string 5000 #\a) "b")))
+        (check (glob-match? pat miss) => #f)
+        (check (glob-match? pat hit) => #t)))))

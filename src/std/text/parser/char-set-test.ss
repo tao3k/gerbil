@@ -57,4 +57,11 @@
               (9 #\9) (9 #f 3) (9 #\9 24)
               (10 #f) (10 #\a 11) (10 #\a 33)
               (15 #f) (15 #\f 16) (15 #\f 35)
-              (35 #f) (35 #f 35) (35 #\z 36)))))
+              (35 #f) (35 #f 35) (35 #\z 36)))
+
+    (test-case "M21: codepoint-scheme-whitespace? rejects surrogates & out-of-range values cleanly"
+      (check (codepoint-scheme-whitespace? -1) => #f)
+      (check (codepoint-scheme-whitespace? #xd800) => #f)
+      (check (codepoint-scheme-whitespace? #xdfff) => #f)
+      (check (codepoint-scheme-whitespace? #x110000) => #f)
+      (check (codepoint-scheme-whitespace? #x20) => #t))))

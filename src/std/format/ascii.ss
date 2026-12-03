@@ -62,10 +62,11 @@
 
 (defrules try-ascii-special-char ()
   ((_ aint K E)
-   (cond
-    ((vector-ref __ascii-special-chars aint)
-     => K)
-    (else E)))
+   (let ((__i aint))
+     (cond
+      ((and (fx>= __i 0) (fx< __i 128) (##vector-ref __ascii-special-chars __i))
+       => K)
+      (else E))))
   ((_ aint K)
    (try-ascii-special-char aint K #f)))
 
@@ -116,13 +117,18 @@
   (#x7F    #t      #f         #t         #t       #f       #t        delete   DEL)
 
   (#\"     #t      #\"        #t         #f       #\"      #f        #f       #f)
+  (#\#     #f      #f         #t         #f       #\#      #f        #f       #f)
+  (#\'     #f      #f         #t         #f       #\'      #f        #f       #f)
   (#\(     #f      #f         #t         #f       #\(      #f        #f       #f)
   (#\)     #f      #f         #t         #f       #\)      #f        #f       #f)
+  (#\,     #f      #f         #t         #f       #\,      #f        #f       #f)
+  (#\;     #f      #f         #t         #f       #\;      #f        #f       #f)
   (#\[     #f      #f         #t         #f       #\[      #f        #f       #f)
-  (#\\     #t      #\\        #t         #f       #\\      #f        #f       #f)
+  (#\\     #t      #\\        #t         #t       #\\      #f        #f       #f)
   (#\]     #f      #f         #t         #f       #\]      #f        #f       #f)
+  (#\`     #f      #f         #t         #f       #\`      #f        #f       #f)
   (#\{     #f      #f         #t         #f       #\{      #f        #f       #f)
-  (#\|     #f      #f         #t         #f       #\|      #f        #f       #f)
+  (#\|     #f      #f         #t         #t       #\|      #f        #f       #f)
   (#\}     #f      #f         #t         #f       #\}      #f        #f       #f)
   )
 

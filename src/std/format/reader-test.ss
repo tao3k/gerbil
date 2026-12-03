@@ -326,4 +326,17 @@
 	       => x)
 	(set-cdr! x [x . x])
 	(check (read-object-from-string "#0=(1 #0# . #0#)")
-	       => x)))))
+	       => x))
+
+      (test-case "M21: reader escapes, UTF-8, unquote-splicing, datum labels, negative hex, char literals"
+        (check (read-object-from-string "\"\\x41;\\u03bb\"") => "A\u03bb")
+        (check (read-object-from-string "|a\\|b|") => (string->symbol "a|b"))
+        (check (read-object-from-string "`,@x") => '(quasiquote ((unquote-splicing x))))
+        (check (read-object-from-string "#12=(1 2 #12#)") => (let ((x [1 2 #f])) (set-car! (cddr x) x) x))
+        (check (read-object-from-string "(#!void)") => (list #!void))
+        (check (read-object-from-string "#x-2a") => -42)
+        (check (read-object-from-string "#\\a") => #\a)
+        (check (read-object-from-string "#\\newline") => #\newline)
+        (check-exception (read-object-from-string "\"unterminated") #t)
+        (check-exception (read-object-from-string "\"trailing\\") #t)
+        (check-exception (read-object-from-string "#x") #t)))))

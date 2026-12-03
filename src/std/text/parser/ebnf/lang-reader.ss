@@ -322,8 +322,8 @@
   ("\\n+"     ($$ 'ENDRULE))
   ("{WS}+"     $)                       ; whitespace
   (";[^\\n]+"  $)                       ; comment
-  ;; regexp
-  ("(\\\\;|\\\\ |[^ \n\t;])+" (RX (escape-chars @@))))
+  ;; regexp — rx-parser handles \n/\r/\t/\]/\;/\  escapes directly
+  ("(\\\\;|\\\\ |[^ \n\t;])+" (RX @@)))
 
 (def (simplify cat)
   (match cat
@@ -343,12 +343,16 @@
     (match rest
       ([char . rest]
        (if (eq? char #\\)
-         (case char
-           ((#\n) (lp rest (cons #\newline chars)))
-           ((#\r) (lp rest (cons #\return chars)))
-           ((#\t) (lp rest (cons #\tab chars)))
+         (match rest
+           ([next . rest2]
+            (case next
+              ((#\n) (lp rest2 (cons #\newline chars)))
+              ((#\r) (lp rest2 (cons #\return chars)))
+              ((#\t) (lp rest2 (cons #\tab chars)))
+              (else
+               (lp rest2 (cons next chars)))))
            (else
-            (lp rest (cons char chars))))
+            (error "trailing backslash in string literal" str)))
          (lp rest (cons char chars))))
       (else
        (list->string (reverse chars))))))

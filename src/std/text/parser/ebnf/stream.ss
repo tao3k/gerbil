@@ -52,8 +52,14 @@
          (unless (eof-object? char)
            (set! (char-stream-loc cs) loc)
            (when (eq? #\newline char)
-             (set! (char-stream-lines cs)
-               (cons (location-xoff loc) lines))))
+             ;; Keep only a bounded window of recent line offsets when no ungetc buffer
+             ;; is active, eliminating O(L^2) linear scans and unbounded memory growth.
+             (let ((next-lines (cons (location-xoff loc) lines)))
+               (set! (char-stream-lines cs)
+                 (if (and (null? buf) (pair? (cdr next-lines)) (pair? (cddr next-lines))
+                          (pair? (cdddr next-lines)) (pair? (cddddr next-lines)))
+                   (list (car next-lines) (cadr next-lines) (caddr next-lines) (cadddr next-lines))
+                   next-lines)))))
          char)))))
 
 (def (char-stream-ungetc cs char)
@@ -71,12 +77,23 @@
       (else
        (peek-char port)))))
 
+;; lines is stored in strictly descending order of xoff, so early-exit search is O(1)
+;; for current/recent lines.
+(def (lines-contains? (lines : :list) (xoff :- :fixnum))
+  (let loop ((rest lines))
+    (and (pair? rest)
+         (let ((v (:- (car rest) :fixnum)))
+           (cond
+            ((##fx= v xoff) #t)
+            ((##fx< v xoff) #f)
+            (else (loop (cdr rest))))))))
+
 (def (location-getc loc char lines)
   (with ((location port line col _ xoff) loc)
     (cond
      ((##fx< xoff 0)
       (make-location port 0 0 1 0))
-     ((memq xoff lines)
+     ((lines-contains? lines xoff)
       (make-location port (##fx+ line 1) 0 1 (##fx+ xoff 1)))
      (else
       (make-location port line (##fx+ col 1) 1 (##fx+ xoff 1))))))
@@ -86,7 +103,11 @@
     (if (##fx> col 0)
       (make-location port line (##fx- col 1) 1 (##fx- xoff 1))
       (let* ((xoff (##fx- xoff 1))
-             (base (or (find (cut < <> xoff) lines) -1))
+             (base (let loop ((rest lines))
+                     (cond
+                      ((null? rest) -1)
+                      ((##fx< (:- (car rest) :fixnum) xoff) (:- (car rest) :fixnum))
+                      (else (loop (cdr rest))))))
              (col (##fx- xoff base 1)))
         (make-location port (##fx- line 1) col 1 xoff)))))
 

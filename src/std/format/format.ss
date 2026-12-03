@@ -74,10 +74,10 @@
            (fx+ result
                 (case how
                   ((#\a) (format-display writer arg fmt.env))
-                  ((#\s) (format-write   writer arg fmt.env))
+                  ((#\s #\w) (format-write   writer arg fmt.env))
                   ((#\q) (format-debug   writer arg fmt.env))
                   (else
-                   (raise-bad-argument format "object format specifier: %a, %s, or %q" how))))))
+                   (raise-bad-argument format "object format specifier: %a, %s, %w, or %q" how))))))
         (error!
          (lambda (msg . args)
            (raise-bad-argument format msg format: fmt.fmt args: args))))
