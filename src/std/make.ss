@@ -240,20 +240,79 @@ TODO:
     ([gxc: modf . _] [(library-path modf ".scm" settings)])
     (else (spec-outputs spec settings))))
 
+;; Model 59 (`inv_LazyCasZeroStartupOnLibOnly`, `inv_LeaseHeldAcrossDeferredCompileJobs`):
+;; Build-scoped lazy `:std/make/cas` executable object cache state:
+;;   `#(mutex initialized? hook release-fn)`.
+;; Never imported or opened on library-only / NO-OP builds; lazily initialized ONLY
+;; when an `exe:` target compiles and held across `(execute-pending-compile-jobs!)`
+;; so every deferred `compile-and-commit-obj` job commits safely under the active lease.
+(def current-make-exe-cas-state (make-parameter #f))
+
+(def (make-ensure-exe-obj-cache! settings)
+  (let ((st (current-make-exe-cas-state)))
+    (and st
+         (with-lock (vector-ref st 0)
+           (lambda ()
+             (if (vector-ref st 1)
+               (vector-ref st 2)
+               (begin
+                 (vector-set! st 1 #t)
+                 (let ((hook
+                        (with-catch
+                         (lambda (e)
+                           (if (or (os-exception? e)
+                                   (no-such-file-or-directory-exception? e))
+                             #f
+                             (raise e)))
+                         (lambda ()
+                           (let* ((gp (gerbil-path))
+                                  (cas-root (and (string? gp)
+                                                 (fx> (string-length gp) 0)
+                                                 (path-expand "cache/cas" gp))))
+                             (and cas-root
+                                  (let ((_ (import-module ':std/make/cas #f #t))
+                                        (open-cas (eval 'std/make/cas#open-cas-store))
+                                        (acq-lease (eval 'std/make/cas#cas-acquire-lease!))
+                                        (rel-lease (eval 'std/make/cas#cas-release-lease!))
+                                        (mk-hook (eval 'std/make/cas#cas-make-exe-obj-cache-hook)))
+                                    (let* ((cas (open-cas cas-root))
+                                           (lease (acq-lease cas))
+                                           (workers (max 1 (min (settings-parallelize settings)
+                                                                (available-perf-cores))))
+                                           (h (mk-hook cas lease workers: workers)))
+                                      (vector-set! st 3 (lambda () (rel-lease cas lease)))
+                                      h))))))))
+                   (vector-set! st 2 hook)
+                   hook))))))))
+
+(def (make-release-exe-cas! st)
+  (when st
+    (let ((rel (with-lock (vector-ref st 0)
+                 (lambda ()
+                   (let ((fn (vector-ref st 3)))
+                     (vector-set! st 3 #f)
+                     fn)))))
+      (when rel
+        (rel)))))
+
 (def (make buildspec . rest)
   (def settings (apply make-settings rest))
-  (with-catch
-   (lambda (exn)
-     (when (> (settings-parallelize settings) 1)
-       (abort-pending-compile-jobs!))
-     (raise exn))
-   (lambda ()
-     (parameterize ((current-directory (settings-srcdir settings))
-                    (current-expander-compiling? #t))
-       (add-load-path! (settings-srcdir settings))
-       (make-build buildspec settings))
-     (when (> (settings-parallelize settings) 1)
-       (execute-pending-compile-jobs!)))))
+  (def exe-cas-st (vector (make-mutex 'make/exe-cas) #f #f #f))
+  (unwind-protect
+    (parameterize ((current-make-exe-cas-state exe-cas-st))
+      (with-catch
+       (lambda (exn)
+         (when (> (settings-parallelize settings) 1)
+           (abort-pending-compile-jobs!))
+         (raise exn))
+       (lambda ()
+         (parameterize ((current-directory (settings-srcdir settings))
+                        (current-expander-compiling? #t))
+           (add-load-path! (settings-srcdir settings))
+           (make-build buildspec settings))
+         (when (> (settings-parallelize settings) 1)
+           (execute-pending-compile-jobs!)))))
+    (make-release-exe-cas! exe-cas-st)))
 
 ;; Order specs by declared consumer count so shared dependencies expand first.
 ;; Hints are advisory only; actual dependency waits still come from expansion.
@@ -1977,6 +2036,9 @@ TODO:
   (def srcpath (source-path mod ".ss" settings))
   (def binpath (binary-path mod opts settings))
   (def gsc-opts (compile-exe-gsc-opts opts))
+  (def exe-cache
+    (and (not (settings-full-program-optimization settings))
+         (make-ensure-exe-obj-cache! settings)))
   (def gxc-opts
     [invoke-gsc: #t
      output-file: binpath
@@ -1984,6 +2046,7 @@ TODO:
      debug: (settings-debug settings)
      full-program-optimization: (settings-full-program-optimization settings)
      parallel: (> (settings-parallelize settings) 1)
+     (when/list exe-cache [exe-obj-cache: exe-cache]) ...
      (when/list gsc-opts [gsc-options: gsc-opts]) ...])
   (gxc-compile mod gsc-opts settings #f)
   (message "... compile exe " mod " -> " binpath)

@@ -22,6 +22,7 @@
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
                  available-build-cores
+                 available-perf-cores
                  execute-pending-compile-jobs!
                  abort-pending-compile-jobs!)
         :gerbil/expander
@@ -877,49 +878,21 @@
       (values (hex-encode (sha256 (string->utf8 if-str)))
               (hex-encode (sha256 (string->utf8 rt-str)))))))
 
-;; Model 42 (`inv_ExeObjKeyIncludesScmAndFlagsAndAbi`, `inv_ExeObjAtomicPairCommit`,
-;; `inv_ExeObjCacheIsolatedFromTempCleanup`):
-;; Per-object (.c, .o) B3 CAS hook passed to `compile-exe` (`exe-obj-cache:`).
-;; On incremental executable edits, unchanged transitive modules materialize both
-;; `.c` and `.o` into `private/` via zero-copy APFS clonefile(2) (0 gsc -c, 0 gcc -c!).
+;; Model 42 & Model 59 (`inv_SingleSourceExeObjCasHook`, `inv_NoFfiIncludeModuleInCas`):
+;; Delegate to canonical `cas-make-exe-obj-cache-hook` in `:std/make/cas` while preserving
+;; all `CompilerGraph` hit/miss/materialized atomic counters.
 (def (cg-make-exe-obj-cache-hook (cg :- CompilerGraph) lease)
-  (let ((cas (CompilerGraph-cas cg))
-        (abi (CompilerGraph-abi-sig cg)))
-    (def (obj-key scm ref gsc-link-opts cc-sig)
-      (let* ((abs-scm (vfs-canonicalize-path (path-expand scm)))
-             ;; Hash generated .scm bytes directly (not via epoch-cached VFS) so freshly
-             ;; re-emitted module .scm outputs always produce exact content digests!
-             (scm-dig (hex-encode (sha256 (read-file-u8vector abs-scm))))
-             (key-obj (list 'gerbil-exe-obj-cas-v1
-                            abi ref scm-dig
-                            gsc-link-opts cc-sig)))
-        (hex-encode (sha256 (string->utf8 (call-with-output-string (lambda (p) (write key-obj p))))))))
-    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
-      (let* ((k (obj-key scm ref gsc-link-opts cc-sig))
-             (man (cas-lookup-manifest cas k lease: lease)))
-        (if (and man (fx= (length (CasManifest-outputs man)) 2))
-          (let* ((outs (CasManifest-outputs man))
-                 (c-entry (car outs))
-                 (o-entry (cadr outs)))
-            ;; Zero-copy APFS clonefile into private temp dir (isolated from CAS blobs!)
-            (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
-            (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
-            (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-hits-box cg) 1 (memory-order relaxed))
-            (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
-            (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) 2 (memory-order relaxed))
-            #t)
-          (begin
-            (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-misses-box cg) 1 (memory-order relaxed))
-            #f))))
-    (def (commit-fn scm ref gsc-link-opts cc-sig c-path o-path)
-      (let ((k (obj-key scm ref gsc-link-opts cc-sig)))
-        ;; Atomic pair commit: BOTH .c and .o blobs committed before manifest publish!
-        (cas-publish-manifest! cas k
-                               (list (cons "obj.c" c-path)
-                                     (cons "obj.o" o-path))
-                               meta: (list kind: 'exe-obj ref: ref)
-                               lease: lease)))
-    (cons lookup-fn commit-fn)))
+  (cas-make-exe-obj-cache-hook
+   (CompilerGraph-cas cg)
+   lease
+   abi: (CompilerGraph-abi-sig cg)
+   on-hit: (lambda ()
+             (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-hits-box cg) 1 (memory-order relaxed))
+             (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
+             (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) 2 (memory-order relaxed)))
+   on-miss: (lambda ()
+              (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-misses-box cg) 1 (memory-order relaxed)))
+   workers: (max 1 (min (available-build-cores) (available-perf-cores)))))
 
 ;; Model 40 (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
 ;; Build & content-address executable specs (`exe:`, `optimized-exe:`, `static-exe:`,

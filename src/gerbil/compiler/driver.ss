@@ -544,22 +544,48 @@ namespace: gxc
         ;; so parallel executable builds do not race and installed static .scm
         ;; files (such as tools modules) can be compiled from read-only prefixes.
         (let* ((obj-cache (pgetq exe-obj-cache: opts))
+               (obj-lookup (cond ((vector? obj-cache) (vector-ref obj-cache 0))
+                                 ((pair? obj-cache) (car obj-cache))
+                                 (else #f)))
+               (obj-commit (cond ((vector? obj-cache) (vector-ref obj-cache 1))
+                                 ((pair? obj-cache) (cdr obj-cache))
+                                 (else #f)))
+               (obj-batch  (and (vector? obj-cache)
+                                (fx>= (vector-length obj-cache) 3)
+                                (vector-ref obj-cache 2)))
+               ;; Model 59 (`inv_ZeroStaleOrTornExeObjHit`): bind exact Gambit CC/CFLAGS
+               ;; config (`gambuild-obj-config`) into `obj-cc-sig` so compiler/flag shifts
+               ;; always invalidate cached `.o` objects.
                (obj-cc-sig (and obj-cache
-                                (let (gsc-cc-opts (gsc-cc-options static: #f))
-                                  [gsc-cc-opts ... gsc-static-opts ...])))
+                                (let ((gsc-cc-opts (gsc-cc-options static: #f))
+                                      (cc-cfg (gambuild-obj-config (gerbil-gsc) #f)))
+                                  (list [gsc-cc-opts ... gsc-static-opts ...] cc-cfg))))
                (private (create-temporary-directory
                          [path: (string-append output-scm ".objects") permissions: #o700]))
-               (plan
+               (raw-plan
                 (map (lambda (scm)
                        (let* ((c (path-expand (path-strip-directory
                                                (replace-extension-with-c scm))
                                               private))
                               (o (replace-extension-with-object c))
-                              (ref (path-strip-directory (path-strip-extension scm)))
-                              (cached? (and obj-cache
-                                            ((car obj-cache) scm ref gsc-link-opts obj-cc-sig c o))))
-                         [scm c o ref cached?]))
+                              (ref (path-strip-directory (path-strip-extension scm))))
+                         [scm c o ref]))
                      (append src-deps-scm [src-bin-scm])))
+               (cached-flags
+                (cond
+                 (obj-batch
+                  (obj-batch raw-plan gsc-link-opts obj-cc-sig))
+                 (obj-lookup
+                  (map (lambda (item)
+                         (obj-lookup (car item) (cadddr item) gsc-link-opts obj-cc-sig
+                                     (cadr item) (caddr item)))
+                       raw-plan))
+                 (else
+                  (map (lambda (_) #f) raw-plan))))
+               (plan
+                (map (lambda (item hit?)
+                       [(car item) (cadr item) (caddr item) (cadddr item) (and hit? #t)])
+                     raw-plan cached-flags))
                (miss-plan (filter (lambda (e) (not (list-ref e 4))) plan))
                (plan-c (map cadr plan))
                (plan-o (map caddr plan)))
@@ -573,8 +599,8 @@ namespace: gxc
             (match entry
               ([scm c o ref _]
                (compile-obj #f c)
-               (when obj-cache
-                 ((cdr obj-cache) scm ref gsc-link-opts obj-cc-sig c o)))))
+               (when obj-commit
+                 (obj-commit scm ref gsc-link-opts obj-cc-sig c o)))))
           (def (prepare-link)
             ;; Pass pre-generated .c files so gsc -link only reads link metadata
             ;; and emits the executable stub. Under --enable-shared, link

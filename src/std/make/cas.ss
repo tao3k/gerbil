@@ -67,7 +67,10 @@
   cas-sync-push!
   cas-sync-pull!
   cas-gc!
-  cas-stats)
+  cas-stats
+  cas-scm-has-c-include?
+  cas-default-exe-abi-sig
+  cas-make-exe-obj-cache-hook)
 
 ;;;----------------------------------------------------------------------------
 ;;; Native POSIX/APFS Materialization Primitives (clonefile, link, chmod)
@@ -1130,3 +1133,130 @@ END-C
         gc-reclaimed-bytes: (atomic-fxbox-ref (CasStore-gc-bytes-box store) (memory-order acquire))
         remote-hits: (atomic-fxbox-ref (CasStore-remote-hits-box store) (memory-order acquire))
         remote-pushes: (atomic-fxbox-ref (CasStore-remote-pushes-box store) (memory-order acquire))))
+
+;;;----------------------------------------------------------------------------
+;;; Model 42 & Model 59: Single-Source Content-Addressed Executable Object CAS
+;;; (`.c` + `.o` Atomic Pair Cache with Fail-Closed C-FFI `#include` Bypass Guard)
+
+(def (u8vector-contains-ascii? (bv : :u8vector) (needle : :string))
+  (let ((n (u8vector-length bv))
+        (m (string-length needle)))
+    (if (fx> m n)
+      #f
+      (let ((b0 (char->integer (string-ref needle 0)))
+            (limit (fx- n m)))
+        (let lp ((i 0))
+          (cond
+           ((fx> i limit) #f)
+           ((fx= (u8vector-ref bv i) b0)
+            (let eq-lp ((j 1))
+              (cond
+               ((fx= j m) #t)
+               ((fx= (u8vector-ref bv (fx+ i j))
+                     (char->integer (string-ref needle j)))
+                (eq-lp (fx1+ j)))
+               (else (lp (fx1+ i))))))
+           (else (lp (fx1+ i)))))))))
+
+;; Model 59 (`inv_NoFfiIncludeModuleInCas`, `inv_ZeroStaleOrTornExeObjHit`):
+;; Detect C-FFI header includes (`#include` / `c-declare`) inside emitted `.scm`
+;; bytes so native C-FFI modules bypass object caching fail-closed (external `.h`
+;; edits never serve stale `.o` files), while pure Scheme modules (97%+) hit CAS.
+(def (cas-scm-has-c-include? (bytes : :u8vector))
+  (or (u8vector-contains-ascii? bytes "#include")
+      (u8vector-contains-ascii? bytes "c-declare")))
+
+(def (cas-default-exe-abi-sig)
+  (let* ((gsc (or (getenv "GERBIL_GSC" #f) "gsc"))
+         (gcc (or (getenv "GERBIL_GCC" #f) (getenv "CC" #f) "gcc"))
+         (gsc-stat
+          (and (file-exists? gsc)
+               (with-catch
+                (lambda (e)
+                  (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                    #f
+                    (raise e)))
+                (lambda ()
+                  (let ((fi (file-info gsc)))
+                    (list (file-info-size fi)
+                          (time->seconds (file-info-last-modification-time fi)))))))))
+    (hex-encode
+     (sha256
+      (string->utf8
+       (call-with-output-string
+        (lambda (p)
+          (write (list 'gerbil-exe-obj-abi-v2
+                       (gerbil-version-string)
+                       (system-type-string)
+                       gsc gsc-stat gcc)
+                 p))))))))
+
+;; Single authoritative executable per-module (`.c`, `.o`) CAS hook shared by
+;; `:std/make` (zero-config default on every `exe:` build) and `:std/make/compiler-graph`.
+;; Returns a 3-element vector `#(lookup-fn commit-fn batch-lookup-fn)` compatible with
+;; `compile-executable-module/separate` (`exe-obj-cache:`):
+;;   - `lookup-fn`: `(scm ref gsc-link-opts cc-sig c-dest o-dest) -> boolean`
+;;   - `commit-fn`: `(scm ref gsc-link-opts cc-sig c-path o-path) -> void`
+;;   - `batch-lookup-fn`: `(entries gsc-link-opts cc-sig) -> list-of boolean` (parallel P-core lookup/clone!)
+(def (cas-make-exe-obj-cache-hook (cas :- CasStore) lease
+                                  abi: (abi #f)
+                                  on-hit: (on-hit! #f)
+                                  on-miss: (on-miss! #f)
+                                  on-bypass: (on-bypass! #f)
+                                  workers: (workers 8))
+  (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
+    (def (obj-key-or-bypass scm ref gsc-link-opts cc-sig)
+      (let* ((abs-scm (path-normalize (path-expand scm)))
+             (bytes (read-file-u8vector abs-scm)))
+        (if (cas-scm-has-c-include? bytes)
+          #f
+          (let* ((scm-dig (hex-encode (sha256 bytes)))
+                 (key-obj (list 'gerbil-exe-obj-cas-v2
+                                abi-sig ref scm-dig
+                                gsc-link-opts cc-sig)))
+            (hex-encode
+             (sha256
+              (string->utf8
+               (call-with-output-string (lambda (p) (write key-obj p))))))))))
+    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
+      (let ((k (obj-key-or-bypass scm ref gsc-link-opts cc-sig)))
+        (if (not k)
+          (begin
+            (when on-bypass! (on-bypass!))
+            (when on-miss! (on-miss!))
+            #f)
+          (let ((man (cas-lookup-manifest cas k lease: lease)))
+            (if (and man (fx= (length (CasManifest-outputs man)) 2))
+              (let* ((outs (CasManifest-outputs man))
+                     (c-entry (car outs))
+                     (o-entry (cadr outs)))
+                ;; Zero-copy APFS clonefile(2) / read-only link(2) into isolated private dir
+                (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
+                (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
+                (when on-hit! (on-hit!))
+                #t)
+              (begin
+                (when on-miss! (on-miss!))
+                #f))))))
+    (def (commit-fn scm ref gsc-link-opts cc-sig c-path o-path)
+      (let ((k (obj-key-or-bypass scm ref gsc-link-opts cc-sig)))
+        (when (and k (file-exists? c-path) (file-exists? o-path))
+          ;; Atomic pair commit: BOTH .c and .o blobs committed before manifest publish!
+          (cas-publish-manifest! cas k
+                                 (list (cons "obj.c" c-path)
+                                       (cons "obj.o" o-path))
+                                 meta: (list kind: 'exe-obj ref: ref)
+                                 lease: lease))))
+    (def (batch-lookup-fn items gsc-link-opts cc-sig)
+      ;; items = list of (scm c-dest o-dest ref)
+      (let ((eval-one
+             (lambda (it)
+               (let ((scm (car it))
+                     (c-dest (cadr it))
+                     (o-dest (caddr it))
+                     (ref (cadddr it)))
+                 (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)))))
+        (if (and (fx> workers 1) (fx> (length items) 4))
+          (parallel-map eval-one items workers: (min workers (length items)))
+          (map eval-one items))))
+    (vector lookup-fn commit-fn batch-lookup-fn)))
