@@ -106,7 +106,23 @@
        contract-violation-error?)
       (check-exception
        (string->ip6-address "0:0:0:0::0:0:0:0:0")
-       contract-violation-error?))))
+       contract-violation-error?)
+      ;; M24: RFC 4291 exact 16-bit hextet & embedded IPv4 parsing
+      (test-ip6<-string "::ffff:7f00:1"
+                        #u8(0 0 0 0 0 0 0 0 0 0 #xff #xff #x7f 0 0 1))
+      (test-ip6<-string "::ffff:127.0.0.1"
+                        #u8(0 0 0 0 0 0 0 0 0 0 #xff #xff #x7f 0 0 1))
+      (test-ip6<->string "::1:2"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 2))
+      (test-ip6<->string "::12:34"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 #x12 0 #x34))
+      (test-ip6<->string "::123"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 0 #x01 #x23))
+      (check-exception (string->ip6-address "") contract-violation-error?)
+      (check-exception (string->ip6-address "1:2") contract-violation-error?)
+      (check-exception (string->ip6-address ":1::2") contract-violation-error?)
+      (check-exception (string->ip6-address "1::2:") contract-violation-error?)
+      (check-exception (string->ip6-address "1:2:3:4::5:6:7:8") contract-violation-error?))))
 
 (def address-test
   (test-suite "address to string round trip conversion"

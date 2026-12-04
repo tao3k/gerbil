@@ -353,7 +353,10 @@
               (anchor.set! head))
              ((eq? next list-tail-tag)
               (reader.read-u8)
-              (let (tail (parse reader env (anchor.temporary)))
+              (let ((tail (parse reader env (anchor.temporary)))
+                    (end-tag (reader.read-u8)))
+                (unless (eq? end-tag list-end-tag)
+                  (raise-parse-error parse-list "expected list end after tail" end-tag))
                 (set! (cdr prev) tail)
                 (anchor.set! head)))
              (else

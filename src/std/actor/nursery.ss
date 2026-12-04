@@ -124,6 +124,7 @@
         (if prev prev cand)))))
 
 (def (%actor-nursery-wake! (n :- ActorNursery))
+  (declare (not interrupts-enabled))
   (let ((sync (struct-atomic-ref ActorNursery n sync acquire)))
     (when sync
       (let ((mx (##car sync))
@@ -146,9 +147,10 @@
 
 (def (%actor-nursery-active-add! (n :- ActorNursery) (delta :- :fixnum))
   => :fixnum
+  (declare (not interrupts-enabled))
   (let loop ()
     (let ((cur (:- (struct-atomic-ref ActorNursery n active sequentially-consistent) :fixnum)))
-      (if (fx= (:- (struct-atomic-cas! ActorNursery n active cur (fx+ cur delta) sequentially-consistent) :fixnum) cur)
+      (if (##fx= (:- (struct-atomic-cas! ActorNursery n active cur (##fx+ cur delta) sequentially-consistent) :fixnum) cur)
         cur
         (begin
           (__cpu-relax!)
@@ -159,20 +161,21 @@
   (fx> (:- (struct-atomic-ref ActorNursery n cancelled acquire) :fixnum) 0))
 
 (def (%actor-nursery-record-error! (n :- ActorNursery) exc)
-  (let ()
-    (declare (not interrupts-enabled))
-    (when (##fx= (:- (struct-atomic-cas! ActorNursery n err-state 0 1 acquire-release) :fixnum) 0)
-      (set! n.first-err exc)
-      (struct-atomic-set! ActorNursery n err-state 2 sequentially-consistent)))
+  (declare (not interrupts-enabled))
+  (when (##fx= (:- (struct-atomic-cas! ActorNursery n err-state 0 1 acquire-release) :fixnum) 0)
+    (set! n.first-err exc)
+    (struct-atomic-set! ActorNursery n err-state 2 sequentially-consistent))
   (struct-atomic-set! ActorNursery n cancelled 1 sequentially-consistent)
-  (when (fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0)
+  (when (##fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0)
     (%actor-nursery-wake! n)))
 
 (def (actor-nursery-cancel! (n : ActorNursery))
   => :void
-  (struct-atomic-set! ActorNursery n cancelled 1 sequentially-consistent)
-  (when (fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0)
-    (%actor-nursery-wake! n))
+  (let ()
+    (declare (not interrupts-enabled))
+    (struct-atomic-set! ActorNursery n cancelled 1 sequentially-consistent)
+    (when (##fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0)
+      (%actor-nursery-wake! n)))
   (void))
 
 (def (%actor-nursery-active-inc-into! (n :- ActorNursery) (done-box :- :vector))
@@ -186,15 +189,17 @@
           (loop))))))
 
 (def (%actor-nursery-child-done! (n :- ActorNursery))
+  (declare (not interrupts-enabled))
   (let ((prev (%actor-nursery-active-add! n -1)))
-    (when (and (fx= prev 1)
-               (fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0))
+    (when (and (##fx= prev 1)
+               (##fx> (:- (struct-atomic-ref ActorNursery n waiters sequentially-consistent) :fixnum) 0))
       (%actor-nursery-wake! n))))
 
 ;; Atomic exactly-once completion token: done-box[0] transitions 1 (not added) ->
 ;; 0 (active incremented) -> 2 (decremented once), eliminating both spawn-failure
 ;; active leaks and double-decrement on async interrupt during actor exit.
 (def (%actor-nursery-child-done-once! (n :- ActorNursery) (done-box :- :vector))
+  (declare (not interrupts-enabled))
   (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%actor-nursery-child-done! n)))
 

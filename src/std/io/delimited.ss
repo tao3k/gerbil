@@ -24,7 +24,7 @@
 (def (delimit-buffered-reader (reader : BufferedReader)
                               (limit :~ nonnegative-integer? :- :integer))
   => BufferedReader
-  (BufferedReader (make-delimited-input-buffer (&interface-instance-object reader) limit limit #f)))
+  (reader.delimit limit))
 
 (defmethod {read delimited-reader}
   (lambda (self output start end need)

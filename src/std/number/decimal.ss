@@ -102,6 +102,8 @@
       (if (zero? numerator)
         (return 0)
         (let ((net-exp (- (* exponent-sign exponent) frac-digits)))
+          (when (> (abs net-exp) 100000)
+            (raise-parse-error ll1-decimal "Exponent exceeds safe limit" net-exp reader))
           (return (* sign numerator (expt 10 net-exp))))))
     (def (ll1-left-digit-or-group-separator)
       (cond
@@ -148,7 +150,7 @@
        (else (maybe-exponent-marker))))
     (def (maybe-exponent-marker)
       (cond
-       ((and exponent-allowed (string-index exponent-allowed c))
+       ((and exponent-allowed (char? c) (string-index exponent-allowed c))
         (set! valid? #f) ;; invalid until we finish parsing the exponent
         (next)
         (maybe-exponent-sign))

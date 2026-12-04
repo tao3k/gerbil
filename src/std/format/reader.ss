@@ -43,9 +43,10 @@
     (let (next (reader.peek-char-utf8))
       (cond
        ((eof-object? next)
-        (if (null? sk)
-          #!eof
-          (parse-symbolic sk env anchor)))
+        (cond
+         ((null? sk) #!eof)
+         (esc? (raise-premature-end-of-input parse))
+         (else (parse-symbolic sk env anchor))))
        ((null? sk)
         ;; new token
         (cond
@@ -299,23 +300,99 @@
     (anchor.set! lst)))
 
 ;; symbol, keyword or number
-(def (parse-symbolic (sk : :list) (env : ReaderEnv) (anchor : Anchor))
-  ;; NOTE maybe hand-write this parser, but feeley's code is fine
-  ;;      for now
-  (def (string->object str)
-    (call-with-input-string str read))
+(def (all-colons? (str :- :string) (len :- :fixnum))
+  => :boolean
+  (let loop ((i 0 :- :fixnum))
+    (if (fx< i len)
+      (and (eq? (##string-ref str i) #\:)
+           (loop (fx+ i 1)))
+      #t)))
 
-  (let* ((lst (reverse! sk))
-         (str (list->string lst))
-         (obj
-          (try (string->object str)
-               (catch (e)
-                 (raise-parse-error parse-symbolic "malformed symbolic sequence" sequence: str error: e)))))
-    (if (or (symbol? obj)
-            (keyword? obj)
-            (number? obj))
-      (anchor.set! obj)
-      (BUG parse-symbolic "unexpected object" sk obj))))
+(def (parse-symbolic (sk : :list) (env : ReaderEnv) (anchor : Anchor))
+  (def (read-hex-digits rest count)
+    (let lp ((r rest) (i 0) (val 0))
+      (if (fx< i count)
+        (if (null? r)
+          (raise-parse-error parse-symbolic "truncated hex escape in symbol" anchor: anchor)
+          (let* ((c (car r))
+                 (code (char->integer c))
+                 (d (and (fx< code (vector-length __sharp-hex-alphabet))
+                         (##vector-ref __sharp-hex-alphabet code))))
+            (unless d
+              (raise-parse-error parse-symbolic "invalid hex escape in symbol" char: c anchor: anchor))
+            (lp (cdr r) (fx+ i 1) (fxior (fxarithmetic-shift-left val 4) (:- d :fixnum)))))
+        (begin
+          (when (and (fx>= val #xD800) (fx<= val #xDFFF))
+            (raise-parse-error parse-symbolic "invalid unicode surrogate in symbol" codepoint: val anchor: anchor))
+          (values (integer->char val) r)))))
+
+  (let ((lst (reverse! sk)))
+    (when (null? lst)
+      (raise-parse-error parse-symbolic "malformed symbolic sequence" sequence: "" anchor: anchor))
+    (let lp ((rest lst) (in-bar? #f) (had-bars? #f) (last-colon? #f) (acc []))
+      (cond
+       ((null? rest)
+        (when in-bar?
+          (raise-parse-error parse-symbolic "unterminated escaped symbol"
+                             sequence: (list->string lst) anchor: anchor))
+        (let* ((str (list->string (reverse! acc)))
+               (len (string-length str)))
+          (cond
+           (had-bars?
+            (if last-colon?
+              (anchor.set! (env.ctx.intern-keyword (substring str 0 (fx- len 1))))
+              (anchor.set! (env.ctx.intern-symbol str))))
+           ((string->number str)
+            => (lambda (num)
+                 (anchor.set! num)))
+           ((and (fx> len 1)
+                 last-colon?
+                 (not (all-colons? str len)))
+            (anchor.set! (env.ctx.intern-keyword (substring str 0 (fx- len 1)))))
+           ((and (fx>= len 2)
+                 (eq? (##string-ref str 0) #\#)
+                 (eq? (##string-ref str 1) #\:))
+            (anchor.set! (env.ctx.intern-keyword (substring str 2 len))))
+           (else
+            (anchor.set! (env.ctx.intern-symbol str))))))
+       (in-bar?
+        (let ((c (car rest)) (tl (cdr rest)))
+          (cond
+           ((eq? c #\|)
+            (lp tl #f #t #f acc))
+           ((eq? c #\\)
+            (when (null? tl)
+              (raise-parse-error parse-symbolic "dangling backslash in symbol"
+                                 sequence: (list->string lst) anchor: anchor))
+            (let ((ec (car tl)) (tl2 (cdr tl)))
+              (case ec
+                ((#\\ #\|)
+                 (lp tl2 #t #t #f (cons ec acc)))
+                ((#\x)
+                 (let-values (((ch rem) (read-hex-digits tl2 2)))
+                   (lp rem #t #t #f (cons ch acc))))
+                ((#\u)
+                 (let-values (((ch rem) (read-hex-digits tl2 4)))
+                   (lp rem #t #t #f (cons ch acc))))
+                (else
+                 (try-string-escape-char
+                  ec
+                  (lambda (ch) (lp tl2 #t #t #f (cons ch acc)))
+                  (lambda () (lp tl2 #t #t #f (cons ec acc))))))))
+           (else
+            (lp tl #t #t #f (cons c acc))))))
+       (else
+        (let ((c (car rest)) (tl (cdr rest)))
+          (cond
+           ((eq? c #\|)
+            (lp tl #t #t #f acc))
+           ((eq? c #\\)
+            (when (null? tl)
+              (raise-parse-error parse-symbolic "dangling backslash in symbol"
+                                 sequence: (list->string lst) anchor: anchor))
+            (lp (cdr tl) #f #t #f (cons (car tl) acc)))
+           (else
+            (lp tl #f had-bars? (eq? c #\:) (cons c acc))))))))))
 
 (def (skip-line-comment (reader : BufferedReader))
   => :void
@@ -391,12 +468,17 @@
 
 (def (sharp-index->fixnum (sk : :list))
   => :fixnum
+  (when (null? sk)
+    (raise-parse-error sharp-index->fixnum "missing anchor index"))
   (let loop ((rest (reverse sk)) (val 0))
     (match rest
       ([char . rest]
-       (let (digit (fx- (char->integer char) (@char->int #\0)))
-         (loop rest (fx+ (fx* val 10) digit))))
-      (else val))))
+       (let* ((digit (fx- (char->integer char) (@char->int #\0)))
+              (next (+ (* val 10) digit)))
+         (unless (fixnum? next)
+           (raise-parse-error sharp-index->fixnum "anchor index exceeds fixnum range" next))
+         (loop rest (:- next :fixnum))))
+      (else (:- val :fixnum)))))
 
 (def (parse-sharp-vector (reader : BufferedReader)
                          (env    : ReaderEnv)
@@ -423,7 +505,8 @@
   (let ((lst (parse-list reader (if env.opt.brace (@derive-reader-env env (brace #f)) env) (anchor.temporary) #f)))
     (when (null? lst)
       (raise-parse-error parse-sharp-object "empty object literal" anchor: anchor))
-    (let* ((klass-name (car lst))
+    (let* ((raw-klass  (car lst))
+           (klass-name (if (Anchor? raw-klass) (Anchor-resolve! raw-klass env.ctx) raw-klass))
            (klass      (env.ctx.methods.resolve-class! klass-name env.ctx)))
       (using (kons (anchor.cons! klass #f) : ObjectBuilder)
         (let loop ((rest (cdr lst)))
@@ -443,7 +526,8 @@
   (let ((lst (parse-list reader (if env.opt.brace (@derive-reader-env env (brace #f)) env) (anchor.temporary) #f)))
     (unless (and (pair? lst) (pair? (cdr lst)) (null? (cddr lst)) (list? (cadr lst)))
       (raise-parse-error parse-sharp-table "invalid hash table literal" body: lst anchor: anchor))
-    (let* ((klass-name (car lst))
+    (let* ((raw-klass  (car lst))
+           (klass-name (if (Anchor? raw-klass) (Anchor-resolve! raw-klass env.ctx) raw-klass))
            (klass      (env.ctx.methods.resolve-class! klass-name env.ctx)))
       (using (kons (anchor.cons! klass #f) : ObjectBuilder)
         (let loop ((rest (cadr lst)))
@@ -460,6 +544,9 @@
                        (env    : ReaderEnv)
                        (anchor : Anchor))
   (reader.read-char-utf8)
+  (let ((next (reader.peek-char-utf8)))
+    (unless (or (eof-object? next) (char-symbolic-delimiter? next))
+      (raise-parse-error parse-sharp-true "unexpected character after #t" char: next anchor: anchor)))
   (anchor.set! #t))
 
 (def (parse-sharp-false-or-fhvector (reader : BufferedReader)
@@ -616,6 +703,31 @@
 (def __sharp-hex-alphabet
   (@sharp-alphabet (#\0 0) (#\1 1) (#\2 2) (#\3 3) (#\4 4) (#\5 5) (#\6 6) (#\7 7) (#\8 8) (#\9 9) (#\a 10) (#\A 10) (#\b 11) (#\B 11) (#\c 12) (#\C 12) (#\d 13) (#\D 13) (#\e 14) (#\E 14) (#\f 15) (#\F 15)))
 
+(def +max-sharp-integer-bits+ 1048576) ;; 1 Mbit safe default bound
+
+;; Combine a list of LSB-first fixed-width integer chunks in O(N log N) via pairwise doubling.
+(def (merge-sharp-chunks (chunks-lsb : :list) (chunk-bits : :fixnum))
+  (cond
+   ((null? chunks-lsb) 0)
+   ((null? (cdr chunks-lsb)) (car chunks-lsb))
+   (else
+    (let pass ((lst chunks-lsb) (w chunk-bits))
+      (if (null? (cdr lst))
+        (car lst)
+        (let pair-up ((rest lst) (acc []))
+          (cond
+           ((null? rest)
+            (pass (reverse! acc) (fxarithmetic-shift-left w 1)))
+           ((null? (cdr rest))
+            (pass (reverse! (cons (car rest) acc)) (fxarithmetic-shift-left w 1)))
+           (else
+            (let* ((lo (car rest))
+                   (hi (cadr rest))
+                   (merged (if (eqv? hi 0)
+                             lo
+                             (bitwise-ior (arithmetic-shift hi w) lo))))
+              (pair-up (cddr rest) (cons merged acc)))))))))))
+
 (defsyntax-case @parse-sharp-integer ()
   ((_ reader env anchor alphabet shift)
    (with-identifiers ((reader.read-char-utf8
@@ -631,12 +743,18 @@
                        ((eq? first #\-) (reader.read-char-utf8) #t)
                        ((eq? first #\+) (reader.read-char-utf8) #f)
                        (else #f))))
-           (let loop ((val 0) (has-digit? #f))
+           ;; Accumulate 24-bit fixnum chunks (divisible by shifts 1, 3, and 4; fits 32-bit fixnums).
+           (let loop ((chunks []) (cur 0) (cbits 0) (total-bits 0) (has-digit? #f))
              (let (next (reader.peek-char-utf8))
                (cond
                 ((or (eof-object? next) (char-symbolic-delimiter? next))
                  (if has-digit?
-                   (anchor.set! (if neg? (- val) val))
+                   (let* ((hi (merge-sharp-chunks chunks 24))
+                          (val (cond
+                                ((fx= cbits 0) hi)
+                                ((eqv? hi 0) cur)
+                                (else (bitwise-ior (arithmetic-shift hi cbits) cur)))))
+                     (anchor.set! (if neg? (- val) val)))
                    (raise-parse-error parse-sharp-integer "missing integer digits" anchor: anchor)))
                 ((char-readable? next)
                  (reader.read-char-utf8)
@@ -645,7 +763,15 @@
                     ((and (fx< int (vector-length alphabet))
                           (##vector-ref alphabet int))
                      => (lambda (nval)
-                          (loop (bitwise-ior (arithmetic-shift val shift) nval) #t)))
+                          (let ((new-total (fx+ total-bits shift)))
+                            (when (fx> new-total +max-sharp-integer-bits+)
+                              (raise-parse-error parse-sharp-integer "integer literal exceeds bit limit"
+                                                 bits: new-total limit: +max-sharp-integer-bits+ anchor: anchor))
+                            (let ((ncur (fxior (fxarithmetic-shift-left cur shift) (:- nval :fixnum)))
+                                  (nbits (fx+ cbits shift)))
+                              (if (fx= nbits 24)
+                                (loop (cons ncur chunks) 0 0 new-total #t)
+                                (loop chunks ncur nbits new-total #t))))))
                     (else
                      (raise-parse-error parse-sharp-integer "unexpected character" char: next anchor: anchor)))))
                 (else

@@ -517,6 +517,18 @@ END
         (hash-put! cyc-ht "self" cyc-ht)
         (check-exception (json->u8vector cyc-ht wopts) true)))
 
+    (test-case "M24: RFC 8259 strict numbers, trailing commas, raw CTL, truncated \\u, improper lists"
+      (for-each
+        (lambda (bad)
+          (check-exception (string->json bad) IOError?))
+        '("1+2i" "1/2" "01" "-01" "1." "-inf.0" "[1,]" "{\"a\":1,}" "\"\x01;\""))
+      (check-exception (string->json "\"\\u12") PrematureEndOfInput?)
+      (check (string->json "0") => 0)
+      (check (string->json "-0") => 0)
+      (check (string->json "0.25") => 0.25)
+      (check-exception (json->string (cons 1 2)) ContractViolation?)
+      (check-exception (json->string (cons 1 2) (JSONWriteOptions pretty: 'standard)) ContractViolation?))
+
     ;;; v0.19-TODO: trivial-struct->json / trivial-json->struct
     ;;; when struct reflection is available, port the trivial-struct test cases.
 

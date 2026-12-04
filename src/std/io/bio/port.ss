@@ -97,13 +97,16 @@
                       (end    :- :fixnum)
                       (need   :- :fixnum))
   => :fixnum
-  (let* ((port-need (if (fx> need 0) need 1))
-         ;; need=0 still uses port-need=1 to attempt a read; EOF returns 0
-         ;; which satisfies need=0, so the check below works correctly.
-         (rd        (read-subu8vector output start end pio.port port-need)))
-    (if (fx< rd need)
-      (raise-premature-end-of-input port-read)
-      rd)))
+  (let ((port pio.port))
+    (unless port
+      (raise-io-closed port-read "buffer closed"))
+    (let* ((port-need (if (fx> need 0) need 1))
+           ;; need=0 still uses port-need=1 to attempt a read; EOF returns 0
+           ;; which satisfies need=0, so the check below works correctly.
+           (rd        (read-subu8vector output start end port port-need)))
+      (if (fx< rd need)
+        (raise-premature-end-of-input port-read)
+        rd))))
 
 ;; Read bytes from the port into output[start..end], satisfying at least `need` bytes.
 (def (port-read (pio    : port-input-buffer)
@@ -164,13 +167,19 @@
             (buffer-cache.put! pb)))
         (set! pio.rlo rlo+1))
       u8)
-    (read-u8 pio.port)))
+    (let ((port pio.port))
+      (unless port
+        (raise-io-closed read-u8 "buffer closed"))
+      (read-u8 port))))
 
 (def (port-peek-u8 (pio : port-input-buffer))
   (__check-port-open! read-u8 pio)
   (if pio.putback
     (u8vector-ref pio.putback pio.rlo)
-    (peek-u8 pio.port)))
+    (let ((port pio.port))
+      (unless port
+        (raise-io-closed read-u8 "buffer closed"))
+      (peek-u8 port))))
 
 (def (port-skip (pio   : port-input-buffer)
                 (count :~ nonnegative-fixnum? :- :fixnum))
@@ -195,8 +204,10 @@
             (let ((buflen (u8vector-length buf)))
               (let drain ((rem remaining))
                 (when (fx> rem 0)
-                  (let* ((step (fxmin rem buflen))
-                         (rd (read-subu8vector buf 0 step pio.port 1)))
+                  (let* ((port pio.port)
+                         (_ (unless port (raise-io-closed port-skip "buffer closed")))
+                         (step (fxmin rem buflen))
+                         (rd (read-subu8vector buf 0 step port 1)))
                     (when (fx= rd 0)
                       (raise-premature-end-of-input port-skip))
                     (drain (fx- rem rd))))))
@@ -294,8 +305,12 @@
   => :fixnum
   (__check-port-open! port-available pio)
   (let (putback (if pio.putback (fx- pio.rhi pio.rlo) 0))
-    (using (port pio.port : :byte-port)
-      (fx+ putback (fx- port.rhi port.rlo)))))
+    (let (port pio.port)
+      (unless port
+        (raise-io-closed port-available "buffer closed"))
+      (using (port port : :byte-port)
+        (do-with-lock port.mutex
+          (fx+ putback (fx- port.rhi port.rlo)))))))
 
 (def (port-delimit (pio   : port-input-buffer)
                    (limit :~ nonnegative-integer? :- :integer))
@@ -662,21 +677,34 @@
 
 (def (string-port-close-output (spob : string-port-output-buffer))
   => :void
-  (__bio-close-output spob string-port-output-close-impl! __string-port-drain!))
+  (let ((trailing? #f))
+    (__bio-close-output spob
+                        string-port-output-close-impl!
+                        (lambda (s buf whi)
+                          (__string-port-drain! s buf whi)
+                          (when (fx> (using (s s :- string-port-output-buffer) s.whi) 0)
+                            (set! trailing? #t))))
+    (when trailing?
+      (raise-io-error string-port-close-output "incomplete trailing UTF-8 sequence"))))
 
 ;; Flush buffered output and release without closing the underlying port.
 (def (string-port-output-buffer-detach! (spob : string-port-output-buffer))
   => :void
   (when (%bio-try-claim-close! string-port-output-buffer spob)
     (let ((buf (%bio-take-field! string-port-output-buffer spob buf))
-          (whi spob.whi))
+          (whi spob.whi)
+          (trailing? #f))
       (unwind-protect
         (when (and buf (fx> whi 0))
-          (__string-port-drain! spob buf whi))
+          (__string-port-drain! spob buf whi)
+          (when (fx> spob.whi 0)
+            (set! trailing? #t)))
         (begin
           (set! spob.port #f)
           (when (and buf spob.cached?)
-            (buffer-cache.put! buf)))))))
+            (buffer-cache.put! buf))))
+      (when trailing?
+        (raise-io-error string-port-output-buffer-detach! "incomplete trailing UTF-8 sequence")))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Interface implementations

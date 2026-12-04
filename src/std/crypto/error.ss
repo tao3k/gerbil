@@ -43,7 +43,7 @@
               (raise
                (LibCryptoError (exception-context where)
                                res
-                               'prim $arg ...))))))))
+                               'prim))))))))
   ((_ where (prim arg ...) non-negative?)
    (with-syntax ((($arg ...) (gentemps #'(arg ...))))
      #'(let (($arg arg) ...)
@@ -63,7 +63,7 @@
               (raise
                (LibCryptoError (exception-context where)
                                res
-                               'prim $arg ...))))))))
+                               'prim))))))))
   ((_ where (prim arg ...) success?)
    (with-syntax ((($arg ...) (gentemps #'(arg ...))))
      #'(let (($arg arg) ...)
@@ -83,6 +83,6 @@
               (raise
                (LibCryptoError (exception-context where)
                                res
-                               'prim $arg ...))))))))
+                               'prim))))))))
   ((_ where primop)
    #'(with-libcrypto-error where primop positive?)))

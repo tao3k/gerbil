@@ -354,6 +354,22 @@
            (loop))))
        (catch (Closed? e)
          (syslog.info "listener closed" address: address))
+       (catch (SSLHandshakeError? e)
+         (syslog.warn "TLS handshake error accepting connection"
+                      exception: (exception->string e))
+         (loop))
+       (catch (SSLError? e)
+         (syslog.warn "TLS error accepting connection"
+                      exception: (exception->string e))
+         (loop))
+       (catch (Timeout? e)
+         (syslog.warn "timeout accepting connection"
+                      exception: (exception->string e))
+         (loop))
+       (catch (IOError? e)
+         (syslog.warn "I/O error accepting connection"
+                      exception: (exception->string e))
+         (loop))
        (catch (e)
          (syslog.error "unhandled exception in listener"
                        exception: (exception->string e)))))

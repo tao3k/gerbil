@@ -153,4 +153,6 @@
                         (check (prime? 100000000000000000039) => #t)
                         (check (prime? 100000000000000000041) => #f)
                         'ok)))))
-        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers)))))
+        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
+      ;; M24: next-prime-above handles n < 7 accurately
+      (check (map next-prime-above '(1 2 3 4 5 6 7)) => '(2 3 5 5 7 7 11)))))

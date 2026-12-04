@@ -19,7 +19,8 @@
       (writer : BufferedWriter) (string : :string))
   (string-fold
    (lambda (c wr)
-     (+ (if (string-index "\"$\\`" c)
+     (+ wr
+        (if (string-index "\"$\\`" c)
           (writer.write-u8 (@eval (char->integer #\\)))
           0)
         (writer.write-char-utf8 c)))

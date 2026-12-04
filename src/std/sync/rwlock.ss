@@ -105,6 +105,7 @@
     (if (fx> total 0) total 0)))
 
 (def (%rwlock-maybe-wake-writer! (rw :- RWLock))
+  (declare (not interrupts-enabled))
   (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
     (when sync
       (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
@@ -142,14 +143,19 @@
     2))
 
 (def (%rwlock-read-lock-inner! (rw :- RWLock) held-box)
-  (let ((rc (:- (%rwlock-try-read-fast! rw.cells rw.mask held-box #t) :fixnum)))
-    (cond
-     ((##fx= rc 0) (void))
-     ((##fx= rc 1)
-      (%rwlock-maybe-wake-writer! rw)
-      (%rwlock-read-lock-slow! rw held-box #t))
-     (else
-      (%rwlock-read-lock-slow! rw held-box #t)))))
+  ;; Keep fast-path rollback + writer wake continuously uninterruptible (Model 45).
+  (let ((acquired?
+         (let ()
+           (declare (not interrupts-enabled))
+           (let ((rc (:- (%rwlock-try-read-fast! rw.cells rw.mask held-box #t) :fixnum)))
+             (cond
+              ((##fx= rc 0) #t)
+              ((##fx= rc 1)
+               (%rwlock-maybe-wake-writer! rw)
+               #f)
+              (else #f))))))
+    (unless acquired?
+      (%rwlock-read-lock-slow! rw held-box #t))))
 
 (def (rwlock-read-lock! (rw : RWLock))
   (%rwlock-read-lock-inner! rw #f))
@@ -235,43 +241,50 @@
       (raise-context-error rwlock-read-unlock! "rwlock is not read locked" rw))))
 
 (def (rwlock-read-unlock! (rw : RWLock))
-  (let* ((cells rw.cells)
-         (slot (%rwlock-stripe-slot rw.mask))
-         ;; SeqCst fetch-sub + SeqCst load pairs with writer's SeqCst fetch-ior of writer-waiting (2).
-         (prev (:- (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)) :fixnum))
-         (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
+  (let ((cells rw.cells)
+        (slot 0)
+        (action 0))
+    ;; Keep stripe decrement + Dekker writer-waiting load + wake uninterruptible (Model 45).
+    ;; action: 0 = done, 1 = unbalanced under sync, 2 = verify unbalanced slow path.
+    (let ()
+      (declare (not interrupts-enabled))
+      (set! slot (%rwlock-stripe-slot rw.mask))
+      ;; SeqCst fetch-sub + SeqCst load pairs with writer's SeqCst fetch-ior of writer-waiting (2).
+      (let* ((prev (:- (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)) :fixnum))
+             (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
+        (cond
+         ((and (##fx= ws 0) (##fx>= prev 1))
+          (void))
+         ((##fx> (##fxand ws 2) 0)
+          ;; A writer publishing bit 2 already installed rw.sync before fetch-ior.
+          (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+            (if sync
+              (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
+                    (wcv (:- (##vector-ref (:- sync :vector) 2) :condvar))
+                    (nstripes rw.nstripes))
+                (with-internal-mutex-uninterruptible! mx
+                  (let* ((total (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)))
+                         (wake-w? #f))
+                    (cond
+                     ((##fx< total 0)
+                      (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code relaxed))
+                      (set! action 1))
+                     ((and (##fx= total 0) (##fx> rw.writers-waiting 0))
+                      (set! wake-w? #t)))
+                    (%mx-unlock! mx)
+                    (when wake-w?
+                      (%cv-signal! wcv)))))
+              (when (##fx< (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0)
+                (set! action 2)))))
+         (else
+          (when (##fx< (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0)
+            (set! action 2))))))
     (cond
-     ((and (fx= ws 0) (fx>= prev 1))
-      ;; Zero-contention fast path: own cache line only, no writer waiting!
-      (void))
-     ((fx> (fxand ws 2) 0)
-      ;; Writer is waiting (or active): check exact sum under lazy sync mx.
-      (let* ((sync (%rwlock-ensure-sync! rw))
-             (unbalanced? #f)
-             (mx (:- (##vector-ref sync 0) :mutex))
-             (wcv (:- (##vector-ref sync 2) :condvar))
-             (nstripes rw.nstripes))
-        (with-internal-mutex-uninterruptible! mx
-          (let* ((total (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)))
-                 (wake-w? #f))
-            (cond
-             ((##fx< total 0)
-              (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code relaxed))
-              (set! unbalanced? #t))
-             ((and (##fx= total 0) (##fx> rw.writers-waiting 0))
-              (set! wake-w? #t)))
-            (%mx-unlock! mx)
-            (when wake-w?
-              (%cv-signal! wcv))))
-        (when unbalanced?
-          (raise-context-error rwlock-read-unlock! "rwlock is not read locked" rw))
-        (void)))
-     (else
-      ;; ws has no waiting writer (ws=0 or ws=1), and prev <= 0 (either migrated
-      ;; reader or unbalanced unlock): check lock-free sum before slow freeze.
-      (when (fx< (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0)
-        (%rwlock-verify-unbalanced-unlock! rw slot))
-      (void)))))
+     ((fx= action 1)
+      (raise-context-error rwlock-read-unlock! "rwlock is not read locked" rw))
+     ((fx= action 2)
+      (%rwlock-verify-unbalanced-unlock! rw slot)))
+    (void)))
 
 (def (%rwlock-write-lock-slow! (rw :- RWLock) held-box)
   (let* ((sync (%rwlock-ensure-sync! rw))
@@ -350,7 +363,7 @@
           (struct-atomic-set! RWLock rw writer (##current-thread) release)
           (when held-box (##vector-set! held-box 0 #t))
           #t)
-        (if (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code release)) :fixnum) 1)
+        (if (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum) 1)
           #f
           (let* ((sync (:- (struct-atomic-ref RWLock rw sync acquire) :vector))
                  (mx (:- (##vector-ref sync 0) :mutex))
@@ -389,7 +402,7 @@
       (if (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 1) 1)
         (begin
           (struct-atomic-set! RWLock rw writer #f relaxed)
-          (unless (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code release)) :fixnum) 1)
+          (unless (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum) 1)
             (let* ((sync (:- (struct-atomic-ref RWLock rw sync acquire) :vector))
                    (mx (:- (##vector-ref sync 0) :mutex))
                    (rcv (:- (##vector-ref sync 1) :condvar))
@@ -499,7 +512,7 @@
     (when (##vector-ref held-box 0)
       (struct-atomic-set! RWLock rw writer #f relaxed)
       ;; Lock-free fast-path unlock when no writers or readers are waiting.
-      (if (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code release)) :fixnum) 1)
+      (if (##fx= (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum) 1)
         (##vector-set! held-box 0 #f)
         (let* ((sync (:- (struct-atomic-ref RWLock rw sync acquire) :vector))
                (mx (:- (##vector-ref sync 0) :mutex))

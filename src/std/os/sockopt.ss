@@ -23,8 +23,10 @@
   (do-check-device-open getsockopt dev
     (cond
      (opt.getf
-      (let (buf (make-u8vector opt.size))
-        (do-syscall (__getsockopt dev.fd opt.level opt.name buf))
+      (let* ((buf (make-u8vector opt.size 0))
+             (got (do-syscall (__getsockopt dev.fd opt.level opt.name buf))))
+        (when (and (fx>= got 0) (fx< got opt.size))
+          (u8vector-shrink! buf got))
         (opt.getf buf)))
      (else
       (raise-contract-violation getsockopt "gettable sockopt" opt
@@ -58,7 +60,7 @@
                              (level : :fixnum)
                              (name  : :fixnum)
                              (value : :u8vector))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG4); getsockopt(___arg1, ___arg2, ___arg3, ___arg4, &len);})")
+  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG4); int r = getsockopt(___arg1, ___arg2, ___arg3, ___arg4, &len); r < 0 ? r : (int)len;})")
 
 (def-C-syscall (__setsockopt (fd    : :fixnum)
                              (level : :fixnum)

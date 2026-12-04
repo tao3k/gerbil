@@ -507,14 +507,14 @@ package: gerbil/core
                 (lp #'rest datums dispatch default)
                 (with-syntax ((e e))
                   (lp #'rest
-                      (cons (map stx-e #'(datum ...)) datums)
+                      (cons (map syntax->datum #'(datum ...)) datums)
                       (cons #'(K e) dispatch)
                       default))))
              (((datum ...) body ...)
               (if (null? #'(datum ...))
                 (lp #'rest datums dispatch default)
                 (lp #'rest
-                    (cons (map stx-e #'(datum ...)) datums)
+                    (cons (map syntax->datum #'(datum ...)) datums)
                     (cons #'(begin body ...) dispatch)
                     default)))))
           (()

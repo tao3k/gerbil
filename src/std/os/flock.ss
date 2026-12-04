@@ -101,6 +101,8 @@
                 flags: (flags : :fixnum)
                 mode:  (mode  : :fixnum))
   => :fixnum
+  (when (string-index path #\nul)
+    (raise-bad-argument open/lock "path without embedded NUL byte" path))
   (let* ((open-flags (fxand (fxior flags O_NONBLOCK O_CLOEXEC) (fxnot O_TRUNC)))
          ;; Opening must not modify existing contents before we own the lock.
          (fd (do-syscall

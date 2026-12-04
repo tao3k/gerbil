@@ -287,4 +287,30 @@
                   (check-exception (Reader-read rd buf 0 10 5) PrematureEndOfInput?))
                 (Reader-close rd))))
           (when (file-exists? path)
-            (ignore-errors (delete-file path))))))))
+            (ignore-errors (delete-file path))))))
+
+    (test-case "M24: tempfile dir mode 0700, raw is-Writer? open-buffered-writer, string-port buf >= 4"
+      (call-with-temporary-directory "m24-mode"
+        (lambda (dir)
+          (check (fxand (file-info-mode (file-info dir)) #o777) => #o700)))
+      (call-with-temporary-file-name "m24-raw-wr"
+        (lambda (tmp)
+          (let* ((raw-io (open-output-file-io tmp (fxior O_WRONLY O_CREAT O_TRUNC) #o600))
+                 (bw (open-buffered-writer raw-io)))
+            (unwind-protect
+              (begin
+                (BufferedWriter-write bw (string->utf8 "raw-ok"))
+                (BufferedWriter-flush bw))
+              (BufferedWriter-close bw)))
+          (check (read-file-string tmp) => "raw-ok")))
+      (check-exception
+       (open-string-port-buffered-reader (open-input-string "hi") 3)
+       ContractViolation?)
+      (check-exception
+       (open-string-port-buffered-reader (open-input-string "hi") (make-u8vector 2))
+       ContractViolation?)
+      (check-exception
+       (let ((spw (open-string-port-buffered-writer (open-output-string))))
+         (BufferedWriter-write-u8 spw #xc3)
+         (BufferedWriter-close spw))
+       IOError?))))

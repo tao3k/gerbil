@@ -317,13 +317,19 @@
   (do-write (wr 0)
     (write-ascii-byte! writer #x5b) ; [
     (let lp ((rest lst) (wr wr))
-      (match rest
-        ([obj . rest]
-         (do-write (wr wr)
-           (write-json-object writer obj ctx)
-           (if (null? rest) 0 (write-ascii-byte! writer #x2c))
-           (lp rest wr)))
-        (else wr)))
+      (cond
+       ((pair? rest)
+        (let ((obj (car rest))
+              (tail (cdr rest)))
+          (unless (or (null? tail) (pair? tail))
+            (raise-bad-argument write-json-list "proper list" lst))
+          (do-write (wr wr)
+            (write-json-object writer obj ctx)
+            (if (null? tail) 0 (write-ascii-byte! writer #x2c))
+            (lp tail wr))))
+       ((null? rest) wr)
+       (else
+        (raise-bad-argument write-json-list "proper list" lst))))
     (write-ascii-byte! writer #x5d) ; ]
     wr))
 
@@ -342,6 +348,8 @@
       wr)))
 
 (def (write-json-alist (writer : BufferedWriter) lst (ctx : JSONWriteContext)) => :fixnum
+  (unless (list? lst)
+    (raise-bad-argument write-json-alist "proper alist" lst))
   (let (lst (if ctx.opt.sort-keys (json-sort-alist lst) lst))
     (do-write (wr 0)
       (write-ascii-byte! writer #x7b) ; {
@@ -354,7 +362,9 @@
              (write-json-object writer val ctx)
              (if (null? rest) 0 (write-ascii-byte! writer #x2c))
              (lp rest wr)))
-          (else wr)))
+          ([] wr)
+          (else
+           (raise-bad-argument write-json-alist "proper alist" lst))))
       (write-ascii-byte! writer #x7d) ; }
       wr)))
 
@@ -453,26 +463,35 @@
          (new-ind (fx+ old-ind ctx.opt.indent))
          (standard? (eq? ctx.opt.pretty 'standard)))
     (set! ctx.ind new-ind)
-    (do-write (wr 0)
-      (writer.write-lbracket)
-      (if standard? (write-nl-indent writer new-ind) 0)
-      (let lp ((rest lst) (wr wr))
-        (match rest
-          ([obj . rest]
-           (do-write (wr wr)
-             (write-json-object writer obj ctx)
-             (if (null? rest)
-               (begin
-                 (set! ctx.ind old-ind)
-                 (if standard? (write-nl-indent writer old-ind) 0))
-               (do-write (wr 0)
-                 (writer.write-coma)
-                 (write-nl-indent writer new-ind)
-                 wr))
-             (lp rest wr)))
-          (else wr)))
-      (writer.write-rbracket)
-      wr)))
+    (:- (unwind-protect
+          (do-write (wr 0)
+            (writer.write-lbracket)
+            (if standard? (write-nl-indent writer new-ind) 0)
+            (let lp ((rest lst) (wr wr))
+              (cond
+               ((pair? rest)
+                (let ((obj (car rest))
+                      (tail (cdr rest)))
+                  (unless (or (null? tail) (pair? tail))
+                    (raise-bad-argument write-json-list/pretty "proper list" lst))
+                  (do-write (wr wr)
+                    (write-json-object writer obj ctx)
+                    (if (null? tail)
+                      (begin
+                        (set! ctx.ind old-ind)
+                        (if standard? (write-nl-indent writer old-ind) 0))
+                      (do-write (wr 0)
+                        (writer.write-coma)
+                        (write-nl-indent writer new-ind)
+                        wr))
+                    (lp tail wr))))
+               ((null? rest) wr)
+               (else
+                (raise-bad-argument write-json-list/pretty "proper list" lst))))
+            (writer.write-rbracket)
+            wr)
+          (set! ctx.ind old-ind))
+        :fixnum)))
 
 ;;; write `[elem1, ..., elemN]` (vector) with indentation
 (def (write-json-vector/pretty (writer : BufferedWriter) v (ctx : JSONWriteContext)) => :fixnum
@@ -481,59 +500,69 @@
          (new-ind (fx+ old-ind ctx.opt.indent))
          (standard? (eq? ctx.opt.pretty 'standard)))
     (set! ctx.ind new-ind)
-    (do-write (wr 0)
-      (writer.write-lbracket)
-      (if standard? (write-nl-indent writer new-ind) 0)
-      (let lp ((i 0) (wr wr))
-        (if (fx< i len)
-          (do-write (wr wr)
-            (write-json-object writer (vector-ref v i) ctx)
-            (if (fx= (fx+ i 1) len)
-              (begin
-                (set! ctx.ind old-ind)
-                (if standard? (write-nl-indent writer old-ind) 0))
-              (do-write (wr 0)
-                (writer.write-coma)
-                (write-nl-indent writer new-ind)
+    (:- (unwind-protect
+          (do-write (wr 0)
+            (writer.write-lbracket)
+            (if standard? (write-nl-indent writer new-ind) 0)
+            (let lp ((i 0) (wr wr))
+              (if (fx< i len)
+                (do-write (wr wr)
+                  (write-json-object writer (vector-ref v i) ctx)
+                  (if (fx= (fx+ i 1) len)
+                    (begin
+                      (set! ctx.ind old-ind)
+                      (if standard? (write-nl-indent writer old-ind) 0))
+                    (do-write (wr 0)
+                      (writer.write-coma)
+                      (write-nl-indent writer new-ind)
+                      wr))
+                  (lp (fx+ i 1) wr))
                 wr))
-            (lp (fx+ i 1) wr))
-          wr))
-      (writer.write-rbracket)
-      wr)))
+            (writer.write-rbracket)
+            wr)
+          (set! ctx.ind old-ind))
+        :fixnum)))
 
 ;;; write `{"key": val, ...}` with indentation
 (def (write-json-alist/pretty (writer : BufferedWriter) lst (ctx : JSONWriteContext)) => :fixnum
+  (unless (list? lst)
+    (raise-bad-argument write-json-alist/pretty "proper alist" lst))
   (let* ((lst (if ctx.opt.sort-keys (json-sort-alist lst) lst))
          (old-ind ctx.ind)
          (new-ind (fx+ old-ind ctx.opt.indent))
          (standard? (eq? ctx.opt.pretty 'standard)))
     (set! ctx.ind new-ind)
-    (do-write (wr 0)
-      (writer.write-lbrace)
-      (if standard? (write-nl-indent writer new-ind) 0)
-      (let lp ((rest lst) (wr wr))
-        (match rest
-          ([[key . val] . rest]
-           (do-write (wr wr)
-             ;; write key
-             (write-json-string writer (json-key-string key))
-             (writer.write-colon)
-             ;; in standard mode: always space; in lisp mode: space for simple, newline for complex
-             (if (or standard? (json-simple? val))
-               (writer.write-space)
-               (write-nl-indent writer (fx+ new-ind 1)))
-             ;; write value (ctx.ind is new-ind)
-             (write-json-object writer val ctx)
-             ;; separator or closing
-             (if (null? rest)
-               (begin
-                 (set! ctx.ind old-ind)
-                 (if standard? (write-nl-indent writer old-ind) 0))
-               (do-write (wr 0)
-                 (writer.write-coma)
-                 (write-nl-indent writer new-ind)
-                 wr))
-             (lp rest wr)))
-          (else wr)))
-      (writer.write-rbrace)
-      wr)))
+    (:- (unwind-protect
+          (do-write (wr 0)
+            (writer.write-lbrace)
+            (if standard? (write-nl-indent writer new-ind) 0)
+            (let lp ((rest lst) (wr wr))
+              (match rest
+                ([[key . val] . rest]
+                 (do-write (wr wr)
+                   ;; write key
+                   (write-json-string writer (json-key-string key))
+                   (writer.write-colon)
+                   ;; in standard mode: always space; in lisp mode: space for simple, newline for complex
+                   (if (or standard? (json-simple? val))
+                     (writer.write-space)
+                     (write-nl-indent writer (fx+ new-ind 1)))
+                   ;; write value (ctx.ind is new-ind)
+                   (write-json-object writer val ctx)
+                   ;; separator or closing
+                   (if (null? rest)
+                     (begin
+                       (set! ctx.ind old-ind)
+                       (if standard? (write-nl-indent writer old-ind) 0))
+                     (do-write (wr 0)
+                       (writer.write-coma)
+                       (write-nl-indent writer new-ind)
+                       wr))
+                   (lp rest wr)))
+                ([] wr)
+                (else
+                 (raise-bad-argument write-json-alist/pretty "proper alist" lst))))
+            (writer.write-rbrace)
+            wr)
+          (set! ctx.ind old-ind))
+        :fixnum)))

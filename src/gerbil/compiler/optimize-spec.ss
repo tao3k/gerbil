@@ -86,17 +86,10 @@ namespace: gxc
                                                      ['%#quote id]]]]]]]))
 
   (def (generate-slot-bind $klass id $id)
-    (let ($tmp (make-symbol (gensym '__slot)))
-      [[$id]
-       ['%#let-values [[[$tmp]
-                        ['%#call ['%#ref 'class-slot-offset]
-                                 ['%#ref $klass]
-                                 ['%#quote id]]]]
-                      ['%#if ['%#ref $tmp]
-                             ['%#ref $tmp]
-                             ['%#call ['%#ref 'error]
-                                      ['%#quote "Unknown slot"]
-                                      ['%#quote id]]]]]))
+    [[$id]
+     ['%#call ['%#ref 'class-slot-offset]
+              ['%#ref $klass]
+              ['%#quote id]]])
 
   (def (generate-specializer-impl $klass $method-table
                                   methods-bind slots-bind
@@ -127,6 +120,12 @@ namespace: gxc
        (def (no-specializer?)
          (and (fxzero? (hash-length method-calls))
               (fxzero? (hash-length slot-refs))))
+
+       (def (specializable-receiver? self receiver)
+         (let (muts (current-compile-mutators))
+           (not (and muts
+                     (or (hash-get muts (identifier-symbol self))
+                         (hash-get muts (identifier-symbol receiver)))))))
 
        (defsyntax (with-specializer stx)
          (syntax-case stx ()
@@ -165,21 +164,24 @@ namespace: gxc
          (ast-case #'expr ()
            ((_ (self . args) . body)
             (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-              (for-each
-                (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                #'body)
-              (with-specializer
-               ((specializer-body
-                 (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                      #'body))
-                (specializer-impl
-                 (xform-wrap-source
-                  ['%#lambda #'(self . args) . specializer-body]
-                  stx))
-                (specializer-impl
-                 (generate-specializer-impl $klass $method-table methods-bind slots-bind specializer-impl)))
-               (verbose "generate method specializer " (stx-e #'id) " => " (stx-e specializer-id))
-               (generate-specializer-def #'id specializer-id specializer-impl))))
+              (if (not (specializable-receiver? #'self receiver))
+                stx
+                (begin
+                  (for-each
+                    (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                    #'body)
+                  (with-specializer
+                   ((specializer-body
+                     (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                          #'body))
+                    (specializer-impl
+                     (xform-wrap-source
+                      ['%#lambda #'(self . args) . specializer-body]
+                      stx))
+                    (specializer-impl
+                     (generate-specializer-impl $klass $method-table methods-bind slots-bind specializer-impl)))
+                   (verbose "generate method specializer " (stx-e #'id) " => " (stx-e specializer-id))
+                   (generate-specializer-def #'id specializer-id specializer-impl))))))
            ;; no self discriminant, nothing to specialize
            (_ stx)))
 
@@ -192,9 +194,10 @@ namespace: gxc
                   (ast-case clause ()
                     (((self . args) . body)
                      (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                       (for-each
-                         (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                         #'body)))
+                       (when (specializable-receiver? #'self receiver)
+                         (for-each
+                           (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                           #'body))))
                     (_ (void))))
                 #'(clause ...))
               (with-specializer
@@ -203,11 +206,12 @@ namespace: gxc
                    (lambda (clause)
                      (ast-case clause ()
                        (((self . args) . body)
-                        (let* ((receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                               (body
-                                (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                     #'body)))
-                          [#'(self . args) . body]))
+                        (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
+                          (if (specializable-receiver? #'self receiver)
+                            (let (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                            #'body))
+                              [#'(self . args) . body])
+                            clause)))
                        (_ clause)))
                    #'(clause ...)))
                 (specializer-impl
@@ -227,9 +231,10 @@ namespace: gxc
               (ast-case #'lambda-expr ()
                 ((_ (self . args) . body)
                  (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                   (for-each
-                     (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                     #'body))))
+                   (when (specializable-receiver? #'self receiver)
+                     (for-each
+                       (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                       #'body)))))
               (ast-case #'case-lambda-expr ()
                 ((_ clause ...)
                  (for-each
@@ -237,20 +242,23 @@ namespace: gxc
                      (ast-case clause ()
                        (((self . args) . body)
                         (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                          (for-each
-                            (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                            #'body)))))
+                          (when (specializable-receiver? #'self receiver)
+                            (for-each
+                              (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                              #'body))))))
                    #'(clause ...))))
               (with-specializer
                ((specializer-lambda-expr
                  (ast-case #'lambda-expr ()
                    ((_ (self . args) . body)
-                    (let* ((receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                           (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                      #'body)))
-                      (xform-wrap-source
-                       ['%#lambda #'(self . args) . body]
-                       #'lambda-expr)))))
+                    (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
+                      (if (specializable-receiver? #'self receiver)
+                        (let (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                        #'body))
+                          (xform-wrap-source
+                           ['%#lambda #'(self . args) . body]
+                           #'lambda-expr))
+                        #'lambda-expr)))))
                 (specializer-case-lambda-expr
                  (ast-case #'case-lambda-expr ()
                    ((_ clause ...)
@@ -259,10 +267,12 @@ namespace: gxc
                             (lambda (clause)
                               (ast-case clause ()
                                 (((self . args) . body)
-                                 (let* ((receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
-                                        (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                                   #'body)))
-                                   [#'(self . args) . body]))
+                                 (let (receiver (or (apply-extract-receiver #'(%#begin . body)) #'self))
+                                   (if (specializable-receiver? #'self receiver)
+                                     (let (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                                     #'body))
+                                       [#'(self . args) . body])
+                                     clause)))
                                 (_ clause)))
                             #'(clause ...)))
                       (xform-wrap-source
@@ -305,28 +315,31 @@ namespace: gxc
                         (if (not self)
                           stx
                           (let (receiver (or (apply-extract-receiver #'(%#begin . body)) self))
-                            (for-each
-                              (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                              #'body)
-                            (with-specializer
-                             ((specializer-impl
-                               (let (specializer-body
-                                     (map
-                                       (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                       #'body))
-                                 (xform-wrap-source
-                                  ['%#let-values [[[#'get-kws]
-                                                   ['%#let-values [[[#'kw-lambda-main]
-                                                                    (xform-wrap-source
-                                                                     ['%#lambda #'hd . specializer-body]
-                                                                     #'kw-lambda-main-expr)]]
-                                                                  #'get-kws-expr]]]
-                                                 #'kw-dispatch]
-                                  stx)))
-                              (specializer-impl
-                               (generate-specializer-impl $klass $method-table methods-bind slots-bind specializer-impl)))
-                             (verbose "generate method specializer " (stx-e #'id) " => " (stx-e specializer-id))
-                             (generate-specializer-def #'id specializer-id specializer-impl))))))))
+                            (if (not (specializable-receiver? self receiver))
+                              stx
+                              (begin
+                                (for-each
+                                  (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                                  #'body)
+                                (with-specializer
+                                 ((specializer-impl
+                                   (let (specializer-body
+                                         (map
+                                           (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                           #'body))
+                                     (xform-wrap-source
+                                      ['%#let-values [[[#'get-kws]
+                                                       ['%#let-values [[[#'kw-lambda-main]
+                                                                        (xform-wrap-source
+                                                                         ['%#lambda #'hd . specializer-body]
+                                                                         #'kw-lambda-main-expr)]]
+                                                                      #'get-kws-expr]]]
+                                                     #'kw-dispatch]
+                                      stx)))
+                                  (specializer-impl
+                                   (generate-specializer-impl $klass $method-table methods-bind slots-bind specializer-impl)))
+                                 (verbose "generate method specializer " (stx-e #'id) " => " (stx-e specializer-id))
+                                 (generate-specializer-def #'id specializer-id specializer-impl))))))))))
 
                   ((opt-lambda-expr? #'kw-lambda-main-expr)
                    (ast-case #'kw-lambda-main-expr ()
@@ -348,9 +361,10 @@ namespace: gxc
                               ((_ hd . body)
                                (let* ((self (formals-ref #'hd self-index))
                                       (receiver (or (apply-extract-receiver #'(%#begin . body)) self)))
-                                 (for-each
-                                   (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                                   #'body))))
+                                 (when (specializable-receiver? self receiver)
+                                   (for-each
+                                     (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                                     #'body)))))
                             (ast-case #'case-lambda-expr ()
                               ((_ clause ...)
                                (for-each
@@ -359,21 +373,24 @@ namespace: gxc
                                      ((hd . body)
                                       (let* ((self (formals-ref #'hd self-index))
                                              (receiver (or (apply-extract-receiver #'(%#begin . body)) self)))
-                                        (for-each
-                                          (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
-                                          #'body)))))
+                                        (when (specializable-receiver? self receiver)
+                                          (for-each
+                                            (cut apply-collect-object-refs <> receiver: receiver methods: method-calls slots: slot-refs)
+                                            #'body))))))
                                  #'(clause ...))))
                             (with-specializer
                              ((specializer-lambda-expr
                                (ast-case #'lambda-expr ()
                                  ((_ hd . body)
                                   (let* ((self (formals-ref #'hd self-index))
-                                         (receiver (or (apply-extract-receiver #'(%#begin . body)) self))
-                                         (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                                    #'body)))
-                                    (xform-wrap-source
-                                     ['%#lambda #'hd . body]
-                                     #'lambda-expr)))))
+                                         (receiver (or (apply-extract-receiver #'(%#begin . body)) self)))
+                                    (if (specializable-receiver? self receiver)
+                                      (let (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                                      #'body))
+                                        (xform-wrap-source
+                                         ['%#lambda #'hd . body]
+                                         #'lambda-expr))
+                                      #'lambda-expr)))))
                               (specializer-case-lambda-expr
                                (ast-case #'case-lambda-expr ()
                                  ((_ clause ...)
@@ -383,10 +400,12 @@ namespace: gxc
                                             (ast-case clause ()
                                               ((hd . body)
                                                (let* ((self (formals-ref #'hd self-index))
-                                                      (receiver (or (apply-extract-receiver #'(%#begin . body)) self))
-                                                      (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
-                                                                 #'body)))
-                                                 [#'hd . body]))))
+                                                      (receiver (or (apply-extract-receiver #'(%#begin . body)) self)))
+                                                 (if (specializable-receiver? self receiver)
+                                                   (let (body (map (cut apply-subst-object-refs <> receiver: receiver klass: $klass methods: method-calls slots: slot-refs)
+                                                                   #'body))
+                                                     [#'hd . body])
+                                                   clause)))))
                                           #'(clause ...)))
                                     (xform-wrap-source
                                      ['%#case-lambda clauses ...]
@@ -486,6 +505,18 @@ namespace: gxc
   (def (force-e target)
     ['%#call ['%#ref 'force] ['%#ref target]])
 
+  (def (slot-ref-e $field slot)
+    ['%#if ['%#ref $field]
+           ['%#struct-unchecked-ref ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)]]
+           ['%#call ['%#ref 'error] ['%#quote "Unknown slot"] ['%#quote slot]]])
+
+  (def (slot-set-e $field slot expr)
+    (let ($val (make-symbol (gensym '__val)))
+      ['%#let-values [[[$val] expr]]
+                     ['%#if ['%#ref $field]
+                            ['%#struct-unchecked-set! ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)] ['%#ref $val]]
+                            ['%#call ['%#ref 'error] ['%#quote "Unknown slot"] ['%#quote slot]]]]))
+
   (begin-annotation @match:prefix
     (ast-case stx (%#ref %#quote)
       ((_ (%#ref -call-method) (%#ref -self) (%#quote method) args ...)
@@ -509,18 +540,20 @@ namespace: gxc
        (and (or (runtime-identifier=? #'-slot-ref 'slot-ref)
                 (runtime-identifier=? #'-slot-ref 'unchecked-slot-ref))
             (free-identifier=? #'-self (@ self receiver)))
-       (let ($field (hash-ref (@ self slots) (stx-e #'slot)))
+       (let* ((slot (stx-e #'slot))
+              ($field (hash-ref (@ self slots) slot)))
          (xform-wrap-source
-          ['%#struct-unchecked-ref ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)]]
+          (slot-ref-e $field slot)
           stx)))
       ((_ (%#ref -slot-set!) (%#ref -self) (%#quote slot) expr)
        (and (or (runtime-identifier=? #'-slot-set! 'slot-set!)
                 (runtime-identifier=? #'-slot-set! 'unchecked-slot-set!))
             (free-identifier=? #'-self (@ self receiver)))
-       (let (($field (hash-ref (@ self slots) (stx-e #'slot)))
-             (expr (compile-e self #'expr)))
+       (let* ((slot (stx-e #'slot))
+              ($field (hash-ref (@ self slots) slot))
+              (expr (compile-e self #'expr)))
          (xform-wrap-source
-          ['%#struct-unchecked-set! ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)] expr]
+          (slot-set-e $field slot expr)
           stx)))
 
       ;; MOP
@@ -536,7 +569,7 @@ namespace: gxc
            stx
            (let ($field (hash-ref (@ self slots) slot))
              (xform-wrap-source
-              ['%#struct-unchecked-ref ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)]]
+              (slot-ref-e $field slot)
               stx)))))
 
     ((_ (%#ref setf) (%#ref -self) expr)
@@ -554,7 +587,7 @@ namespace: gxc
           stx)
          (let ($field (hash-ref (@ self slots) slot))
            (xform-wrap-source
-            ['%#struct-unchecked-set! ['%#ref (@ self klass)] ['%#ref $field] ['%#ref (@ self receiver)] expr]
+            (slot-set-e $field slot expr)
             stx)))))
 
     (_ (xform-operands self stx)))))

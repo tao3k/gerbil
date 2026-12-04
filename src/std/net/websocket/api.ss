@@ -34,6 +34,8 @@
   => :void
   (let ((len (u8vector-length data))
         (max-frame-size (wsock.max-frame-size)))
+    (unless (fx> max-frame-size 0)
+      (raise-bad-argument send-all-frames "positive max-frame-size" max-frame-size))
     (if (fx<= len max-frame-size)
       (wsock.send (message type data #f))
       ;; TODO use slices when we have them
@@ -61,10 +63,12 @@
         (raise-io-error websocket-recv "message type mismatch" type msg.type))
       (let* ((data (message-data msg))
              (new-count (fx+ count (u8vector-length data))))
+        (when (fx> new-count max-message-size)
+          (raise-io-error websocket-recv "oversize message" msg.type new-count max-message-size))
         (if msg.partial?
           (begin
             (unless (fx< new-count max-message-size)
-              (raise-io-error websocket-recv "oversize message" type new-count max-message-size))
+              (raise-io-error websocket-recv "oversize message" msg.type new-count max-message-size))
             (lp (cons data frames) msg.type new-count))
           (message msg.type (combine-frame-data (cons data frames)) #f))))))
 

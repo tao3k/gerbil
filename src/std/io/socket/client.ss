@@ -5,6 +5,7 @@
         :std/os/error
         :std/os/device
         :std/os/socket
+        (only-in :std/os/sockopt MSG_DONTWAIT)
         :std/sync/rwlock
         ./types
         ./basic)
@@ -24,12 +25,15 @@
           (if (fx< rd 0)
             (errno-case rd
               ((EWOULDBLOCK EAGAIN)
-               (when (or (not deadline) (not (eq? sock.timeo-in snapped-timeo)))
-                 (set! snapped-timeo sock.timeo-in)
-                 (set! deadline (device-timeout snapped-timeo)))
-               (if (__basic-socket-wait-input!/deadline sock deadline)
-                 (loop)
-                 (raise-timeout client-socket-recv "recv timeout")))
+               (if (not (fx= (fxand flags MSG_DONTWAIT) 0))
+                 0
+                 (begin
+                   (when (or (not deadline) (not (eq? sock.timeo-in snapped-timeo)))
+                     (set! snapped-timeo sock.timeo-in)
+                     (set! deadline (device-timeout snapped-timeo)))
+                   (if (__basic-socket-wait-input!/deadline sock deadline)
+                     (loop)
+                     (raise-timeout client-socket-recv "recv timeout")))))
               (else
                (raise-os-error client-socket-recv rd)))
             rd))))))

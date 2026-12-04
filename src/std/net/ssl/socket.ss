@@ -118,25 +118,27 @@
     (raise-bad-argument ssl-socket-recv "0 <= start <= end <= u8vector-length"
                         output-start output-end (u8vector-length output)))
   (do-with-read-lock self.lock
-    (let loop ()
-      (let (result
-            (do-with-lock self.ssl-mx
-              (do-check-device-input ssl-socket-recv self.dev
-                (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
-                  (do-check-ssl-open ssl-socket-recv ssl
-                    (SSL_read ssl output output-start output-end))))))
-        (cond
-         ((and (fixnum? result) (fx>= result 0)) result)
-         ((eq? result SSL_ERROR_WANT_READ)
-          (if (__basic-socket-wait-input! self)
-            (loop)
-            (raise-timeout ssl-socket-recv "receive timeout")))
-         ((eq? result SSL_ERROR_WANT_WRITE)
-          (if (__basic-socket-wait-output! self)
-            (loop)
-            (raise-timeout ssl-socket-recv "send timeout")))
-         (else
-          (raise-ssl-error ssl-socket-recv result)))))))
+    (let ((in-deadline (device-timeout self.timeo-in))
+          (out-deadline (device-timeout self.timeo-out)))
+      (let loop ()
+        (let (result
+              (do-with-lock self.ssl-mx
+                (do-check-device-input ssl-socket-recv self.dev
+                  (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+                    (do-check-ssl-open ssl-socket-recv ssl
+                      (SSL_read ssl output output-start output-end))))))
+          (cond
+           ((and (fixnum? result) (fx>= result 0)) result)
+           ((eq? result SSL_ERROR_WANT_READ)
+            (if (__basic-socket-wait-input!/deadline self in-deadline)
+              (loop)
+              (raise-timeout ssl-socket-recv "receive timeout")))
+           ((eq? result SSL_ERROR_WANT_WRITE)
+            (if (__basic-socket-wait-output!/deadline self out-deadline)
+              (loop)
+              (raise-timeout ssl-socket-recv "send timeout")))
+           (else
+            (raise-ssl-error ssl-socket-recv result))))))))
 
 (def (ssl-socket-send (self         : ssl-socket)
                       (input        : :u8vector)
@@ -148,25 +150,27 @@
     (raise-bad-argument ssl-socket-send "0 <= start <= end <= u8vector-length"
                         input-start input-end (u8vector-length input)))
   (do-with-read-lock self.lock
-    (let loop ()
-      (let (result
-            (do-with-lock self.ssl-mx
-              (do-check-device-output ssl-socket-send self.dev
-                (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
-                  (do-check-ssl-open ssl-socket-send ssl
-                    (SSL_write ssl input input-start input-end))))))
-        (cond
-         ((and (fixnum? result) (fx>= result 0)) result)
-         ((eq? result SSL_ERROR_WANT_READ)
-          (if (__basic-socket-wait-input! self)
-            (loop)
-            (raise-timeout ssl-socket-send "receive timeout")))
-         ((eq? result SSL_ERROR_WANT_WRITE)
-          (if (__basic-socket-wait-output! self)
-            (loop)
-            (raise-timeout ssl-socket-send "send timeout")))
-         (else
-          (raise-ssl-error ssl-socket-send result)))))))
+    (let ((in-deadline (device-timeout self.timeo-in))
+          (out-deadline (device-timeout self.timeo-out)))
+      (let loop ()
+        (let (result
+              (do-with-lock self.ssl-mx
+                (do-check-device-output ssl-socket-send self.dev
+                  (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+                    (do-check-ssl-open ssl-socket-send ssl
+                      (SSL_write ssl input input-start input-end))))))
+          (cond
+           ((and (fixnum? result) (fx>= result 0)) result)
+           ((eq? result SSL_ERROR_WANT_READ)
+            (if (__basic-socket-wait-input!/deadline self in-deadline)
+              (loop)
+              (raise-timeout ssl-socket-send "receive timeout")))
+           ((eq? result SSL_ERROR_WANT_WRITE)
+            (if (__basic-socket-wait-output!/deadline self out-deadline)
+              (loop)
+              (raise-timeout ssl-socket-send "send timeout")))
+           (else
+            (raise-ssl-error ssl-socket-send result))))))))
 
 (implement
   (Closer

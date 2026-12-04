@@ -29,8 +29,8 @@
   "___arg1->sa_family")
 
 (cond-expand
- (darwin
-  ;; Darwin sockaddr structures require sa_len to match the address family;
+ ((or darwin bsd)
+  ;; Darwin/BSD sockaddr structures require sa_len to match the address family;
   ;; leaving it zero causes bind/connect/sendto to fail with EINVAL.
   (def-C (sockaddr-family-set! (sa     : sockaddr)
                                (family : :fixnum))

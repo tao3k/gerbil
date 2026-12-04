@@ -48,8 +48,14 @@ namespace: gxc
         (let (stale [])
           (hash-for-each
            (lambda (k v)
-             (alet (updated (hash-get old->new v))
-               (set! stale (cons (cons k updated) stale))))
+             (cond
+              ((hash-get old->new v)
+               => (lambda (updated)
+                    (set! stale (cons (cons k updated) stale))))
+              ((and (!nullable-type? v)
+                    (hash-get old->new (!nullable-type-base v)))
+               => (lambda (updated)
+                    (set! stale (cons (cons k (make-!nullable-type 'nullable updated)) stale))))))
            types)
           (for-each
            (lambda (entry) (hash-put! types (car entry) (cdr entry)))
@@ -93,11 +99,24 @@ namespace: gxc
             (methods (optimizer-info-methods base))
             (ssxi (optimizer-info-ssxi base))
             (commit-ov (make-hash-table-eq)))
+        (def (canonicalize-type val)
+          (cond
+           ((!class? val)
+            (if (hash-get classes val)
+              val
+              (or (hash-get classes (!type-id val)) val)))
+           ((!nullable-type? val)
+            (let* ((inner (!nullable-type-base val))
+                   (canon (canonicalize-type inner)))
+              (if (eq? canon inner)
+                val
+                (make-!nullable-type 'nullable canon))))
+           (else val)))
         (for-each
          (lambda (entry)
            (match entry
              (['type sym val]
-              (hash-put! types sym val))
+              (hash-put! types sym (canonicalize-type val)))
              (['clear-type sym]
               (hash-remove! types sym))
              (['class sym klass]

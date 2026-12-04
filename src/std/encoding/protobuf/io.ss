@@ -122,7 +122,7 @@
         (fx+ wr1 wr2)))))
 
 ;; map encoding
-(defreader-ext (read-key-value-pair buf read-key-e read-value-e)
+(defreader-ext (read-key-value-pair buf read-key-e read-value-e (ktag #f) (vtag #f))
   (let* ((len (buf.read-varuint))
          (delim (buf.delimit len)))
     (unwind-protect
@@ -133,8 +133,12 @@
             (let ((values field tag) (delim.read-field))
               (case field
                 ((1)
+                 (when (and ktag (not (eq? tag ktag)))
+                   (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map key" ktag tag))
                  (lp (read-key-e delim) value))
                 ((2)
+                 (when (and vtag (not (eq? tag vtag)))
+                   (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map value" vtag tag))
                  (lp key (read-value-e delim)))
                 (else
                  (delim.skip-unknown tag)
@@ -254,6 +258,8 @@
       (- r 2^64))))
 
 (defwriter-ext (write-varint* buf x)
+  (when (or (< x (- 2^63)) (>= x 2^63))
+    (raise-bad-argument BufferedWriter-write-varint* "int64 out of range" x))
   (let ((bits (if (< x 0)
                 (+ 2^64 x)
                 x)))

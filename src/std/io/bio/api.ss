@@ -85,9 +85,16 @@
 ;; call string-port-input-buffer-detach! to restore unread bytes when done.
 (def (open-string-port-buffered-reader (port : :port) (buffer-or-size default-buffer-size))
   => BufferedReader
+  (when (if (u8vector? buffer-or-size)
+          (fx< (u8vector-length buffer-or-size) 4)
+          (and (fixnum? buffer-or-size) (fx< buffer-or-size 4)))
+    (raise-bad-argument open-string-port-buffered-reader "buffer size >= 4" buffer-or-size))
   (let* ((buf     (get-u8vector-buffer buffer-or-size))
          (cached? (not (u8vector? buffer-or-size)))
          (cbuf    (make-string (fxmax 1 (fxquotient (u8vector-length buf) 4)))))
+    (when (fx< (u8vector-length buf) 4)
+      (when cached? (buffer-cache.put! buf))
+      (raise-bad-argument open-string-port-buffered-reader "buffer size >= 4" buffer-or-size))
     (BufferedReader
      (make-string-port-input-buffer buf #f cached? 0 0 port cbuf))))
 
@@ -110,9 +117,17 @@
    ((u8vector? pre-reader)
     (open-memory-buffered-reader pre-reader #f))
    ((is-Reader? pre-reader)
-    (let ((buffer (get-u8vector-buffer buffer-or-size))
-          (reader (Reader pre-reader)))
-      (open-source-buffered-reader reader buffer (not (u8vector? buffer-or-size)))))
+    (let* ((reader  (Reader pre-reader))
+           (cached? (not (u8vector? buffer-or-size)))
+           (buffer  (get-u8vector-buffer buffer-or-size))
+           (ok?     #f))
+      (:- (unwind-protect
+            (let (res (open-source-buffered-reader reader buffer cached?))
+              (set! ok? #t)
+              res)
+            (when (and (not ok?) cached?)
+              (buffer-cache.put! buffer)))
+          BufferedReader)))
    ((input-port? pre-reader)
     (open-input-port-buffered-reader pre-reader))
    ((string? pre-reader)
@@ -128,9 +143,17 @@
    ((is-BufferedWriter? pre-writer)
     (BufferedWriter pre-writer))
    ((is-Writer? pre-writer)
-    (let ((writer (Writer pre-writer))
-          (buffer (get-u8vector-buffer buffer-or-size)))
-      (open-sink-buffered-writer pre-writer buffer (not (u8vector? buffer-or-size)))))
+    (let* ((writer  (Writer pre-writer))
+           (cached? (not (u8vector? buffer-or-size)))
+           (buffer  (get-u8vector-buffer buffer-or-size))
+           (ok?     #f))
+      (:- (unwind-protect
+            (let (res (open-sink-buffered-writer writer buffer cached?))
+              (set! ok? #t)
+              res)
+            (when (and (not ok?) cached?)
+              (buffer-cache.put! buffer)))
+          BufferedWriter)))
    ((u8vector? pre-writer)
     (open-memory-buffered-writer pre-writer #f))
    ((not pre-writer)
@@ -143,7 +166,7 @@
 
 (def (get-memory-output-u8vector (inst : interface-instance) (done? #t))
   => :u8vector
-  (using (mem inst.object :- memory-output-buffer)
+  (using (mem inst.object : memory-output-buffer)
     (when mem.closed?
       (raise-io-closed get-memory-output-u8vector "no buffer"))
     (if done?
@@ -172,7 +195,7 @@
 
 (def (get-memory-output-string-utf8 (inst : interface-instance) (done? #t))
   => :string
-  (using (mem inst.object :- memory-output-buffer)
+  (using (mem inst.object : memory-output-buffer)
     (when mem.closed?
       (raise-io-closed get-memory-output-string-utf8 "no buffer"))
     (if done?

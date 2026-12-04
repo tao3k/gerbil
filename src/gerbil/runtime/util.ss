@@ -596,8 +596,18 @@ namespace: #f
 
 (def (values-ref obj (k : :fixnum))
   (if (##values? obj)
-    (##values-ref obj k)
-    obj))
+    (if (and (##fx>= k 0) (##fx< k (##values-length obj)))
+      (##values-ref obj k)
+      (raise-contract-violation-error "values index out of range"
+                                      context: 'values-ref
+                                      contract: `(in-range? 0 ,(##values-length obj))
+                                      value: k))
+    (if (##fx= k 0)
+      obj
+      (raise-contract-violation-error "values index out of range"
+                                      context: 'values-ref
+                                      contract: '(in-range? 0 1)
+                                      value: k))))
 
 (def (values->list obj)
   => :list
@@ -1210,7 +1220,7 @@ namespace: #f
 
 (def (read-u8vector (bytes : :u8vector)
                     (port  :~ input-port? :- :port)
-                    (start :~ (in-range? 0 (u8vector-length bytes)) :- :fixnum
+                    (start :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum
                            := 0)
                     (end   :~ (in-range-inclusive? start (u8vector-length bytes))  :- :fixnum
                            := (u8vector-length bytes)))
@@ -1220,7 +1230,8 @@ namespace: #f
 
 (def (write-u8vector (bytes : :u8vector)
                      (port  :~ output-port? :- :port)
-                     (start :- :fixnum := 0)
+                     (start :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum
+                            := 0)
                      (end   :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum
                             := (u8vector-length bytes)))
   => :void

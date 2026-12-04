@@ -49,20 +49,75 @@
                     (let ploop ((i 0 :- :fixnum))
                       (if (fx< i len)
                         (let ((c (##char->integer (##string-ref str i))))
-                          (if (and (fx>= c 97) (fx<= c 122))
+                          (if (if (fx= i 0)
+                                (or (and (fx>= c 97) (fx<= c 122))
+                                    (and (fx>= c 65) (fx<= c 90)))
+                                (or (and (fx>= c 97) (fx<= c 122))
+                                    (and (fx>= c 65) (fx<= c 90))
+                                    (and (fx>= c 48) (fx<= c 57))
+                                    (fx= c 43) (fx= c 45) (fx= c 46)))
                             (ploop (fx+ i 1))
                             (if (and (fx> i 0)
                                      (fx<= (fx+ i 3) len)
                                      (fx= c 58) ; #\:
                                      (eq? (##string-ref str (fx+ i 1)) #\/)
                                      (eq? (##string-ref str (fx+ i 2)) #\/))
-                              (values (substring str 0 i) (fx+ i 3))
+                              (let* ((s (substring str 0 i))
+                                     (out (make-string i)))
+                                (let dlp ((k 0 :- :fixnum))
+                                  (when (fx< k i)
+                                    (let ((ch (##char->integer (##string-ref s k))))
+                                      (##string-set! out k
+                                                     (##integer->char
+                                                      (if (and (fx>= ch 65) (fx<= ch 90))
+                                                        (fx+ ch 32)
+                                                        ch))))
+                                    (dlp (fx+ k 1))))
+                                (values out (fx+ i 3)))
                               (values #f 0))))
                         (values #f 0)))))
-        ;; 2. Required host: [a-zA-Z0-9][^/?#:]*(?::[0-9]+)?
-        (if (or (fx>= pos len)
-                (not (url-alnum-code? (##char->integer (##string-ref str pos)))))
-          (values #f #f #f #f #f)
+        ;; 2. Required host: either bracketed IPv6 `[...]` or `[a-zA-Z0-9][^/?#:]*`, optional `:[0-9]+`
+        (cond
+         ((fx>= pos len)
+          (values #f #f #f #f #f))
+         ((eq? (##string-ref str pos) #\[)
+          (let ((hstart pos))
+            (let bloop ((i (fx+ pos 1) :- :fixnum))
+              (if (fx< i len)
+                (let ((c (##string-ref str i)))
+                  (cond
+                   ((eq? c #\])
+                    (let ((after (fx+ i 1)))
+                      (cond
+                       ((fx= after len)
+                        (values #t proto (substring str hstart len) #f #f))
+                       ((or (eq? (##string-ref str after) #\/)
+                            (eq? (##string-ref str after) #\?)
+                            (eq? (##string-ref str after) #\#))
+                        (parse-url-tail str len proto (substring str hstart after) after))
+                       ((eq? (##string-ref str after) #\:)
+                        (let ((dstart (fx+ after 1)))
+                          (if (and (fx< dstart len)
+                                   (let ((dc (##char->integer (##string-ref str dstart))))
+                                     (and (fx>= dc 48) (fx<= dc 57))))
+                            (let dloop ((j (fx+ dstart 1) :- :fixnum))
+                              (if (fx< j len)
+                                (let ((c2 (##char->integer (##string-ref str j))))
+                                  (if (and (fx>= c2 48) (fx<= c2 57))
+                                    (dloop (fx+ j 1))
+                                    (parse-url-tail str len proto (substring str hstart j) j)))
+                                (values #t proto (substring str hstart len) #f #f)))
+                            (values #f #f #f #f #f))))
+                       (else
+                        (values #f #f #f #f #f)))))
+                   ((or (eq? c #\/) (eq? c #\?) (eq? c #\#) (eq? c #\[))
+                    (values #f #f #f #f #f))
+                   (else
+                    (bloop (fx+ i 1)))))
+                (values #f #f #f #f #f)))))
+         ((not (url-alnum-code? (##char->integer (##string-ref str pos))))
+          (values #f #f #f #f #f))
+         (else
           (let ((hstart pos))
             (let hloop ((i (fx+ pos 1) :- :fixnum))
               (if (fx< i len)
@@ -87,7 +142,7 @@
                         (values #f #f #f #f #f))))
                    (else
                     (hloop (fx+ i 1)))))
-                (values #t proto (if (fx= hstart 0) str (substring str hstart len)) #f #f)))))))))
+                (values #t proto (if (fx= hstart 0) str (substring str hstart len)) #f #f))))))))))
 
 (def (parse-url-tail (str : :string) (len : :fixnum) proto (host : :string) (pos : :fixnum))
   => :values
@@ -166,11 +221,42 @@
               (string-append self.proto "://" self.host self.path))))
         (raise-bad-argument URL "malformed url" str)))))
 
+(def (url-has-scheme-prefix? (str : :string))
+  => :boolean
+  (let ((len (string-length str)))
+    (and (fx>= len 4)
+         (let ((c0 (##char->integer (##string-ref str 0))))
+           (and (or (and (fx>= c0 97) (fx<= c0 122))
+                    (and (fx>= c0 65) (fx<= c0 90)))
+                (let loop ((i 1 :- :fixnum))
+                  (if (fx< i len)
+                    (let ((c (##char->integer (##string-ref str i))))
+                      (cond
+                       ((or (and (fx>= c 97) (fx<= c 122))
+                            (and (fx>= c 65) (fx<= c 90))
+                            (and (fx>= c 48) (fx<= c 57))
+                            (fx= c 43) (fx= c 45) (fx= c 46))
+                        (loop (fx+ i 1)))
+                       ((and (fx= c 58)
+                             (fx<= (fx+ i 3) len)
+                             (eq? (##string-ref str (fx+ i 1)) #\/)
+                             (eq? (##string-ref str (fx+ i 2)) #\/))
+                        #t)
+                       (else #f)))
+                    #f)))))))
+
 (def (URL-relative (str : :string) (rel : URL))
   => URL
-  (if (string-contains str "://")
-    ;; not relative
-    (URL str)
+  (cond
+   ((url-has-scheme-prefix? str)
+    ;; absolute URL with RFC 3986 scheme prefix
+    (URL str))
+   ((and (fx>= (string-length str) 2)
+         (eq? (##string-ref str 0) #\/)
+         (eq? (##string-ref str 1) #\/))
+    ;; protocol-relative authority URL (`//host/path`)
+    (URL (string-append rel.proto ":" str)))
+   (else
     (using (url (##structure-copy rel) :- URL)
       (def (update! (path :- :string) (query :- :string))
         (set! url.path path)
@@ -185,31 +271,49 @@
         ;; root
         (update! "/" #f))
        ((eq? (##string-ref str 0) #\/)
-        ;; absolute
+        ;; absolute path
         (let ((values path query)
               (split-url-path str))
           (update! path query)))
        (else
-        ;; relative
+        ;; relative path
         (let* ((slash (string-rindex url.path #\/))
-               (base  (substring url.path 0 (fx+ slash 1)))
+               (base  (if slash (substring url.path 0 (fx+ slash 1)) "/"))
                ((values path query)
                 (split-url-path str))
                (path (string-append base path)))
           (update! path query))))
 
-      url)))
+      url))))
 
 (defrules try-parse-address (=> else)
   ((_ (else fail)) fail)
   ((_ (try-parse => to-address) . rest)
-   (try try-parse
+   (try (to-address try-parse)
         (catch (e)
           (try-parse-address . rest)))))
 
 (def (url-host->address (host : :string) (proto : :string))
   => Address
   (cond
+   ((and (fx>= (string-length host) 2)
+         (eq? (##string-ref host 0) #\[))
+    (let* ((len (string-length host))
+           (rb (string-index host #\])))
+      (unless rb
+        (raise-bad-argument url-host->address "url host" host))
+      (let ((ip6 (string->ip6-address (substring host 1 rb))))
+        (cond
+         ((fx= (fx+ rb 1) len)
+          (InetAddress ip6 (default-protocol-port proto)))
+         ((and (fx< (fx+ rb 2) len)
+               (eq? (##string-ref host (fx+ rb 1)) #\:))
+          (let ((port (string->number (substring host (fx+ rb 2) len))))
+            (if (and (fixnum? port) (fx>= port 0) (fx<= port 65535))
+              (InetAddress ip6 port)
+              (raise-bad-argument url-host->address "url port" host port))))
+         (else
+          (raise-bad-argument url-host->address "url host" host))))))
    ((ip4-address-dotted-quad? host)
     (InetAddress (string->ip4-address host)
                  (default-protocol-port proto)))

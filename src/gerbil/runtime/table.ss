@@ -459,20 +459,22 @@ namespace: #f
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
-           (if deleted
-             (begin
-               (vector-set! table deleted key)
-               (vector-set! table (fx+ deleted 1) (update default))
-               (ressurected))
-             (begin
-               (vector-set! table probe key)
-               (vector-set! table (fx+ probe 1) (update default))
-               (inserted))))
+           (let (val (update default))
+             (if deleted
+               (begin
+                 (vector-set! table deleted key)
+                 (vector-set! table (fx+ deleted 1) val)
+                 (ressurected))
+               (begin
+                 (vector-set! table probe key)
+                 (vector-set! table (fx+ probe 1) val)
+                 (inserted)))))
           ((eq? k (macro-deleted-obj))
            (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
           ((test key k)
-           (vector-set! table probe key)
-           (vector-set! table (fx+ probe 1) (update (vector-ref table (fx+ probe 1)))))
+           (let (val (update (vector-ref table (fx+ probe 1))))
+             (vector-set! table probe key)
+             (vector-set! table (fx+ probe 1) val)))
           (else
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 
@@ -527,7 +529,7 @@ namespace: #f
 
 (def (make-gc-table size-hint (klass __gc-table::t) (flags 0) (lock #f))
   (let (gcht (__gc-table-new (if (fixnum? size-hint) size-hint 16) flags))
-    (##structure klass gcht #f lock)))
+    (##structure klass gcht #f (ensure-lock lock))))
 
 (def (make-gc-table/lock size-hint (klass __gc-table::t) (flags 0))
   (make-gc-table size-hint klass flags (__make-inline-lock)))

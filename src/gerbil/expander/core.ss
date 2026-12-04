@@ -152,7 +152,7 @@ namespace: gx
   print: ())
 
 ;; syntax errors
-(extern namespace: #f make-syntax-error)
+(extern namespace: #f make-syntax-error __atomic-struct-ref __atomic-struct-set!)
 (def (raise-syntax-error ctx message stx . details)
   (let (ctx (cond
              (ctx)
@@ -247,15 +247,23 @@ namespace: gx
      ((eq? hd '%#quote-syntax)
       (core-quote-syntax (stx-car rest)))
      ((eq? hd '%#ref)
-      (##global-var-ref (##make-global-var (core-fast-eval-ref-symbol (stx-car rest)))))
+      (let* ((sym (core-fast-eval-ref-symbol (stx-car rest)))
+             (val (##global-var-ref (##make-global-var sym))))
+        (when (##unbound? val)
+          (error "Unbound global variable" sym))
+        val))
      ((eq? hd '%#call)
       (let* ((rator (stx-car rest))
-             (fn (##global-var-ref
-                  (##make-global-var (core-fast-eval-ref-symbol (stx-car (stx-cdr rator))))))
+             (sym (core-fast-eval-ref-symbol (stx-car (stx-cdr rator))))
+             (fn (##global-var-ref (##make-global-var sym)))
              (args (let lp ((r (stx-cdr rest)) (acc []))
                      (if (stx-null? r)
                        (reverse acc)
                        (lp (stx-cdr r) (cons (core-fast-eval-expr! (stx-car r)) acc))))))
+        (when (##unbound? fn)
+          (error "Unbound global variable" sym))
+        (unless (procedure? fn)
+          (error "Operator is not a PROCEDURE" fn))
         (apply fn args))))))
 
 ;; Evaluate top-level forms sequentially so %#begin subforms (e.g. load-module
@@ -610,12 +618,15 @@ namespace: gx
 (def (resolve-identifier stx
                          (phi (current-expander-phi))
                          (ctx (current-expander-context)))
-  (let lp ((bind (core-resolve-identifier stx phi ctx)))
+  (let lp ((bind (core-resolve-identifier stx phi ctx)) (seen []))
     (cond
      ((import-binding? bind)
-      (lp (&import-binding-e bind)))
+      (lp (&import-binding-e bind) seen))
      ((alias-binding? bind)
-      (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
+      (when (memq bind seen)
+        (raise-syntax-error #f "Cyclic alias definition" stx))
+      (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)
+          (cons bind seen)))
      (else bind))))
 
 (def (bind-identifier! stx val
@@ -666,15 +677,20 @@ namespace: gx
 (def __expander-mark-subst-mutex (make-mutex 'expander/mark-subst))
 (def __phi-context-shift-mutex (make-mutex 'expander/phi-shift))
 
+;; Memory order codes match src/gerbil/runtime/util.ss: 1 = acquire, 2 = release.
+(def __expander-mark-slot-subst 1)
+(def __phi-context-slot-up 4)
+(def __phi-context-slot-down 5)
+
 (def (core-context-shift-existing ctx phi)
   (let K ((ctx ctx) (phi phi))
     (cond
      ((fxzero? phi) ctx)
      ((&phi-context? ctx)
       (if (fxpositive? phi)
-        (let (up (&phi-context-up ctx))
+        (let (up (__atomic-struct-ref ctx __phi-context-slot-up 1))
           (and up (K up (fx1- phi))))
-        (let (down (&phi-context-down ctx))
+        (let (down (__atomic-struct-ref ctx __phi-context-slot-down 1))
           (and down (K down (fx1+ phi))))))
      (else ctx))))
 
@@ -704,7 +720,7 @@ namespace: gx
   (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
     (if (pair? rest)
       (let* ((hd (car rest))
-             (subst (&expander-mark-subst hd)))
+             (subst (__atomic-struct-ref hd __expander-mark-slot-subst 1)))
         (or (let (key (and subst
                            (with-lock __expander-mark-subst-mutex
                              (lambda () (hash-get subst id)))))
@@ -761,7 +777,7 @@ namespace: gx
               ((not subst)
                (let (subst (make-hash-table-eq size: 4))
                  (let (eid (gensubst subst id))
-                   (set! (&expander-mark-subst mark) subst)
+                   (__atomic-struct-set! mark __expander-mark-slot-subst subst 2)
                    eid)))
               ((hash-get subst id))
               (else
@@ -804,16 +820,16 @@ namespace: gx
 
 (def (core-context-shift-up ctx super)
   (let (ctx+1 (make-phi-context (gensym 'phi) super))
-    ;; Initialize back-pointer before publishing up link to concurrent readers.
+    ;; Initialize back-pointer before release-publishing up link to concurrent readers.
     (set! (&phi-context-down ctx+1) ctx)
-    (set! (&phi-context-up ctx) ctx+1)
+    (__atomic-struct-set! ctx __phi-context-slot-up ctx+1 2)
     ctx+1))
 
 (def (core-context-shift-down ctx super)
   (let (ctx-1 (make-phi-context (gensym 'phi) super))
-    ;; Initialize back-pointer before publishing down link to concurrent readers.
+    ;; Initialize back-pointer before release-publishing down link to concurrent readers.
     (set! (&phi-context-up ctx-1) ctx)
-    (set! (&phi-context-down ctx) ctx-1)
+    (__atomic-struct-set! ctx __phi-context-slot-down ctx-1 2)
     ctx-1))
 
 (def (core-context-shift-alloc/locked ctx delta make-delta-context)
@@ -855,11 +871,11 @@ namespace: gx
      ((fxzero? phi) ctx)
      ((&phi-context? ctx)
       (if (fxpositive? phi)
-        (let (up (&phi-context-up ctx))
+        (let (up (__atomic-struct-ref ctx __phi-context-slot-up 1))
           (if up
             (K up (fx1- phi))
             (core-context-shift-alloc ctx +1 core-context-shift-up phi)))
-        (let (down (&phi-context-down ctx))
+        (let (down (__atomic-struct-ref ctx __phi-context-slot-down 1))
           (if down
             (K down (fx1+ phi))
             (core-context-shift-alloc ctx -1 core-context-shift-down phi)))))

@@ -124,11 +124,13 @@
                               (passwd : :string)
                               (db     : :string)
                               ssl:   (ssl?   :~ (one-of #t #f maybe) := #f)
-                              ssl-context: (ssl-context :~ (? (not SSL_CTX?)) := #f)
+                              ssl-context: (ssl-context :~ (? (or not SSL_CTX?)) := #f)
                               timeout: (timeo  : IOTimeout := default-connect-timeout))
   => LocalActor
   (def sock
     (tcp-connect (resolve->endpoint address) timeo))
+  (def reader #f)
+  (def writer #f)
 
   (try
    (postgres-log.debugf "STARTUP")
@@ -157,7 +159,7 @@
         ((= response 83) ;; (char->integer #\S)
          (set! sock (ssl-client-upgrade sock
                                         timeout: timeo
-                                        context: ssl-context
+                                        context: (or ssl-context (default-client-ssl-context))
                                         host: (resolve->host address))))
         (else
          ;; read as much as we can from the server response to give the best error context
@@ -168,11 +170,11 @@
            (u8vector-set! buf 0 response)
            (error "Invalid server response" (subu8vector buf 0 len)))))))
 
-   (def reader
+   (set! reader
      (open-buffered-reader
       (using (sock : StreamSocket) (sock.reader))))
 
-   (def writer
+   (set! writer
      (open-buffered-writer
       (using (sock : StreamSocket) (sock.writer))))
 
@@ -221,7 +223,7 @@
 
      (postgres-log.debugf "AUTHEN MD5")
      (let* ((word1 (string-append passwd user))
-            (word2 (md5-hex word1))
+            (word2 (md5-hex (string->utf8 word1)))
             (word3 (u8vector-append (string->utf8 word2) salt))
             (word4 (md5-hex word3))
             (pass (string-append "md5" word4)))
@@ -263,6 +265,8 @@
            (raise-io-error postgresql-connect! "unsupported authentication mechanism" what)))))
       LocalActor)
    (catch (e)
+     (when writer (using (writer : BufferedWriter) (ignore-errors (writer.close))))
+     (when reader (using (reader : BufferedReader) (ignore-errors (reader.close))))
      (using (sock : StreamSocket) (ignore-errors (sock.close)))
      (raise e))))
 
@@ -564,9 +568,19 @@
       (set! query-output #f)
       (set! query-token #f)
       (set! simple-query #f))
+     (using (writer : BufferedWriter) (ignore-errors (writer.close)))
+     (using (reader : BufferedReader) (ignore-errors (reader.close)))
      (using (sock : StreamSocket) (ignore-errors (sock.close))))))
 
 ;;; Protocol I/O
+(def +max-backend-message-length+ 67108864) ;; 64 MiB defensive upper bound
+
+(def (postgresql-redact-msg msg)
+  (if (and (pair? msg)
+           (memq (car msg) '(PasswordMessage SASLInitialResponse SASLResponse AuthenticationRequest)))
+    [(car msg) '<redacted>]
+    msg))
+
 (def (postgresql-send! writer msg)
   (using (writer :- BufferedWriter)
     (def (marshal-and-write tid body marshal)
@@ -577,7 +591,7 @@
         (writer.write payload)
         (writer.flush)))
 
-    (postgres-log.debugf "SEND %a" msg)
+    (postgres-log.debugf "SEND %a" (postgresql-redact-msg msg))
     (with ([tag . body] msg)
       (cond
        ((hash-get +frontend-messages+ tag)
@@ -587,7 +601,8 @@
        ((eq? tag 'StartupMessage)
         (marshal-and-write #f body marshal-startup))
        (else
-        (raise-io-error postgresql-send! "cannot marshal; unknown message tag" msg))))))
+        (raise-io-error postgresql-send! "cannot marshal; unknown message tag"
+                        (postgresql-redact-msg msg)))))))
 
 (def (postgresql-recv! reader)
   (postgres-log.debugf "RECEIVE!")
@@ -596,7 +611,7 @@
            (_ (when (eof-object? tid)
                 (raise-io-error postgresql-recv! "connection closed")))
            (raw-len (reader.read-u32))
-           (_ (when (< raw-len 4)
+           (_ (when (or (< raw-len 4) (> raw-len +max-backend-message-length+))
                 (raise-io-error postgresql-recv! "invalid backend message length" tid raw-len)))
            (payload-len (- raw-len 4))
            (payload-reader (reader.delimit payload-len)))
@@ -612,7 +627,7 @@
                        (msg (cons tag body)))
                   ;; skip left-over input in the delimited reader
                   (while (not (eof-object? (payload-reader.read-u8))))
-                  (postgres-log.debugf "RECEIVE %a" msg)
+                  (postgres-log.debugf "RECEIVE %a" (postgresql-redact-msg msg))
                   msg))))
          (else
           (let (buffer (make-u8vector 2048))
@@ -824,7 +839,7 @@
   (with ([portal limit] body)
     (with-buffered-writer buf
       (marshal-string buf portal)
-      (buf.write-u32 0))))
+      (buf.write-u32 limit))))
 
 (def (marshal-parse body)
   (with ([stmt sql] body)

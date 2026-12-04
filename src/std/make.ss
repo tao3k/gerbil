@@ -155,7 +155,7 @@ TODO:
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:)  modf . opts]
      (source-path modf ".ss" settings))
     ([static-include: file]
-     (static-file-path file settings))
+     (source-path file #f settings))
     ([copy: file]
      file)
     (else
@@ -193,7 +193,8 @@ TODO:
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:) modf . opts]
      [(binary-path modf opts settings)
       (static-path modf settings)])
-    ([static-include: file] [(static-file-path file settings)])
+    ([static-include: file] [(library-path file #f settings)
+                             (static-file-path file settings)])
     ([copy: file] [(library-path file #f settings)])
     (else (error "unknwon buildspec" spec))))
 
@@ -480,7 +481,7 @@ TODO:
          ((module-import? in)   (newer? (module-import-source in)))
          ((module-export? in)   (newer? (module-export-context in)))
          ((import-set? in)      (newer? (import-set-source in)))
-         (error "unexpected import" in)))
+         (else (error "unexpected import" in))))
       (ormap newer? (module-context-import mod)))
 
     ;; per-build memoization of library timestamps, invalidated before posting
@@ -729,23 +730,24 @@ TODO:
                 (for-each (lambda (n) (walk (path-expand n path)))
                           (list-sort string<? (directory-files path))))
                ((string-suffix? ".scm" base)
-                (let* ((norm (path-normalize path))
-                       (rel-scm (substring norm (string-length libdir) (string-length norm)))
-                       (rel (path-strip-extension rel-scm))
-                       (disk-o (latest-compiled-object (path-strip-extension norm)))
-                       (stage-c (path-expand (string-append rel ".c") stage-dir))
-                       (stage-o (path-expand (string-append rel ".o") stage-dir))
-                       (ldd-file (path-expand (string-append rel ".ldd") stage-dir))
-                       (pure-deps (and (not disk-o) (extract-pure-loader-deps norm))))
-                  (cond
-                   (pure-deps
-                    (set! entries (cons (vector rel #f pure-deps) entries)))
-                   ((and (file-exists? stage-c) (file-exists? stage-o))
-                    (set! entries (cons (vector rel disk-o #f) entries))
-                    (when (file-exists? ldd-file)
-                      (let (flags (call-with-input-file ldd-file read))
-                        (when (list? flags)
-                          (set! ld-opts (append (reverse flags) ld-opts))))))))))))))
+                (let ((norm (path-normalize path)))
+                  (when (string-prefix? libdir norm)
+                    (let* ((rel-scm (substring norm (string-length libdir) (string-length norm)))
+                           (rel (path-strip-extension rel-scm))
+                           (disk-o (latest-compiled-object (path-strip-extension norm)))
+                           (stage-c (path-expand (string-append rel ".c") stage-dir))
+                           (stage-o (path-expand (string-append rel ".o") stage-dir))
+                           (ldd-file (path-expand (string-append rel ".ldd") stage-dir))
+                           (pure-deps (and (not disk-o) (extract-pure-loader-deps norm))))
+                      (cond
+                       (pure-deps
+                        (set! entries (cons (vector rel #f pure-deps) entries)))
+                       ((and (file-exists? stage-c) (file-exists? stage-o))
+                        (set! entries (cons (vector rel disk-o #f) entries))
+                        (when (file-exists? ldd-file)
+                          (let (flags (call-with-input-file ldd-file read))
+                            (when (list? flags)
+                              (set! ld-opts (append (reverse flags) ld-opts))))))))))))))))
       (walk libdir)
       (let* ((entries (reverse entries))
              (compiled-entries (filter (lambda (e) (not (vector-ref e 2))) entries))
@@ -972,8 +974,8 @@ TODO:
   (match spec
     ((? string? modf)
      (gxc-compile modf #f settings #t))
-    ([gxc: modf [submodules: submodules . _] . opts]
-     (for-each (cut build <> settings) submodules)
+    ([gxc: modf (? list? plist) . opts]
+     (for-each (cut build <> settings) (pgetq submodules: plist []))
      (gxc-compile modf opts settings #t))
     ([gxc: modf . opts]
      (gxc-compile modf opts settings #t))

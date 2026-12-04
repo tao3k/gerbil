@@ -144,6 +144,7 @@
                               (do-write (w 0)
                                 (writer.write-backslash)
                                 (writer.write-u8 (@char->int #\x))
+                                (if (fx< cp 16) (writer.write-zero) 0)
                                 (writer.write-fixnum-hex cp)
                                 w))))
                       (loop (fx+ i 1) (fx+ i 1) (fx+ wr wr-esc)))
@@ -199,6 +200,7 @@
                 (do-write (wr 0)
                   (writer.write-backslash)
                   (writer.write-u8 (@char->int #\x))
+                  (if (fx< aint 16) (writer.write-u8 (@char->int #\0)) 0)
                   (writer.write-fixnum-hex aint)
                   wr))))))))
 

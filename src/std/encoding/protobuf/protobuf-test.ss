@@ -167,6 +167,17 @@
        PrematureEndOfInput?)
       ;; Multi-byte varint boolean (0x80 0x01 == 128 => #t)
       (let ((m (unmarshal-protobuf '#u8(#x10 #x80 #x01) BufferedReader-read-U64Msg)))
-        (check (U64Msg-b m) => #t)))
+        (check (U64Msg-b m) => #t))
+      ;; M24: wire-type mismatch rejection & int64 range guard in write-varint*
+      ;; field 1 (uint64, expects VARINT=0) encoded with wire tag FIXED32=5 (#x0d)
+      (check-exception
+       (unmarshal-protobuf '#u8(#x0d #x01 #x02 #x03 #x04) BufferedReader-read-U64Msg)
+       IOError?)
+      (check-exception
+       (marshal-protobuf (expt 2 63) BufferedWriter-write-varint*)
+       ContractViolation?)
+      (check-exception
+       (marshal-protobuf (- (- (expt 2 63)) 1) BufferedWriter-write-varint*)
+       ContractViolation?))
 
     ))

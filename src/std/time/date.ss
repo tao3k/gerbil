@@ -168,7 +168,7 @@ END-C
   "ffi_gmtime_r")
 
 ;; strftime(char* buf, size_t, char* fmt, struct tm*) -> size_t
-(def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : char-string) (tm : scheme-object)) => long
+(def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : UTF-8-string) (tm : scheme-object)) => long
   "ffi_strftime")
 
 ;; strptime(const char* str, const char* fmt, struct tm*) -> bytes consumed, or -1 on failure

@@ -220,7 +220,8 @@ namespace: gxc
                            result)))
                ([] (raise-compile-error "signature arity mismatch" stx argument-types))
                (tail-type
-                (and (andmap (cut check-expression-type! stx <> tail-type) rest-args)
+                (and (check-expression-type! stx arg tail-type)
+                     (andmap (cut check-expression-type! stx <> tail-type) rest-args)
                      result))))
             (else result)))))))
 
@@ -414,7 +415,7 @@ namespace: gxc
                                      stx ctx)
                                     (let ($ctor (make-symbol (gensym '__constructor)))
                                       ['%#let-values [[[$ctor]
-                                                       ['%#call ['%#ref 'direct-method-ref] ['%#ref self.id] ['%#ref $obj] ['%#quote ctor]]]]
+                                                       ['%#call ['%#ref 'find-method] ['%#ref self.id] ['%#ref $obj] ['%#quote ctor]]]]
                                                      ['%#if ['%#ref $ctor]
                                                             ['%#call ['%#ref $ctor] ['%#ref $obj] args ...]
                                                             ['%#call ['%#ref 'error] ['%#quote "missing constructor method implementation"] ['%#quote 'class:] ['%#ref self.id] ['%#quote 'method:] ['%#quote ctor]]]]))
@@ -519,14 +520,26 @@ namespace: gxc
                  object]
                 stx))
               ((!class-slot-find-struct klass self.slot)
-               => (lambda (klass)
+               => (lambda (struct-klass)
                     (xform-wrap-source
-                     [(if (or arguments-ok? (not self.checked?))
-                        '%#struct-unchecked-ref
-                        '%#struct-ref)
-                      ['%#ref self.id]
-                      ['%#quote field]
-                      object]
+                     (if (or arguments-ok? (not self.checked?))
+                       ['%#struct-unchecked-ref
+                        ['%#ref self.id]
+                        ['%#quote field]
+                        object]
+                       (let ($obj (make-symbol (gensym '__obj)))
+                         ['%#let-values [[[$obj] object]]
+                                        ['%#if ['%#call ['%#ref 'class-instance?]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]]
+                                               ['%#struct-unchecked-ref
+                                                ['%#ref self.id]
+                                                ['%#quote field]
+                                                ['%#ref $obj]]
+                                               ['%#call ['%#ref 'class-slot-ref]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]
+                                                        ['%#quote self.slot]]]]))
                      stx)))
               (self.checked?
                (xform-wrap-source
@@ -594,15 +607,31 @@ namespace: gxc
                  value]
                 stx))
               ((!class-slot-find-struct klass self.slot)
-               => (lambda (klass)
+               => (lambda (struct-klass)
                     (xform-wrap-source
-                     [(if (or arguments-ok? (not self.checked?))
-                        '%#struct-unchecked-set!
-                        '%#struct-set!)
-                      ['%#ref self.id]
-                      ['%#quote field]
-                      object
-                      value]
+                     (if (or arguments-ok? (not self.checked?))
+                       ['%#struct-unchecked-set!
+                        ['%#ref self.id]
+                        ['%#quote field]
+                        object
+                        value]
+                       (let (($obj (make-symbol (gensym '__obj)))
+                             ($val (make-symbol (gensym '__val))))
+                         ['%#let-values [[[$obj] object]
+                                         [[$val] value]]
+                                        ['%#if ['%#call ['%#ref 'class-instance?]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]]
+                                               ['%#struct-unchecked-set!
+                                                ['%#ref self.id]
+                                                ['%#quote field]
+                                                ['%#ref $obj]
+                                                ['%#ref $val]]
+                                               ['%#call ['%#ref 'class-slot-set!]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]
+                                                        ['%#quote self.slot]
+                                                        ['%#ref $val]]]]))
                      stx)))
               (self.checked?
                (xform-wrap-source

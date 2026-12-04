@@ -271,8 +271,12 @@
                     (Writer-write writer output-buffer 0 wr)
                     (loop (fx+ count wr))))))
             (unwind-protect
-              (buffer-cache.put! input-buffer)
-              (buffer-cache.put! output-buffer)))
+              (begin
+                (OPENSSL_cleanse input-buffer)
+                (buffer-cache.put! input-buffer))
+              (begin
+                (OPENSSL_cleanse output-buffer)
+                (buffer-cache.put! output-buffer))))
           :fixnum))))
 
 (def (io-encrypt! (reader : Reader)

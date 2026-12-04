@@ -5,6 +5,7 @@
         :std/interface
         :std/io/interface
         :std/io/file
+        :std/sync/rwlock
         :std/sync/threads
         :std/vector/u8vector
         ./device
@@ -337,5 +338,14 @@
        (when self.closed? (raise-io-closed Process.resize "process closed"))
        (unless self.master
          (raise-contract-violation Process.resize "process has no terminal"))
-       (do-check-device-open Process.resize self.master
-         (terminal-resize! self.master.fd rows columns))))))
+       (let* ((out-obj (and self.output (interface-instance-object self.output)))
+              (io-obj  (if (terminal-reader? out-obj)
+                         (interface-instance-object (terminal-reader-input out-obj))
+                         out-obj)))
+         (if (InputFileIO? io-obj)
+           (using (io io-obj :- InputFileIO)
+             (do-with-read-lock io.lock
+               (do-check-device-open Process.resize self.master
+                 (terminal-resize! self.master.fd rows columns))))
+           (do-check-device-open Process.resize self.master
+             (terminal-resize! self.master.fd rows columns))))))))

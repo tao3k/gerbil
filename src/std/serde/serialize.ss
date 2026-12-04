@@ -250,22 +250,14 @@
                         (writer.serialize
 			 #'writer #'writer ".serialize"))
        #'(let ()
-           (def (do-serialize obj wr)
-             (do-write (wr wr)
+           (def (do-serialize obj)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (writer.serialize obj ctx)
                wr))
 
-           (def (do-serialize-anchor obj id wr)
-             (do-write (wr wr)
-	       (ctx.methods.write-delimiter writer ctx)
-               (ctx.methods.write-anchor-begin writer id ctx)
-               (writer.serialize obj ctx)
-	       (ctx.methods.write-anchor-end writer ctx)
-               wr))
-
-           (def (do-serialize-reference id wr)
-             (do-write (wr wr)
+           (def (do-serialize-reference id)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (ctx.methods.write-reference writer id ctx)
                wr))
@@ -279,9 +271,7 @@
 
       (defrule (do-loop obj)
         (with ([hd . tl] obj)
-          (do-write (wr wr)
-            (do-serialize hd wr)
-            (loop tl wr))))
+          (loop tl (fx+ wr (do-serialize hd)))))
 
       (defrule (do-tail wr continue)
         (do-write (wr wr)
@@ -297,24 +287,28 @@
                     (lambda (obj) => :fixnum
                        (do-loop obj))
                     (lambda (obj id) => :fixnum
+                       ;; obj is already marked written by do-serialize!; emit inline
+                       ;; so we never produce a self-referential #id=#id# anchor.
                        (do-tail wr
-                         (do-serialize-anchor obj id wr)))
+                         (do-write (d 0)
+                           (ctx.methods.write-delimiter writer ctx)
+                           (ctx.methods.write-anchor-begin writer id ctx)
+                           (ctx.methods.write-list-begin writer ctx)
+                           (writer.serialize (car obj) ctx)
+                           (loop (cdr obj) 0)
+                           (ctx.methods.write-anchor-end writer ctx)
+                           d)))
                     (lambda (id) => :fixnum
                        (do-tail wr
-                         (do-serialize-reference id wr)))))
+                         (do-serialize-reference id)))))
        ((null? rest)
         (do-write (wr wr)
 	  (ctx.methods.write-list-end writer ctx)
           wr))
        (else
+        ;; writer.serialize handles plain/anchor/reference via @serialize!.
         (do-tail wr
-          (do-serialize! rest ctx.scan
-                      (lambda (obj) => :fixnum
-                         (do-serialize obj wr))
-                      (lambda (obj id) => :fixnum
-                         (do-serialize-anchor obj id wr))
-                      (lambda (id) => :fixnum
-                         (do-serialize-reference id wr)))))))
+          (do-serialize rest)))))
 
     (if (pair? lst)
       (do-serialize! lst ctx.scan

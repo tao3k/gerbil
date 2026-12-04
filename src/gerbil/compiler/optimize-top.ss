@@ -286,10 +286,11 @@ namespace: gxc
      ;; 2. to apply the inference in the bindings and body,
      ;;    given the recursive return types
      (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       ;; Single recursive descent avoids O(2^D) blowup on nested letrec;
+       ;; apply-refine-type-info propagates refined binding types to fixpoint.
        (for-each collect-e #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
        (for-each collect-e #'(hd ...) #'(expr ...))
-       (for-each (cut compile-e self <>) #'(expr ...))
        (compile-e self #'body)))))
 
 (def (collect-top-level-type-let-values% self stx)
@@ -648,12 +649,18 @@ namespace: gxc
 (defmethod {apply-return-type !procedure}
   !procedure::return-type)
 
+(def current-return-type-visited
+  (make-parameter []))
+
 (defmethod {return-type !lambda}
   (lambda (self ctx stx args)
     (if self.dispatch
-      (alet (dispatch-type (optimizer-lookup-type self.dispatch))
-        (and (!procedure? dispatch-type)
-             {dispatch-type.return-type ctx stx args}))
+      (let (visited (current-return-type-visited))
+        (and (not (memq self visited))
+             (parameterize ((current-return-type-visited (cons self visited)))
+               (alet (dispatch-type (optimizer-lookup-type self.dispatch))
+                 (and (!procedure? dispatch-type)
+                      {dispatch-type.return-type ctx stx args})))))
       (!procedure::return-type self ctx stx args))))
 
 (defmethod {apply-return-type !lambda}

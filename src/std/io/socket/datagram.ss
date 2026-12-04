@@ -3,6 +3,7 @@
 ;;; datagram sockets
 (import :std/error
         :std/os/error
+        :std/os/device
         :std/os/socket
         :std/os/sockaddr
         :std/net/address
@@ -21,14 +22,15 @@
                                (flags        : :fixnum))
   => :fixnum
   (do-with-read-lock sock.lock
-    (let (sa (sockaddr))
+    (let ((sa (sockaddr))
+          (deadline (device-timeout sock.timeo-in)))
       (let loop ()
         => :fixnum
         (let (rd (socket-device-recvfrom sock.dev output output-start output-end flags sa))
           (if (fx< rd 0)
             (errno-case rd
               ((EWOULDBLOCK EAGAIN)
-               (if (__basic-socket-wait-input! sock)
+               (if (__basic-socket-wait-input!/deadline sock deadline)
                  (loop)
                  (raise-timeout datagram-socket-recvfrom "recv timeout")))
               (else
@@ -47,18 +49,19 @@
   (let* ((ep (resolve->endpoint peer))
          (sa (address->sockaddr ep)))
     (do-with-read-lock sock.lock
-      (let loop ()
-        => :fixnum
-        (let (wr (socket-device-sendto sock.dev input input-start input-end flags sa))
-          (if (fx< wr 0)
-            (errno-case wr
-              ((EWOULDBLOCK EAGAIN)
-               (if (__basic-socket-wait-output! sock)
-                 (loop)
-                 (raise-timeout datagram-socket-sendto "send timeout")))
-              (else
-               (raise-os-error datagram-socket-sendto wr)))
-            wr))))))
+      (let (deadline (device-timeout sock.timeo-out))
+        (let loop ()
+          => :fixnum
+          (let (wr (socket-device-sendto sock.dev input input-start input-end flags sa))
+            (if (fx< wr 0)
+              (errno-case wr
+                ((EWOULDBLOCK EAGAIN)
+                 (if (__basic-socket-wait-output!/deadline sock deadline)
+                   (loop)
+                   (raise-timeout datagram-socket-sendto "send timeout")))
+                (else
+                 (raise-os-error datagram-socket-sendto wr)))
+              wr)))))))
 
 (def (datagram-socket-connect (sock : datagram-socket)
                               (peer : Address))

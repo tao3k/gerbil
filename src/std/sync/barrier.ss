@@ -68,6 +68,7 @@
     (%barrier-waiters-add! b -1)))
 
 (def (%barrier-broadcast! (b :- Barrier))
+  (declare (not interrupts-enabled))
   (let ((sync (struct-atomic-ref Barrier b sync acquire)))
     (when sync
       (let ((mx (##car sync))
@@ -131,21 +132,24 @@
 
 (def (barrier-post! (b : Barrier))
   => :void
-  (let ((next
-         (let loop ()
-           (let* ((cur (:- (struct-atomic-ref Barrier b count acquire) :fixnum))
-                  (nxt (fx+ cur 1)))
-             (if (eq? (struct-atomic-cas! Barrier b count cur nxt acquire-release) cur)
-               nxt
-               (begin
-                 (__cpu-relax!)
-                 (loop)))))))
-    (unless (fx< next b.limit)
-      ;; Publish tripped=1 via SeqCst CAS (preserving failed=2) before Dekker waiters load.
-      (struct-atomic-cas! Barrier b tripped 0 1 sequentially-consistent)
-      (when (fx> (:- (struct-atomic-ref Barrier b waiters sequentially-consistent) :fixnum) 0)
-        (%barrier-broadcast! b)))
-    (void)))
+  ;; Keep count increment, tripped publish, and Dekker waiter wake uninterruptible (Model 45).
+  (let ()
+    (declare (not interrupts-enabled))
+    (let ((next
+           (let loop ()
+             (let* ((cur (:- (struct-atomic-ref Barrier b count acquire) :fixnum))
+                    (nxt (##fx+ cur 1)))
+               (if (##eq? (struct-atomic-cas! Barrier b count cur nxt acquire-release) cur)
+                 nxt
+                 (begin
+                   (__cpu-relax!)
+                   (loop)))))))
+      (unless (##fx< next b.limit)
+        ;; Publish tripped=1 via SeqCst CAS (preserving failed=2) before Dekker waiters load.
+        (struct-atomic-cas! Barrier b tripped 0 1 sequentially-consistent)
+        (when (##fx> (:- (struct-atomic-ref Barrier b waiters sequentially-consistent) :fixnum) 0)
+          (%barrier-broadcast! b)))))
+  (void))
 
 ;; Preserve the first failure even when its value is #f.
 (def (barrier-error! (b : Barrier) exn)

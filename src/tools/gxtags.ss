@@ -323,7 +323,8 @@
     (for-each
       (lambda (tag)
         (with ([_ name loc] tag)
-          (let (path (source-location-path loc))
+          (let* ((raw-path (source-location-path loc))
+                 (path (and raw-path (path-normalize raw-path))))
             (cond
              ((or (equal? path filepath) (not path))
               (let* ((line (source-location-line loc))

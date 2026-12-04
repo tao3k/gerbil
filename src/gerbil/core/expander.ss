@@ -63,7 +63,7 @@ package: gerbil/core
     syntax-local-e syntax-local-value
     resolve-identifier core-resolve-identifier
     binding? binding-id
-    biding-properties binding-properties-set!
+    binding-properties binding-properties-set!
     runtime-binding?
     runtime-binding-type runtime-binding-type-set!
     runtime-binding-macro runtime-binding-macro-set!

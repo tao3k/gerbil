@@ -41,7 +41,10 @@ namespace: gx
           (unless compact
             (set! compact (make-hash-table-eq)))
           (hash-put! compact node #t))
-        (let walk ((e root))
+        ;; Keep (let walk ...) in value position so Gambit gsc's effect-context
+        ;; optimization cannot replace non-tail inner values with #!void.
+        (let-values (((hc _ht _hn)
+                      (let walk ((e root))
           (match e
             ([tag . body]
              (case tag
@@ -72,8 +75,10 @@ namespace: gx
                    (walk iv)))
                 (values #f 0 0))
                (else (values #f 0 0))))
-            (else (values #f 0 0))))
-        compact))
+            (else (values #f 0 0))))))
+          (if (not (boolean? hc))
+            (error "BUG: unexpected compact walk result" hc)
+            compact))))
 
     (def (datum-contains-vector? d)
       (cond

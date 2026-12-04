@@ -9,7 +9,15 @@
         ./mutex-guard)
 (export WG? make-wg wg-add! wg-wait!)
 
-;; Packed fixnum park-state word (lives at state[16], 128B isolated from closed at state[0]):
+;; Packed lifecycle word at state[0] (128B isolated from park-state at state[16]):
+;;   bit  0      : closed flag (%WG-CLOSED-BIT = 1)
+;;   bits 1..    : in-flight wg-add! counter (+%WG-ADDER-UNIT = 2)
+;; A workgroup is fully drained for shutdown only when state[0] == %WG-CLOSED-BIT
+;; (closed set AND all accepted adders have completed lf-queue-enqueue!).
+(def %WG-CLOSED-BIT   1)
+(def %WG-ADDER-UNIT   2)
+
+;; Packed fixnum park-state word (lives at state[16], 128B isolated from state[0]):
 ;;   bits  0..11 : spinning worker count (+1, up to 4095 workers)
 ;;   bits 12..23 : sleeping worker count (+4096 = #x1000)
 ;;   bit  24     : waking latch (#x1000000)
@@ -51,7 +59,8 @@
       (let ((mx wg.mx) (cv wg.cv))
         (with-internal-mutex-uninterruptible! mx
           (let ((wake?
-                 (and (##fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+                 (and (##not (##fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum)
+                                    %WG-CLOSED-BIT))
                       (let ((ps2 (:- (__atomic-fx-load state 16 (__memory-order-code acquire)) :fixnum)))
                         (and (##fx> (##fxand ps2 %WG-SLEEP-MASK) 0)
                              (##fx= (##fxand ps2 %WG-ACTIVE-MASK) 0)
@@ -115,7 +124,8 @@
              (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
              (%mx-unlock! mx)
              (values 3 #f))
-            ((##fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+            ((##fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum)
+                    %WG-CLOSED-BIT)
              (##vector-set! slept-box 0 #f)
              (__atomic-fx-fetch-sub! state 16 %WG-SLEEP-UNIT (__memory-order-code release))
              (%mx-unlock! mx)
@@ -172,7 +182,8 @@
               (thunk)
               (loop 0))
             (cond
-             ((fx> (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum) 0)
+             ((fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum)
+                   %WG-CLOSED-BIT)
               (when (##vector-ref spin-box 0)
                 (%wg-spin-leave! state spin-box))
               ;; Drain any final item enqueued concurrently before close
@@ -228,19 +239,67 @@
                    (not (lf-queue-empty? q)))
           (wg-wake-one! wg))))))
 
+(def (%wg-adder-enter! (state :- :vector) entered-box)
+  (declare (not interrupts-enabled))
+  (let loop ()
+    (let ((cur (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum)))
+      (if (##not (##fx= (##fxand cur %WG-CLOSED-BIT) 0))
+        #f
+        (let ((nxt (##fx+ cur %WG-ADDER-UNIT)))
+          (if (##fx= (:- (__atomic-fx-cas! state 0 cur nxt (__memory-order-code acquire-release)) :fixnum) cur)
+            (begin
+              (##vector-set! entered-box 0 #t)
+              #t)
+            (begin
+              (__cpu-relax!)
+              (loop))))))))
+
+(def (%wg-adder-leave! (wg :- WG) (state :- :vector) entered-box)
+  (declare (not interrupts-enabled))
+  (when (##vector-ref entered-box 0)
+    (##vector-set! entered-box 0 #f)
+    (let ((prev (:- (__atomic-fx-fetch-sub! state 0 %WG-ADDER-UNIT (__memory-order-code release)) :fixnum)))
+      (when (##fx= prev (##fxior %WG-CLOSED-BIT %WG-ADDER-UNIT))
+        (let ((mx wg.mx) (cv wg.cv))
+          (with-internal-mutex-uninterruptible! mx
+            (%mx-unlock! mx)
+            (%cv-broadcast! cv)))))))
+
 (def (wg-add! wg thunk)
   (if (WG? wg)
     (using (wg :- WG)
-      (when (fx> (:- (__atomic-fx-load wg.state 0 (__memory-order-code acquire)) :fixnum) 0)
-        (raise-io-closed wg-add! "workgroup is closed" wg))
-      (lf-queue-enqueue! wg.q thunk)
-      (wg-wake-one! wg))
+      (let ((state wg.state)
+            (entered-box (##vector #f))
+            (eh (##current-exception-handler)))
+        (##with-exception-handler
+         (lambda (e)
+           (declare (not interrupts-enabled))
+           (%wg-adder-leave! wg state entered-box)
+           (eh e))
+         (lambda ()
+           (unless (%wg-adder-enter! state entered-box)
+             (raise-io-closed wg-add! "workgroup is closed" wg))
+           (lf-queue-enqueue! wg.q thunk)
+           (%wg-adder-leave! wg state entered-box)))
+        (wg-wake-one! wg)))
     (thunk)))
 
 (def (wg-wait! wg)
   (if (WG? wg)
     (using (wg :- WG)
-      (__atomic-fx-store! wg.state 0 1 (__memory-order-code sequentially-consistent))
+      (let ((state wg.state))
+        (__atomic-fx-fetch-ior! state 0 %WG-CLOSED-BIT (__memory-order-code sequentially-consistent))
+        ;; Wait for all accepted in-flight wg-add! calls to finish enqueueing.
+        (let drain ((spins 0))
+          (unless (fx= (:- (__atomic-fx-load state 0 (__memory-order-code acquire)) :fixnum)
+                       %WG-CLOSED-BIT)
+            (if (fx< spins 64)
+              (begin
+                (__cpu-relax!)
+                (drain (fx+ spins 1)))
+              (begin
+                (thread-yield!)
+                (drain spins))))))
       (let ((mx wg.mx) (cv wg.cv))
         (with-internal-mutex-uninterruptible! mx
           (%mx-unlock! mx)

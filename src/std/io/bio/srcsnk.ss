@@ -3,6 +3,7 @@
 ;;; source/sink buffered io
 (import :std/error
         :std/interface
+        :std/sync/atomic
         ../interface
         ./types
         ./buffer
@@ -16,13 +17,21 @@
 
 (defrule (__source-read! input-buffer output start end need)
   (using (src input-buffer :- source-input-buffer)
-    (src.reader.read output start end need)))
+    (let ((r (struct-atomic-ref source-input-buffer src reader acquire)))
+      (unless r
+        (raise-io-closed source-read "buffer closed"))
+      (using (r r :- Reader)
+        (r.read output start end need)))))
 
 (defrule (__source-fill! input-buffer buf rhi need)
   (using (src input-buffer :- source-input-buffer)
-    (let (read (src.reader.read buf rhi (u8vector-length buf) need))
-      (set! src.rhi (fx+ rhi read))
-      read)))
+    (let ((r (struct-atomic-ref source-input-buffer src reader acquire)))
+      (unless r
+        (raise-io-closed source-read "buffer closed"))
+      (using (r r :- Reader)
+        (let (read (r.read buf rhi (u8vector-length buf) need))
+          (set! src.rhi (fx+ rhi read))
+          read)))))
 
 (defrule (__source-close! input-buffer)
   (using (src input-buffer :- source-input-buffer)

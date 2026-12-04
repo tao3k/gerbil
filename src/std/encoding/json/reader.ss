@@ -125,8 +125,8 @@
 (def (read-json-walist/string (reader : BufferedReader) (opt : JSONReadOptions))
   (let ((seen (make-hash-table-string))
         (lst []))
-    (let lp ()
-      (let (key (read-json-hash-key/string reader))
+    (let lp ((first? #t))
+      (let (key (read-json-hash-key/string reader first?))
         (when key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
           (if (hash-key? seen key)
@@ -137,7 +137,7 @@
               (skip-whitespace reader)
               (let (char (bio-read-char-fast reader))
                 (case char
-                  ((#\,) (lp))
+                  ((#\,) (lp #f))
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-walist/string reader char)))))))))
@@ -147,8 +147,8 @@
 (def (read-json-walist/symbol (reader : BufferedReader) (opt : JSONReadOptions))
   (let ((seen (make-hash-table-symbolic))
         (lst []))
-    (let lp ()
-      (let (key (read-json-hash-key/symbol reader))
+    (let lp ((first? #t))
+      (let (key (read-json-hash-key/symbol reader first?))
         (when key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
           (if (hash-key? seen key)
@@ -159,7 +159,7 @@
               (skip-whitespace reader)
               (let (char (bio-read-char-fast reader))
                 (case char
-                  ((#\,) (lp))
+                  ((#\,) (lp #f))
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-walist/symbol reader char)))))))))
@@ -168,8 +168,8 @@
 ;; symbol keys, hash-table result
 (def (read-json-hash/symbol (reader : BufferedReader) (opt : JSONReadOptions))
   (let ((obj (make-hash-table-symbolic)))
-    (let lp ()
-      (let (key (read-json-hash-key/symbol reader))
+    (let lp ((first? #t))
+      (let (key (read-json-hash-key/symbol reader first?))
         (if key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
           (if (hash-key? obj key)
@@ -179,7 +179,7 @@
               (skip-whitespace reader)
               (let (char (bio-read-char-fast reader))
                 (case char
-                  ((#\,) (lp))
+                  ((#\,) (lp #f))
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-hash/symbol reader char))))))
@@ -189,8 +189,8 @@
 ;; string keys, hash-table result
 (def (read-json-hash/string (reader : BufferedReader) (opt : JSONReadOptions))
   (let ((obj (make-hash-table-string)))
-    (let lp ()
-      (let (key (read-json-hash-key/string reader))
+    (let lp ((first? #t))
+      (let (key (read-json-hash-key/string reader first?))
         (if key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
           (if (hash-key? obj key)
@@ -200,7 +200,7 @@
               (skip-whitespace reader)
               (let (char (bio-read-char-fast reader))
                 (case char
-                  ((#\,) (lp))
+                  ((#\,) (lp #f))
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-hash/string reader char))))))
@@ -209,8 +209,8 @@
 
 ;;; hash key reading helpers
 
-(def (read-json-hash-key/string (reader : BufferedReader))
-  ;; returns #f for empty object (}), string key otherwise
+(def (read-json-hash-key/string (reader : BufferedReader) (allow-empty? #t))
+  ;; returns #f for empty object (}) when allow-empty?, string key otherwise
   (skip-whitespace reader)
   (let (char (bio-read-char-fast reader))
     (case char
@@ -221,43 +221,41 @@
            (unless (eqv? colon #\:)
              (raise-invalid-json-token read-json-hash-key/string reader colon))
            key)))
-      ((#\}) #f)
+      ((#\})
+       (if allow-empty?
+         #f
+         (raise-invalid-json-token read-json-hash-key/string reader char)))
       (else (raise-invalid-json-token read-json-hash-key/string reader char)))))
 
-(def (read-json-hash-key/symbol (reader : BufferedReader))
-  (alet (key (read-json-hash-key/string reader))
+(def (read-json-hash-key/symbol (reader : BufferedReader) (allow-empty? #t))
+  (alet (key (read-json-hash-key/string reader allow-empty?))
     (string->symbol key)))
 
 ;;; list/array reading
 
 (def (read-json-list (reader : BufferedReader) (opt : JSONReadOptions))
   (let (root [#f])
-    (let lp ((tl root))
-      (let (next (read-json-list-next reader opt))
-        (if (eof-object? next)
-          (let (l (cdr root))
-            (if opt.array-as-vector
-              (list->vector l)
-              l))
-          (let (tl* [next])
+    (let lp ((tl root) (first? #t))
+      (skip-whitespace reader)
+      (let (char (bio-peek-char-fast reader))
+        (cond
+         ((and first? (eqv? char #\]))
+          (bio-read-char-fast reader)
+          (if opt.array-as-vector '#() []))
+         (else
+          (let* ((obj (parse-json reader opt))
+                 (tl* [obj]))
             (set! (cdr tl) tl*)
-            (lp tl*)))))))
-
-(def (read-json-list-next (reader : BufferedReader) (opt : JSONReadOptions))
-  (skip-whitespace reader)
-  (let (char (bio-peek-char-fast reader))
-    (case char
-      ((#\])
-       (bio-read-char-fast reader)
-       #!eof)
-      (else
-       (let (obj (parse-json reader opt))
-         (skip-whitespace reader)
-         (let (char (bio-peek-char-fast reader))
-           (case char
-             ((#\,) (bio-read-char-fast reader) obj)
-             ((#\]) obj)
-             (else (raise-invalid-json-token read-json-list-next reader char)))))))))
+            (skip-whitespace reader)
+            (let (sep (bio-read-char-fast reader))
+              (case sep
+                ((#\,) (lp tl* #f))
+                ((#\])
+                 (let (l (cdr root))
+                   (if opt.array-as-vector
+                     (list->vector l)
+                     l)))
+                (else (raise-invalid-json-token read-json-list reader sep)))))))))))
 
 ;;; string reading
 
@@ -315,11 +313,13 @@
            h4)))
 
   (def (read-hex) => :fixnum
-    (let* ((char (reader.read-char-utf8))
-           (digit (unhex* char)))
-      (if digit
-        (:- digit :fixnum)
-        (raise-invalid-json-token hex-value reader char))))
+    (let ((char (reader.read-char-utf8)))
+      (when (eof-object? char)
+        (raise-invalid-json-token hex-value reader char))
+      (let ((digit (unhex* char)))
+        (if digit
+          (:- digit :fixnum)
+          (raise-invalid-json-token hex-value reader char)))))
 
   (let lp ((sbuf (make-string 32)) (cap 32) (len 0))
     (let (char (reader.read-char-utf8))
@@ -329,6 +329,8 @@
           sbuf
           (substring sbuf 0 len)))
        ((eof-object? char)
+        (raise-invalid-json-token read-json-string reader char))
+       ((fx< (char->integer char) #x20)
         (raise-invalid-json-token read-json-string reader char))
        (else
         (let ((ch (if (eqv? char #\\) (read-escape-char) char)))
@@ -363,7 +365,7 @@
                         (cp (fx+ src 1) (fx+ dst 1))))
                     (__bio-input-advance! bio (fx+ i 1) rhi)
                     s))
-                 ((or (fx= b #x5c) (fx>= b #x80))
+                 ((or (fx< b #x20) (fx= b #x5c) (fx>= b #x80))
                   (read-json-string-slow reader))
                  (else
                   (scan (fx+ i 1)))))
@@ -372,10 +374,50 @@
 
 ;;; number reading
 
+;; Strict RFC 8259 section 6 JSON number grammar validator:
+;;   number = [ minus ] int [ frac ] [ exp ]
+;;   int    = zero / ( digit1-9 *DIGIT )
+;;   frac   = decimal-point 1*DIGIT
+;;   exp    = e [ minus / plus ] 1*DIGIT
+(def (valid-json-number-string? (str :- :string) (len :- :fixnum))
+  => :boolean
+  (defrule (digit? i)
+    (let ((c (char->integer (##string-ref str i))))
+      (and (fx>= c 48) (fx<= c 57))))
+  (let ((i (if (and (fx> len 0) (eqv? (##string-ref str 0) #\-)) 1 0)))
+    (and (fx< i len)
+         (let ((c0 (char->integer (##string-ref str i))))
+           (and (fx>= c0 48) (fx<= c0 57)
+                (let* ((i (if (fx= c0 48)
+                            (fx+ i 1)
+                            (let int-lp ((j (fx+ i 1)))
+                              (if (and (fx< j len) (digit? j)) (int-lp (fx+ j 1)) j))))
+                       (i (if (and (fx< i len) (eqv? (##string-ref str i) #\.))
+                            (let ((fstart (fx+ i 1)))
+                              (if (and (fx< fstart len) (digit? fstart))
+                                (let frac-lp ((j (fx+ fstart 1)))
+                                  (if (and (fx< j len) (digit? j)) (frac-lp (fx+ j 1)) j))
+                                -1))
+                            i)))
+                  (and (fx>= i 0)
+                       (if (fx= i len)
+                         #t
+                         (let ((ec (##string-ref str i)))
+                           (and (or (eqv? ec #\e) (eqv? ec #\E))
+                                (let* ((j (fx+ i 1))
+                                       (j (if (and (fx< j len)
+                                                   (let ((sc (##string-ref str j)))
+                                                     (or (eqv? sc #\+) (eqv? sc #\-))))
+                                            (fx+ j 1)
+                                            j)))
+                                  (and (fx< j len) (digit? j)
+                                       (let exp-lp ((k (fx+ j 1)))
+                                         (if (fx< k len)
+                                           (and (digit? k) (exp-lp (fx+ k 1)))
+                                           #t))))))))))))))
+
 (def (read-json-number-slow first-char (reader : BufferedReader))
-  ;; descend parsing terminals: #\] #\} #\, whitespace
-  ;; read until a terminal is encountered and let string->number
-  ;; parse it liberally
+  ;; read until a JSON terminal and validate strictly against RFC 8259 number grammar
   (let ((sbuf (make-string 16)))
     (string-set! sbuf 0 first-char)
     (let lp ((sbuf sbuf) (cap 16) (len 1))
@@ -386,7 +428,8 @@
                 (eqv? char #\})
                 (char-strict-whitespace? char))
           (let ((str (if (fx= len cap) sbuf (substring sbuf 0 len))))
-            (or (string->number str)
+            (or (and (valid-json-number-string? str len)
+                     (string->number str))
                 (raise-io-error read-json-number "Invalid JSON number" reader str)))
           (let ((ch (reader.read-char-utf8)))
             (if (fx< len cap)
@@ -400,7 +443,7 @@
                 (lp new-buf new-cap (fx+ len 1))))))))))
 
 (def (read-json-number first-char (reader : BufferedReader))
-  (if (is-input-buffer-instance? reader)
+  (if (and (not (eqv? first-char #\0)) (is-input-buffer-instance? reader))
     (using (bio (&interface-instance-object reader) :- basic-input-buffer)
       (if bio.closed?
         (read-json-number-slow first-char reader)
@@ -411,24 +454,26 @@
                (init-acc (if neg? 0 (fx- (char->integer first-char) 48)))
                (init-dig (if neg? 0 1))
                (max-dig +json-max-fast-digits+))
-          (let lp ((i start) (acc init-acc) (dig init-dig))
-            (if (fx< i rhi)
-              (let ((b (u8vector-ref buf i)))
-                (cond
-                 ((and (fx>= b 48) (fx<= b 57) (fx< dig max-dig))
-                  (lp (fx+ i 1) (fx+ (fx* acc 10) (fx- b 48)) (fx+ dig 1)))
-                 ((and (fx> dig 0)
-                       (or (fx= b 44) (fx= b 93) (fx= b 125)
-                           (fx= b 32) (fx= b 9) (fx= b 10) (fx= b 13)))
-                  (__bio-input-advance! bio i rhi)
-                  (if neg? (fx- acc) acc))
-                 (else
-                  (read-json-number-slow first-char reader))))
-              (if (and (fx> dig 0) (memory-input-buffer? bio))
-                (begin
-                  (__bio-input-consume! bio)
-                  (if neg? (fx- acc) acc))
-                (read-json-number-slow first-char reader)))))))
+          (if (and neg? (fx< start rhi) (fx= (u8vector-ref buf start) 48))
+            (read-json-number-slow first-char reader)
+            (let lp ((i start) (acc init-acc) (dig init-dig))
+              (if (fx< i rhi)
+                (let ((b (u8vector-ref buf i)))
+                  (cond
+                   ((and (fx>= b 48) (fx<= b 57) (fx< dig max-dig))
+                    (lp (fx+ i 1) (fx+ (fx* acc 10) (fx- b 48)) (fx+ dig 1)))
+                   ((and (fx> dig 0)
+                         (or (fx= b 44) (fx= b 93) (fx= b 125)
+                             (fx= b 32) (fx= b 9) (fx= b 10) (fx= b 13)))
+                    (__bio-input-advance! bio i rhi)
+                    (if neg? (fx- acc) acc))
+                   (else
+                    (read-json-number-slow first-char reader))))
+                (if (and (fx> dig 0) (memory-input-buffer? bio))
+                  (begin
+                    (__bio-input-consume! bio)
+                    (if neg? (fx- acc) acc))
+                  (read-json-number-slow first-char reader))))))))
     (read-json-number-slow first-char reader)))
 
 ;;; true / false / null

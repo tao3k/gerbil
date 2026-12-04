@@ -280,4 +280,30 @@
           (for (_ (in-range 20))
             (wg-add! wg (lambda () (atomic-fxbox-fetch-add! cnt 1 (memory-order acquire-release)))))
           (wg-wait! wg)
-          (check (atomic-fxbox-ref cnt (memory-order acquire)) => 20))))))
+          (check (atomic-fxbox-ref cnt (memory-order acquire)) => 20)))
+      ;; M24 (Model 44): concurrent wg-add! vs wg-wait! linearizability (zero dropped accepted tasks)
+      (for (_ (in-range 60))
+        (let* ((wg (make-wg 4))
+               (accepted (make-atomic-fxbox 0))
+               (executed (make-atomic-fxbox 0))
+               (producers
+                (for/collect (_ (in-range 4))
+                  (spawn
+                   (lambda ()
+                     (let lp ((i 0))
+                       (when (fx< i 80)
+                         (let ((ok?
+                                (with-catch
+                                  (lambda (e) (if (Closed? e) #f (raise e)))
+                                  (lambda ()
+                                    (wg-add! wg (lambda ()
+                                                  (atomic-fxbox-fetch-add! executed 1 (memory-order acquire-release))))
+                                    #t))))
+                           (when ok?
+                             (atomic-fxbox-fetch-add! accepted 1 (memory-order acquire-release))
+                             (lp (fx+ i 1)))))))))))
+          (thread-yield!)
+          (wg-wait! wg)
+          (for-each thread-join! producers)
+          (check (atomic-fxbox-ref executed (memory-order acquire))
+                 => (atomic-fxbox-ref accepted (memory-order acquire))))))))

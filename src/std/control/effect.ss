@@ -412,6 +412,7 @@
          (hs (&%TCState-handlers st)))
     ;; Undo speculative pframe reinstall before capturing caller-k
     (set! (&%TCState-rewind-frame st) #f)
+    (set! (&%TCState-rewind-escape st) #f)
     (set! (&%TCState-mc st) (##cdr mc))
     (set! (&%TCState-handlers st) (##cdr hs))
     (##continuation-capture

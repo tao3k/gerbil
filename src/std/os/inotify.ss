@@ -60,6 +60,8 @@
                         (path : :string)
                         (mask : :fixnum))
   => :fixnum
+  (when (string-index path #\nul)
+    (raise-bad-argument inotify-add-watch "path without embedded NUL byte" path))
   (do-check-device-open inotify-add-watch in
     (do-syscall
      (__inotify-add-watch-syscall in.fd (string->c-string path) mask))))
@@ -161,27 +163,27 @@
 
 (def-C (__inotify-event-mask (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); uint32_t _res = 0;
       if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
-        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.mask;
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = _ev.mask;
       }
-      _res; })")
+      (___WORD)_res; })")
 
 (def-C (__inotify-event-cookie (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); uint32_t _res = 0;
       if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
-        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.cookie;
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = _ev.cookie;
       }
-      _res; })")
+      (___WORD)_res; })")
 
 (def-C (__inotify-event-name-length (buf : :u8vector) (off : :fixnum))
   => :fixnum
-  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); int _res = 0;
+  "({ ___SCMOBJ ___temp; struct inotify_event _ev; ___WORD _o = ___INT(___ARG2); uint32_t _res = 0;
       if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(_ev) <= (size_t)___U8VECTORSIZE(___ARG1)) {
-        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = (int)_ev.len;
+        memcpy(&_ev, ___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, sizeof(_ev)); _res = _ev.len;
       }
-      _res; })")
+      (___WORD)_res; })")
 
 (def-C-syscall (__inotify-init-syscall)
   "inotify_init1(IN_NONBLOCK | IN_CLOEXEC)")

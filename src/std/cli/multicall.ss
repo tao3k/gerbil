@@ -14,6 +14,7 @@
   :std/string/misc)
 
 (def current-program (make-parameter []))
+(def __entry-points-mx (make-mutex 'cli/multicall-entry-points))
 (def entry-points (make-hash-table))
 
 (def (current-program-string (program (current-program)))
@@ -22,9 +23,13 @@
 (defstruct entry-point (name function help getopt) transparent: #t)
 
 (def (entry-points-getopt-spec (h entry-points))
-  (for/collect (([name . e] (hash->list/sort h as-string<?)))
-    (apply command name help: (entry-point-help e)
-           (->getopt-spec (entry-point-getopt e)))))
+  (let ((entries (if (eq? h entry-points)
+                   (do-with-lock __entry-points-mx
+                     (hash->list/sort h as-string<?))
+                   (hash->list/sort h as-string<?))))
+    (for/collect (([name . e] entries))
+      (apply command name help: (entry-point-help e)
+             (->getopt-spec (entry-point-getopt e))))))
 
 ;; TODO: allow registering a getopt: structure and/or other command information,
 ;; so we can show detailed help and automatically parse arguments?
@@ -34,7 +39,8 @@
                            id: (id #f) name: (name #f) help: (help #f)
                            getopt: (getopt #f))
   (let (name (make-symbol (or name (string-filter easy-shell-character? (as-string id)))))
-    (hash-put! entry-points name (make-entry-point name function help getopt))))
+    (do-with-lock __entry-points-mx
+      (hash-put! entry-points name (make-entry-point name function help getopt)))))
 
 ;; TODO: syntax to specify not just help, but getopt, etc.
 (defrule (define-entry-point (id . formals) (options ...) body ...)
@@ -61,7 +67,11 @@
 (define-entry-point (meta)
   (help: "Print meta-information for completion purposes"
    getopt: [])
-  (displayln (string-join (list-sort string<? (map as-string (hash-keys entry-points))) " ")))
+  (displayln (string-join (list-sort string<?
+                                     (map as-string
+                                          (do-with-lock __entry-points-mx
+                                            (hash-keys entry-points))))
+                          " ")))
 
 ;; TODO: add a flag for shortening the layer names?
 (define-entry-point (version all?: (all? #f) layer: (layer #f))
@@ -74,7 +84,8 @@
   (newline))
 
 (def (call-entry-point/internal command args)
-  (match (hash-get entry-points (make-symbol command))
+  (match (do-with-lock __entry-points-mx
+           (hash-get entry-points (make-symbol command)))
     (#f (raise (format "Unknown command %s. Try command help.\n" command)))
     ((entry-point _name fun _help getopt)
      (parameterize ((current-program (cons command (current-program))))

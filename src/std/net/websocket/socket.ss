@@ -4,6 +4,7 @@
 (import :std/error
         :std/io
         :std/io/bio/cache
+        (only-in :std/io/bio/port utf8-complete-prefix-end)
         :std/interface
         :std/net/address/types
         :std/os/sockopt
@@ -16,15 +17,18 @@
 (def default-max-frame-size (expt 2 20)) ; 1MB
 
 (defstruct websocket
-  ((sock           :- StreamSocket)
-   (reader         :- BufferedReader)
-   (writer         :- BufferedWriter)
-   (server?        :- :boolean)
-   (closed?        :- :boolean)
-   (proto          :- :t)
-   (max-frame-size :- :fixnum)
-   (send-mx        :- :mutex)
-   (recv-mx        :- :mutex))
+  ((sock            :- StreamSocket)
+   (reader          :- BufferedReader)
+   (writer          :- BufferedWriter)
+   (server?         :- :boolean)
+   (closed?         :- :boolean)
+   (proto           :- :t)
+   (max-frame-size  :- :fixnum)
+   (send-mx         :- :mutex)
+   (recv-mx         :- :mutex)
+   (send-frag-type  :- :t)
+   (recv-frag-type  :- :t)
+   (recv-utf8-tail  :- :t))
   final: #t
   constructor: :init!)
 
@@ -36,6 +40,8 @@
            (server?         : :boolean)
            (proto           : :t)
            (max-frame-size  : :fixnum))
+    (unless (fx> max-frame-size 0)
+      (raise-bad-argument make-websocket "positive max-frame-size" max-frame-size))
     (set! self.sock sock)
     (set! self.reader reader)
     (set! self.writer writer)
@@ -44,7 +50,10 @@
     (set! self.proto proto)
     (set! self.max-frame-size max-frame-size)
     (set! self.send-mx (make-mutex 'websocket-send))
-    (set! self.recv-mx (make-mutex 'websocket-recv))))
+    (set! self.recv-mx (make-mutex 'websocket-recv))
+    (set! self.send-frag-type #f)
+    (set! self.recv-frag-type #f)
+    (set! self.recv-utf8-tail #f)))
 
 ;;; WebSocket interface implementation
 
@@ -102,13 +111,31 @@
       (when (struct-atomic-ref websocket self closed? acquire)
         (raise-io-closed send "websocket has been closed" self))
       (let* ((data (message-data msg))
-             (len (u8vector-length data)))
+             (len (u8vector-length data))
+             (typ msg.type)
+             (control? (fx>= typ #x8)))
+        (when control?
+          (when msg.partial?
+            (raise-io-error websocket-send "control frame cannot be fragmented" typ))
+          (when (fx> len 125)
+            (raise-io-error websocket-send "control frame payload exceeds 125 bytes" len)))
         (if (fx<= len self.max-frame-size)
-          (let ((mask (if self.server? #f (random-bytes 4))))
+          (let ((wire-op
+                 (cond
+                  (control? typ)
+                  (self.send-frag-type
+                   (unless (fx= typ (:- self.send-frag-type :fixnum))
+                     (raise-io-error websocket-send "message type mismatch in fragmented send"
+                                     self.send-frag-type typ))
+                   0)
+                  (else typ)))
+                (mask (if self.server? #f (random-bytes 4))))
             (write-frame self.writer data 0 len
-                         msg.type
+                         wire-op
                          (if msg.partial? 0 1)
-                         mask))
+                         mask)
+            (unless control?
+              (set! self.send-frag-type (if msg.partial? typ #f))))
           (raise-io-error websocket-send "message exceeds max frame size" len self.max-frame-size))))
     (void))
   interface: WebSocket)
@@ -119,14 +146,56 @@
           (when (struct-atomic-ref websocket self closed? acquire)
             (raise-io-closed recv "websocket has been closed" self))
 
-          (let* (((values data typ fin) (read-frame self.reader self.max-frame-size))
-                 (partial? (fx= fin 0)))
-            (unless (memv typ +message-types+)
-              (raise-io-error websocket-recv "bad frame type" typ))
-            (let (data (if (or (fx= typ +message-text+) (fx= typ +message-close+))
-                         (utf8->string data)
-                         data))
-              (message typ data partial?))))
+          (let* (((values data raw-typ fin) (read-frame self.reader self.max-frame-size self.server?))
+                 (partial? (fx= fin 0))
+                 (control? (fx>= raw-typ #x8)))
+            (when control?
+              (unless (memv raw-typ +message-types+)
+                (raise-io-error websocket-recv "bad frame type" raw-typ))
+              (when partial?
+                (raise-io-error websocket-recv "fragmented control frame" raw-typ))
+              (when (fx> (u8vector-length data) 125)
+                (raise-io-error websocket-recv "control frame payload exceeds 125 bytes"
+                                (u8vector-length data))))
+            (let ((typ
+                   (cond
+                    (control? raw-typ)
+                    ((fx= raw-typ 0)
+                     (let ((ft self.recv-frag-type))
+                       (unless ft
+                         (raise-io-error websocket-recv "unexpected continuation frame"))
+                       (unless partial?
+                         (set! self.recv-frag-type #f))
+                       (:- ft :fixnum)))
+                    ((or (fx= raw-typ +message-text+) (fx= raw-typ +message-binary+))
+                     (when self.recv-frag-type
+                       (raise-io-error websocket-recv "unexpected data frame during fragmented message"
+                                       self.recv-frag-type raw-typ))
+                     (when partial?
+                       (set! self.recv-frag-type raw-typ))
+                     raw-typ)
+                    (else
+                     (raise-io-error websocket-recv "bad frame type" raw-typ)))))
+              (let ((payload
+                     (cond
+                      ((fx= typ +message-text+)
+                       (let* ((tail self.recv-utf8-tail)
+                              (combined (if tail
+                                          (begin
+                                            (set! self.recv-utf8-tail #f)
+                                            (u8vector-append (:- tail :u8vector) data))
+                                          data))
+                              (clen (u8vector-length combined)))
+                         (if partial?
+                           (let ((end (utf8-complete-prefix-end combined clen)))
+                             (when (fx< end clen)
+                               (set! self.recv-utf8-tail (subu8vector combined end clen)))
+                             (if (fx> end 0) (utf8->string combined 0 end) ""))
+                           (utf8->string combined))))
+                      ((fx= typ +message-close+)
+                       (utf8->string data))
+                      (else data))))
+                (message typ payload partial?)))))
         Message))
   interface: WebSocket)
 
@@ -232,7 +301,8 @@
 (def +ws-max-u63+ #x7fffffffffffffff)
 
 (def (read-frame (reader         : BufferedReader)
-                 (max-frame-size : :fixnum))
+                 (max-frame-size : :fixnum)
+                 (require-mask?  : :boolean := #f))
   => :values
   (def typ #f)
   (def fin #f)
@@ -240,11 +310,15 @@
   (def len #f)
 
   (let (head (reader.read-u8!))
+    (unless (fx= (fxand head #x70) 0)
+      (raise-io-error websocket-recv "non-zero RSV bits in frame header" head))
     (set! fin (fxarithmetic-shift-right head 7))
     (set! typ (fxand head #x0f)))
   (let (pbyte (reader.read-u8!))
     (let ((mask? (fx= (fxand pbyte #x80) #x80))
           (plen0 (fxand pbyte #x7f)))
+      (when (and require-mask? (not mask?))
+        (raise-io-error websocket-recv "unmasked client frame"))
       (cond
        ((fx< plen0 126)
         (set! len plen0))

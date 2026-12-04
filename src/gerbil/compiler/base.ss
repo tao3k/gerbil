@@ -281,17 +281,18 @@ namespace: gxc
          (cond
           ((binding-properties bind)
            => (lambda (props)
-                (foldl (lambda (prop props)
-                         (with ([key . value] prop)
+                (let loop ((rest props) (acc runtime-props))
+                  (match rest
+                    ([key value . tail]
+                     (loop tail
                            (cond
                             ((method-ref value ':repr)
                              => (lambda (method)
                                   (let (repr (method value))
-                                    [key repr :: props])))
+                                    [key repr :: acc])))
                             (else
-                             [key ['quote value] :: props]))))
-                       runtime-props
-                       props)))
+                             [key ['quote value] :: acc]))))
+                    (else acc)))))
           (else runtime-props))))
 
 ;; Parallel build support: a fixed worker pool starts when the first job is

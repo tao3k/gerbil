@@ -47,16 +47,31 @@
   transparent: #t
   constructor: :init!)
 
+(def (%extensible-grow-size where (fp :- :fixnum) (min-shift :- :fixnum) extend)
+  => :fixnum
+  (let ((target (if (eq? extend #t)
+                  (arithmetic-shift 1 (fxmax min-shift (integer-length fp)))
+                  (+ extend fp))))
+    (unless (and (fixnum? target) (fx>= target fp))
+      (raise-bad-argument where "extensible capacity overflow" fp extend))
+    (:- target :fixnum)))
+
 (defmethod {:init! ExtensibleVector}
   (lambda (self (vector : :vector) (fp :~ nonnegative-fixnum? :- :fixnum))
+    (unless (fx<= fp (vector-length vector))
+      (raise-bad-argument make-ExtensibleVector "fill-pointer <= capacity" fp (vector-length vector)))
     (struct-instance-init! self vector fp)))
 
 (defmethod {:init! ExtensibleU8Vector}
   (lambda (self (bytes : :u8vector) (fp :~ nonnegative-fixnum? :- :fixnum))
+    (unless (fx<= fp (u8vector-length bytes))
+      (raise-bad-argument make-ExtensibleU8Vector "fill-pointer <= capacity" fp (u8vector-length bytes)))
     (struct-instance-init! self bytes fp)))
 
 (defmethod {:init! ExtensibleBitVector}
   (lambda (self (bytes : :u8vector) (fp :~ nonnegative-fixnum? :- :fixnum))
+    (unless (fx<= (n-bits->n-u8 fp) (u8vector-length bytes))
+      (raise-bad-argument make-ExtensibleBitVector "fill-pointer <= capacity" fp (u8vector-length bytes)))
     (struct-instance-init! self bytes fp)))
 
 (def (vector->ExtensibleVector (v : :vector)) => ExtensibleVector
@@ -96,10 +111,8 @@
       (when (fx> fp l)
         (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
           (return #f))
-        (__ExtensibleVector-extend! e (if (eq? extend #t)
-                               (fxarithmetic-shift 1 (fxmax 4 (integer-length fp)))
-                               (fx+ extend fp))
-                           iv))
+        (__ExtensibleVector-extend!
+         e (%extensible-grow-size ExtensibleVector-set-fill-pointer! fp 4 extend) iv))
       (set! e.fill-pointer fp)
       fp)))
 
@@ -143,11 +156,13 @@
             (let ((m (do-with-lock mx cache.fill-pointer)))
               (if (fx< n m)
                 (do-with-lock mx (##vector-ref cache.vector n))
-                (let ((v (fun m)))
-                  (do-with-lock mx
-                    (when (fx= cache.fill-pointer m)
-                      (ExtensibleVector-push! cache v)))
-                  (if (fx= m n) v (loop)))))))))))
+                (let* ((v (fun m))
+                       (canon
+                        (do-with-lock mx
+                          (when (fx= cache.fill-pointer m)
+                            (ExtensibleVector-push! cache v))
+                          (##vector-ref cache.vector m))))
+                  (if (fx= m n) canon (loop)))))))))))
 
 (def (u8vector->ExtensibleU8Vector (b : :u8vector)) => ExtensibleU8Vector
   (make-ExtensibleU8Vector b (u8vector-length b)))
@@ -186,10 +201,8 @@
       (when (fx> fp l)
         (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
           (return #f))
-        (__ExtensibleU8Vector-extend! e (if (eq? extend #t)
-                                 (fxarithmetic-shift 1 (fxmax 4 (integer-length fp)))
-                                 (fx+ extend fp))
-                             iv))
+        (__ExtensibleU8Vector-extend!
+         e (%extensible-grow-size ExtensibleU8Vector-set-fill-pointer! fp 4 extend) iv))
       (set! e.fill-pointer fp)
       fp)))
 
@@ -282,10 +295,8 @@
       (when (fx> bl l)
         (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
           (return #f))
-        (__ExtensibleBitVector-extend! e (if (eq? extend #t)
-                             (fxarithmetic-shift 1 (fxmax 6 (integer-length fp)))
-                             (fx+ extend fp))
-                         iv))
+        (__ExtensibleBitVector-extend!
+         e (%extensible-grow-size ExtensibleBitVector-set-fill-pointer! fp 6 extend) iv))
       (set! e.fill-pointer fp)
       fp)))
 

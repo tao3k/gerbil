@@ -52,7 +52,7 @@
   (call-with-temporary-file-name
    prefix
    (lambda (tmp)
-     (create-directory tmp)
+     (create-directory [path: tmp permissions: #o700])
      (proc tmp))
    suffix: suffix))
 

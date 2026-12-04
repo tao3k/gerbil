@@ -54,4 +54,17 @@
         "chronos" vowel? 7 4 =>! true
         "chronos" vowel? 0 -1 =>! true
         "chronos" vowel? 0 8 => #f
-        "chronos" vowel? -1 => #f))))
+        "chronos" vowel? -1 => #f))
+    (test-case "M24: values-ref bounds and read/write-u8vector start validation"
+      (check (values-ref (values 'a 'b 'c) 1) => 'b)
+      (check (values-ref 'solo 0) => 'solo)
+      (check-exception (values-ref (values 'a 'b) -1) true)
+      (check-exception (values-ref (values 'a 'b) 2) true)
+      (check-exception (values-ref 'solo 1) true)
+      (let ((bv (make-u8vector 4 0))
+            (ip (open-input-u8vector '#u8(1 2 3 4)))
+            (op (open-output-u8vector)))
+        (check-exception (read-u8vector bv ip -1) true)
+        (check-exception (read-u8vector bv ip 5) true)
+        (check-exception (write-u8vector bv op -1) true)
+        (check-exception (write-u8vector bv op 5) true)))))

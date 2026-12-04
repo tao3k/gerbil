@@ -79,7 +79,6 @@
                "http://example.com:"
                "http://example.com:abc"
                "http://example.com:80:90"
-               "HTTP://example.com/path"
                "http://example.com#bad\nfrag"
                "http://999.999.999.999/badip")))
         (for-each
@@ -181,4 +180,26 @@
     (test-case "Remove query params with empty list"
       (check-query "http://example.com/api/users?delete=me"
                    '()
-                   "http://example.com/api/users"))))
+                   "http://example.com/api/users"))
+
+    (test-case "M24: RFC 3986 scheme case, relative query ://, protocol-relative, bracketed IPv6"
+      (let ((u (URL "HTTP://example.com/path")))
+        (check (URL-proto u) => "http")
+        (check (URL-host u) => "example.com")
+        (check (URL-path u) => "/path"))
+      (let* ((base (URL "https://example.com/dir/page"))
+             (r1 (URL-relative "next?redirect=http://other.example/x" base))
+             (r2 (URL-relative "//cdn.example.com/app.js" base)))
+        (check (URL-host r1) => "example.com")
+        (check (URL-path r1) => "/dir/next")
+        (check (URL-query r1) => "redirect=http://other.example/x")
+        (check (URL-proto r2) => "https")
+        (check (URL-host r2) => "cdn.example.com")
+        (check (URL-path r2) => "/app.js"))
+      (let ((u6 (URL "http://[::1]:8080/v6"))
+            (u6d (URL "https://[::1]/def")))
+        (check (URL-host u6) => "[::1]:8080")
+        (check (InetAddress? (URL-address u6)) => #t)
+        (check (InetAddress-port (URL-address u6)) => 8080)
+        (check (InetAddress? (URL-address u6d)) => #t)
+        (check (InetAddress-port (URL-address u6d)) => 443)))))

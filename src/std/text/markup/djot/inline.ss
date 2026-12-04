@@ -177,11 +177,13 @@
     (set! parser.count (+ i 1))
     i))
 
-;;; Nine plain and nine braced delimiter stacks, followed by brackets and
-;;; destination parentheses. Input never supplies a slot number.
+;;; Nine plain and nine braced delimiter stacks, followed by brackets,
+;;; destination parentheses, and active destination openers (O(1) top lookup).
+;;; Input never supplies a slot number.
 (def inline-bracket-slot 18)
 (def inline-paren-slot 19)
-(def inline-opener-slot-count 20)
+(def inline-destination-slot 20)
+(def inline-opener-slot-count 21)
 
 (def (delimiter-opener-slot (c       : :char)
                             (braced? : :boolean)) => :fixnum
@@ -206,12 +208,8 @@
                  (cons (make-inline-opener i start end 'plain -1) (inline-openers parser slot)))))
 
 (def (active-destination-opener (parser : inline-parser)) => (Maybe inline-opener)
-  (let loop ((links (inline-openers parser inline-bracket-slot))) => (Maybe inline-opener)
-    (and (pair? links)
-         (let (link (:- (car links) inline-opener))
-           (if (eq? (inline-opener-mode link) 'destination)
-             link
-             (loop (cdr links)))))))
+  (let ((dests (inline-openers parser inline-destination-slot)))
+    (and (pair? dests) (:- (car dests) inline-opener))))
 
 (def (clear-inline-openers! (parser : inline-parser)
                             (start  : :fixnum)) => :void
@@ -231,7 +229,17 @@
                      (inline-opener-middle-set! opener -1)))
                  (vector-set! stacks slot rest))))
         (slots (fx+ slot 1))))
-    (set! parser.destination? (and (active-destination-opener parser) #t))))
+    ;; Drop any destination openers reverted to 'plain when their middle token was cleared.
+    (let drop-plain ((rest (:- (vector-ref stacks inline-destination-slot) :list)))
+      (cond
+       ((null? rest)
+        (vector-set! stacks inline-destination-slot [])
+        (set! parser.destination? #f))
+       ((eq? (inline-opener-mode (:- (car rest) inline-opener)) 'destination)
+        (vector-set! stacks inline-destination-slot rest)
+        (set! parser.destination? #t))
+       (else
+        (drop-plain (cdr rest)))))))
 
 (def (ascii-punctuation? (c : :char)) => :boolean
   (or (char<=? #\! c #\/) (char<=? #\: c #\@)
@@ -565,6 +573,8 @@
                       (emit-inline! parser p (+ p 1) 'text)
                       (emit-inline! parser (+ p 1) (+ p 2) 'text)
                       (when (char=? next #\()
+                        (vector-set! parser.openers inline-destination-slot
+                                     (cons opener (inline-openers parser inline-destination-slot)))
                         (set! parser.destination? #t))
                       (+ p 2))
                      ((and opener (char=? next #\{) (>= (+ p 1) no-attrs-before)

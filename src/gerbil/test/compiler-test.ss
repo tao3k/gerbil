@@ -1231,4 +1231,74 @@ END
           (begin
             (set-load-path! saved-lp)
             (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+    (test-case "M24: valid-module-id?, case compound datums, nested letrec O(D), optimizer soundness"
+      ;; valid-module-id? rejects path traversal characters in inline submodule id
+      (check-exception
+       (core-expand '(module |../escape| (export #t) (def x 1)))
+       syntax-error?)
+      ;; case with >= 12 compound datums must match by datum equality (not AST wrapper)
+      (let ((match-compound
+             (lambda (x)
+               (case x
+                 (((a 1)) 1) (((a 2)) 2) (((a 3)) 3) (((a 4)) 4)
+                 (((a 5)) 5) (((a 6)) 6) (((a 7)) 7) (((a 8)) 8)
+                 (((a 9)) 9) (((a 10)) 10) (((a 11)) 11) (((a 12)) 12)
+                 (((a 13)) 13) (else 0)))))
+        (check (match-compound '(a 1)) => 1)
+        (check (match-compound '(a 12)) => 12)
+        (check (match-compound '(a 13)) => 13)
+        (check (match-compound '(a 99)) => 0))
+      ;; Compile with -O: nested letrec depth 24 (would hang under O(2^D)),
+      ;; inherited :init!, struct-in-class checked accessor, mutable receiver specializer,
+      ;; guarded specializer slot on unreached branch, and variadic ## type-check safety.
+      (let* ((tmp (make-temporary-file-name "gxc-m24"))
+             (libdir (path-expand "lib" tmp))
+             (mod-ss (path-expand "m24-opt.ss" tmp))
+             (saved-lp (load-path))
+             (deep-letrec
+              (let lp ((d 24) (body 'x))
+                (if (fx= d 0)
+                  body
+                  (let ((fn (string->symbol (string-append "f" (number->string d)))))
+                    `(letrec ((,fn (lambda (x) ,(lp (fx- d 1) '(fx+ x 1)))))
+                       (,fn x)))))))
+        (create-directory* libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file mod-ss
+              (lambda (p)
+                (displayln "prelude: :gerbil/core" p)
+                (displayln "package: m24-opt" p)
+                (displayln "(export #t)" p)
+                (write `(def (deep-rec x) ,deep-letrec) p) (newline p)
+                (write '(defclass Base (v) constructor: :init!) p) (newline p)
+                (write '(defmethod {:init! Base} (lambda (self v) (set! self.v (fx* v 2)))) p) (newline p)
+                (write '(defclass (Child Base) ()) p) (newline p)
+                (write '(defstruct SPart (a)) p) (newline p)
+                (write '(defclass (CPart SPart) (b)) p) (newline p)
+                (write '(def (read-a o) (SPart-a o)) p) (newline p)
+                (write '(defclass MutA (tag)) p) (newline p)
+                (write '(defclass MutB (extra tag)) p) (newline p)
+                (write '(defmethod {swap-tag MutA} (lambda (self other) (set! self other) (slot-ref self 'tag))) p) (newline p)
+                (write '(defclass OptBase (x)) p) (newline p)
+                (write '(defmethod {maybe-y OptBase} (lambda (self flag?) (if flag? (slot-ref self 'y) (slot-ref self 'x)))) p) (newline p)
+                (write '(def (bad-varadd a b) (fx+ a b)) p) (newline p)
+                (write '(def (run-m24)
+                          (list (deep-rec 0)
+                                (slot-ref (Child 21) 'v)
+                                (read-a (CPart a: 11 b: 22))
+                                (call-method (MutA tag: 'a) 'swap-tag (MutB extra: 0 tag: 'b))
+                                (call-method (OptBase x: 77) 'maybe-y #f)))
+                       p)
+                (newline p)))
+            (add-load-path! libdir)
+            (compile-module mod-ss [output-dir: libdir invoke-gsc: #f optimize: #t])
+            (check (eval '(begin (import :m24-opt/m24-opt) (run-m24)))
+                   => '(24 42 11 b 77))
+            (check-exception (eval '(m24-opt/m24-opt#read-a 999)) true)
+            (check-exception (eval '(m24-opt/m24-opt#bad-varadd "nope" 1)) true))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
               (delete-file-or-directory tmp #t)))))))))

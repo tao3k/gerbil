@@ -171,4 +171,14 @@
                      (hash-put! seen b #t)
                      (set! bufs (cons b bufs))
                      (lp (fx+ i 1)))))
-               (for-each (lambda (b) (buffer-cache.put! b)) bufs)))))))))
+               (for-each (lambda (b) (buffer-cache.put! b)) bufs)))
+           ;; M24: truncated zlib stream raises PrematureEndOfInput even with need=0
+           (let* ((full (compress (string->utf8 "hello truncated zlib stream check 1234567890")))
+                  (trunc (subu8vector full 0 (fx- (u8vector-length full) 4)))
+                  (zr (open-inflate-reader (open-buffered-reader trunc))))
+             (check-exception
+              (let ((out (make-u8vector 256 0)))
+                (let lp ()
+                  (let ((n (Reader-read zr out 0 256 0)))
+                    (when (fx> n 0) (lp)))))
+              PrematureEndOfInput?))))))))

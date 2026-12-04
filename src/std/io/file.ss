@@ -98,6 +98,8 @@
                         rwlock-read-unlock!
                         rwlock-read-lock!))
                     (loop input-start result))
+                   ((fx= wrote 0)
+                    (raise-io-error file-io-write "short write (0 bytes written)"))
                    (else
                     (loop (fx+ input-start wrote) (fx+ result wrote)))))
                 result))))

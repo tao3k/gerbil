@@ -93,6 +93,7 @@
         (spin))))))
 
 (def (%compl-signal-waiters! (c :- Completion))
+  (declare (not interrupts-enabled))
   (let ((sync (struct-atomic-ref Completion c sync acquire)))
     (when sync
       (let ((mx (##car sync))
@@ -173,12 +174,14 @@
 ;; Returns #t if abandoned before any poster claimed it; #f if a poster already won.
 (def (completion-try-abandon! (c : Completion))
   => :boolean
-  (if (fx= (:- (struct-atomic-cas! Completion c state 0 4 sequentially-consistent) :fixnum) 0)
-    (begin
-      (when (fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
-        (%compl-signal-waiters! c))
-      #t)
-    #f))
+  (let ()
+    (declare (not interrupts-enabled))
+    (if (##fx= (:- (struct-atomic-cas! Completion c state 0 4 sequentially-consistent) :fixnum) 0)
+      (begin
+        (when (##fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
+          (%compl-signal-waiters! c))
+        #t)
+      #f)))
 
 ;; Adaptive SMP spin budget: spin briefly on multi-VP runs (catches cross-core L2
 ;; posts without mutex/condvar park), and never burn cycles spinning on single-VP (-:p1).
@@ -318,20 +321,16 @@
 
 (defrule (do-completion-try-post! compl val set-e state-code)
   (using (c compl :- Completion)
-    (let ((claimed?
-           (let ()
-             (declare (not safe) (not interrupts-enabled))
-             (if (##fx= (:- (struct-atomic-cas! Completion c state 0 1 acquire-release) :fixnum) 0)
-               (begin
-                 (set-e c val)
-                 (set! c.ready? #t)
-                 ;; SeqCst store orders val/exn publication before Dekker waiters load.
-                 (struct-atomic-set! Completion c state state-code sequentially-consistent)
-                 #t)
-               #f))))
-      (if claimed?
+    (let ()
+      ;; Keep state publish and Dekker waiter wake continuously uninterruptible (Model 45).
+      (declare (not safe) (not interrupts-enabled))
+      (if (##fx= (:- (struct-atomic-cas! Completion c state 0 1 acquire-release) :fixnum) 0)
         (begin
-          (when (fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
+          (set-e c val)
+          (set! c.ready? #t)
+          ;; SeqCst store orders val/exn publication before Dekker waiters load.
+          (struct-atomic-set! Completion c state state-code sequentially-consistent)
+          (when (##fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
             (%compl-signal-waiters! c))
           #t)
         #f))))

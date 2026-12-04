@@ -18,6 +18,8 @@
 
 (C-ffi-macrology)
 (C-include "<stdint.h>"
+           "<string.h>"
+           "<arpa/inet.h>"
            "<pthread.h>"
            "<openssl/ssl.h>"
            "<openssl/conf.h>"
@@ -125,6 +127,10 @@ static SSL_CTX *ffi_ssl_ctx_new_serialized(const SSL_METHOD *method)
  ffi_rand_lock();
  SSL_CTX *ctx = SSL_CTX_new(method);
  ffi_rand_unlock();
+ if (ctx) {
+  /* Gambit's moving GC may relocate a u8vector between WANT_WRITE retries. */
+  SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+ }
  return ctx;
 }
 
@@ -308,6 +314,26 @@ static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
   return ___FAL;
  }
  ERR_clear_error();
+ unsigned char ipbuf[sizeof(struct in6_addr)];
+ size_t iplen = 0;
+ if (inet_pton(AF_INET, hostname, ipbuf) == 1) {
+  iplen = sizeof(struct in_addr);
+ } else if (inet_pton(AF_INET6, hostname, ipbuf) == 1) {
+  iplen = sizeof(struct in6_addr);
+ }
+ if (iplen > 0) {
+  /* RFC 6066 forbids IP literals in SNI; verify against IP SAN via X509_VERIFY_PARAM. */
+  X509_VERIFY_PARAM *param = SSL_get0_param(ssl);
+  if (!param) {
+   return ___FAL;
+  }
+  int r = X509_VERIFY_PARAM_set1_ip(param, ipbuf, iplen);
+  if (r <= 0) {
+   return ffi_ssl_error(ssl, r);
+  }
+  return ___FIX(r);
+ }
+
  int r = SSL_set1_host(ssl, hostname);
  if (r <= 0) {
   return ffi_ssl_error(ssl, r);
@@ -465,11 +491,28 @@ static char *ffi_X509_get_common_name(X509 *cert)
   return NULL;
  }
 
- int r = X509_NAME_get_text_by_NID(name, NID_commonName, openssl_x509_name_buf, sizeof(openssl_x509_name_buf));
- if (r <= 0) {
+ int idx = X509_NAME_get_index_by_NID(name, NID_commonName, -1);
+ if (idx < 0) {
   return NULL;
  }
-
+ X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, idx);
+ if (!entry) {
+  return NULL;
+ }
+ ASN1_STRING *asn1 = X509_NAME_ENTRY_get_data(entry);
+ if (!asn1) {
+  return NULL;
+ }
+ int len = ASN1_STRING_length(asn1);
+ const unsigned char *data = ASN1_STRING_get0_data(asn1);
+ if (!data || len <= 0 || (size_t)len >= sizeof(openssl_x509_name_buf)) {
+  return NULL;
+ }
+ if (memchr(data, 0, (size_t)len) != NULL) {
+  return NULL;
+ }
+ memcpy(openssl_x509_name_buf, data, (size_t)len);
+ openssl_x509_name_buf[len] = 0;
  return openssl_x509_name_buf;
 }
 
@@ -495,6 +538,10 @@ static char *ffi_X509_get_san_uris(X509 *cert)
    if (len >= 0 && (size_t)len < sizeof(openssl_x509_name_buf) - 2 - cursor) {
     const unsigned char *uri = ASN1_STRING_get0_data(name->d.uniformResourceIdentifier);
     if (uri && len > 0) {
+     if (memchr(uri, 0, (size_t)len) != NULL) {
+      GENERAL_NAMES_free(san_names);
+      return NULL;
+     }
      memcpy(openssl_x509_name_buf + cursor, uri, (size_t)len);
      cursor += (size_t)len;
     }

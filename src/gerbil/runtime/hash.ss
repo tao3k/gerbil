@@ -736,9 +736,20 @@ namespace: #f
     result))
 
 (def (hash-find (proc : :procedure) (h : HashTable) (default-value #f))
-  (let/cc return
-    (h.for-each (lambda (k v) (cond ((proc k v) => return))))
-    default-value))
+  ;; Exit early by raising a private unique tag so handler-based scoped locks
+  ;; (SpinLock / RWLock on locked-hash-table) unwind cleanly instead of leaking
+  ;; across a raw undelimited let/cc escape (Model 47).
+  (let ((tag (##cons #f #f)))
+    (with-catch
+     (lambda (e)
+       (if (and (pair? e) (eq? (##car e) tag))
+         (##cdr e)
+         (raise e)))
+     (lambda ()
+       (h.for-each
+        (lambda (k v)
+          (cond ((proc k v) => (lambda (r) (raise (##cons tag r)))))))
+       default-value))))
 
 (defhash-method (hash-keys h)
   => :list

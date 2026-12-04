@@ -4,6 +4,7 @@
 
 (import :std/error
         :std/log
+        :std/crypto/libcrypto
         :std/sync/atomic
         :std/sync/threads)
 (export start-repl-server!
@@ -26,15 +27,16 @@
   final: #t)
 
 (defstruct repl-state
-  ((client    :- :t)
-   (channel   : :t)
-   (reader    :? :thread)
-   (eof       : :boolean)
-   (in-rd     :- :t)
-   (in-wr     :- :t)
-   (phase     : :fixnum)
-   (exit-repl :- :t)
-   (thread    :? :thread))
+  ((client          :- :t)
+   (channel         : :t)
+   (reader          :? :thread)
+   (reader-started? : :boolean)
+   (eof             : :boolean)
+   (in-rd           :- :t)
+   (in-wr           :- :t)
+   (phase           : :fixnum)
+   (exit-repl       :- :t)
+   (thread          :? :thread))
   final: #t)
 
 (def __taint-mx (make-mutex 'repl-taint))
@@ -140,7 +142,9 @@
               (repl-state-close-ports! state)))
           (when (and thr (not (eq? thr self)))
             (ignore-errors (thread-join! thr 5.0 'timeout)))
-          (when (and reader (not (eq? reader self)))
+          (when (and reader
+                     (not (eq? reader self))
+                     (struct-atomic-ref repl-state state reader-started? acquire))
             (ignore-errors (thread-join! reader 2.0 'timeout)))))))
   (void))
 
@@ -220,20 +224,25 @@
        (raise-context-error repl-client "No REPL state"))
      (using (state : repl-state)
        (when passwd
-         (let loop ()
-           (display "Password: " client)
-           (force-output client)
-           (let (input (read-line client))
-             (cond
-              ((eof-object? input)
+         (let ((expected-bytes (string->utf8 passwd)))
+           (let loop ((attempts 0))
+             (when (fx>= attempts 5)
                (raise-context-error repl-client
-                                    "Client disconnected during authentication"))
-              ((not (equal? input passwd))
-               (loop))))))
+                                    "Too many failed authentication attempts"))
+             (display "Password: " client)
+             (force-output client)
+             (let (input (read-line client #\newline #f 4096))
+               (cond
+                ((eof-object? input)
+                 (raise-context-error repl-client
+                                      "Client disconnected during authentication"))
+                ((not (fx= (CRYPTO_memcmp (string->utf8 input) expected-bytes) 0))
+                 (loop (fx+ attempts 1))))))))
 
        (when (fx= (struct-atomic-cas! repl-state state phase 0 1 sequentially-consistent) 0)
          (unwind-protect
            (unless (struct-atomic-ref repl-state state eof acquire)
+             (struct-atomic-set! repl-state state reader-started? #t release)
              (thread-start! state.reader)
              (set! reader-started? #t)
              (parameterize ((current-input-port  (##repl-input-port))
@@ -330,7 +339,7 @@
          (_ (##port-name-set! in-rd (lambda (_) '(repl))))
          (channel (##make-repl-channel-ports in-rd client client))
          (_ (macro-repl-channel-last-owner-set! channel thread))
-         (state (make-repl-state client channel #f #f in-rd in-wr 0 #f thread))
+         (state (make-repl-state client channel #f #f #f in-rd in-wr 0 #f thread))
          (reader
           (make-thread (cut repl-client-reader state client in-wr thread)
                        'repl-client-reader tgroup)))

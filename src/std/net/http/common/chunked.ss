@@ -7,6 +7,8 @@
         :std/interface
         :std/io
         :std/io/bio/buffer
+        :std/io/bio/macros
+        :std/io/bio/types
         :std/iter
         :std/sync/atomic
         ./ioutil)
@@ -79,14 +81,42 @@
             (read-next-chunk! self reader)
             (loop start need read))))))))
 
+;; Phase 1 of two-phase close (Model 42): abort/close only the underlying I/O
+;; transport source WITHOUT recycling bio.buf into buffer-cache, so any
+;; chunked-reader-read currently parked inside self.mx unblocks immediately
+;; without racing on a recycled u8vector.
+(def (%chunked-abort-reader-source! reader)
+  (let loop ((obj (if (interface-instance? reader)
+                    (&interface-instance-object reader)
+                    reader)))
+    (cond
+     ((source-input-buffer? obj)
+      (let ((src (%bio-take-field! source-input-buffer obj reader)))
+        (when src
+          (using (src src :- Reader)
+            (src.close)))))
+     ((delimited-input-buffer? obj)
+      (let ((inner (&delimited-input-buffer-input obj)))
+        (when inner
+          (loop inner))))
+     ((port-input-buffer? obj)
+      (let ((port (%bio-take-field! port-input-buffer obj port)))
+        (when port
+          (close-input-port port)))))))
+
 (def (chunked-reader-close (self : chunked-reader))
   => :void
-  ;; Atomically take ownership of the underlying reader and close it OUTSIDE
-  ;; self.mx so a concurrent close immediately unblocks a reader parked inside
-  ;; self.mx without deadlocking, and never forges self.last = #t.
+  ;; Two-phase close (Model 42):
+  ;;   Phase 1 (outside self.mx): take reader ownership and abort the underlying
+  ;;     transport source so a blocked chunked-reader-read unblocks immediately.
+  ;;   Phase 2 (under self.mx): once no reader is inside self.mx, call
+  ;;     BufferedReader-close to safely recycle bio.buf to buffer-cache.
   (let ((reader (struct-atomic-swap! chunked-reader self reader #f acquire-release)))
     (when reader
-      (BufferedReader-close reader)))
+      (unwind-protect
+        (%chunked-abort-reader-source! reader)
+        (do-with-lock self.mx
+          (BufferedReader-close reader)))))
   #!void)
 
 (def +chunked-skip-step+ 1073741824) ; 1 GiB fixnum-safe skip chunk

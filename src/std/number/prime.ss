@@ -142,9 +142,15 @@
 
 ;; Return the next prime number P such that P > N
 (def (next-prime-above (n :~ positive-integer? :- :integer)) => :integer
-  (let loop ((k n) (wp (wheel-position wheel n)))
-    (defvalues (l p) (wheel-next wheel k wp))
-    (if (prime? l) l (loop l p))))
+  (cond
+   ((< n 2) 2)
+   ((< n 3) 3)
+   ((< n 5) 5)
+   ((< n 7) 7)
+   (else
+    (let loop ((k n) (wp (wheel-position wheel n)))
+      (defvalues (l p) (wheel-next wheel k wp))
+      (if (prime? l) l (loop l p))))))
 
 (def (%erathostenes-sieve-locked! (n :- :integer))
   (def m (1+ (double (ExtensibleBitVector-fill-pointer prime-sieve)))) ; smallest odd number not sieved yet

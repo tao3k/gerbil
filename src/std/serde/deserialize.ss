@@ -179,7 +179,7 @@
   ;; the standard object hierarchy
   (class              ClassBuilder ())
   (:object            BaseObjectBuilder ((slots :- HashTable)))
-  (interface-instance InterfaceInstanceBuilder ())
+  (interface-instance InterfaceInstanceBuilder ((ctx :- :t)))
 
   ;; the inner hash table zoo
   (HashTable      HashTableBuilder ())
@@ -306,17 +306,22 @@
         (if (or (eq? hint 'object)
                 (eq? hint 'object:)
                 (equal? hint "object"))
-          (set! (interface-instance-object self.object) val)
+          (begin
+            (set! self.ctx ctx)
+            (set! (interface-instance-object self.object) val))
           (runtime-contract-violation! ClassBuilder::push! (hint: object) hint)))))
    (finish!
     (lambda (self)
-      (let (instance-object (&interface-instance-object self.object))
+      (let* ((raw (&interface-instance-object self.object))
+             (instance-object (if (and (Anchor? raw) self.ctx)
+                                (Anchor-resolve! raw (:- self.ctx ReadContext))
+                                raw)))
         (if instance-object
           (let* ((props      (class-type-properties (object-class self.object)))
                  (descriptor (agetq interface-descriptor: props)))
             (unless descriptor
               (BUG "no interface descriptor" self.object props))
-            (let* ((prototype (class-interface-prototype  (object-class instance-object) descriptor (object-class self.object)))
+            (let* ((prototype (class-interface-prototype (object-class instance-object) descriptor (object-class self.object)))
                    (prototype (##structure-copy prototype)))
               (set! (&interface-instance-object prototype) instance-object)
               (self.anchor.set! prototype)))

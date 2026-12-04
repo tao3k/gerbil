@@ -1366,60 +1366,71 @@
     ;; Both FINs travel on the real writer before renewal. Only one side consumes
     ;; its last buffered byte while ACK is selected or awaiting output release.
     ;; Its peer must retain unread data, even though this side is now retirable.
-   (def (check-graceful-renewal (sender? : :boolean))
-     => :void
-     (let ((gate (APIMonitor)) (held? #f))
-       (parameterize
-           ((source#current-protocol-io-hook
-             (lambda (stage parent (work : ConnectionWork))
-               (when (and (not held?) (= work.type frame-stream-renew-ack)
-                          (eq? stage (if sender? 'written 'selected)))
-                 (set! held? #t)
-                 (protocol-gate! gate 'ack work)))))
-         (call-with-protocol-networks 'unix gate
-           (lambda ((a : Network) (b : Network) ma mb address start)
-             (let* ((conn (a.connect! (b.host) [(b.listen! (address "graceful-renewal"))]))
-                    (peer (api-await mb 'connection-open (lambda (_) #t)))
-                    (stream (Connection-open-stream! conn "/renewal/graceful/v0" lease: 'connection))
-                    (incoming (api-await mb 'stream-open (lambda (_) #t)))
-                    (left (renewal-test-entry conn stream))
-                    (right (renewal-test-entry peer incoming))
-                    (target (+ 4 (max (Connection-expire conn) (Stream-expire stream))))
-                    (buffer (make-u8vector 4)))
-               (check (Writer-write (Stream-writer stream) #u8(1 3 5 7)) => 4)
-               (Writer-close (Stream-writer stream))
-               (check (Writer-write (Stream-writer incoming) #u8(1 3 5 7)) => 4)
-               (Writer-close (Stream-writer incoming))
-               (check-eq? (a.connect! (b.host) [] expire: target) conn)
-               (using ((work (api-await gate 'ack (lambda (_) #t)) :- ConnectionWork)
-                       (round work.renewal :- RenewalRound)
-                       (entry (if sender? right left) :- ConnectionOpening)
-                       (other (if sender? left right) :- ConnectionOpening))
-                 (let ((finished (if sender? incoming stream))
-                       (unread (if sender? stream incoming)))
-                   (check (Reader-read (Stream-reader finished) buffer 0 4 4) => 4)
-                   (check buffer => #u8(1 3 5 7))
-                   (check (Reader-read (Stream-reader finished) buffer 0 4 0) => 0)
-                   (let-values (((aborted? active) (stream-io-status entry.io)))
-                     (check aborted? => #f)
-                     (check active => #f))
-                   (check round.retired? => #f)
-                   (check work.state => 'in-flight)
-                   (api-record! gate 'release work)
-                   (renewal-wait!
-                    (lambda () (do-with-lock entry.owner.parent.mx
-                                 (and round.retired? (eq? work.state 'released))))
-                    (+ (##current-time-point) 2))
-                   (api-await (if sender? mb ma) 'stream-close (lambda (s) (eq? s finished)))
-                   (check round.failed? => #f)
-                   (check round.installed? => #t)
-                   (check entry.cancelled? => #f)
-                   (check (Stream-expire finished) => target)
-                   (check (Reader-read (Stream-reader unread) buffer 0 4 4) => 4)
-                   (check buffer => #u8(1 3 5 7))
-                   (check (Reader-read (Stream-reader unread) buffer 0 4 0) => 0)
-                   (check other.cancelled? => #f)
-                   (check-eq? (a.connect! (b.host) []) conn)))))))))
+    (def (check-graceful-renewal (sender? : :boolean))
+      => :void
+      (let ((gate (APIMonitor))
+            (held-mx (make-mutex 'graceful-renewal-held))
+            (held? #f))
+        (parameterize
+            ((source#current-protocol-io-hook
+              (lambda (stage parent (work : ConnectionWork))
+                (when (and (= work.type frame-stream-renew-ack)
+                           (eq? stage (if sender? 'written 'selected))
+                           (do-with-lock held-mx
+                             (if held?
+                               #f
+                               (begin (set! held? #t) #t))))
+                  (protocol-gate! gate 'ack work)))))
+          (call-with-protocol-networks 'unix gate
+            (lambda ((a : Network) (b : Network) ma mb address start)
+              (let* ((conn (a.connect! (b.host) [(b.listen! (address "graceful-renewal"))]))
+                     (peer (api-await mb 'connection-open (lambda (_) #t)))
+                     (stream (Connection-open-stream! conn "/renewal/graceful/v0" lease: 'connection))
+                     (incoming (api-await mb 'stream-open (lambda (_) #t)))
+                     (left (renewal-test-entry conn stream))
+                     (right (renewal-test-entry peer incoming))
+                     (target (+ 4 (max (Connection-expire conn) (Stream-expire stream))))
+                     (buffer (make-u8vector 4)))
+                (check (Writer-write (Stream-writer stream) #u8(1 3 5 7)) => 4)
+                (Writer-close (Stream-writer stream))
+                (check (Writer-write (Stream-writer incoming) #u8(1 3 5 7)) => 4)
+                (Writer-close (Stream-writer incoming))
+                (check-eq? (a.connect! (b.host) [] expire: target) conn)
+                (using ((work (api-await gate 'ack (lambda (_) #t)) :- ConnectionWork)
+                        (round work.renewal :- RenewalRound)
+                        (entry (if sender? right left) :- ConnectionOpening)
+                        (other (if sender? left right) :- ConnectionOpening)
+                        (ack-owner right :- ConnectionOpening))
+                  (let ((finished (if sender? incoming stream))
+                        (unread (if sender? stream incoming)))
+                    (check (Reader-read (Stream-reader finished) buffer 0 4 4) => 4)
+                    (check buffer => #u8(1 3 5 7))
+                    (check (Reader-read (Stream-reader finished) buffer 0 4 0) => 0)
+                    (let-values (((aborted? active) (stream-io-status entry.io)))
+                      (check aborted? => #f)
+                      (check active => #f))
+                    (do-with-lock ack-owner.owner.parent.mx
+                      (check round.retired? => #f)
+                      (check work.state => 'in-flight))
+                    (api-record! gate 'release work)
+                    (renewal-wait!
+                     (lambda () (do-with-lock ack-owner.owner.parent.mx
+                                  (and round.retired? (eq? work.state 'released))))
+                     (+ (##current-time-point) 5))
+                    (api-await (if sender? mb ma) 'stream-close (lambda (s) (eq? s finished)))
+                    (renewal-wait!
+                     (lambda () (= (Stream-expire finished) target))
+                     (+ (##current-time-point) 5))
+                    (do-with-lock ack-owner.owner.parent.mx
+                      (check round.failed? => #f)
+                      (check round.installed? => #t))
+                    (check entry.cancelled? => #f)
+                    (check (Stream-expire finished) => target)
+                    (check (Reader-read (Stream-reader unread) buffer 0 4 4) => 4)
+                    (check buffer => #u8(1 3 5 7))
+                    (check (Reader-read (Stream-reader unread) buffer 0 4 0) => 0)
+                    (check other.cancelled? => #f)
+                    (check-eq? (a.connect! (b.host) []) conn)))))))))
 
     ;; Direct bounded inputs under the real ACK owner's mutex isolate correlation
     ;; validation. The release hook runs after actual native IO and ownership

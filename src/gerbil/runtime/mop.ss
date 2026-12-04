@@ -756,7 +756,7 @@ namespace: #f
 
 (def ((make-struct-subclass-slot-accessor klass slot field) obj)
   (if (class-instance? klass obj)
-    (unchecked-slot-ref obj field)
+    (unchecked-field-ref obj field)
     (not-an-instance obj klass slot)))
 (def ((make-struct-subclass-slot-mutator klass slot field) obj val)
   (if (class-instance? klass obj)
@@ -794,14 +794,18 @@ namespace: #f
 
 (def (class-slot-ref (klass : :class) obj (slot : :symbolic))
   (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-ref obj off klass slot))
+    (let (off (and (##structure? obj) (class-slot-offset (##structure-type obj) slot)))
+      (if off
+        (##unchecked-structure-ref obj off klass slot)
+        (__slot-error obj slot)))
     (not-an-instance obj klass)))
 
 (def (class-slot-set! (klass : :class) obj (slot : :symbolic) val)
   (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-set! obj val off klass slot))
+    (let (off (and (##structure? obj) (class-slot-offset (##structure-type obj) slot)))
+      (if off
+        (##unchecked-structure-set! obj val off klass slot)
+        (__slot-error obj slot)))
     (not-an-instance obj klass)))
 
 (def (unchecked-field-ref obj off)
@@ -1116,7 +1120,9 @@ namespace: #f
       ;; fully-populated symbolic-tables (zero torn reads or rehash races).
       (__do-inline-lock! __class-type-methods-lock
         (let ((old-ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))))
-          (unless (and old-ht (eq? (symbolic-table-ref old-ht id #f) tag))
+          ;; Never overwrite an existing entry (especially a concurrently bound procedure)
+          ;; with a stale 'unknown/'resolved memo tag (Model 46).
+          (unless (and old-ht (symbolic-table-ref old-ht id #f))
             (let ((new-ht (if old-ht
                             (raw-table-copy old-ht)
                             (make-symbolic-table #f 0))))
@@ -1160,34 +1166,51 @@ namespace: #f
   (:- (__atomic-fx-fetch-add! __mop-method-epoch-cell 0 1 (__memory-order-code acquire-release)) :fixnum))
 
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
-  (def (flush-specializers! klass)
-    (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
-      ;; Unseal flags atomically BEFORE clearing specializer so concurrent readers
-      ;; drop out of the sealed dispatch path prior to invalidation.
-      (when (class-type-sealed? klass)
-        (__class-type-update-flags! klass class-type-flag-sealed #f))
-      (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release)))
-    ;; subclasses also need to be flushed
-    (cond
-     ((__class-type-properties-ref klass)
-      => (lambda (props)
-           (cond
-            ((agetq subclasses: props)
-             =>
-             (lambda (subclasses)
-               (for-each flush-specializers! subclasses))))))))
+  ;; Traverse subclass DAGs with a lazily allocated visited set so diamond mixin
+  ;; hierarchies flush in O(V+E) instead of O(2^D) under non-interruptible spinlocks.
+  (def (flush-specializers! root)
+    (let (seen #f)
+      (let walk ((klass root))
+        (unless (and seen (gc-table-ref seen klass #f))
+          (when seen
+            (gc-table-set! seen klass #t))
+          (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+            ;; Unseal flags atomically BEFORE clearing specializer so concurrent readers
+            ;; drop out of the sealed dispatch path prior to invalidation.
+            (when (class-type-sealed? klass)
+              (__class-type-update-flags! klass class-type-flag-sealed #f))
+            (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release)))
+          (cond
+           ((__class-type-properties-ref klass)
+            => (lambda (props)
+                 (cond
+                  ((agetq subclasses: props)
+                   => (lambda (subclasses)
+                        (when (pair? subclasses)
+                          (unless seen
+                            (set! seen (make-gc-table 16))
+                            (gc-table-set! seen klass #t))
+                          (for-each walk subclasses))))))))))))
 
-  (def (flush-interfaces! klass)
-    (when (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
-      (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
-    (cond
-     ((__class-type-properties-ref klass)
-      => (lambda (props)
-           (cond
-            ((agetq subclasses: props)
-             =>
-             (lambda (subclasses)
-               (for-each flush-interfaces! subclasses))))))))
+  (def (flush-interfaces! root)
+    (let (seen #f)
+      (let walk ((klass root))
+        (unless (and seen (gc-table-ref seen klass #f))
+          (when seen
+            (gc-table-set! seen klass #t))
+          (when (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
+            (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
+          (cond
+           ((__class-type-properties-ref klass)
+            => (lambda (props)
+                 (cond
+                  ((agetq subclasses: props)
+                   => (lambda (subclasses)
+                        (when (pair? subclasses)
+                          (unless seen
+                            (set! seen (make-gc-table 16))
+                            (gc-table-set! seen klass #t))
+                          (for-each walk subclasses))))))))))))
 
   (def (flush-caches! klass)
     (__do-inline-lock! __class-type-specializer-lock
@@ -1203,7 +1226,8 @@ namespace: #f
         (flush-specializers! klass))))
 
   (def (bind! old-ht)
-    (if (and old-ht (not rebind?) (symbolic-table-ref old-ht id #f))
+    ;; Only reject when an actual procedure is already bound (not 'unknown/'resolved memo tags).
+    (if (and old-ht (not rebind?) (procedure? (symbolic-table-ref old-ht id #f)))
       (error "method already bound" class: klass method: id)
       (let ((new-ht (if old-ht
                       (raw-table-copy old-ht)
@@ -1500,8 +1524,8 @@ END-C
 
    (defrule (@special obj char-klass-expr special-klass-expr)
      (let (x (##type-cast obj 0))
-       (if (fx> x 0)
-         ;; char
+       (if (fx>= x 0)
+         ;; char (including #\nul where (##type-cast #\nul 0) == 0)
          (@atomic-cache-slot __char-class 0 char-klass-expr)
          ;; atom
          (let (t (fx- x))

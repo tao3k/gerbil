@@ -234,16 +234,18 @@
   (unless (fx>= n 0)
     (raise-bad-argument semaphore-release! "non-negative fixnum" n))
   (when (fx> n 0)
-    ;; SeqCst CAS orders permit publication before Dekker waiters load
-    (let loop ()
-      (let ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum)))
-        (unless (fx= (:- (struct-atomic-cas! Semaphore s permits p (fx+ p n) sequentially-consistent) :fixnum) p)
-          (__cpu-relax!)
-          (loop))))
-    (when (fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0)
-      (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
-        (when sync
-          (%sem-signal! (##car sync) (##cdr sync) (fx> n 1))))))
+    ;; Keep permit publish and Dekker waiter wake uninterruptible (Model 45).
+    (let ()
+      (declare (not interrupts-enabled))
+      (let loop ()
+        (let ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum)))
+          (unless (##fx= (:- (struct-atomic-cas! Semaphore s permits p (##fx+ p n) sequentially-consistent) :fixnum) p)
+            (__cpu-relax!)
+            (loop))))
+      (when (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0)
+        (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
+          (when sync
+            (%sem-signal! (##car sync) (##cdr sync) (##fx> n 1)))))))
   (void))
 
 ;; Atomic non-interruptible check-and-release for async-interrupt-safe with-semaphore.
