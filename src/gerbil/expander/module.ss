@@ -575,7 +575,7 @@ namespace: gx
                 ((core-library-module-path? pre)
                  (core-resolve-library-module-path pre))
                 ((stx-string? pre)
-                 (core-resolve-module-path pre path))
+                 (core-resolve-imported-module-path pre path))
                 (else
                  (stx-e pre))))
               (path-id   (core-module-path->namespace path))
@@ -720,6 +720,42 @@ namespace: gx
                  (string-append path ".ss")
                  path)))
     (core-resolve-path path (or (stx-source stx-path) rel))))
+
+;; Model 68 (M34): Resolve string-imported dependency paths (`(import "./foo.ss")`,
+;; `(export (import: "./foo.ss"))`, `prelude: "./pre.ss"`) to their precompiled
+;; `.ssi` in `(load-path)` when `(current-expander-compiling?)` is active, the
+;; module belongs to a named package, is not currently expanding or cached as raw
+;; `.ss`, and `.ssi` is not older than `.ss`. Eliminates quadratic re-expansion of
+;; transitive relative-import trees while preserving interactive & standalone-edit
+;; soundness (`inv_NoRedundantSourceReexpansion`, `inv_NeverReadsStaleSsi`,
+;; `inv_ImportExportIdentityConsistent`, `inv_NonCompilingInteractivePreservesSource`).
+(def (core-resolve-imported-module-path stx-path (rel #f))
+  (let ((src (core-resolve-module-path stx-path rel)))
+    (if (and (current-expander-compiling?)
+             (string-suffix? ".ss" src)
+             (file-exists? src))
+      (let ((norm-src (path-normalize src)))
+        (if (and (not (member norm-src (current-expander-path)))
+                 (not (hash-get (__module-registry-snapshot) norm-src)))
+          (with-catch
+           (lambda (_) norm-src)
+           (lambda ()
+             (let-values (((_pre _ns pkg) (core-read-module-package norm-src #f #f)))
+               (let* ((path-id (and (string? pkg)
+                                    (not (string-empty? pkg))
+                                    (core-module-path->namespace norm-src)))
+                      (lib-sym (and path-id
+                                    (string->symbol (string-append ":" pkg "/" path-id))))
+                      (resolved (and lib-sym
+                                     (core-resolve-library-module-path/load-path lib-sym (load-path)))))
+                 (if (and (string? resolved)
+                          (string-suffix? ".ssi" resolved)
+                          (file-exists? resolved)
+                          (not (file-newer? norm-src resolved)))
+                   resolved
+                   norm-src)))))
+          norm-src))
+      src)))
 
 ;; for each path in dirs look for subpath with .ssi
 ;; (compiled module interface) or .ss (source)
@@ -1087,7 +1123,7 @@ namespace: gx
              (raise-syntax-error #f "Bad syntax; illegal import" stx hd))))
          ((string? e)
           (import1 (import-module
-                    (core-resolve-module-path hd (stx-source stx)))
+                    (core-resolve-imported-module-path hd (stx-source stx)))
                    K rest r))
          ((module-context? e)
           (K rest (cons e r)))
@@ -1307,7 +1343,7 @@ namespace: gx
                      (core-resolve-library-relative-module-path hd)))
                    ((stx-string? hd)
                     (import-module
-                     (core-resolve-module-path hd (stx-source stx))))
+                     (core-resolve-imported-module-path hd (stx-source stx))))
                    (else
                     (core-syntax-case hd ()
                       ((in: . spath)

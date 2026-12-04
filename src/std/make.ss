@@ -39,7 +39,12 @@
         cppflags
         append-options
         enable-shared?
-        stage0-worker-pool-stats)
+        stage0-worker-pool-stats
+        make-priority-workq
+        workq-put!
+        workq-get!
+        workq-close!
+        compute-critical-path-weights)
 
 (def default-gambit-gsc (path-expand "~~bin/gsc"))
 (def default-gerbil-gxc (path-expand "~~bin/gxc"))
@@ -52,6 +57,132 @@
         (if (and cand (file-exists? cand))
           cand
           default-gerbil-gxi))))
+
+;; Model 68 (M34): Critical-Path LPT Priority Ready-Queue (`make-priority-workq`)
+;; and Transitive Critical-Path Weight Estimator (`compute-critical-path-weights`).
+;; Pops ready modules by max `cp(u) = size(u) + max_{v in dependents(u)} cp(v)`
+;; so heavy tail modules and their prerequisite chains launch at `t = 0`.
+(defstruct %priority-workq (mx sem items waiters closed?) final: #t)
+
+(def (make-priority-workq)
+  (make-%priority-workq (make-mutex 'std/make/priority-workq)
+                        (make-semaphore 0)
+                        '()
+                        0
+                        #f))
+
+(def (workq-put! q priority item)
+  (let ((pushed?
+         (with-lock (%priority-workq-mx q)
+           (lambda ()
+             (if (%priority-workq-closed? q)
+               #f
+               (begin
+                 (set! (%priority-workq-items q)
+                   (cons (cons priority item) (%priority-workq-items q)))
+                 #t))))))
+    (when pushed?
+      (semaphore-release! (%priority-workq-sem q)))
+    pushed?))
+
+(def (workq-pop-max! q)
+  (let ((xs (%priority-workq-items q)))
+    (let find-best ((cur (cdr xs)) (best (car xs)))
+      (if (null? cur)
+        (begin
+          (let remove ((rest xs) (acc '()))
+            (cond
+             ((null? rest)
+              (set! (%priority-workq-items q) (reverse acc)))
+             ((eq? (car rest) best)
+              (set! (%priority-workq-items q) (append (reverse acc) (cdr rest))))
+             (else
+              (remove (cdr rest) (cons (car rest) acc)))))
+          (cdr best))
+        (let ((hd (car cur)))
+          (find-best (cdr cur) (if (> (car hd) (car best)) hd best)))))))
+
+(def (workq-get! q)
+  (let loop ()
+    (let ((res
+           (with-lock (%priority-workq-mx q)
+             (lambda ()
+               (cond
+                ((pair? (%priority-workq-items q))
+                 (cons 'item (workq-pop-max! q)))
+                ((%priority-workq-closed? q)
+                 'eof)
+                (else
+                 (set! (%priority-workq-waiters q)
+                   (fx1+ (%priority-workq-waiters q)))
+                 'wait))))))
+      (cond
+       ((eq? res 'eof) #!eof)
+       ((pair? res) (cdr res))
+       (else
+        (unwind-protect
+          (semaphore-acquire! (%priority-workq-sem q))
+          (with-lock (%priority-workq-mx q)
+            (lambda ()
+              (set! (%priority-workq-waiters q)
+                (fx- (%priority-workq-waiters q) 1)))))
+        (loop))))))
+
+(def (workq-close! q)
+  (let ((to-wake
+         (with-lock (%priority-workq-mx q)
+           (lambda ()
+             (if (%priority-workq-closed? q)
+               0
+               (begin
+                 (set! (%priority-workq-closed? q) #t)
+                 (%priority-workq-waiters q)))))))
+    (let loop ((n to-wake))
+      (when (fx> n 0)
+        (semaphore-release! (%priority-workq-sem q))
+        (loop (fx- n 1))))))
+
+(def (compute-critical-path-weights ids src-paths pre-deps)
+  (let ((id-set (make-hash-table-eq))
+        (dependents (make-hash-table-eq))
+        (sizes (make-hash-table-eq))
+        (memo (make-hash-table-eq))
+        (visiting (make-hash-table-eq)))
+    (for-each
+      (lambda (id)
+        (hash-put! id-set id #t)
+        (let* ((f (hash-get src-paths id))
+               (sz (if (and (string? f) (file-exists? f))
+                     (with-catch (lambda (_) 1)
+                       (lambda () (max 1 (file-info-size (file-info f #t)))))
+                     1)))
+          (hash-put! sizes id sz)))
+      ids)
+    (for-each
+      (lambda (id)
+        (for-each
+          (lambda (dep)
+            (when (and (not (eq? dep id)) (hash-get id-set dep))
+              (hash-put! dependents dep (cons id (hash-ref dependents dep '())))))
+          (hash-ref pre-deps id '())))
+      ids)
+    (letrec ((cp
+              (lambda (u)
+                (or (hash-get memo u)
+                    (if (hash-get visiting u)
+                      (hash-ref sizes u 1)
+                      (begin
+                        (hash-put! visiting u #t)
+                        (let ((best-child
+                               (foldl (lambda (v acc) (max acc (cp v)))
+                                      0
+                                      (hash-ref dependents u '()))))
+                          (hash-remove! visiting u)
+                          (let ((w (+ (hash-ref sizes u 1) best-child)))
+                            (hash-put! memo u w)
+                            w))))))))
+      (for-each cp ids)
+      memo)))
 
 ;; Model 67 v3 (M33): Process-Isolated Bounded-Heap Stage-0 Worker Pool with
 ;; Elastic Work-Conserving Stage-0/Stage-1 Partitioning.
@@ -1258,8 +1389,9 @@ TODO:
     ;;               changed content since their cached expansion
     (def pre-cached (make-hash-table-eq))
     (def stale-ids (make-hash-table-eq))
-    ;; channel of compilation work ready to be performed
-    (def workch (make-channel))
+    ;; Model 68 (M34): critical-path LPT priority ready-queue replacing FIFO channel
+    (def workq (make-priority-workq))
+    (def cp-weights (make-hash-table-eq))
     ;; the build workers
     (def build-worker-count
       (max 1 (settings-parallelize settings)))
@@ -1442,11 +1574,11 @@ TODO:
         (for-each add! (module-context-import mod))
         ids))
 
-    ;; Abort helper (Model 29 `inv_NurseryCleanAbort`): close workch and fail
+    ;; Abort helper (Model 29 `inv_NurseryCleanAbort`): close workq and fail
     ;; every incomplete completion so blocked coordinators wake immediately
     ;; when a worker or sibling coordinator raises an error.
     (def (abort-build! err)
-      (with-catch void (lambda () (channel-close workch)))
+      (with-catch void (lambda () (workq-close! workq)))
       (hash-for-each
         (lambda (_ c)
           (completion-try-error! c err))
@@ -1676,67 +1808,70 @@ TODO:
                     (loop #t))
                   (error "Stage-0 isolated worker exited abnormally" modf)))))))))
     (def (build-worker worker-idx)
-      (for (item workch)
-        (let* ((stage0-item? (and (vector? item) (fx= (vector-length item) 2) (eq? (vector-ref item 0) 'stage0)))
-               (spec (if stage0-item? (car (vector-ref item 1)) item))
-               (resp-ch (and stage0-item? (cdr (vector-ref item 1))))
-               (id (module-id spec)))
-          (with-catch
-           (lambda (e)
-             (when resp-ch
-               (with-catch void (lambda () (channel-close resp-ch))))
-             (abort-build! e)
-             (raise e))
-           (lambda ()
-             (if stage0-item?
-               (let ((res (stage0-compile-spec-once! spec id worker-idx)))
-                 (if (eq? res 'done)
+      (let work-loop ()
+        (let ((item (workq-get! workq)))
+          (unless (eof-object? item)
+            (let* ((stage0-item? (and (vector? item) (fx= (vector-length item) 2) (eq? (vector-ref item 0) 'stage0)))
+                   (spec (if stage0-item? (car (vector-ref item 1)) item))
+                   (resp-ch (and stage0-item? (cdr (vector-ref item 1))))
+                   (id (module-id spec)))
+              (with-catch
+               (lambda (e)
+                 (when resp-ch
+                   (with-catch void (lambda () (channel-close resp-ch))))
+                 (abort-build! e)
+                 (raise e))
+               (lambda ()
+                 (if stage0-item?
+                   (let ((res (stage0-compile-spec-once! spec id worker-idx)))
+                     (if (eq? res 'done)
+                       (begin
+                         (set! rebuilt-any? #t)
+                         (set! rebuilt-bundle-any? #t)
+                         (let ((srcf (spec-file spec settings)))
+                           (when (core-module-cached? srcf)
+                             (core-invalidate-module! srcf)))
+                         (alet (ssi (spec-ssi-path spec))
+                           (when (core-module-cached? ssi)
+                             (core-invalidate-module! ssi)))
+                         (invalidate-dependency-timestamp! id)
+                         (with-lock completed-mx
+                           (lambda ()
+                             (hash-put! completed-ids id #t)
+                             (set! built-count (fx1+ built-count))))
+                         (completion-try-post! (hash-ref completions id) 'done)
+                         (channel-put resp-ch 'done))
+                       ;; Non-blocking worker release (`Model 67`): return `need-deps` to
+                       ;; `build-coordinator` so this worker immediately serves other specs!
+                       (channel-put resp-ch res)))
                    (begin
-                     (set! rebuilt-any? #t)
-                     (set! rebuilt-bundle-any? #t)
-                     (let ((srcf (spec-file spec settings)))
-                       (when (core-module-cached? srcf)
-                         (core-invalidate-module! srcf)))
+                     (let ((run-spec
+                            (lambda ()
+                              (set! rebuilt-any? #t)
+                              (unless (exe-spec? spec)
+                                (set! rebuilt-bundle-any? #t))
+                              (let ((skip-gxc?
+                                     (and (exe-spec? spec)
+                                          (with-lock exe-skip-mx
+                                            (lambda () (hash-get exe-skip-gxc-ids id))))))
+                                (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
+                                  (build spec settings))))))
+                       (jobserver-with-token worker-idx run-spec))
                      (alet (ssi (spec-ssi-path spec))
                        (when (core-module-cached? ssi)
                          (core-invalidate-module! ssi)))
                      (invalidate-dependency-timestamp! id)
-                     (with-lock completed-mx
-                       (lambda ()
-                         (hash-put! completed-ids id #t)
-                         (set! built-count (fx1+ built-count))))
-                     (completion-try-post! (hash-ref completions id) 'done)
-                     (channel-put resp-ch 'done))
-                   ;; Non-blocking worker release (`Model 67`): return `need-deps` to
-                   ;; `build-coordinator` so this worker immediately serves other specs!
-                   (channel-put resp-ch res)))
-               (begin
-                 (let ((run-spec
-                        (lambda ()
-                          (set! rebuilt-any? #t)
-                          (unless (exe-spec? spec)
-                            (set! rebuilt-bundle-any? #t))
-                          (let ((skip-gxc?
-                                 (and (exe-spec? spec)
-                                      (with-lock exe-skip-mx
-                                        (lambda () (hash-get exe-skip-gxc-ids id))))))
-                            (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
-                              (build spec settings))))))
-                   (jobserver-with-token worker-idx run-spec))
-                 (alet (ssi (spec-ssi-path spec))
-                   (when (core-module-cached? ssi)
-                     (core-invalidate-module! ssi)))
-                 (invalidate-dependency-timestamp! id)
-                 (let ((check-gc?
-                        (with-lock completed-mx
-                          (lambda ()
-                            (hash-put! completed-ids id #t)
-                            (set! built-count (fx1+ built-count))
-                            (fx= (fxmodulo built-count 16) 0)))))
-                   (completion-try-post! (hash-ref completions id) 'done)
-                   (unless stage0-pool
-                     (when (and check-gc? (make-heap-over-watermark?))
-                       (##gc)))))))))))
+                     (let ((check-gc?
+                            (with-lock completed-mx
+                              (lambda ()
+                                (hash-put! completed-ids id #t)
+                                (set! built-count (fx1+ built-count))
+                                (fx= (fxmodulo built-count 16) 0)))))
+                       (completion-try-post! (hash-ref completions id) 'done)
+                       (unless stage0-pool
+                         (when (and check-gc? (make-heap-over-watermark?))
+                           (##gc)))))))))
+            (work-loop)))))
 
     ;; the build coordinator
     (def (try-dependency-timestamp dep-id)
@@ -1958,24 +2093,24 @@ TODO:
                      (let ((resp-ch (make-channel))
                            (waited (make-hash-table-eq)))
                        (let retry-loop ()
-                         (channel-put workch (vector 'stage0 (cons spec resp-ch)))
-                         (let ((res (channel-get resp-ch)))
-                           (cond
-                            ((or (eq? res 'done) (eof-object? res))
-                             (void))
-                            ((and (pair? res) (eq? (car res) 'need-deps))
-                             (let* ((missing (cdr res))
-                                    (new-deps (filter (lambda (d) (not (hash-get waited d))) missing)))
-                               (when (null? new-deps)
-                                 (error "Cyclic hidden dependency in Stage-0 compilation" file missing))
-                               (for-each
-                                 (lambda (d)
-                                   (hash-put! waited d #t)
-                                   (alet (completion (hash-get completions d))
-                                     (completion-wait! completion)))
-                                 new-deps)
-                               (retry-loop)))
-                            (else (void)))))))
+                         (when (workq-put! workq (hash-ref cp-weights id 0) (vector 'stage0 (cons spec resp-ch)))
+                           (let ((res (channel-get resp-ch)))
+                             (cond
+                              ((or (eq? res 'done) (eof-object? res))
+                               (void))
+                              ((and (pair? res) (eq? (car res) 'need-deps))
+                               (let* ((missing (cdr res))
+                                      (new-deps (filter (lambda (d) (not (hash-get waited d))) missing)))
+                                 (when (null? new-deps)
+                                   (error "Cyclic hidden dependency in Stage-0 compilation" file missing))
+                                 (for-each
+                                   (lambda (d)
+                                     (hash-put! waited d #t)
+                                     (alet (completion (hash-get completions d))
+                                       (completion-wait! completion)))
+                                   new-deps)
+                                 (retry-loop)))
+                              (else (void))))))))
                     (else
                      (when (and stage0-pool (exe-spec? spec))
                        (for-each
@@ -2136,8 +2271,8 @@ TODO:
                                       (hash-get pre-cached id)
                                       (member ext '(".ss" ".ssi")))
                              (core-invalidate-module! file))
-                           ;; it needs to be built, put it to the work channel
-                           (channel-put workch spec))
+                           ;; it needs to be built, put it to the priority work queue
+                           (workq-put! workq (hash-ref cp-weights id 0) spec))
                          ;; no need to build, unblock dependents
                          (begin
                            ;; Model 63: persist stat-validated `exe:` dependency closure in
@@ -2417,9 +2552,24 @@ TODO:
                             (prune-active-pre-deps-cycles! active-pre-deps)
                             (set! libdir-first? #t)
                             (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) orig-load-path))))
+                          ;; Model 68 (M34): compute transitive critical-path LPT weights over the
+                          ;; pruned active DAG so heavy modules and their prerequisites start first.
+                          (for-each
+                            (lambda (pair)
+                              (let ((id (module-id (car pair))))
+                                (unless (hash-get active-src-paths id)
+                                  (let ((f (spec-file (car pair) settings)))
+                                    (when (file-exists? f)
+                                      (hash-put! active-src-paths id f))))))
+                            ordered-pairs)
+                          (set! cp-weights
+                            (compute-critical-path-weights
+                              (map (lambda (pair) (module-id (car pair))) ordered-pairs)
+                              active-src-paths
+                              active-pre-deps))
                           ;; Nested native :std/sync/nursery structured concurrency (Model 29):
                           ;; outer nursery supervises build workers; inner nursery supervises
-                          ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
+                          ;; per-spec coordinators, then closes `workq` so workers drain cleanly.
                           ;; Any worker or coordinator error triggers `abort-build!`, waking
                           ;; blocked siblings and deterministically reaping every thread.
                           (with-nursery
@@ -2435,7 +2585,7 @@ TODO:
                                           (known-clean? (cdr pair)))
                                       (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
                                         (lambda () (build-coordinator spec known-clean?)))))))
-                               (with-catch void (lambda () (channel-close workch)))))))
+                               (with-catch void (lambda () (workq-close! workq)))))))
                         (begin
                           (when stage0-pool
                             (let ((pool stage0-pool))
