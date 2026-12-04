@@ -2,7 +2,11 @@
 ;;; © vyzo
 ;;; tool to run tests without the need of glue code
 (import :gerbil/expander
-        (only-in :gerbil/compiler/base available-build-cores)
+        (only-in :gerbil/compiler/base
+                 available-build-cores
+                 jobserver-active?
+                 jobserver-with-root
+                 jobserver-with-token)
         (only-in :gerbil/runtime/init gerbil-load-expander!)
         :std/actor/nursery
         (only-in :std/actor/interaction <- -->)
@@ -237,7 +241,8 @@
         ((or .?isolate .?parallel .?cgroup)
          (run-isolated-tests args .?run .features verbosity .?global-env
                              (or .?parallel 1) .?cgroup (and .?isolate #t)
-                             incremental? cache-dir cas))
+                             incremental? cache-dir cas
+                             #f #f #f #f #f (and .?parallel #t)))
         ((fx> (length (collect-files args)) 1)
          ;; Model 47 Capability-Aware Hybrid Execution (all core counts 1..N):
          ;; Pure unit tests run in-process inside isolated thread-groups sharing ONE warm expander
@@ -1364,7 +1369,8 @@
                         (precomputed-ctx #f)
                         (precomputed-keys #f)
                         (clamp-child-cores? #f)
-                        (precomputed-dur-db #f))
+                        (precomputed-dur-db #f)
+                        (explicit-parallel? #f))
   => :fixnum
   (def all-files (collect-files args))
   (def cache-ctx (or precomputed-ctx (and incremental? (make-cache-context cache-dir))))
@@ -1426,293 +1432,303 @@
      ...])
   (def failures [])
   ;; Prevent N x N CPU, VP, & peak-heap oversubscription across parallel worker subprocesses
-  ;; (Model 53/56 `inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`).
+  ;; (Model 53/56/64: `GAMBOPT=p1,l60,h<cap>` + cross-process POSIX FIFO token-bucket jobserver).
   (def clamp-env? (or (fx> cores 1) clamp-child-cores?))
   (def worker-heap-cap-kb
     (broker-worker-heap-cap-kb
      (max 1 (min (max 1 cores) (gxtest-mem-proc-cap) (max 1 (length files))))))
-  (def worker-env
-    (let (env (for/fold (acc []) (entry (get-environment-variables))
-                (if (and clamp-env?
-                         (or (string=? (car entry) "GERBIL_BUILD_CORES")
-                             (string=? (car entry) "GAMBOPT")))
-                  acc
-                  (cons (string-append (car entry) "=" (cdr entry)) acc))))
+  (def (build-worker-env)
+    (let* ((js-on? (jobserver-active?))
+           (env (for/fold (acc []) (entry (get-environment-variables))
+                  (if (and clamp-env?
+                           (or (string=? (car entry) "GERBIL_BUILD_CORES")
+                               (string=? (car entry) "GAMBOPT")))
+                    acc
+                    (cons (string-append (car entry) "=" (cdr entry)) acc)))))
       (if clamp-env?
-        (cons* "GERBIL_BUILD_CORES=1"
+        ;; Model 64 (M30): When the POSIX FIFO jobserver is active, pass `GERBIL_BUILD_CORES=<cores>`
+        ;; (instead of statically crippling children to `1`) so children stay at 1 self-token while
+        ;; sibling slots are busy, and dynamically reclaim freed tokens to parallelize critical-path tails!
+        (cons* (string-append "GERBIL_BUILD_CORES="
+                              (number->string (if js-on? (max 1 cores) 1)))
                (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60 worker-heap-cap-kb))
                env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))
-  ;; Phase 2 (Model 28): nested `:std/actor/nursery` structured supervision.
-  ;; Outer ActorNursery owns the single `dispatcher` actor (sole owner of the
-  ;; LPT work queue, token generator, stdout serialization, `.pass` receipt
-  ;; writes, and ran/failure counters — zero shared queue/output mutexes).
-  ;; Inner ActorNursery owns `slot-count` worker actors communicating with
-  ;; `dispatcher` via zero-hop `actor-call`, guaranteeing all worker actors and
-  ;; child subprocesses exit cleanly before `dispatcher` is stopped.
+  ;; Phase 2 (Model 28 + Model 64): nested `:std/actor/nursery` structured supervision
+  ;; governed by a root POSIX FIFO token-bucket jobserver (`jobserver-with-root`).
   (when (pair? files)
     (let ((slot-count (min (max 1 cores) (gxtest-mem-proc-cap) (length files))))
-      (def (call-dispatcher dispatcher msg)
-        (actor-call dispatcher msg +gxtest-dispatcher-proto+ timeout: 300))
-      (def (relay-output dispatcher (child : Process) (file : :string))
-        (with-buffered-reader (reader (child.stdout))
-          (let (line (open-output-u8vector))
-            (let loop ()
-              (let (byte (reader.read-u8))
-                (cond
-                 ((eof-object? byte)
-                  (let (tail (get-output-u8vector line))
-                    (unless (fxzero? (u8vector-length tail))
-                      (call-dispatcher dispatcher ['emit-line file tail]))))
-                 ((eqv? byte 10)
-                  (call-dispatcher dispatcher ['emit-line file (get-output-u8vector line)])
-                  (loop))
-                 (else
-                  (write-u8 byte line)
-                  (loop))))))))
-      (def (run-single-isolated! dispatcher (file : :string))
-        (let ((t0 (time->seconds (current-time))))
-          (try
-           (using (child (start-process! program [options ... "--" file]
-                           environment: worker-env
-                           gxexec: #t cgroup: cgroup
-                           stdin-redirection: #f stderr-to-stdout: #t) : Process)
-             (unwind-protect!
-               (begin
-                 (relay-output dispatcher child file)
-                 (using (result (child.wait) : ProcessExit)
-                   (when (and incremental? cache-ctx)
-                     (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                   (cond
-                    (result.signal
-                     (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
-                    ((not (eqv? result.code 0))
-                     (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
-                    (else
-                     (call-dispatcher dispatcher ['passed file])))))
-               (child.close)))
-           (catch (e)
-             (call-dispatcher dispatcher ['failed file (exception->string e)])))))
-      (def (spawn-worker dispatcher (slot-id : :fixnum))
-        (let* ((tok (call-dispatcher dispatcher ['next-token slot-id]))
-               (child (: (start-process! program [options ... "--worker-token" tok]
-                           environment: worker-env
-                           gxexec: #t cgroup: #f
-                           stdin-redirection: #t stderr-to-stdout: #t)
-                         Process))
-               (reader (open-buffered-reader (using (c child : Process) (c.stdout)))))
-          (make-gxtest-worker child reader tok 0 0)))
-      (def (run-on-worker! dispatcher (w : gxtest-worker) (file : :string) (buffer? : :boolean))
-        (let* ((seq (fx1+ w.seq))
-               (marker-prefix (u8vector-append #u8(0)
-                                (string->utf8
-                                 (string-append "GXTEST-DONE:" w.token ":" (number->string seq) ":"))))
-               (req (string->utf8 (string-append (object->string (list seq file)) "\n")))
-               (buffered []))
-          (set! w.seq seq)
-          (set! w.jobs (fx1+ w.jobs))
-          (def (record! (bytes : :u8vector))
-            (if buffer?
-              (set! buffered (cons bytes buffered))
-              (call-dispatcher dispatcher ['emit-line file bytes])))
-          (using ((child w.child : Process)
-                  (reader w.reader : BufferedReader))
-            (using (in (child.stdin) : Writer)
-              (in.write req))
-            (let (line (open-output-u8vector))
-              (let loop ()
-                (let (byte (reader.read-u8))
-                  (cond
-                   ((eof-object? byte)
-                    (let (tail (get-output-u8vector line))
-                      (unless (fxzero? (u8vector-length tail)) (record! tail)))
-                    (using (result (child.wait) : ProcessExit)
+      (jobserver-with-root slot-count
+        (lambda ()
+          (let ((worker-env (build-worker-env)))
+            (def (call-dispatcher dispatcher msg)
+              (actor-call dispatcher msg +gxtest-dispatcher-proto+ timeout: 300))
+            (def (relay-output dispatcher (child : Process) (file : :string))
+              (with-buffered-reader (reader (child.stdout))
+                (let (line (open-output-u8vector))
+                  (let loop ()
+                    (let (byte (reader.read-u8))
                       (cond
-                       (result.signal
-                        (values 'eof-signal result.signal (reverse! buffered)))
-                       ((eqv? result.code 0)
-                        (values 'eof-ok 0 (reverse! buffered)))
+                       ((eof-object? byte)
+                        (let (tail (get-output-u8vector line))
+                          (unless (fxzero? (u8vector-length tail))
+                            (call-dispatcher dispatcher ['emit-line file tail]))))
+                       ((eqv? byte 10)
+                        (call-dispatcher dispatcher ['emit-line file (get-output-u8vector line)])
+                        (loop))
                        (else
-                        (values 'eof-exit result.code (reverse! buffered))))))
-                   ((eqv? byte 10)
-                    (let* ((raw (get-output-u8vector line))
-                           (pos (u8vector-find-sub raw marker-prefix)))
-                      (if pos
-                        (begin
-                          (when (fx> pos 0)
-                            (record! (subu8vector raw 0 pos)))
-                          (let* ((code-start (fx+ pos (u8vector-length marker-prefix)))
-                                 (code-str (utf8->string (subu8vector raw code-start (u8vector-length raw))))
-                                 (recycle? (string-suffix? ":recycle" code-str))
-                                 (num-str (if recycle?
-                                            (substring code-str 0 (fx- (string-length code-str) 8))
-                                            code-str))
-                                 (code (or (string->number num-str) 42)))
-                            (values (if recycle? 'done-recycle 'done) code (reverse! buffered))))
-                        (begin
-                          (record! raw)
-                          (loop)))))
-                   (else
-                    (write-u8 byte line)
-                    (loop)))))))))
-      (def pool-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
-      (def (run-pool-worker-actor! dispatcher (slot-id : :fixnum))
-        (let (w #f)
-          (unwind-protect
-            (let loop ()
-              (let (file (call-dispatcher dispatcher 'next-job))
-                (when file
-                  ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
-                  ;; Process-irreversible C-FFI, global teardown, signal, actor & server
-                  ;; tests ALWAYS run in a fresh isolated OS subprocess, never sharing a
-                  ;; reused persistent `--worker-token` process.
-                  (if (test-file-requires-fresh-process? file pool-search-dirs)
-                    (run-single-isolated! dispatcher file)
-                    (begin
-                      (when (and w (fx>= (gxtest-worker-jobs w) +gxtest-worker-max-jobs+))
-                        (close-gxtest-worker! w #t)
-                        (set! w #f))
-                      (unless w
-                        (set! w (with-catch (lambda (_) #f)
-                                  (lambda () (spawn-worker dispatcher slot-id)))))
-                      (if (not w)
-                        (run-single-isolated! dispatcher file)
-                        (let ((reused? (fx> (gxtest-worker-jobs w) 0))
-                              (t0 (time->seconds (current-time))))
-                          (try
-                           (let-values (((kind val lines) (run-on-worker! dispatcher w file reused?)))
-                             (case kind
-                               ((done done-recycle)
-                                (when (and incremental? cache-ctx)
-                                  (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                                (when (eq? kind 'done-recycle)
-                                  (close-gxtest-worker! w #f)
+                        (write-u8 byte line)
+                        (loop))))))))
+            (def (run-single-isolated! dispatcher (file : :string))
+              (let ((t0 (time->seconds (current-time))))
+                (try
+                 (using (child (start-process! program [options ... "--" file]
+                                 environment: worker-env
+                                 gxexec: #t cgroup: cgroup
+                                 stdin-redirection: #f stderr-to-stdout: #t) : Process)
+                   (unwind-protect!
+                     (begin
+                       (relay-output dispatcher child file)
+                       (using (result (child.wait) : ProcessExit)
+                         (when (and incremental? cache-ctx)
+                           (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                         (cond
+                          (result.signal
+                           (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
+                          ((not (eqv? result.code 0))
+                           (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
+                          (else
+                           (call-dispatcher dispatcher ['passed file])))))
+                     (child.close)))
+                 (catch (e)
+                   (call-dispatcher dispatcher ['failed file (exception->string e)])))))
+            (def (spawn-worker dispatcher (slot-id : :fixnum))
+              (let* ((tok (call-dispatcher dispatcher ['next-token slot-id]))
+                     (child (: (start-process! program [options ... "--worker-token" tok]
+                                 environment: worker-env
+                                 gxexec: #t cgroup: #f
+                                 stdin-redirection: #t stderr-to-stdout: #t)
+                               Process))
+                     (reader (open-buffered-reader (using (c child : Process) (c.stdout)))))
+                (make-gxtest-worker child reader tok 0 0)))
+            (def (run-on-worker! dispatcher (w : gxtest-worker) (file : :string) (buffer? : :boolean))
+              (let* ((seq (fx1+ w.seq))
+                     (marker-prefix (u8vector-append #u8(0)
+                                      (string->utf8
+                                       (string-append "GXTEST-DONE:" w.token ":" (number->string seq) ":"))))
+                     (req (string->utf8 (string-append (object->string (list seq file)) "\n")))
+                     (buffered []))
+                (set! w.seq seq)
+                (set! w.jobs (fx1+ w.jobs))
+                (def (record! (bytes : :u8vector))
+                  (if buffer?
+                    (set! buffered (cons bytes buffered))
+                    (call-dispatcher dispatcher ['emit-line file bytes])))
+                (using ((child w.child : Process)
+                        (reader w.reader : BufferedReader))
+                  (using (in (child.stdin) : Writer)
+                    (in.write req))
+                  (let (line (open-output-u8vector))
+                    (let loop ()
+                      (let (byte (reader.read-u8))
+                        (cond
+                         ((eof-object? byte)
+                          (let (tail (get-output-u8vector line))
+                            (unless (fxzero? (u8vector-length tail)) (record! tail)))
+                          (using (result (child.wait) : ProcessExit)
+                            (cond
+                             (result.signal
+                              (values 'eof-signal result.signal (reverse! buffered)))
+                             ((eqv? result.code 0)
+                              (values 'eof-ok 0 (reverse! buffered)))
+                             (else
+                              (values 'eof-exit result.code (reverse! buffered))))))
+                         ((eqv? byte 10)
+                          (let* ((raw (get-output-u8vector line))
+                                 (pos (u8vector-find-sub raw marker-prefix)))
+                            (if pos
+                              (begin
+                                (when (fx> pos 0)
+                                  (record! (subu8vector raw 0 pos)))
+                                (let* ((code-start (fx+ pos (u8vector-length marker-prefix)))
+                                       (code-str (utf8->string (subu8vector raw code-start (u8vector-length raw))))
+                                       (recycle? (string-suffix? ":recycle" code-str))
+                                       (num-str (if recycle?
+                                                  (substring code-str 0 (fx- (string-length code-str) 8))
+                                                  code-str))
+                                       (code (or (string->number num-str) 42)))
+                                  (values (if recycle? 'done-recycle 'done) code (reverse! buffered))))
+                              (begin
+                                (record! raw)
+                                (loop)))))
+                         (else
+                          (write-u8 byte line)
+                          (loop)))))))))
+            (def pool-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
+            (def (run-pool-worker-actor! dispatcher (slot-id : :fixnum))
+              (let (w #f)
+                (unwind-protect
+                  (let loop ()
+                    (let (file (call-dispatcher dispatcher 'next-job))
+                      (when file
+                        ;; Model 64 (M30): Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
+                        ;; token per test and release immediately on exit so critical-path tails burst!
+                        (jobserver-with-token slot-id
+                          (lambda ()
+                            ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+                            ;; Process-irreversible C-FFI, global teardown, signal, actor & server
+                            ;; tests ALWAYS run in a fresh isolated OS subprocess, never sharing a
+                            ;; reused persistent `--worker-token` process.
+                            (if (test-file-requires-fresh-process? file pool-search-dirs)
+                              (run-single-isolated! dispatcher file)
+                              (begin
+                                (when (and w (fx>= (gxtest-worker-jobs w) +gxtest-worker-max-jobs+))
+                                  (close-gxtest-worker! w #t)
                                   (set! w #f))
-                                (if (eqv? val 0)
-                                  (begin
-                                    (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
-                                    (call-dispatcher dispatcher ['passed file]))
-                                  (begin
-                                    (when w
-                                      (close-gxtest-worker! w #t)
-                                      (set! w #f))
-                                    (if reused?
-                                      (run-single-isolated! dispatcher file)
-                                      (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
-                               ((eof-ok)
-                                (when (and incremental? cache-ctx)
-                                  (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                                (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
-                                (call-dispatcher dispatcher ['passed file])
-                                (close-gxtest-worker! w #f)
-                                (set! w #f))
-                               ((eof-signal)
-                                (close-gxtest-worker! w #f)
-                                (set! w #f)
-                                (if reused?
+                                (unless w
+                                  (set! w (with-catch (lambda (_) #f)
+                                            (lambda () (spawn-worker dispatcher slot-id)))))
+                                (if (not w)
                                   (run-single-isolated! dispatcher file)
-                                  (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string val))])))
-                               (else
-                                (close-gxtest-worker! w #f)
-                                (set! w #f)
-                                (if reused?
-                                  (run-single-isolated! dispatcher file)
-                                  (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
-                           (catch (e)
-                             (close-gxtest-worker! w #f)
-                             (set! w #f)
-                             (if reused?
-                               (run-single-isolated! dispatcher file)
-                               (call-dispatcher dispatcher ['failed file (exception->string e)]))))))))
-                  (loop))))
-            (when w
-              (close-gxtest-worker! w #t)
-              (set! w #f)))))
-      (def (run-isolated-worker-actor! dispatcher)
-        (let loop ()
-          (let (file (call-dispatcher dispatcher 'next-job))
-            (when file
-              (run-single-isolated! dispatcher file)
-              (loop)))))
-      (def (dispatcher-loop)
-        (let ((pending files)
-              (token-seq 0)
-              (d-ran 0)
-              (d-failures []))
-          (let loop ()
-            (<- protocol: +gxtest-dispatcher-proto+
-              ('next-job
-               (if (null? pending)
-                 (begin (--> #f) (loop))
-                 (let (f (car pending))
-                   (set! pending (cdr pending))
-                   (--> f)
-                   (loop))))
-              (['next-token slot-id]
-               (set! token-seq (fx1+ token-seq))
-               (--> (string-append (number->string (getpid)) "-"
-                                   (number->string slot-id) "-"
-                                   (number->string token-seq) "-"
-                                   (number->string (##flonum->exact-int
-                                                    (fl* (time->seconds (current-time)) 1000000.0)))))
-               (loop))
-              (['emit-line file bytes]
-               (display (string-append "[" file "] "))
-               (write-u8vector bytes (current-output-port))
-               (write-u8 10)
-               (force-output)
-               (--> 'ok)
-               (loop))
-              (['emit-lines file lines]
-               (unless (null? lines)
-                 (let (prefix (string-append "[" file "] "))
-                   (for-each
-                     (lambda (bytes)
-                       (display prefix)
-                       (write-u8vector bytes (current-output-port))
-                       (write-u8 10))
-                     lines)
-                   (force-output)))
-               (--> 'ok)
-               (loop))
-              (['passed file]
-               (set! d-ran (fx1+ d-ran))
-               (when incremental?
-                 (let ((key (hash-get file-keys file)))
-                   (cache-receipt-write! cache-dir key file cache-ctx)
-                   (gxtest-cas-publish-pass! cas key file)))
-               (--> 'ok)
-               (loop))
-              (['failed file detail]
-               (set! d-ran (fx1+ d-ran))
-               (set! d-failures (cons (cons file detail) d-failures))
-               (displayln "ERROR MODULE " file " " detail)
-               (force-output)
-               (--> 'ok)
-               (loop))
-              ('summary
-               (--> (cons d-ran d-failures))
-               (loop))
-              ('stop
-               (--> 'stopped))))))
-      (with-actor-nursery
-       (lambda (outer)
-         (let ((dispatcher (nursery-spawn-actor/name outer 'gxtest-dispatcher dispatcher-loop)))
-           (unwind-protect
-             (begin
-               (with-actor-nursery
-                (lambda (workers)
-                  (for (slot-id (in-range slot-count))
-                    (nursery-spawn-actor/name workers 'gxtest-worker
+                                  (let ((reused? (fx> (gxtest-worker-jobs w) 0))
+                                        (t0 (time->seconds (current-time))))
+                                    (try
+                                     (let-values (((kind val lines) (run-on-worker! dispatcher w file reused?)))
+                                       (case kind
+                                         ((done done-recycle)
+                                          (when (and incremental? cache-ctx)
+                                            (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                                          (when (eq? kind 'done-recycle)
+                                            (close-gxtest-worker! w #f)
+                                            (set! w #f))
+                                          (if (eqv? val 0)
+                                            (begin
+                                              (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
+                                              (call-dispatcher dispatcher ['passed file]))
+                                            (begin
+                                              (when w
+                                                (close-gxtest-worker! w #t)
+                                                (set! w #f))
+                                              (if reused?
+                                                (run-single-isolated! dispatcher file)
+                                                (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
+                                         ((eof-ok)
+                                          (when (and incremental? cache-ctx)
+                                            (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                                          (when reused? (call-dispatcher dispatcher ['emit-lines file lines]))
+                                          (call-dispatcher dispatcher ['passed file])
+                                          (close-gxtest-worker! w #f)
+                                          (set! w #f))
+                                         ((eof-signal)
+                                          (close-gxtest-worker! w #f)
+                                          (set! w #f)
+                                          (if reused?
+                                            (run-single-isolated! dispatcher file)
+                                            (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string val))])))
+                                         (else
+                                          (close-gxtest-worker! w #f)
+                                          (set! w #f)
+                                          (if reused?
+                                            (run-single-isolated! dispatcher file)
+                                            (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string val))])))))
+                                     (catch (e)
+                                       (close-gxtest-worker! w #f)
+                                       (set! w #f)
+                                       (if reused?
+                                         (run-single-isolated! dispatcher file)
+                                         (call-dispatcher dispatcher ['failed file (exception->string e)]))))))))))
+                        (loop))))
+                  (when w
+                    (close-gxtest-worker! w #t)
+                    (set! w #f)))))
+            (def (run-isolated-worker-actor! dispatcher (slot-id : :fixnum))
+              (let loop ()
+                (let (file (call-dispatcher dispatcher 'next-job))
+                  (when file
+                    (jobserver-with-token slot-id
                       (lambda ()
-                        (if use-pool?
-                          (run-pool-worker-actor! dispatcher slot-id)
-                          (run-isolated-worker-actor! dispatcher)))))))
-               (let ((summary (call-dispatcher dispatcher 'summary)))
-                 (set! ran-count (car summary))
-                 (set! failures (cdr summary))))
-             (with-catch void (lambda () (call-dispatcher dispatcher 'stop)))))))))
+                        (run-single-isolated! dispatcher file)))
+                    (loop)))))
+            (def (dispatcher-loop)
+              (let ((pending files)
+                    (token-seq 0)
+                    (d-ran 0)
+                    (d-failures []))
+                (let loop ()
+                  (<- protocol: +gxtest-dispatcher-proto+
+                    ('next-job
+                     (if (null? pending)
+                       (begin (--> #f) (loop))
+                       (let (f (car pending))
+                         (set! pending (cdr pending))
+                         (--> f)
+                         (loop))))
+                    (['next-token slot-id]
+                     (set! token-seq (fx1+ token-seq))
+                     (--> (string-append (number->string (getpid)) "-"
+                                         (number->string slot-id) "-"
+                                         (number->string token-seq) "-"
+                                         (number->string (##flonum->exact-int
+                                                          (fl* (time->seconds (current-time)) 1000000.0)))))
+                     (loop))
+                    (['emit-line file bytes]
+                     (display (string-append "[" file "] "))
+                     (write-u8vector bytes (current-output-port))
+                     (write-u8 10)
+                     (force-output)
+                     (--> 'ok)
+                     (loop))
+                    (['emit-lines file lines]
+                     (unless (null? lines)
+                       (let (prefix (string-append "[" file "] "))
+                         (for-each
+                           (lambda (bytes)
+                             (display prefix)
+                             (write-u8vector bytes (current-output-port))
+                             (write-u8 10))
+                           lines)
+                         (force-output)))
+                     (--> 'ok)
+                     (loop))
+                    (['passed file]
+                     (set! d-ran (fx1+ d-ran))
+                     (when incremental?
+                       (let ((key (hash-get file-keys file)))
+                         (cache-receipt-write! cache-dir key file cache-ctx)
+                         (gxtest-cas-publish-pass! cas key file)))
+                     (--> 'ok)
+                     (loop))
+                    (['failed file detail]
+                     (set! d-ran (fx1+ d-ran))
+                     (set! d-failures (cons (cons file detail) d-failures))
+                     (displayln "ERROR MODULE " file " " detail)
+                     (force-output)
+                     (--> 'ok)
+                     (loop))
+                    ('summary
+                     (--> (cons d-ran d-failures))
+                     (loop))
+                    ('stop
+                     (--> 'stopped))))))
+            (with-actor-nursery
+             (lambda (outer)
+               (let ((dispatcher (nursery-spawn-actor/name outer 'gxtest-dispatcher dispatcher-loop)))
+                 (unwind-protect
+                   (begin
+                     (with-actor-nursery
+                      (lambda (workers)
+                        (for (slot-id (in-range slot-count))
+                          (nursery-spawn-actor/name workers 'gxtest-worker
+                            (lambda ()
+                              (if use-pool?
+                                (run-pool-worker-actor! dispatcher slot-id)
+                                (run-isolated-worker-actor! dispatcher slot-id)))))))
+                     (let ((summary (call-dispatcher dispatcher 'summary)))
+                       (set! ran-count (car summary))
+                       (set! failures (cdr summary))))
+                   (with-catch void (lambda () (call-dispatcher dispatcher 'stop)))))))))
+        explicit-parallel?)))
   (when (and incremental? cache-ctx (not precomputed-ctx))
     (save-cache-context-db! cache-ctx cache-dir))
   (when (and incremental? (not suppress-cache-summary?) (fx> cached-count 0))
@@ -1792,7 +1808,24 @@
           (displayln "gxtest cached: " cached-count " cached, 0 executed")
           (force-output))
         0)
-      (let* ((cls-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
+      (if (and (fx>= cores 3) (fx> (length uncached) 2))
+        ;; Model 64 (M30): Shared-Nothing `p1` Persistent Pool + POSIX FIFO Jobserver.
+        ;; At `cores >= 3` and `n > 2`, bypass single-VM Gambit SMP STW-GC barriers and
+        ;; P-core caps by running all suites across shared-nothing `p1` persistent worker
+        ;; processes on ALL host cores (P+E), while Tier-B `fresh-proc` tests (FFI/signal/
+        ;; actor/httpd) still execute in fresh isolated subprocesses (Model 58) and nested
+        ;; compilers/brokers share one global POSIX FIFO token bucket!
+        (let* ((slot-cap (max 1 (min cores (gxtest-mem-proc-cap))))
+               (rc (run-isolated-tests uncached suite-filter features verbosity global?
+                                       slot-cap #f #f incremental? cache-dir cas #t
+                                       cache-ctx file-keys #t dur-db #f)))
+          (when (and incremental? cache-ctx)
+            (save-cache-context-db! cache-ctx cache-dir))
+          (when (and incremental? (fx> cached-count 0))
+            (displayln "gxtest cached: " cached-count " cached, " (length uncached) " executed")
+            (force-output))
+          rc)
+        (let* ((cls-search-dirs (if cache-ctx (vector-ref cache-ctx 4) (gxtest-default-search-dirs)))
              (classified
               (let ((cw (max 1 (min cores (broker-host-perf-cores) (length uncached)))))
                 (if (and (fx> cw 1) (fx>= (length uncached) 32))
@@ -1921,7 +1954,7 @@
               (when (and incremental? (fx> cached-count 0))
                 (displayln "gxtest cached: " cached-count " cached, " total-ran " executed")
                 (force-output))
-              (if (and (zero? proc-code) (zero? retry-code)) 0 42))))))))
+              (if (and (zero? proc-code) (zero? retry-code)) 0 42)))))))))
 
 (def (snapshot-env)
   (let (tbl (make-hash-table))

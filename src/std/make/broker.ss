@@ -22,7 +22,10 @@
                  available-perf-cores
                  available-host-mem-mb
                  worker-heap-cap-kb
-                 worker-gambopt)
+                 worker-gambopt
+                 jobserver-active?
+                 jobserver-try-acquire!
+                 jobserver-release!)
         :gerbil/runtime/util
         :std/error
         :std/io
@@ -133,7 +136,8 @@
    delegation-resumes   ; atomic-fxbox
    tier-scheme          ; atomic-fxbox
    tier-native          ; atomic-fxbox (gsc/cc/link/native)
-   tier-test)           ; atomic-fxbox
+   tier-test            ; atomic-fxbox
+   phys-self-busy)      ; atomic-fxbox: 0=FREE, 1=HELD (Model 64 self-token for 1st OS subprocess)
   final: #t)
 
 (def (atomic-fxbox-record-max! box val)
@@ -157,6 +161,7 @@
      (make-semaphore p-cap 'std/make/broker/scheme)
      (make-mutex 'std/make/broker/mem)
      (make-condition-variable 'std/make/broker/mem)
+     (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0)
@@ -547,82 +552,109 @@
   (let ((lease (if inherit-credit?
                  (begin (broker-bump-tier! broker tier) #f)
                  (broker-acquire! broker credits: credits tier: tier)))
+        (js-mode #f)
         (t0 (* 1000.0 (time->seconds (current-time)))))
     (unwind-protect
-      (let* ((now-phys (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-physical-running broker)
-                                                     1 (memory-order acquire-release))
-                            1))
-             (_ (atomic-fxbox-record-max! (SMPResourceBroker-peak-physical broker) now-phys))
-             (proc #f)
-             (out-bytes (u8vector))
-             (err-bytes (u8vector))
-             (timed-out? #f)
-             (exit-info #f))
-        (unwind-protect
-          (begin
-            (set! proc
-              (if environment
-                (start-process! path argv
-                                environment: environment
-                                directory: directory
-                                stdin-redirection: #f
-                                stderr-to-stdout: merged?
-                                grace: grace
-                                gxexec: gxexec?)
-                (start-process! path argv
-                                directory: directory
-                                stdin-redirection: #f
-                                stderr-to-stdout: merged?
-                                grace: grace
-                                gxexec: gxexec?)))
-            (using (p proc : Process)
-              ;; Drain stdout & stderr concurrently while waiting for physical exit!
-              (with-nursery
-               (lambda (nur)
-                 (nursery-spawn/name nur 'broker-stdout
-                   (lambda () (set! out-bytes (drain-reader-u8vector (p.stdout)))))
-                 (let ((er (p.stderr)))
-                   (when er
-                     (nursery-spawn/name nur 'broker-stderr
-                       (lambda () (set! err-bytes (drain-reader-u8vector er))))))
-                 (with-catch
-                  (lambda (exn)
-                    (if (timeout-error? exn)
-                      (begin
-                        (set! timed-out? #t)
-                        (p.stop)
-                        (set! exit-info (p.wait)))
-                      (begin
-                        (p.stop)
-                        (p.wait)
-                        (raise exn))))
-                  (lambda ()
-                    (set! exit-info (p.wait timeout: timeout)))))
-               name: 'std/make/broker/proc))
-            (let ((t1 (* 1000.0 (time->seconds (current-time)))))
-              (BrokerProcessResult
-               (and exit-info (ProcessExit-code exit-info))
-               (and exit-info (ProcessExit-signal exit-info))
-               out-bytes
-               err-bytes
-               (- t1 t0)
-               timed-out?)))
-          (begin
-            (when proc
+      (begin
+        ;; Model 64 (M30): Gate concurrent OS subprocesses across nested brokers via
+        ;; the global POSIX FIFO jobserver. The 1st active subprocess claims the
+        ;; process's implicit self-token (`phys-self-busy` CAS 0->1, zero deadlock);
+        ;; 2nd+ concurrent subprocesses acquire a FIFO token and return it strictly
+        ;; after physical `waitpid` drain completes.
+        (when (jobserver-active?)
+          (let ((self-box (SMPResourceBroker-phys-self-busy broker)))
+            (let jloop ()
+              (cond
+               ((not (jobserver-active?))
+                (void))
+               ((fx= (atomic-fxbox-compare-and-swap! self-box 0 1 (memory-order acquire-release)) 0)
+                (set! js-mode 'self))
+               ((jobserver-try-acquire!)
+                (set! js-mode 'fifo))
+               (else
+                (thread-sleep! 0.01)
+                (jloop))))))
+        (let* ((now-phys (fx+ (atomic-fxbox-fetch-add! (SMPResourceBroker-physical-running broker)
+                                                       1 (memory-order acquire-release))
+                              1))
+               (_ (atomic-fxbox-record-max! (SMPResourceBroker-peak-physical broker) now-phys))
+               (proc #f)
+               (out-bytes (u8vector))
+               (err-bytes (u8vector))
+               (timed-out? #f)
+               (exit-info #f))
+          (unwind-protect
+            (begin
+              (set! proc
+                (if environment
+                  (start-process! path argv
+                                  environment: environment
+                                  directory: directory
+                                  stdin-redirection: #f
+                                  stderr-to-stdout: merged?
+                                  grace: grace
+                                  gxexec: gxexec?)
+                  (start-process! path argv
+                                  directory: directory
+                                  stdin-redirection: #f
+                                  stderr-to-stdout: merged?
+                                  grace: grace
+                                  gxexec: gxexec?)))
               (using (p proc : Process)
-                (unless exit-info
-                  (with-catch
-                   (lambda (e)
-                     (unless (io-closed-error? e)
-                       (raise e)))
-                   (lambda () (p.stop) (p.wait))))
-                (p.close)))
-            ;; Physical drain complete BEFORE decrementing physical-running!
-            (atomic-fxbox-fetch-sub! (SMPResourceBroker-physical-running broker)
-                                     1 (memory-order acquire-release)))))
-      ;; Credit released strictly AFTER physical OS process termination!
-      (when lease
-        (broker-release! broker lease)))))
+                ;; Drain stdout & stderr concurrently while waiting for physical exit!
+                (with-nursery
+                 (lambda (nur)
+                   (nursery-spawn/name nur 'broker-stdout
+                     (lambda () (set! out-bytes (drain-reader-u8vector (p.stdout)))))
+                   (let ((er (p.stderr)))
+                     (when er
+                       (nursery-spawn/name nur 'broker-stderr
+                         (lambda () (set! err-bytes (drain-reader-u8vector er))))))
+                   (with-catch
+                    (lambda (exn)
+                      (if (timeout-error? exn)
+                        (begin
+                          (set! timed-out? #t)
+                          (p.stop)
+                          (set! exit-info (p.wait)))
+                        (begin
+                          (p.stop)
+                          (p.wait)
+                          (raise exn))))
+                    (lambda ()
+                      (set! exit-info (p.wait timeout: timeout)))))
+                 name: 'std/make/broker/proc))
+              (let ((t1 (* 1000.0 (time->seconds (current-time)))))
+                (BrokerProcessResult
+                 (and exit-info (ProcessExit-code exit-info))
+                 (and exit-info (ProcessExit-signal exit-info))
+                 out-bytes
+                 err-bytes
+                 (- t1 t0)
+                 timed-out?)))
+            (begin
+              (when proc
+                (using (p proc : Process)
+                  (unless exit-info
+                    (with-catch
+                     (lambda (e)
+                       (unless (io-closed-error? e)
+                         (raise e)))
+                     (lambda () (p.stop) (p.wait))))
+                  (p.close)))
+              ;; Physical drain complete BEFORE decrementing physical-running!
+              (atomic-fxbox-fetch-sub! (SMPResourceBroker-physical-running broker)
+                                       1 (memory-order acquire-release))))))
+      ;; Jobserver token & broker credit released strictly AFTER physical OS process termination!
+      (begin
+        (let ((m js-mode))
+          (set! js-mode #f)
+          (cond
+           ((eq? m 'fifo) (jobserver-release!))
+           ((eq? m 'self)
+            (atomic-fxbox-set! (SMPResourceBroker-phys-self-busy broker) 0 (memory-order release)))))
+        (when lease
+          (broker-release! broker lease))))))
 
 (def (broker-stats (broker :- SMPResourceBroker))
   (list max-cpu: (SMPResourceBroker-max-cpu broker)

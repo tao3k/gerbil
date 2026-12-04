@@ -485,6 +485,149 @@ namespace: gxc
          (gopt (worker-gambopt existing live-ratio max-heap-kb)))
     (cons (string-append "GAMBOPT=" gopt) filtered)))
 
+;; Model 64 (M30): Cross-Process POSIX FIFO Token-Bucket Jobserver (GNU Make / Cargo protocol).
+;; Single canonical implementation shared across `compile-executor`, `:std/make`,
+;; `:std/make/broker`, and `gxtest` (Rule 4d — zero C-FFI, 100% native Gambit FIFO I/O).
+;;
+;; Deadlock-Free Self-Token Theorem:
+;;   - Root creates private FIFO (`create-fifo`) pre-filled with `max(0, capacity - 1)` '+' bytes
+;;     and exports `GERBIL_JOBSERVER=<fifo-path>`, unlinking it in `unwind-protect` on exit.
+;;   - Every process holds 1 implicit self-token (worker/slot 0 NEVER touches the FIFO).
+;;   - Extra concurrency slots (`index >= 1`) acquire 1 '+' byte before work and return it
+;;     exact-once in `unwind-protect`, keeping total tree concurrency <= capacity while allowing
+;;     long-tail critical paths to dynamically reclaim tokens freed by finished sibling processes.
+(def __jobserver-mx (make-mutex 'gerbil/jobserver))
+(def __jobserver-path #f)
+(def __jobserver-port #f)
+(def __jobserver-seq 0)
+
+(def (jobserver-os-err? e)
+  (or (os-exception? e)
+      (no-such-file-or-directory-exception? e)))
+
+(def (jobserver-close-cached-locked!)
+  (when __jobserver-port
+    (let ((p __jobserver-port))
+      (set! __jobserver-port #f)
+      (set! __jobserver-path #f)
+      (with-catch void (lambda () (close-port p))))))
+
+(def (jobserver-port-locked)
+  (let ((path (getenv "GERBIL_JOBSERVER" #f)))
+    (cond
+     ((not (and (string? path) (fx> (string-length path) 0) (file-exists? path)))
+      (jobserver-close-cached-locked!)
+      #f)
+     ((and __jobserver-port (equal? path __jobserver-path))
+      __jobserver-port)
+     (else
+      (jobserver-close-cached-locked!)
+      (let ((p (with-catch
+                (lambda (e)
+                  (if (jobserver-os-err? e) #f (raise e)))
+                (lambda ()
+                  (open-file (list path: path direction: 'input-output buffering: #f))))))
+        (when p
+          (input-port-timeout-set! p 0)
+          (set! __jobserver-path path)
+          (set! __jobserver-port p))
+        p)))))
+
+(def (jobserver-active?)
+  (let ((path (getenv "GERBIL_JOBSERVER" #f)))
+    (and (string? path)
+         (fx> (string-length path) 0)
+         (file-exists? path))))
+
+(def (jobserver-try-acquire!)
+  (with-lock __jobserver-mx
+    (lambda ()
+      (let ((p (jobserver-port-locked)))
+        (and p
+             (with-catch
+              (lambda (e)
+                (if (jobserver-os-err? e)
+                  (begin (jobserver-close-cached-locked!) #f)
+                  (raise e)))
+              (lambda ()
+                (input-port-timeout-set! p 0)
+                (eqv? (read-u8 p) 43))))))))
+
+(def (jobserver-release!)
+  (with-lock __jobserver-mx
+    (lambda ()
+      (let ((p (jobserver-port-locked)))
+        (when p
+          (with-catch
+           (lambda (e)
+             (if (jobserver-os-err? e)
+               (jobserver-close-cached-locked!)
+               (raise e)))
+           (lambda ()
+             (write-u8 43 p))))))))
+
+(def (jobserver-with-token slot-index thunk)
+  (if (or (fx<= slot-index 0) (not (jobserver-active?)))
+    (thunk)
+    (let ((held? #f))
+      (let wait ()
+        (cond
+         ((not (jobserver-active?))
+          (void))
+         ((jobserver-try-acquire!)
+          (set! held? #t))
+         (else
+          (thread-sleep! 0.01)
+          (wait))))
+      (unwind-protect
+        (thunk)
+        (when held?
+          (set! held? #f)
+          (jobserver-release!))))))
+
+(def (jobserver-with-root capacity thunk (force-new? #f))
+  (let ((cap (if (fixnum? capacity) (fxmax 1 capacity) 1)))
+    (if (or (fx<= cap 1) (and (not force-new?) (jobserver-active?)))
+      (thunk)
+      (let* ((tmpdir (let ((d (getenv "TMPDIR" #f)))
+                       (if (and (string? d) (fx> (string-length d) 0)) d "/tmp")))
+             (seq (with-lock __jobserver-mx
+                    (lambda ()
+                      (set! __jobserver-seq (fx1+ __jobserver-seq))
+                      __jobserver-seq)))
+             (fifo-path (path-expand
+                         (string-append "gerbil-js-"
+                                        (number->string (##os-getpid)) "-"
+                                        (number->string seq) ".fifo")
+                         tmpdir))
+             (prev-env (getenv "GERBIL_JOBSERVER" #f))
+             (root-port #f))
+        (when (file-exists? fifo-path)
+          (with-catch void (lambda () (delete-file fifo-path))))
+        (create-fifo fifo-path)
+        (unwind-protect
+          (begin
+            (set! root-port (open-file (list path: fifo-path direction: 'input-output buffering: #f)))
+            (input-port-timeout-set! root-port 0)
+            (let fill ((i 1))
+              (when (fx< i cap)
+                (write-u8 43 root-port)
+                (fill (fx1+ i))))
+            (setenv "GERBIL_JOBSERVER" fifo-path)
+            (thunk))
+          (begin
+            (if prev-env
+              (setenv "GERBIL_JOBSERVER" prev-env)
+              (setenv "GERBIL_JOBSERVER"))
+            (with-lock __jobserver-mx
+              (lambda ()
+                (when (equal? __jobserver-path fifo-path)
+                  (jobserver-close-cached-locked!))))
+            (when root-port
+              (with-catch void (lambda () (close-port root-port))))
+            (when (file-exists? fifo-path)
+              (with-catch void (lambda () (delete-file fifo-path))))))))))
+
 (def __available-cores (available-build-cores))
 (defstruct compile-executor (submit close abort))
 (defstruct compile-job-handle (owner completed? failed? dependents))
@@ -623,6 +766,70 @@ namespace: gxc
           (loop)
           res))))
 
+  ;; Wait without popping until a ready job exists (`'ready`) or executor drains (`'done`).
+  (def (wait-ready-or-closing?)
+    (let loop ()
+      (let* ((self (##current-thread))
+             (state (##vector 0))
+             (eh (##current-exception-handler))
+             (res
+              (##with-exception-handler
+               (lambda (e)
+                 (declare (not interrupts-enabled))
+                 (__runtime-mx-unlock-if-held! mx self state)
+                 (eh e))
+               (lambda ()
+                 (__runtime-mx-lock-into! mx self state)
+                 (cond
+                  ((or (pair? back) (pair? front))
+                   (__runtime-mx-unlock-if-held! mx self state)
+                   'ready)
+                  ((and closing? (fxzero? active))
+                   (__runtime-mx-unlock-if-held! mx self state)
+                   'done)
+                  (else
+                   (let ()
+                     (declare (not interrupts-enabled))
+                     (##vector-set! state 0 3)
+                     (__runtime-cv-wait! mx cv))
+                   'retry))))))
+        (if (eq? res 'retry)
+          (loop)
+          res))))
+
+  ;; Non-blocking job claim for extra jobserver-gated workers (`index >= 1`):
+  ;; returns `(cons job pre-failed?)`, `'empty`, or `#f` (closing and drained).
+  (def (try-next-job-into! job-box)
+    (let* ((self (##current-thread))
+           (state (##vector 0))
+           (eh (##current-exception-handler)))
+      (##with-exception-handler
+       (lambda (e)
+         (declare (not interrupts-enabled))
+         (__runtime-mx-unlock-if-held! mx self state)
+         (eh e))
+       (lambda ()
+         (__runtime-mx-lock-into! mx self state)
+         (when (pair? back)
+           (set! front (append front (reverse! back)))
+           (set! back []))
+         (cond
+          ((pair? front)
+           (let ()
+             (declare (not interrupts-enabled))
+             (let* ((job (pop-heaviest-ready!))
+                    (pre-failed? (compile-job-record-failed? job)))
+               (set! active (fx1+ active))
+               (##vector-set! job-box 0 job)
+               (__runtime-mx-unlock-if-held! mx self state)
+               (cons job pre-failed?))))
+          ((and closing? (fxzero? active))
+           (__runtime-mx-unlock-if-held! mx self state)
+           #f)
+          (else
+           (__runtime-mx-unlock-if-held! mx self state)
+           'empty))))))
+
   ;; Uninterruptible exactly-once job completion keyed on `done-box`.
   (def (complete-once! job done-box success? value)
     (let ((did-complete?
@@ -656,40 +863,81 @@ namespace: gxc
       (when did-complete?
         (broadcast!))))
 
-  (def (worker)
+  (def (run-claimed-entry! entry done-box has-err-box err-box)
+    (let ((job (car entry))
+          (pre-failed? (cdr entry)))
+      (with-catch
+       (lambda (err)
+         (##vector-set! has-err-box 0 #t)
+         (##vector-set! err-box 0 err))
+       (lambda ()
+         (unless pre-failed?
+           (with-verbose-mutex
+            (displayln "... execute compile job " (compile-job-record-name job)))
+           ((compile-job-record-body job)))))
+      (complete-once! job done-box
+                      (and (not pre-failed?) (not (##vector-ref has-err-box 0)))
+                      (##vector-ref err-box 0))))
+
+  ;; Model 64 (M30): Worker 0 ALWAYS runs on the process's implicit self-token (zero deadlock).
+  ;; Workers `index >= 1` acquire a POSIX FIFO jobserver token ONLY when ready work exists and
+  ;; release it exact-once in `unwind-protect` immediately after the job completes.
+  (def (worker index)
     (let loop ()
-      (let ((job-box (##vector #f))
-            (done-box (##vector #f))
-            (has-err-box (##vector #f))
-            (err-box (##vector #f)))
-        (let ((continue?
-               (unwind-protect
-                 (let ((entry (next-job-into! job-box)))
-                   (if entry
-                     (let ((job (car entry))
-                           (pre-failed? (cdr entry)))
-                       (with-catch
-                        (lambda (err)
-                          (##vector-set! has-err-box 0 #t)
-                          (##vector-set! err-box 0 err))
-                        (lambda ()
-                          (unless pre-failed?
-                            (with-verbose-mutex
-                             (displayln "... execute compile job " (compile-job-record-name job)))
-                            ((compile-job-record-body job)))))
-                       (complete-once! job done-box
-                                       (and (not pre-failed?) (not (##vector-ref has-err-box 0)))
-                                       (##vector-ref err-box 0))
-                       #t)
-                     #f))
-                 (let ((job (##vector-ref job-box 0)))
-                   (when job
-                     (complete-once! job done-box #f
-                                     (if (##vector-ref has-err-box 0)
-                                       (##vector-ref err-box 0)
-                                       'compile-worker-aborted)))))))
-          (when continue?
-            (loop))))))
+      (if (and (fx> index 0) (jobserver-active?))
+        (let ((st (wait-ready-or-closing?)))
+          (when (eq? st 'ready)
+            (if (not (jobserver-try-acquire!))
+              (begin
+                (thread-sleep! 0.015)
+                (loop))
+              (let ((job-box (##vector #f))
+                    (done-box (##vector #f))
+                    (has-err-box (##vector #f))
+                    (err-box (##vector #f))
+                    (js-held? #t))
+                (let ((continue?
+                       (unwind-protect
+                         (let ((entry (try-next-job-into! job-box)))
+                           (cond
+                            ((pair? entry)
+                             (run-claimed-entry! entry done-box has-err-box err-box)
+                             #t)
+                            ((eq? entry 'empty)
+                             #t)
+                            (else #f)))
+                         (begin
+                           (let ((job (##vector-ref job-box 0)))
+                             (when job
+                               (complete-once! job done-box #f
+                                               (if (##vector-ref has-err-box 0)
+                                                 (##vector-ref err-box 0)
+                                                 'compile-worker-aborted))))
+                           (when js-held?
+                             (set! js-held? #f)
+                             (jobserver-release!))))))
+                  (when continue?
+                    (loop)))))))
+        (let ((job-box (##vector #f))
+              (done-box (##vector #f))
+              (has-err-box (##vector #f))
+              (err-box (##vector #f)))
+          (let ((continue?
+                 (unwind-protect
+                   (let ((entry (next-job-into! job-box)))
+                     (if entry
+                       (begin
+                         (run-claimed-entry! entry done-box has-err-box err-box)
+                         #t)
+                       #f))
+                   (let ((job (##vector-ref job-box 0)))
+                     (when job
+                       (complete-once! job done-box #f
+                                       (if (##vector-ref has-err-box 0)
+                                         (##vector-ref err-box 0)
+                                         'compile-worker-aborted)))))))
+            (when continue?
+              (loop)))))))
 
   ;; Spawn compiler executor workers in the process `system-thread-group` so
   ;; lazy initialization from inside an ephemeral `:std/sync/nursery` or
@@ -697,7 +945,7 @@ namespace: gxc
   ;; thread-group teardown.
   (def workers
     (let (tg (system-thread-group))
-      (map (lambda (index) (make-thread worker `(compile-worker ,index) tg))
+      (map (lambda (index) (make-thread (lambda () (worker index)) `(compile-worker ,index) tg))
            (iota (max 1 (available-build-cores))))))
   (for-each thread-start! workers)
 

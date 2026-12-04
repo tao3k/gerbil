@@ -201,17 +201,29 @@
                               "(check (getenv \"M13_CAP_MUTATION\" #f) => \"1\"))))\n"))
 
             ;; Run default multi-file `gxtest --no-cache ./...` (NO --isolate/--parallel!)
+            ;; At cores <= 2, pure tests share ONE warm parent VM PID; at cores >= 3 (Model 64),
+            ;; pure tests scale across shared-nothing `p1` persistent workers while Tier-B
+            ;; global-capability tests ALWAYS run in a strictly separate fresh OS subprocess PID.
             (let-values (((st out) (m13-run-gxtest proj env-p ["--no-cache" "./..."])))
               (check st => 0)
               (let ((p0  (read-file-string (path-expand "pure0.pid" proj)))
                     (p1  (read-file-string (path-expand "pure1.pid" proj)))
                     (p2  (read-file-string (path-expand "pure2.pid" proj)))
                     (cap (read-file-string (path-expand "cap.pid" proj))))
-                ;; All 3 pure tests shared ONE parent process PID (zero Gambit VM fork storm!)
-                (check (equal? p0 p1) => #t)
-                (check (equal? p1 p2) => #t)
-                ;; Global-capability test ran in a strictly separate OS subprocess PID (`inv_GlobalCapTestNeverRunsInProcess`)!
-                (check (not (equal? p0 cap)) => #t)))
+                ;; Tier-B global-capability test ALWAYS runs in a strictly separate OS subprocess PID!
+                (check (member cap (list p0 p1 p2)) => #f)))
+            ;; Explicitly verify low-core (cores=2) in-process hybrid path shares ONE warm parent PID
+            (let* ((env-2c (cons "GERBIL_BUILD_CORES=2"
+                                 (filter (lambda (s) (not (string-prefix? "GERBIL_BUILD_CORES=" s))) env-p))))
+              (let-values (((st2 out2) (m13-run-gxtest proj env-2c ["--no-cache" "./..."])))
+                (check st2 => 0)
+                (let ((p0  (read-file-string (path-expand "pure0.pid" proj)))
+                      (p1  (read-file-string (path-expand "pure1.pid" proj)))
+                      (p2  (read-file-string (path-expand "pure2.pid" proj)))
+                      (cap (read-file-string (path-expand "cap.pid" proj))))
+                  (check (equal? p0 p1) => #t)
+                  (check (equal? p1 p2) => #t)
+                  (check (not (equal? p0 cap)) => #t))))
 
             ;; Add a failing pure test -> MUST quarantine, retry isolated, exit 42, and NEVER cache failure!
             (m13-write-file! (path-expand "bad-pure-test.ss" proj)

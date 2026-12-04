@@ -8,7 +8,9 @@
                  available-build-cores
                  available-perf-cores
                  abort-pending-compile-jobs!
-                 current-compile-bundle-libdir)
+                 current-compile-bundle-libdir
+                 jobserver-with-root
+                 jobserver-with-token)
         :gerbil/expander
         :std/sync/completion
         :std/sync/channel
@@ -1187,7 +1189,7 @@ TODO:
     ;; the build worker itself
     (def rebuilt-any? #f)
     (def built-count 0)
-    (def (build-worker)
+    (def (build-worker worker-idx)
       (for (spec workch)
         (let (id (module-id spec))
           (with-catch
@@ -1195,13 +1197,15 @@ TODO:
              (abort-build! e)
              (raise e))
            (lambda ()
-             (set! rebuilt-any? #t)
-             (let ((skip-gxc?
-                    (and (exe-spec? spec)
-                         (with-lock exe-skip-mx
-                           (lambda () (hash-get exe-skip-gxc-ids id))))))
-               (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
-                 (build spec settings)))
+             (jobserver-with-token worker-idx
+               (lambda ()
+                 (set! rebuilt-any? #t)
+                 (let ((skip-gxc?
+                        (and (exe-spec? spec)
+                             (with-lock exe-skip-mx
+                               (lambda () (hash-get exe-skip-gxc-ids id))))))
+                   (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
+                     (build spec settings)))))
              (alet (ssi (spec-ssi-path spec))
                (when (core-module-cached? ssi)
                  (core-invalidate-module! ssi)))
@@ -1789,36 +1793,38 @@ TODO:
                 ;; place `libdir` ahead of `srcdir` in `(load-path)` so unchanged `:pkg/*` and
                 ;; `./*` imports load compiled `.ssi` interfaces instead of recursively re-expanding
                 ;; 100+ raw `.ss` sources; ALWAYS restore `orig-load-path` in `unwind-protect`!
-                (unwind-protect
-                  (begin
-                    (when (and active-specs (fx< (length active-specs) spec-count))
-                      (set! libdir-first? #t)
-                      (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) orig-load-path))))
-                    ;; Nested native :std/sync/nursery structured concurrency (Model 29):
-                    ;; outer nursery supervises build workers; inner nursery supervises
-                    ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
-                    ;; Any worker or coordinator error triggers `abort-build!`, waking
-                    ;; blocked siblings and deterministically reaping every thread.
-                    (with-nursery
-                     (lambda (worker-nursery)
-                       (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
-                         (nursery-spawn/name worker-nursery `(worker ,i) build-worker))
-                       (unwind-protect
-                         (with-nursery
-                          (lambda (coord-nursery)
-                            (for (pair ordered-pairs)
-                              (let ((spec (car pair))
-                                    (known-clean? (cdr pair)))
-                                (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
-                                  (lambda () (build-coordinator spec known-clean?)))))))
-                         (with-catch void (lambda () (channel-close workch)))))))
-                  (when libdir-first?
-                    (set! libdir-first? #f)
-                    (set-load-path! orig-load-path)))
-                ;; Drain parallel gsc compile jobs before linking the shared package bundle
-                ;; so all staged .c/.o/.ldd objects exist on disk.
-                (when (> (settings-parallelize settings) 1)
-                  (execute-pending-compile-jobs!))))
+                (jobserver-with-root build-worker-count
+                  (lambda ()
+                    (unwind-protect
+                      (begin
+                        (when (and active-specs (fx< (length active-specs) spec-count))
+                          (set! libdir-first? #t)
+                          (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) orig-load-path))))
+                        ;; Nested native :std/sync/nursery structured concurrency (Model 29):
+                        ;; outer nursery supervises build workers; inner nursery supervises
+                        ;; per-spec coordinators, then closes `workch` so workers drain cleanly.
+                        ;; Any worker or coordinator error triggers `abort-build!`, waking
+                        ;; blocked siblings and deterministically reaping every thread.
+                        (with-nursery
+                         (lambda (worker-nursery)
+                           (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
+                             (nursery-spawn/name worker-nursery `(worker ,i) (lambda () (build-worker i))))
+                           (unwind-protect
+                             (with-nursery
+                              (lambda (coord-nursery)
+                                (for (pair ordered-pairs)
+                                  (let ((spec (car pair))
+                                        (known-clean? (cdr pair)))
+                                    (nursery-spawn/name coord-nursery `(build ,(spec-file spec settings))
+                                      (lambda () (build-coordinator spec known-clean?)))))))
+                             (with-catch void (lambda () (channel-close workch)))))))
+                      (when libdir-first?
+                        (set! libdir-first? #f)
+                        (set-load-path! orig-load-path)))
+                    ;; Drain parallel gsc compile jobs before linking the shared package bundle
+                    ;; so all staged .c/.o/.ldd objects exist on disk.
+                    (when (> (settings-parallelize settings) 1)
+                      (execute-pending-compile-jobs!))))))
             (save-make-fastpath-db! fp-db libdir)
             ;; Link the shared package bundle when any spec was rebuilt, any
             ;; staged object / pure loader is newer than the existing bundle, or
