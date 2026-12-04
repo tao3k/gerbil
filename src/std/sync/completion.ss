@@ -17,28 +17,34 @@
         completion-error!
         completion-try-error!
         completion-try-abandon!
+        %completion-gen
+        %completion-try-post-gen!
         %completion-fast-reset!
         %completion-wait-deadline!
         with-completion-error)
 
-;; Inline atomic state protocol (`sync`, `state`, `waiters`):
+;; Inline atomic state protocol (`sync`, `state`, `waiters`, `gen`):
 ;;   sync:
 ;;     #f until a waiter actually enters the slow path (or completion-reset! locks),
 ;;     lazily CAS-installed to `(mx . cv)` so uncontended make+post+wait allocates
 ;;     zero mutexes and zero condvars.
 ;;   state:
 ;;     0 = PENDING    (awaiting unique winner)
-;;     1 = CLAIMED    (winning poster writing val/exn)
+;;     1 = CLAIMED    (winning poster writing val/exn, or checking `gen`)
 ;;     2 = POSTED     (val published via SeqCst store)
 ;;     3 = ERRORED    (exn published via SeqCst store)
 ;;     4 = ABANDONED  (timed-out / detached one-shot completion; late posts ignored)
 ;;   waiters:
 ;;     SeqCst count of threads entering or parked in slow-path wait.
 ;;     Uncontended posts (waiters == 0) skip mutex lock and condvar broadcast completely.
+;;   gen:
+;;     Monotonic non-zero fixnum generation bumped with SeqCst store BEFORE `state = 0`
+;;     on reset, preventing duplicate/late replies from hijacking a reused Completion.
 (defstruct Completion ((sync    :- :t)
                        (name    :- :t)
                        (state   :- :fixnum)
                        (waiters :- :fixnum)
+                       (gen     :- :fixnum)
                        ready? val exn)
   final: #t
   constructor: :init!
@@ -50,7 +56,21 @@
     (set! self.name name)
     (set! self.state 0)
     (set! self.waiters 0)
+    (set! self.gen 1)
     (set! self.ready? #f)))
+
+(def %compl-retry-sentinel '#(compl-retry))
+
+(def (%completion-gen (c :- Completion))
+  => :fixnum
+  (:- (struct-atomic-ref Completion c gen acquire) :fixnum))
+
+(def (%compl-bump-gen! (c :- Completion))
+  (declare (not interrupts-enabled))
+  (let* ((cur (:- (struct-atomic-ref Completion c gen relaxed) :fixnum))
+         (nxt (##fxwrap+ cur 1))
+         (g (if (##fx= nxt 0) 1 nxt)))
+    (struct-atomic-set! Completion c gen g sequentially-consistent)))
 
 (def (%compl-ensure-sync! (c :- Completion))
   (let ((s (struct-atomic-ref Completion c sync acquire)))
@@ -88,6 +108,7 @@
        ((fx= s 2) c.val)
        ((fx= s 3) (raise c.exn))
        ((fx= s 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
+       ((fx= s 0) %compl-retry-sentinel)
        (else
         (__cpu-relax!)
         (spin))))))
@@ -154,34 +175,52 @@
           (set! c.ready? #f)
           (set! c.val #f)
           (set! c.exn #f)
+          (%compl-bump-gen! c)
           (struct-atomic-set! Completion c state 0 sequentially-consistent))
         (%mx-unlock! mx)))
     (void)))
 
 ;; Zero-mutex reset for single-owner reusable completions after completion-wait! returns.
+;; Bumps `gen` (SeqCst) before clearing `state = 0` (SeqCst) uninterruptibly (Model 51).
 (def (%completion-fast-reset! (c : Completion))
   (if (fx= (:- (struct-atomic-ref Completion c waiters acquire) :fixnum) 0)
-    (begin
-      (set! c.ready? #f)
-      (set! c.val #f)
-      (set! c.exn #f)
-      (struct-atomic-set! Completion c state 0 release)
+    (let ()
+      (declare (not interrupts-enabled))
+      (let ((s (let spin ()
+                 (let ((st (:- (struct-atomic-ref Completion c state acquire) :fixnum)))
+                   (if (##fx= st 1)
+                     (begin
+                       (__cpu-relax!)
+                       (spin))
+                     st)))))
+        (unless (##fx= s 0)
+          (set! c.ready? #f)
+          (set! c.val #f)
+          (set! c.exn #f)
+          (%compl-bump-gen! c)
+          (struct-atomic-set! Completion c state 0 sequentially-consistent)))
       (void))
     (completion-reset! c)))
 
 ;; Atomically transition 0 -> 4 (ABANDONED) via SeqCst CAS so late posts become
 ;; harmless no-ops AND any parked waiters are woken immediately via Dekker check.
+;; Spins briefly if `prev == 1` in case a stale `%completion-try-post-gen!` rolls back 1 -> 0.
 ;; Returns #t if abandoned before any poster claimed it; #f if a poster already won.
 (def (completion-try-abandon! (c : Completion))
   => :boolean
   (let ()
     (declare (not interrupts-enabled))
-    (if (##fx= (:- (struct-atomic-cas! Completion c state 0 4 sequentially-consistent) :fixnum) 0)
-      (begin
-        (when (##fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
-          (%compl-signal-waiters! c))
-        #t)
-      #f)))
+    (let spin ()
+      (let ((prev (:- (struct-atomic-cas! Completion c state 0 4 sequentially-consistent) :fixnum)))
+        (cond
+         ((##fx= prev 0)
+          (when (##fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
+            (%compl-signal-waiters! c))
+          #t)
+         ((##fx= prev 1)
+          (__cpu-relax!)
+          (spin))
+         (else #f))))))
 
 ;; Adaptive SMP spin budget: spin briefly on multi-VP runs (catches cross-core L2
 ;; posts without mutex/condvar park), and never burn cycles spinning on single-VP (-:p1).
@@ -199,7 +238,9 @@
       (cond
        ((fx= st 2) c.val)
        ((fx= st 3) (raise c.exn))
-       ((fx= st 1) (%compl-spin-published c))
+       ((fx= st 1)
+        (let ((v (%compl-spin-published c)))
+          (if (##eq? v %compl-retry-sentinel) (poll k) v)))
        ((fx= st 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
        ((fx> k 0)
         (__cpu-relax!)
@@ -229,7 +270,9 @@
           (cond
            ((fx= rc 2) c.val)
            ((fx= rc 1) timeout-tag)
-           ((fx= rc 5) (%compl-spin-published c))
+           ((fx= rc 5)
+            (let ((v (%compl-spin-published c)))
+              (if (##eq? v %compl-retry-sentinel) (poll 0) v)))
            ((fx= rc 3) (raise c.exn))
            (else
             (raise-context-error completion-wait! "Completion has been abandoned" c)))))))))
@@ -242,7 +285,9 @@
       (cond
        ((fx= st 2) c.val)
        ((fx= st 3) (raise c.exn))
-       ((fx= st 1) (%compl-spin-published c))
+       ((fx= st 1)
+        (let ((v (%compl-spin-published c)))
+          (if (##eq? v %compl-retry-sentinel) (poll k) v)))
        ((fx= st 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
        ((fx> k 0)
         (__cpu-relax!)
@@ -282,7 +327,9 @@
           (cond
            ((fx= rc 2) c.val)
            ((fx= rc 3) (raise c.exn))
-           ((fx= rc 5) (%compl-spin-published c))
+           ((fx= rc 5)
+            (let ((v (%compl-spin-published c)))
+              (if (##eq? v %compl-retry-sentinel) (poll 0) v)))
            ((fx= rc 1)
             (raise-timeout completion-wait! "completion wait timeout" c orig-timeout))
            (else
@@ -294,7 +341,9 @@
      (cond
       ((fx= st 2) c.val)
       ((fx= st 3) (raise c.exn))
-      ((fx= st 1) (%compl-spin-published c))
+      ((fx= st 1)
+       (let ((v (%compl-spin-published c)))
+         (if (##eq? v %compl-retry-sentinel) (%completion-wait-slow! c #t #f) v)))
       ((fx= st 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
       (else (%completion-wait-slow! c #t #f)))))
   (((c : Completion) timeout)
@@ -302,7 +351,9 @@
      (cond
       ((fx= st 2) c.val)
       ((fx= st 3) (raise c.exn))
-      ((fx= st 1) (%compl-spin-published c))
+      ((fx= st 1)
+       (let ((v (%compl-spin-published c)))
+         (if (##eq? v %compl-retry-sentinel) (completion-wait! c timeout) v)))
       ((fx= st 4) (raise-context-error completion-wait! "Completion has been abandoned" c))
       ((not timeout)
        (%completion-wait-slow! c #t #f))
@@ -334,6 +385,37 @@
             (%compl-signal-waiters! c))
           #t)
         #f))))
+
+(def (%completion-try-post-gen! (compl : Completion) (expected-gen :- :fixnum) val)
+  => :boolean
+  (using (c compl :- Completion)
+    (let ()
+      ;; Generation-checked ABA-free post for reused completions (Model 51).
+      (declare (not safe) (not interrupts-enabled))
+      (if (##not (##fx= (:- (struct-atomic-ref Completion c gen acquire) :fixnum) expected-gen))
+        #f
+        (let spin ()
+          (let ((prev (:- (struct-atomic-cas! Completion c state 0 1 sequentially-consistent) :fixnum)))
+            (cond
+             ((##fx= prev 0)
+              (if (##fx= (:- (struct-atomic-ref Completion c gen sequentially-consistent) :fixnum) expected-gen)
+                (begin
+                  (&Completion-val-set! c val)
+                  (set! c.ready? #t)
+                  (struct-atomic-set! Completion c state 2 sequentially-consistent)
+                  (when (##fx> (:- (struct-atomic-ref Completion c waiters sequentially-consistent) :fixnum) 0)
+                    (%compl-signal-waiters! c))
+                  #t)
+                (begin
+                  (struct-atomic-set! Completion c state 0 sequentially-consistent)
+                  #f)))
+             ((##fx= prev 1)
+              (if (##fx= (:- (struct-atomic-ref Completion c gen acquire) :fixnum) expected-gen)
+                (begin
+                  (__cpu-relax!)
+                  (spin))
+                #f))
+             (else #f))))))))
 
 (def (completion-try-post! (compl : Completion) val)
   => :boolean

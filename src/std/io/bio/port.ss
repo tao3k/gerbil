@@ -4,6 +4,7 @@
 (import :std/error
         :std/interface
         :std/iter
+        :std/sync/atomic
         ../interface
         ./types
         ./buffer
@@ -119,67 +120,72 @@
                         :- :fixnum))
   => :fixnum
   (__check-port-open! port-read pio)
-  (cond
-   ((and (fx= start end) (fx= need 0))
-    0)
-   (pio.putback
-    ;; we have some putback
-    (let ((have (fx- pio.rhi pio.rlo))
-          (want (fx- end start)))
-      (cond
-       ((fx< have want)
-        (let ((pb (%bio-take-field! port-input-buffer pio putback)))
-          (when pb
+  (let ((pb0 (struct-atomic-ref port-input-buffer pio putback acquire)))
+    (cond
+     ((and (fx= start end) (fx= need 0))
+      0)
+     (pb0
+      ;; we have some putback
+      (let ((have (fx- pio.rhi pio.rlo))
+            (want (fx- end start)))
+        (cond
+         ((fx< have want)
+          (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+            (unless pb
+              (raise-io-closed port-read "buffer closed"))
             (subu8vector-move! pb pio.rlo pio.rhi output start)
             (set! pio.rlo 0)
             (set! pio.rhi 0)
-            (buffer-cache.put! pb)))
-        (let* ((start (fx+ start have))
-               (need  (fxmax 0 (fx- need have)))
-               (rd    (__port-read-raw pio output start end need)))
-          (fx+ have rd)))
-       ((fx= have want)
-        (let ((pb (%bio-take-field! port-input-buffer pio putback)))
-          (when pb
+            (buffer-cache.put! pb))
+          (let* ((start (fx+ start have))
+                 (need  (fxmax 0 (fx- need have)))
+                 (rd    (__port-read-raw pio output start end need)))
+            (fx+ have rd)))
+         ((fx= have want)
+          (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+            (unless pb
+              (raise-io-closed port-read "buffer closed"))
             (subu8vector-move! pb pio.rlo pio.rhi output start)
             (set! pio.rlo 0)
             (set! pio.rhi 0)
-            (buffer-cache.put! pb)))
-        have)
-       (else
-        (let (putback-end (fx+ pio.rlo want))
-          (subu8vector-move! pio.putback pio.rlo putback-end output start)
-          (set! pio.rlo putback-end)
-          want)))))
-   (else
-    (__port-read-raw pio output start end need))))
+            (buffer-cache.put! pb))
+          have)
+         (else
+          (let (putback-end (fx+ pio.rlo want))
+            (subu8vector-move! pb0 pio.rlo putback-end output start)
+            (set! pio.rlo putback-end)
+            want)))))
+     (else
+      (__port-read-raw pio output start end need)))))
 
 (def (port-read-u8 (pio : port-input-buffer))
   (__check-port-open! read-u8 pio)
-  (if pio.putback
-    (let* ((u8    (u8vector-ref pio.putback pio.rlo))
-           (rlo+1 (fx+ pio.rlo 1)))
-      (if (fx= rlo+1 pio.rhi)
-        (let ((pb (%bio-take-field! port-input-buffer pio putback)))
-          (when pb
-            (set! pio.rlo 0)
-            (set! pio.rhi 0)
-            (buffer-cache.put! pb)))
-        (set! pio.rlo rlo+1))
-      u8)
-    (let ((port pio.port))
-      (unless port
-        (raise-io-closed read-u8 "buffer closed"))
-      (read-u8 port))))
+  (let ((pb0 (struct-atomic-ref port-input-buffer pio putback acquire)))
+    (if pb0
+      (let* ((u8    (u8vector-ref pb0 pio.rlo))
+             (rlo+1 (fx+ pio.rlo 1)))
+        (if (fx= rlo+1 pio.rhi)
+          (let ((pb (%bio-take-field! port-input-buffer pio putback)))
+            (when pb
+              (set! pio.rlo 0)
+              (set! pio.rhi 0)
+              (buffer-cache.put! pb)))
+          (set! pio.rlo rlo+1))
+        u8)
+      (let ((port pio.port))
+        (unless port
+          (raise-io-closed read-u8 "buffer closed"))
+        (read-u8 port)))))
 
 (def (port-peek-u8 (pio : port-input-buffer))
   (__check-port-open! read-u8 pio)
-  (if pio.putback
-    (u8vector-ref pio.putback pio.rlo)
-    (let ((port pio.port))
-      (unless port
-        (raise-io-closed read-u8 "buffer closed"))
-      (peek-u8 port))))
+  (let ((pb0 (struct-atomic-ref port-input-buffer pio putback acquire)))
+    (if pb0
+      (u8vector-ref pb0 pio.rlo)
+      (let ((port pio.port))
+        (unless port
+          (raise-io-closed read-u8 "buffer closed"))
+        (peek-u8 port)))))
 
 (def (port-skip (pio   : port-input-buffer)
                 (count :~ nonnegative-fixnum? :- :fixnum))
@@ -213,7 +219,10 @@
                     (drain (fx- rem rd))))))
             (buffer-cache.put! buf)))))))
 
-(def (port-put-back (pio : port-input-buffer) (previous-input :~ (previous-input? fixnum?)))
+(def (%port-byte? o)
+  (byte? o))
+
+(def (port-put-back (pio : port-input-buffer) (previous-input :~ (previous-input? %port-byte?)))
   => :void
   (__check-port-open! port-put-back pio)
   (if (fixnum? previous-input)

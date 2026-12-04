@@ -67,10 +67,9 @@
                             (find-close (fx+ j 1)))
                           (BUG 'apply-template "incomplete variable substitution" template))))
                      (else
+                      ;; Emit only the first '$' so "$${var}" still substitutes "${var}".
                       (writer.write-char-utf8 #\$)
-                      (writer.write-char-utf8 c2)
-                      (let ((after (fx+ next 1)))
-                        (lp after after)))))
+                      (lp next next))))
                   (begin
                     (writer.write-char-utf8 #\$)
                     (void)))))

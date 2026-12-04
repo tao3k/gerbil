@@ -182,6 +182,7 @@
 (def %ch-woke-sentinel        '#(ch-woke))
 (def %ch-retry-sentinel       '#(ch-retry))
 (def %ch-promoted-sentinel    '#(ch-promoted))
+(def %ch-eof-sentinel         '#(ch-eof))
 (def %ch-useg-sealed          '#(ch-useg-sealed))
 (def %ch-useg-full-sentinel   '#(ch-useg-full))
 (def %ch-useg-closed-sentinel '#(ch-useg-closed))
@@ -488,14 +489,46 @@
       ___RESULT = ___res;"
      seg final-tail empty-tag retry-tag))
 
+  ;; Uninterruptible single-segment push + Dekker SeqCst reader wakeup.
+  ;; Keeps segment allocation and st=2 spin interruptible in `%ch-u-try-push-and-wake!`.
+  (def (%ch-useg-push-and-wake! (ch :- Channel) (seg :- :vector) (meta :- :vector) val)
+    (declare (not interrupts-enabled))
+    (let ((st (:- (%ch-useg-try-push! seg val) :fixnum)))
+      (when (and (##fx= st 0)
+                 (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+        (%ch-signal-rcv! ch))
+      st))
+
+  ;; Uninterruptible bounded Vyukov push + Dekker SeqCst reader wakeup.
+  (def (%ch-vyukov-push-and-wake! (ch :- Channel) (pack :- :vector) (meta :- :vector) val)
+    (declare (not interrupts-enabled))
+    (let ((st (:- (%ch-vyukov-try-push! pack val) :fixnum)))
+      (when (and (##fx= st 0)
+                 (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+        (%ch-signal-rcv! ch))
+      st))
+
+  ;; Uninterruptible bounded Vyukov pop + Dekker SeqCst writer wakeup.
+  ;; Uses distinct `%ch-eof-sentinel` so literal `#!eof` payloads still wake blocked writers.
+  (def (%ch-vyukov-pop-and-wake! (ch :- Channel) (pack :- :vector) (meta :- :vector))
+    (declare (not interrupts-enabled))
+    (let ((r (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel %ch-eof-sentinel %ch-promoted-sentinel)))
+      (when (and (##not (##eq? r %ch-empty-sentinel))
+                 (##not (##eq? r %ch-retry-sentinel))
+                 (##not (##eq? r %ch-promoted-sentinel))
+                 (##not (##eq? r %ch-eof-sentinel))
+                 (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+        (%ch-signal-wcv! ch))
+      r))
+
   ;; Unbounded segmented lock-free push across 128-slot linked segments.
-  ;; Returns fixnum: 0=pushed, 3=closed, 4=promoted.
-  (def (%ch-u-try-push! (pack :- :vector) val)
+  ;; Returns fixnum: 0=pushed (and reader woken if waiting), 3=closed, 4=promoted.
+  (def (%ch-u-try-push! (ch :- Channel) (pack :- :vector) val)
     (let ((cells (##vector-ref pack 0))
           (meta (##vector-ref pack 1)))
       (let loop ()
         (let* ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire)))
-               (st (:- (%ch-useg-try-push! seg val) :fixnum)))
+               (st (:- (%ch-useg-push-and-wake! ch seg meta val) :fixnum)))
           (cond
            ((##fx= st 0) 0)
            ((##fx= st 3) 3)
@@ -521,7 +554,7 @@
                    ((##not (##fx= (##fxand fl 1) 0)) 3)
                    (else
                     (let* ((fresh (%make-useg))
-                           (prev (__atomic-slot-cas! smeta 32 #f fresh (__memory-order-code acquire-release))))
+                           (prev (__atomic-slot-cas! smeta 32 #f fresh (__memory-order-code sequentially-consistent))))
                       (cond
                        ((##not prev)
                         (__atomic-slot-cas! cells 16 seg fresh (__memory-order-code release))
@@ -566,7 +599,11 @@
                 (__atomic-slot-cas! cells 16 seg nxt (__memory-order-code release))
                 (loop))
                (else
-                empty))))
+                (let ((fl (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
+                  (cond
+                   ((##not (##fx= (##fxand fl 2) 0)) promoted)
+                   ((##not (##fx= (##fxand fl 1) 0)) retry)
+                   (else empty)))))))
            ((##eq? r %ch-useg-closed-sentinel)
             (let* ((smeta (##vector-ref seg 2))
                    (nxt (__atomic-slot-load smeta 32 (__memory-order-code acquire))))
@@ -608,7 +645,7 @@
       (let freeze ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire))))
         (let ((smeta (##vector-ref seg 2)))
           (__atomic-fx-fetch-ior! smeta 16 1 (__memory-order-code sequentially-consistent))
-          (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code acquire-release))))
+          (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code sequentially-consistent))))
             (unless (or (##not prev) (##eq? prev %ch-useg-sealed))
               (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
               (freeze prev)))))))
@@ -686,6 +723,7 @@
                             %ch-timedout-sentinel)))))))))))))))
 
   (def (%ch-u-get-abort! (ch :- Channel) (pack :- :vector) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex))
           (rcv (:- (##vector-ref sync 1) :condvar))
           (meta (##vector-ref pack 1)))
@@ -701,6 +739,7 @@
       (void)))
 
   (def (%ch-signal-rcv! (ch :- Channel))
+    (declare (not interrupts-enabled))
     (let ((sync (struct-atomic-ref Channel ch sync acquire)))
       (when sync
         (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
@@ -711,6 +750,7 @@
     (void))
 
   (def (%ch-signal-wcv! (ch :- Channel))
+    (declare (not interrupts-enabled))
     (let ((sync (struct-atomic-ref Channel ch sync acquire)))
       (when sync
         (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
@@ -771,7 +811,7 @@
                            (else
                             (%ch-push! ch item)
                             (drain)))))))
-                  (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code acquire-release))))
+                  (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code sequentially-consistent))))
                     (unless (or (##not prev) (##eq? prev %ch-useg-sealed))
                       (__atomic-slot-cas! cells 0 seg prev (__memory-order-code acquire-release))
                       (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
@@ -863,6 +903,7 @@
                              (else #t)))))))))))))))))
 
   (def (%ch-lf-put-abort! (ch :- Channel) (pack :- :vector) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex))
           (wcv (:- (##vector-ref sync 2) :condvar))
           (meta (##vector-ref pack 4)))
@@ -885,7 +926,7 @@
           (wcv (:- (##vector-ref sync 2) :condvar))
           (meta (##vector-ref pack 4)))
       (with-internal-mutex-cancellable! mx
-        (let ((r0 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
+        (let ((r0 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel %ch-eof-sentinel %ch-promoted-sentinel)))
           (cond
            ((##eq? r0 %ch-promoted-sentinel)
             (%mx-unlock! mx)
@@ -894,12 +935,12 @@
             (%mx-unlock! mx)
             (##vector-ref %ch-useg-pop-tags 3))
            ((##not (##eq? r0 %ch-empty-sentinel))
-            (let ((wake? (and (##not (##eq? r0 #!eof))
+            (let ((wake? (and (##not (##eq? r0 %ch-eof-sentinel))
                               (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))))
               (%mx-unlock! mx)
               (when wake?
                 (%cv-signal! wcv)))
-            r0)
+            (if (##eq? r0 %ch-eof-sentinel) #!eof r0))
            (else
             (let ((wait-tm (if (##flonum? tm)
                              (if (##fl< (##current-time-point) tm) tm #f)
@@ -913,7 +954,7 @@
                   (__atomic-fx-fetch-add! meta 32 1 (__memory-order-code sequentially-consistent))
                   (##vector-set! state 0 #t)
                   (atomic-fence! sequentially-consistent)
-                  (let ((r1 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
+                  (let ((r1 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel %ch-eof-sentinel %ch-promoted-sentinel)))
                     (cond
                      ((##eq? r1 %ch-promoted-sentinel)
                       (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
@@ -929,30 +970,31 @@
                      ((##not (##eq? r1 %ch-empty-sentinel))
                       (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                       (##vector-set! state 0 #f)
-                      (let ((wake? (and (##not (##eq? r1 #!eof))
+                      (let ((wake? (and (##not (##eq? r1 %ch-eof-sentinel))
                                         (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))))
                         (%mx-unlock! mx)
                         (when wake?
                           (%cv-signal! wcv)))
-                      r1)
+                      (if (##eq? r1 %ch-eof-sentinel) #!eof r1))
                      (else
                       (let ((woke? (%cv-wait! mx rcv wait-tm)))
                         (__atomic-fx-fetch-sub! meta 32 1 (__memory-order-code sequentially-consistent))
                         (##vector-set! state 0 #f)
                         (if (##not woke?)
                           %ch-timedout-sentinel
-                          (let ((r2 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
+                          (let ((r2 (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel %ch-eof-sentinel %ch-promoted-sentinel)))
                             (cond
                              ((##eq? r2 %ch-promoted-sentinel) (##vector-ref %ch-useg-pop-tags 4))
                              ((##eq? r2 %ch-retry-sentinel) (##vector-ref %ch-useg-pop-tags 3))
                              ((##eq? r2 %ch-empty-sentinel) %ch-woke-sentinel)
                              (else
-                              (when (and (##not (##eq? r2 #!eof))
+                              (when (and (##not (##eq? r2 %ch-eof-sentinel))
                                          (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
                                 (%ch-signal-wcv! ch))
-                              r2)))))))))))))))))
+                              (if (##eq? r2 %ch-eof-sentinel) #!eof r2))))))))))))))))))
 
   (def (%ch-lf-get-abort! (ch :- Channel) (pack :- :vector) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex))
           (rcv (:- (##vector-ref sync 1) :condvar))
           (meta (##vector-ref pack 4)))
@@ -1021,6 +1063,7 @@
                 (%cv-wait! mx wcv wait-tm)))))))))
 
   (def (%ch-put-timeout-cleanup! (ch :- Channel) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex)))
       (with-internal-mutex-uninterruptible! mx
         (when (##vector-ref state 0)
@@ -1030,6 +1073,7 @@
       (void)))
 
   (def (%ch-put-abort! (ch :- Channel) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex))
           (wcv (:- (##vector-ref sync 2) :condvar)))
       (with-internal-mutex-uninterruptible! mx
@@ -1059,6 +1103,7 @@
                (res
                 (##with-exception-handler
                  (lambda (e)
+                   (declare (not interrupts-enabled))
                    (%ch-put-abort! ch sync state)
                    (eh e))
                  (lambda ()
@@ -1085,12 +1130,9 @@
           ;; Bounded Vyukov lock-free fast path with SMP-gated adaptive spin
           (let ((meta (##vector-ref pack 4)))
             (let fast-loop ((spins (%ch-spin-budget timeo)))
-              (let ((st (:- (%ch-vyukov-try-push! pack val) :fixnum)))
+              (let ((st (:- (%ch-vyukov-push-and-wake! ch pack meta val) :fixnum)))
                 (cond
-                 ((##fx= st 0)
-                  (when (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
-                    (%ch-signal-rcv! ch))
-                  #t)
+                 ((##fx= st 0) #t)
                  ((##fx= st 2)
                   (__cpu-relax!)
                   (fast-loop spins))
@@ -1110,6 +1152,7 @@
                          (res
                           (##with-exception-handler
                            (lambda (e)
+                             (declare (not interrupts-enabled))
                              (%ch-lf-put-abort! ch pack sync state)
                              (eh e))
                            (lambda ()
@@ -1129,15 +1172,12 @@
                      ((##eq? res 'closed)
                       (raise-io-closed channel-put "channel is closed" ch))
                      ((##eq? res 'promoted)
-                      (%ch-put-locked! ch val timeo))
+                      (%ch-put-locked! ch val (if (##flonum? tm) (seconds->time tm) #f)))
                      (else #f))))))))
           ;; Unbounded 128B-padded segmented lock-free fast path (never blocks)
-          (let ((st (:- (%ch-u-try-push! pack val) :fixnum)))
+          (let ((st (:- (%ch-u-try-push! ch pack val) :fixnum)))
             (cond
-             ((##fx= st 0)
-              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
-                (%ch-signal-rcv! ch))
-              #t)
+             ((##fx= st 0) #t)
              ((##fx= st 3)
               (raise-io-closed channel-put "channel is closed" ch))
              (else
@@ -1150,12 +1190,9 @@
         (if (##fx= (##vector-length pack) 5)
           (let ((meta (##vector-ref pack 4)))
             (let loop ()
-              (let ((st (:- (%ch-vyukov-try-push! pack val) :fixnum)))
+              (let ((st (:- (%ch-vyukov-push-and-wake! ch pack meta val) :fixnum)))
                 (cond
-                 ((##fx= st 0)
-                  (when (##fx> (:- (__atomic-fx-load meta 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
-                    (%ch-signal-rcv! ch))
-                  #t)
+                 ((##fx= st 0) #t)
                  ((##fx= st 2)
                   (__cpu-relax!)
                   (loop))
@@ -1169,12 +1206,9 @@
                       (raise-io-closed channel-try-put "channel is closed" ch))
                      (else #f))))
                  (else #f)))))
-          (let ((st (:- (%ch-u-try-push! pack val) :fixnum)))
+          (let ((st (:- (%ch-u-try-push! ch pack val) :fixnum)))
             (cond
-             ((##fx= st 0)
-              (when (##fx> (:- (__atomic-fx-load (##vector-ref pack 1) 32 (__memory-order-code sequentially-consistent)) :fixnum) 0)
-                (%ch-signal-rcv! ch))
-              #t)
+             ((##fx= st 0) #t)
              ((##fx= st 3)
               (raise-io-closed channel-try-put "channel is closed" ch))
              (else
@@ -1274,6 +1308,7 @@
             next)))))
 
   (def (%ch-front-timeout-cleanup! (ch :- Channel) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex)))
       (with-internal-mutex-uninterruptible! mx
         (when (##vector-ref state 0)
@@ -1283,6 +1318,7 @@
       (void)))
 
   (def (%ch-front-abort! (ch :- Channel) (sync :- :vector) state)
+    (declare (not interrupts-enabled))
     (let ((mx (:- (##vector-ref sync 0) :mutex))
           (rcv (:- (##vector-ref sync 1) :condvar)))
       (with-internal-mutex-uninterruptible! mx
@@ -1307,6 +1343,7 @@
               (eh (##current-exception-handler)))
           (##with-exception-handler
            (lambda (e)
+             (declare (not interrupts-enabled))
              (%ch-front-abort! ch sync state)
              (eh e))
            (lambda ()
@@ -1332,7 +1369,7 @@
           ;; Bounded Vyukov lock-free fast path with SMP-gated adaptive spin
           (let ((meta (##vector-ref pack 4)))
             (let fast-loop ((spins (%ch-spin-budget timeo)))
-              (let ((r (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
+              (let ((r (%ch-vyukov-pop-and-wake! ch pack meta)))
                 (cond
                  ((##eq? r %ch-promoted-sentinel)
                   (%ch-front-locked! ch timeo default #t))
@@ -1340,10 +1377,7 @@
                   (__cpu-relax!)
                   (fast-loop spins))
                  ((##not (##eq? r %ch-empty-sentinel))
-                  (when (and (##not (##eq? r #!eof))
-                             (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                    (%ch-signal-wcv! ch))
-                  r)
+                  (if (##eq? r %ch-eof-sentinel) #!eof r))
                  ((##fx> spins 0)
                   (__cpu-relax!)
                   (fast-loop (##fx- spins 1)))
@@ -1356,6 +1390,7 @@
                          (res
                           (##with-exception-handler
                            (lambda (e)
+                             (declare (not interrupts-enabled))
                              (%ch-lf-get-abort! ch pack sync state)
                              (eh e))
                            (lambda ()
@@ -1371,7 +1406,7 @@
                                   (else v))))))))
                     (cond
                      ((##eq? res %ch-promoted-sentinel)
-                      (%ch-front-locked! ch timeo default #t))
+                      (%ch-front-locked! ch (if (##flonum? tm) (seconds->time tm) #f) default #t))
                      ((##eq? res %ch-timedout-sentinel)
                       default)
                      (else res))))))))
@@ -1394,6 +1429,7 @@
                        (res
                         (##with-exception-handler
                          (lambda (e)
+                           (declare (not interrupts-enabled))
                            (%ch-u-get-abort! ch pack sync state)
                            (eh e))
                          (lambda ()
@@ -1409,7 +1445,7 @@
                                 (else v))))))))
                   (cond
                    ((##eq? res %ch-promoted-sentinel)
-                    (%ch-front-locked! ch timeo default #t))
+                    (%ch-front-locked! ch (if (##flonum? tm) (seconds->time tm) #f) default #t))
                    ((##eq? res %ch-timedout-sentinel)
                     default)
                    (else res))))))))
@@ -1421,7 +1457,7 @@
         (if (##fx= (##vector-length pack) 5)
           (let ((meta (##vector-ref pack 4)))
             (let loop ()
-              (let ((r (%ch-vyukov-try-pop! pack %ch-empty-sentinel %ch-retry-sentinel #!eof %ch-promoted-sentinel)))
+              (let ((r (%ch-vyukov-pop-and-wake! ch pack meta)))
                 (cond
                  ((##eq? r %ch-promoted-sentinel)
                   (let ((res (%ch-front-fast! ch (%ch-ensure-sync! ch) #t)))
@@ -1431,10 +1467,7 @@
                   (loop))
                  ((##eq? r %ch-empty-sentinel) default)
                  (else
-                  (when (and (##not (##eq? r #!eof))
-                             (##fx> (:- (__atomic-fx-load meta 48 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                    (%ch-signal-wcv! ch))
-                  r)))))
+                  (if (##eq? r %ch-eof-sentinel) #!eof r))))))
           (let ((r (%ch-u-try-pop! pack)))
             (cond
              ((##eq? r %ch-promoted-sentinel)
@@ -1445,29 +1478,32 @@
         (let ((res (%ch-front-fast! ch (%ch-ensure-sync! ch) #t)))
           (if (##eq? res %ch-empty-sentinel) default res)))))
 
+  (def (%ch-lf-close! (ch :- Channel) (pack :- :vector))
+    (declare (not interrupts-enabled))
+    (if (##fx= (##vector-length pack) 5)
+      (__atomic-fx-fetch-ior! (##vector-ref pack 4) 16 1 (__memory-order-code sequentially-consistent))
+      (%ch-u-close-lf! pack))
+    ;; SeqCst Dekker with lazy `sync`: if `sync == #f`, no waiter/promoter
+    ;; ever entered the slow path -> zero mutex/condvar allocation!
+    (let ((sync (struct-atomic-ref Channel ch sync sequentially-consistent)))
+      (when sync
+        (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
+              (rcv (:- (##vector-ref (:- sync :vector) 1) :condvar))
+              (wcv (:- (##vector-ref (:- sync :vector) 2) :condvar)))
+          (with-internal-mutex-uninterruptible! mx
+            (let ((wake? (##not ch.eof)))
+              (when wake?
+                (set! ch.eof #t))
+              (%mx-unlock! mx)
+              (when wake?
+                (%cv-broadcast! rcv)
+                (%cv-broadcast! wcv))))))))
+
   (def (channel-close (ch : Channel))
     => :void
     (let ((pack ch.lf-pack))
       (if pack
-        (begin
-          (if (##fx= (##vector-length pack) 5)
-            (__atomic-fx-fetch-ior! (##vector-ref pack 4) 16 1 (__memory-order-code sequentially-consistent))
-            (%ch-u-close-lf! pack))
-          ;; SeqCst Dekker with lazy `sync`: if `sync == #f`, no waiter/promoter
-          ;; ever entered the slow path -> zero mutex/condvar allocation!
-          (let ((sync (struct-atomic-ref Channel ch sync sequentially-consistent)))
-            (when sync
-              (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
-                    (rcv (:- (##vector-ref (:- sync :vector) 1) :condvar))
-                    (wcv (:- (##vector-ref (:- sync :vector) 2) :condvar)))
-                (with-internal-mutex-uninterruptible! mx
-                  (let ((wake? (##not ch.eof)))
-                    (when wake?
-                      (set! ch.eof #t))
-                    (%mx-unlock! mx)
-                    (when wake?
-                      (%cv-broadcast! rcv)
-                      (%cv-broadcast! wcv))))))))
+        (%ch-lf-close! ch pack)
         (let* ((sync (%ch-ensure-sync! ch))
                (mx (:- (##vector-ref sync 0) :mutex))
                (rcv (:- (##vector-ref sync 1) :condvar))

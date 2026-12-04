@@ -97,6 +97,8 @@
   (do-with-lock digest.mx :- :u8vector
     (let* ((ctx (digest-context digest))
            (size (EVP_MD_CTX_size ctx))
+           (_ (unless (fx> size 0)
+                (raise-bad-argument digest-final! "fixed-size EVP_MD" digest)))
            (bytes
             (if bytes
               (begin
@@ -129,7 +131,9 @@
                 (begin
                   (digest-update! digest buffer 0 rd)
                   (loop (+ count rd))))))
-          (buffer-cache.put! buffer))
+          (begin
+            (OPENSSL_cleanse buffer)
+            (buffer-cache.put! buffer)))
         :integer)))
 
 (def (digest-from-reader! (digest : Digest)

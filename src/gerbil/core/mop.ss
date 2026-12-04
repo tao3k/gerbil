@@ -511,11 +511,17 @@ package: gerbil/core
          (else
           (dedup (concatenate (map get-mixin-slots-r super))))))
 
-      (def (get-mixin-slots-r type-id)
+      (def (get-mixin-slots-r type-id (visited (make-hash-table-eq)))
         (let (info (syntax-local-value type-id))
-          (append
-           (!class-type-slots info)
-           (concatenate (map get-mixin-slots-r (!class-type-super info))))))
+          (if (hash-get visited info)
+            []
+            (begin
+              (hash-put! visited info #t)
+              (append
+               (!class-type-slots info)
+               (concatenate
+                (map (lambda (sup) (get-mixin-slots-r sup visited))
+                     (!class-type-super info))))))))
 
       (check-duplicate-identifiers slots stx)
 
@@ -768,7 +774,7 @@ package: gerbil/core
          (stx-identifier id (cadr split))]))
 
     (syntax-case stx ()
-      ((_ id arg ... last)
+      ((_ id arg ...)
        (and (dotted-identifier? #'id)
             (stx-ormap ellipsis? #'(arg ...)))
        (with-syntax (((object method) (split-dotted #'id)))

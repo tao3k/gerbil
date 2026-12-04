@@ -70,6 +70,8 @@
     (error "module does not export symbol" (expander-context-id ctx) id))))
 
 (def (profile fun args heartbeat output)
+  (unless (and (real? heartbeat) (positive? heartbeat) (finite? heartbeat))
+    (error "heartbeat interval must be a finite positive real number" heartbeat))
   (##vector-set! samples 0 [])
   (try
    (dynamic-wind
@@ -105,6 +107,7 @@
      (##thread-heartbeat!))))
 
 (def (continuation->sample cont)
+  (declare (not interrupts-enabled))
   (let lp ((cont (##continuation-next-frame cont #t)) (bt []))
     (if cont
       (let (trace (##continuation-creator cont))
@@ -134,6 +137,8 @@
   (analyze-samples (call-with-input-file file read) ignore-kernel-frames?))
 
 (def (analyze-samples samples ignore-kernel-frames?)
+  (unless (list? samples)
+    (error "invalid gxprof sample file; expected a list of continuation samples" samples))
   (def sample-count
     (length samples))
   (def (pct cont-samples)
@@ -195,6 +200,8 @@
     (match rest
       ([[fun . _] . rest]
        (analyze-update-samples! ht fun ignore-kernel-frames?)
+       (lp rest))
+      ([[] . rest]
        (lp rest))
       (else
        (analyze-sort-samples! (hash->list ht))))))

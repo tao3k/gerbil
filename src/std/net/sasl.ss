@@ -6,6 +6,7 @@
         :std/encoding/base64
         :std/crypto/digest
         :std/crypto/hmac
+        (only-in :std/crypto/libcrypto OPENSSL_cleanse)
         :std/crypto/random)
 (export ScramContext?
         scram-sha-1-begin
@@ -154,20 +155,38 @@
     (string-append csm ",p=" p))
 
   (with ((ScramContext h hmac user passwd _ cfm sfm r s i) ctx)
-    (let* ((csm           (string-append "c=biws,r=" r))
-           (salted-passwd (scram-Hi hmac passwd s i))
-           (client-key    (hmac salted-passwd (string->utf8 "Client Key")))
-           (stored-key    (h client-key))
-           (auth-message  (string->utf8 (string-append cfm "," sfm "," csm)))
-           (client-sign   (hmac stored-key auth-message))
-           (client-proof  (bytes-xor client-key client-sign))
-           (p             (base64-encode client-proof))
-           (server-key    (hmac salted-passwd (string->utf8 "Server Key")))
-           (server-sign   (hmac server-key auth-message))
-           (v             (base64-encode server-sign)))
-      (set! ctx.p p)
-      (set! ctx.v v)
-      (final-message csm p))))
+    (let ((csm           (string-append "c=biws,r=" r))
+          (salted-passwd #f)
+          (client-key    #f)
+          (stored-key    #f)
+          (client-sign   #f)
+          (client-proof  #f)
+          (server-key    #f)
+          (server-sign   #f))
+      (:- (unwind-protect
+            (begin
+              (set! salted-passwd (scram-Hi hmac passwd s i))
+              (set! client-key (hmac salted-passwd (string->utf8 "Client Key")))
+              (set! stored-key (h client-key))
+              (let ((auth-message (string->utf8 (string-append cfm "," sfm "," csm))))
+                (set! client-sign (hmac stored-key auth-message))
+                (set! client-proof (bytes-xor client-key client-sign))
+                (let ((p (base64-encode client-proof)))
+                  (set! server-key (hmac salted-passwd (string->utf8 "Server Key")))
+                  (set! server-sign (hmac server-key auth-message))
+                  (let ((v (base64-encode server-sign)))
+                    (set! ctx.p p)
+                    (set! ctx.v v)
+                    (final-message csm p)))))
+            (begin
+              (when (u8vector? salted-passwd) (OPENSSL_cleanse salted-passwd))
+              (when (u8vector? client-key) (OPENSSL_cleanse client-key))
+              (when (u8vector? stored-key) (OPENSSL_cleanse stored-key))
+              (when (u8vector? client-sign) (OPENSSL_cleanse client-sign))
+              (when (u8vector? client-proof) (OPENSSL_cleanse client-proof))
+              (when (u8vector? server-key) (OPENSSL_cleanse server-key))
+              (when (u8vector? server-sign) (OPENSSL_cleanse server-sign))))
+          :string))))
 
 (def (scram-client-final-server-message! (ctx : ScramContext) (smsg : :string))
   => :void
@@ -191,15 +210,24 @@
   => :u8vector
   (unless (fx>= count 1)
     (raise-bad-argument scram-Hi "positive iteration count" count))
-  (let* ((key (string->utf8 passwd))
-         (u1 (hmac key (u8vector-append salt '#u8(0 0 0 1))))
-         (hi (u8vector-copy u1)))
-    (let lp ((i 1) (ui u1))
-      (if (fx< i count)
-        (let ((ui+1 (hmac key ui)))
-          (bytes-xor! hi ui+1)
-          (lp (fx1+ i) ui+1))
-        hi))))
+  (let ((key (string->utf8 passwd))
+        (cur-u #f))
+    (:- (unwind-protect
+          (let* ((u1 (hmac key (u8vector-append salt '#u8(0 0 0 1))))
+                 (hi (u8vector-copy u1)))
+            (set! cur-u u1)
+            (let lp ((i 1) (ui u1))
+              (if (fx< i count)
+                (let ((ui+1 (hmac key ui)))
+                  (OPENSSL_cleanse ui)
+                  (set! cur-u ui+1)
+                  (bytes-xor! hi ui+1)
+                  (lp (fx1+ i) ui+1))
+                hi)))
+          (begin
+            (OPENSSL_cleanse key)
+            (when (u8vector? cur-u) (OPENSSL_cleanse cur-u))))
+        :u8vector)))
 
 (def (bytes-xor! (dst : :u8vector) (src : :u8vector))
   => :void
@@ -229,15 +257,24 @@
 (def (scram-parse-message (msg : :string))
   => :list
   (try
-   (map (lambda (str)
-          (cond
-           ((string-index str #\=)
-            => (lambda (ix)
-                 (cons (substring str 0 ix)
-                       (substring str (fx1+ ix) (string-length str)))))
-           (else
-            (fail scram-parse-message "Malformed attribute" str))))
-        (string-split msg #\,))
+   (let loop ((parts (string-split msg #\,)) (acc []))
+     (if (null? parts)
+       (reverse! acc)
+       (let ((str (car parts)))
+         (cond
+          ((string-index str #\=)
+           => (lambda (ix)
+                (when (fx= ix 0)
+                  (fail scram-parse-message "Empty attribute name" str))
+                (let ((k (substring str 0 ix))
+                      (v (substring str (fx1+ ix) (string-length str))))
+                  (when (string=? k "m")
+                    (fail scram-parse-message "Unsupported mandatory SCRAM extension" str))
+                  (when (assoc k acc)
+                    (fail scram-parse-message "Duplicate SCRAM attribute" k))
+                  (loop (cdr parts) (cons (cons k v) acc)))))
+          (else
+           (fail scram-parse-message "Malformed attribute" str))))))
    (catch (e)
      (if (io-error? e)
        (raise e)

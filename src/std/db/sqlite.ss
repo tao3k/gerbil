@@ -63,14 +63,18 @@
             (with-sqlite-error (sqlite3_open ptr file open-flags))
             (set! db-ptr (check-pointer sqlite-open (sqlite3_ptr ptr)))
             (let (driver (sqlite-driver db-ptr (make-rwlock 'sqlite-driver)))
-              (make-will driver __sqlite-driver-close)
-              (set! owned? #t)
+              (let ()
+                (declare (not interrupts-enabled))
+                (make-will driver __sqlite-driver-close)
+                (set! owned? #t))
               (Driver driver)))
           (unwind-protect
-            (when (and db-ptr (not owned?))
-              (unwind-protect
-                (ignore-errors (sqlite3_close db-ptr))
-                (foreign-release! db-ptr)))
+            (unless owned?
+              (let ((raw (or db-ptr (sqlite3_ptr ptr))))
+                (when raw
+                  (unwind-protect
+                    (ignore-errors (sqlite3_close raw))
+                    (foreign-release! raw)))))
             (foreign-release! ptr)))
         Driver)))
 
@@ -105,14 +109,18 @@
                     (raise-bad-argument sqlite-driver-prepare "non-empty SQL statement" sql))
                   (set! stmt-ptr raw)
                   (let (stmt (sqlite-statement stmt-ptr (make-mutex 'sqlite-stmt) self))
-                    (make-will stmt __sqlite-statement-close)
-                    (set! owned? #t)
+                    (let ()
+                      (declare (not interrupts-enabled))
+                      (make-will stmt __sqlite-statement-close)
+                      (set! owned? #t))
                     (Statement stmt))))
               (unwind-protect
-                (when (and stmt-ptr (not owned?))
-                  (unwind-protect
-                    (ignore-errors (sqlite3_finalize stmt-ptr))
-                    (foreign-release! stmt-ptr)))
+                (unless owned?
+                  (let ((raw (or stmt-ptr (sqlite3_stmt_ptr ptr))))
+                    (when raw
+                      (unwind-protect
+                        (ignore-errors (sqlite3_finalize raw))
+                        (foreign-release! raw)))))
                 (foreign-release! ptr))))))
       Statement))
 
@@ -154,7 +162,7 @@
            (else
             (raise-bad-argument sqlite-bind! "unknown number conversion" arg))))
          ((string? arg)
-          (with-sqlite-error (sqlite3_bind_text self.ptr param arg)))
+          (with-sqlite-error (sqlite3_bind_text_bytes self.ptr param (string->utf8 arg))))
          ((u8vector? arg)
           (with-sqlite-error (sqlite3_bind_blob self.ptr param arg)))
          (else
@@ -230,7 +238,12 @@
        ((eq? t SQLITE_FLOAT)
         (sqlite3_column_double ptr col))
        ((eq? t SQLITE_TEXT)
-        (sqlite3_column_text ptr col))
+        (let ((count (sqlite3_column_bytes ptr col)))
+          (if (fx= count 0)
+            ""
+            (let ((bytes (make-u8vector count)))
+              (sqlite3_column_text_bytes ptr col bytes)
+              (utf8->string bytes)))))
        ((eq? t SQLITE_NULL)
         #f)
        ((eq? t SQLITE_BLOB)

@@ -59,7 +59,9 @@
   ((_ start end step cmp)
    (with-identifier (fxcmp #'cmp "fx" #'cmp)
      #'(cond
-        ((and (fixnum? start) (fixnum? end) (fixnum? step))
+        ((and (fixnum? start) (fixnum? end) (fixnum? step)
+              (fixnum? (+ end step))
+              (fixnum? (+ start step)))
          (Iterator (fixnum-range start end step fxcmp)))
         (else
          (Iterator (number-range start end step cmp)))))))

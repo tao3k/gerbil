@@ -168,9 +168,12 @@ namespace: #f
            (match hd-rest
              ([val . rest]
               (when kwt
-                (let ((pos (##fxmodulo (##keyword-hash hd) (##vector-length kwt))))
-                  (unless (eq? hd (##vector-ref kwt pos))
-                    (error "Unexpected keyword argument" K hd))))
+                (let ((len (##vector-length kwt)))
+                  (if (##fx= len 0)
+                    (error "Unexpected keyword argument" K hd)
+                    (let ((pos (##fxmodulo (##keyword-hash hd) len)))
+                      (unless (eq? hd (##vector-ref kwt pos))
+                        (error "Unexpected keyword argument" K hd))))))
               (unless (eq? (symbolic-table-ref keys hd absent-value)
                            absent-value)
                 (error "Duplicate keyword argument" K hd))

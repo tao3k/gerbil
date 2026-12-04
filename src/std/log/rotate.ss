@@ -35,8 +35,8 @@
    (mx         :- :mutex)
    (thread-box :- :vector)
    (path       :- :string)
-   (size       :- :fixnum)
-   (backlog    :- :fixnum)
+   (size       :- :integer)
+   (backlog    :- :integer)
    (backlogq   :- Queue)
    (file       :- Writer)
    (buffer     :- BufferedWriter))
@@ -153,14 +153,16 @@
     (try
      (let* ((next-file       (path-with-timestamp self.path))
             (_               (move-file self.path next-file))
-            (compressed-file (self.opt.compress next-file))
-            (compressed-size (file-info-size (file-info compressed-file)))
+            (compressed-file (with-catch (lambda (_) next-file)
+                                         (lambda () (self.opt.compress next-file))))
+            (compressed-size (with-catch (lambda (_) 0)
+                                         (lambda () (file-info-size (file-info compressed-file)))))
             (backlog         (+ compressed-size self.backlog)))
        ;; remove the uncompressed source only if the compressor produced a different file
        (unless (equal? compressed-file next-file)
          (when (file-exists? next-file)
            (ignore-errors (delete-file next-file))))
-       ;; adjust the backlog
+       ;; adjust the backlog (including uncompressed next-file if compression failed)
        (enqueue! self.backlogq (cons compressed-file compressed-size))
        (let loop ((backlog backlog))
          (if (and (> backlog self.opt.backlog)
@@ -220,10 +222,11 @@
                    (exit 'STOP))
                   (else
                    (void)))))))
-        (begin
-          ;; Never leave a dead thread installed in thread-box[0] or leak open FDs.
-          (__atomic-slot-cas! self.thread-box 0 me #f (__memory-order-code sequentially-consistent))
-          {self.__close})))))
+        (unwind-protect
+          ;; Close BEFORE clearing thread-box[0] so a concurrent start! cannot
+          ;; open a new self.buffer before this worker finishes closing (Model 52).
+          {self.__close}
+          (__atomic-slot-cas! self.thread-box 0 me #f (__memory-order-code sequentially-consistent)))))))
 
 (@implement Logger LogRotateSink)
 (@implement LogSink LogRotateSink)

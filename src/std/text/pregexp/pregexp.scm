@@ -531,7 +531,13 @@
                  (and tab (hash-get tab (memo-key idx)))))))
       (define memo-mark-failed!
         (lambda (node idx)
-          (set! bt-steps (+ bt-steps 1))
+          (when (< bt-steps 10000000)
+            (set! bt-steps (+ bt-steps 1)))
+          (when (and (or (> bounded-depth 0)
+                         (> lookbehind-depth 0))
+                     (>= bt-steps 1000000))
+            (pregexp-error 'pregexp-match-positions-aux
+                           'backtracking-limit-exceeded))
           (when (and (not has-backref?)
                      (= bounded-depth 0)
                      (= lookbehind-depth 0)

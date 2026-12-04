@@ -94,11 +94,13 @@
 ;; outside candidate locks. Failure closes before retirement; success transfers
 ;; ownership through complete!. Any exception is terminal for this candidate.
 (def (run-handshake! (self    : Handshake)
-                     (monitor : HandshakeMonitor))
+                     (monitor : HandshakeMonitor)
+                     (entered :? :box := #f))
   => :boolean
   (let (complete? #f)
     (unwind-protect
       (begin
+        (when entered (set-box! entered #t))
         (monitor.connected! self)
         (when self.identity-proven? (monitor.identified! self))
         (and (handshake-identify! self)
@@ -124,9 +126,14 @@
                (monitor.complete! self)
                (set! complete? #t)
                #t)))
-      (unless complete?
-        (ignore-errors (handshake-close! self))
-        (monitor.closed! self)))))
+      (begin
+        (when entered
+          (let ()
+            (declare (not interrupts-enabled))
+            (set-box! entered #t)))
+        (unless complete?
+          (ignore-errors (handshake-close! self))
+          (monitor.closed! self))))))
 
 ;; Consume an already connected transport, upgraded to mutual TLS for TCP. The
 ;; caller captures start/deadline at reservation, before dialing/TLS; neither is

@@ -52,12 +52,15 @@
           (if (fx< wr 0)
             (errno-case wr
               ((EWOULDBLOCK EAGAIN)
-               (when (or (not deadline) (not (eq? sock.timeo-out snapped-timeo)))
-                 (set! snapped-timeo sock.timeo-out)
-                 (set! deadline (device-timeout snapped-timeo)))
-               (if (__basic-socket-wait-output!/deadline sock deadline)
-                 (loop)
-                 (raise-timeout client-socket-send "send timeout")))
+               (if (not (fx= (fxand flags MSG_DONTWAIT) 0))
+                 0
+                 (begin
+                   (when (or (not deadline) (not (eq? sock.timeo-out snapped-timeo)))
+                     (set! snapped-timeo sock.timeo-out)
+                     (set! deadline (device-timeout snapped-timeo)))
+                   (if (__basic-socket-wait-output!/deadline sock deadline)
+                     (loop)
+                     (raise-timeout client-socket-send "send timeout")))))
               (else
                (raise-os-error client-socket-send wr)))
             wr))))))

@@ -278,35 +278,43 @@
                   (raise-io-closed accept "proxy server socket closed"))
                  (else
                   (raise-context-error accept "proxy client has already accepted a connection"))))))
-        (:- (with-catch
-             (lambda (e)
-               (let ((to-close
-                      (do-with-lock (&socks-server-socket-mx self)
-                        (let ((s (&socks-server-socket-sock self)))
-                          (set! (&socks-server-socket-state self) 'closed)
-                          (set! (&socks-server-socket-sock self) #f)
-                          s))))
-                 (when to-close
-                   (ignore-errors (StreamSocket-close (:- to-close StreamSocket)))))
-               (raise e))
-             (lambda ()
-               (let* ((s (:- sock StreamSocket))
-                      (peer-address (receive-e s))
-                      (accepted?
-                       (do-with-lock (&socks-server-socket-mx self)
-                         (if (eq? (&socks-server-socket-state self) 'accepting)
-                           (begin
-                             (set! (&socks-server-socket-state self) 'accepted)
-                             (set! (&socks-server-socket-sock self) #f)
-                             #t)
-                           #f))))
-                 (unless accepted?
-                   (ignore-errors (StreamSocket-close s))
-                   (raise-io-closed accept "proxy server socket closed"))
-                 (using (bsock (&interface-instance-object s) : basic-socket)
-                   (set! bsock.remote peer-address))
-                 s)))
-            StreamSocket)))
+        (let ((returned? #f)
+              (accepted-sock #f))
+          (:- (with-catch
+               (lambda (e)
+                 (unless returned?
+                   (let ((to-close
+                          (do-with-lock (&socks-server-socket-mx self)
+                            (let ((s (&socks-server-socket-sock self)))
+                              (set! (&socks-server-socket-state self) 'closed)
+                              (set! (&socks-server-socket-sock self) #f)
+                              s))))
+                     (cond
+                      (to-close
+                       (ignore-errors (StreamSocket-close (:- to-close StreamSocket))))
+                      (accepted-sock
+                       (ignore-errors (StreamSocket-close (:- accepted-sock StreamSocket)))))))
+                 (raise e))
+               (lambda ()
+                 (let* ((s (:- sock StreamSocket))
+                        (peer-address (receive-e s))
+                        (accepted?
+                         (do-with-lock (&socks-server-socket-mx self)
+                           (if (eq? (&socks-server-socket-state self) 'accepting)
+                             (begin
+                               (set! (&socks-server-socket-state self) 'accepted)
+                               (set! (&socks-server-socket-sock self) #f)
+                               (set! accepted-sock s)
+                               #t)
+                             #f))))
+                   (unless accepted?
+                     (ignore-errors (StreamSocket-close s))
+                     (raise-io-closed accept "proxy server socket closed"))
+                   (using (bsock (&interface-instance-object s) : basic-socket)
+                     (set! bsock.remote peer-address))
+                   (set! returned? #t)
+                   s)))
+              StreamSocket))))
     interface: ServerSocket))
 
 (defserver-accept-method socks4-server-socket socks4-recv-reply)

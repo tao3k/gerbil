@@ -1,5 +1,6 @@
 /* Copyright Gerbil contributors. POSIX descriptors and native process launch. */
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <signal.h>
 #include <stdint.h>
@@ -130,10 +131,14 @@ static void gerbil_exec_child(void *context) {
   if (dup2(report, 3) < 0) goto fail;
   report = 3;
   if (fcntl(report, F_SETFD, FD_CLOEXEC) < 0) goto fail;
-#ifdef SYS_close_range
+#if defined(__linux__) && defined(SYS_close_range)
   if (syscall(SYS_close_range, 4, ~0U, 0) < 0)
-#endif
     for (long fd = 4; fd < args->max_fd; ++fd) close((int)fd);
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+  closefrom(4);
+#else
+  for (long fd = 4; fd < args->max_fd; ++fd) close((int)fd);
+#endif
   if (args->terminal && (setsid() < 0 || ioctl(STDIN_FILENO, TIOCSCTTY, 0) < 0))
     goto fail;
   if (chdir(args->directory) < 0) goto fail;
@@ -155,12 +160,23 @@ static ___SCMOBJ gerbil_raw_spawn(gerbil_process_fork_fn fork_device,
                                   struct process_fds *fds, char *path,
                                   char **argv, char **env, char *directory,
                                   int terminal) {
+  long max_fd = sysconf(_SC_OPEN_MAX);
+  if (max_fd < 0 || max_fd > 65536) {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0 &&
+        rl.rlim_cur != RLIM_INFINITY &&
+        rl.rlim_cur > 0 &&
+        rl.rlim_cur <= 1048576) {
+      max_fd = (long)rl.rlim_cur;
+    } else {
+      max_fd = 65536;
+    }
+  }
   struct gerbil_exec_args args = {
     .stdio = {fds->child[0], fds->child[1], fds->child[2]},
     .path = path, .argv = argv, .env = env, .directory = directory,
-    .terminal = terminal, .report_fd = fds->child[4], .max_fd = sysconf(_SC_OPEN_MAX)
+    .terminal = terminal, .report_fd = fds->child[4], .max_fd = max_fd
   };
-  if (args.max_fd < 0) return ___FIX(-EINVAL);
   ___SCMOBJ dev = fork_device(gerbil_exec_child, &args);
   if (!___FIXNUMP(dev)) ___EXT(___release_scmobj)(dev);
   return dev;

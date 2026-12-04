@@ -468,4 +468,27 @@
           (check (filter (lambda (t) (not (thread-dead? t)))
                          (thread-group->thread-list* parent-tg))
                  => '())
-          (check (thread-group? (make-thread-group 'post-an-chaos parent-tg)) => #t)))))))
+          (check (thread-group? (make-thread-group 'post-an-chaos parent-tg)) => #t))))
+
+    (test-case "M25: duplicate DirectReplyPeer reply cannot hijack reused actor-call Completion (Model 51)"
+      (with-actor-nursery
+       (lambda (an)
+         (def saved-env #f)
+         (def srv
+           (nursery-spawn-actor/name an 'dup-reply-srv
+             (lambda ()
+               (let serve ()
+                 (<- protocol: proto:/torture-a
+                     ('first
+                      (set! saved-env @envelope)
+                      (--> 'reply-1)
+                      (serve))
+                     ('second
+                      ;; Re-send stale reply to the first RPC's DirectReplyPeer BEFORE replying to second!
+                      (send-reply! 'stale-dup-1 saved-env)
+                      (--> 'reply-2)
+                      (serve))
+                     ('stop (void)))))))
+         (check (actor-call srv 'first proto:/torture-a timeout: 5) => 'reply-1)
+         (check (actor-call srv 'second proto:/torture-a timeout: 5) => 'reply-2)
+         (-> srv 'stop proto:/torture-a)))))))

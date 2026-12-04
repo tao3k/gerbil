@@ -328,7 +328,8 @@
                               'httpd/handler
                               self.tgroup)))
                 (if (%server-try-accept-handler! self cli thread)
-                  (begin
+                  (let ()
+                    (declare (not interrupts-enabled))
                     (thread-start! thread)
                     (set! handed-off? #t))
                   (syslog.warn "rejected connection; active request limit reached")))

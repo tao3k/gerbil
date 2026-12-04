@@ -86,6 +86,7 @@ namespace: gxc
   (%#define-values           true-method)
   (%#define-syntax           false-method)
   (%#define-alias            false-method)
+  (%#define-runtime          false-method)
   (%#declare                 false-method)
   (%#lambda                       true-method)
   (%#case-lambda                  true-method)
@@ -93,6 +94,7 @@ namespace: gxc
   (%#letrec-values           true-method)
   (%#letrec*-values          true-method)
   (%#quote                   true-method)
+  (%#quote-syntax            true-method)
   (%#call                    true-method)
   (%#call-unchecked          true-method)
   (%#if                      true-method)
@@ -155,6 +157,7 @@ namespace: gxc
   (%#letrec-values           generate-runtime-empty)
   (%#letrec*-values          generate-runtime-empty)
   (%#quote                   generate-runtime-empty)
+  (%#quote-syntax            generate-runtime-empty)
   (%#call                    generate-runtime-empty)
   (%#call-unchecked          generate-runtime-empty)
   (%#if                      generate-runtime-empty)
@@ -366,24 +369,28 @@ namespace: gxc
 
 (def (generate-runtime-begin% self stx)
   (def (simplify body)
-    (let lp ((rest body) (r []))
+    (let lp ((rest body) (stack []) (r []))
       (match rest
-        ([hd . rest]
+        ([hd . rest*]
          (match hd
            (['begin . exprs]
-            (lp (append exprs rest) r))
+            (if (null? rest*)
+              (lp exprs stack r)
+              (lp exprs (cons rest* stack) r)))
            (['quote _]
-            (if (null? rest)
-              (lp rest (cons hd r))
-              (lp rest r)))
+            (if (and (null? rest*) (null? stack))
+              (lp rest* stack (cons hd r))
+              (lp rest* stack r)))
            ((? symbol?)
-            (if (null? rest)
-              (lp rest (cons hd r))
-              (lp rest r)))
+            (if (and (null? rest*) (null? stack))
+              (lp rest* stack (cons hd r))
+              (lp rest* stack r)))
            (else
-            (lp rest (cons hd r)))))
+            (lp rest* stack (cons hd r)))))
         (else
-         (reverse r)))))
+         (if (null? stack)
+           (reverse r)
+           (lp (car stack) (cdr stack) r))))))
 
   (ast-case stx ()
     ((_ . body)
@@ -635,15 +642,26 @@ namespace: gxc
      (simplify-let
       (generate-runtime-simple-let self 'let hd body compiled-body?))))
 
+  (def (symbol-in-sexpr? sym expr)
+    (cond
+     ((eq? expr sym) #t)
+     ((pair? expr)
+      (and (not (eq? (car expr) 'quote))
+           (or (symbol-in-sexpr? sym (car expr))
+               (symbol-in-sexpr? sym (cdr expr)))))
+     (else #f)))
+
   (def (coalesce-boolean code)
     (if (current-compile-boolean-context)
       (match code
         (['let [[id expr1]] ['if (eq? id) (eq? id) expr2]]
-         (match expr2
-           (['or . exprs]
-            ['or expr1 . exprs])
-           (else
-            ['or expr1 expr2])))
+         (if (symbol-in-sexpr? id expr2)
+           code
+           (match expr2
+             (['or . exprs]
+              ['or expr1 . exprs])
+             (else
+              ['or expr1 expr2]))))
         (else code))
       code))
 
@@ -1738,7 +1756,7 @@ namespace: gxc
 (def (count-values-call% self stx)
   (ast-case stx (%#ref)
     ((_ (%#ref -values) rand ...)
-     (free-identifier=? #'-values 'values)
+     (runtime-identifier=? #'-values 'values)
      (length #'(rand ...)))
     (_ #f)))
 

@@ -128,6 +128,25 @@
 
 (define read-hex-integer (lambda x (apply read-while char-hex-numeric? x)))
 
+(define (read-bounded-digits in pred base max-val)
+  (let loop ((val 0) (count 0) (overflow? #f))
+    (let ((c (peek-char in)))
+      (if (and (char? c) (pred c))
+        (begin
+          (read-char in)
+          (if overflow?
+            (loop val (+ count 1) #t)
+            (let* ((code (char->integer c))
+                   (d (cond
+                       ((and (>= code 48) (<= code 57)) (- code 48))
+                       ((and (>= code 65) (<= code 70)) (- code 55))
+                       (else (- code 87))))
+                   (nxt (+ (* val base) d)))
+              (if (> nxt max-val)
+                (loop (+ max-val 1) (+ count 1) #t)
+                (loop nxt (+ count 1) #f)))))
+        (and (> count 0) val)))))
+
 (define (read-entity in)
   (read-char in)
   (let ((c (peek-char in)))
@@ -137,22 +156,22 @@
       (let ((c2 (peek-char in)))
         (cond
          ((and (char? c2) (char-numeric? c2))
-          (let* ((str (read-integer in))
-                 (num (string->number str)))
+          (let ((num (read-bounded-digits in char-numeric? 10 #x10ffff)))
             (cond ((eqv? (peek-char in) #\;)
                    (read-char in)))
-            (if num
+            (if (and num (<= num #x10ffff))
                 (cons 'entity num)
-                (cons 'text (string-append "&#" str)))))
+                (cons 'text "&#"))))
          ((memv c2 '(#\x #\X))
           (read-char in)
-          (let* ((str (read-hex-integer in))
-                 (num (and (> (string-length str) 0) (string->number str 16))))
+          (let ((num (read-bounded-digits in char-hex-numeric? 16 #x10ffff)))
             (if num
                 (begin
                   (cond ((eqv? (peek-char in) #\;)
                          (read-char in)))
-                  (cons 'entity num))
+                  (if (<= num #x10ffff)
+                      (cons 'entity num)
+                      (cons 'text (string-append "&#" (string c2)))))
                 (cons 'text (string-append "&#" (string c2))))))
          (else
           (cons 'text "&#")))))
@@ -281,27 +300,32 @@
       (read-attrs in '())
       (string->symbol (string-downcase tag))))))
 
-(define (read-decl in entities)
-  (let loop ((res '()))
-    (skip-whitespace in)
-    (let ((c (peek-char in)))
-      (cond
-       ((eof-object? c)
-        (reverse res))
-       ((eqv? c #\")
-        (loop (cons (read-quoted in entities) res)))
-       ((eqv? c #\>)
-        (read-char in)
-        (reverse res))
-       ((eqv? c #\<)
-        (read-char in)
-        (if (eqv? (peek-char in) #\!) (read-char in) #f)
-        (loop (cons (read-decl in entities) res)))
-       ((tag-char? c)
-        (loop (cons (string->symbol (read-while tag-char? in)) res)))
-       (else
-        (read-char in)
-        (loop res))))))
+(define *max-decl-depth* 64)
+
+(define (read-decl in entities . opt)
+  (let ((depth (if (pair? opt) (car opt) 0)))
+    (let loop ((res '()))
+      (skip-whitespace in)
+      (let ((c (peek-char in)))
+        (cond
+         ((eof-object? c)
+          (reverse res))
+         ((eqv? c #\")
+          (loop (cons (read-quoted in entities) res)))
+         ((eqv? c #\>)
+          (read-char in)
+          (reverse res))
+         ((eqv? c #\<)
+          (read-char in)
+          (if (eqv? (peek-char in) #\!) (read-char in) #f)
+          (if (< depth *max-decl-depth*)
+            (loop (cons (read-decl in entities (+ depth 1)) res))
+            (loop res)))
+         ((tag-char? c)
+          (loop (cons (string->symbol (read-while tag-char? in)) res)))
+         (else
+          (read-char in)
+          (loop res)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; the parser
@@ -572,7 +596,10 @@
                (lp (read-html-token in entities) (comment (cdr tok) seed) seeds tags))
               ((decl)
                (lp (read-html-token in entities)
-                   (decl (cadr tok) (fix-decl (cddr tok) seed) seed) seeds tags))
+                   (if (pair? (cdr tok))
+                     (decl (cadr tok) (fix-decl (cddr tok) seed) seed)
+                     seed)
+                   seeds tags))
               ((process)
                (lp (read-html-token in entities) (process (cdr tok) seed) seeds tags))
               (else

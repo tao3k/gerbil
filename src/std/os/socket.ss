@@ -248,8 +248,8 @@ END-C
   "shutdown(___arg1, ___arg2)")
 
 (cond-expand
- (darwin
-  ;; Darwin requires the socklen_t argument to match sa_len rather than the
+ ((or darwin bsd)
+  ;; Darwin/BSD require the socklen_t argument to match sa_len rather than the
   ;; enclosing sockaddr union size; validate sa_len against the backing u8vector.
   (def-C-syscall (__bind (fd   :- :fixnum)
                          (addr :- sockaddr))
@@ -297,7 +297,7 @@ END-C
   "ffi_os_recv")
 
 (cond-expand
- (darwin
+ ((or darwin bsd)
   (def-C-syscall (__sendto (fd      :- :fixnum)
                            (input   :- :u8vector)
                            (start   :- :fixnum)

@@ -528,12 +528,107 @@ namespace: gxc
              val))))
       (K)))
 
+  (def (pure-match-op? id)
+    (let ((sym (identifier-symbol id)))
+      (or (memq sym '(pair? ##pair? null? ##null? list? vector? ##vector?
+                      box? ##box? u8vector? ##u8vector?
+                      boolean? ##boolean? char? ##char? symbol? ##symbol?
+                      keyword? ##keyword? string? ##string?
+                      fixnum? ##fixnum? number? ##number?
+                      false? true? eof-object? ##eof-object? void?
+                      car ##car cdr ##cdr unbox ##unbox
+                      vector-ref ##vector-ref vector-length ##vector-length
+                      u8vector-ref ##u8vector-ref u8vector-length ##u8vector-length
+                      string-ref ##string-ref string-length ##string-length
+                      values-count ##values-ref ##values?
+                      ##fx= fx= ##fx< fx< ##fx<= fx<= ##fx> fx> ##fx>= fx>=
+                      ##fxzero? fxzero? =
+                      ##eq? eq? ##eqv? eqv? ##equal? equal?
+                      string=? ##string=? char=? ##char=? not ##not
+                      gx#identifier? gx#syntax-e gx#stx-unwrap gx#syntax->list
+                      gx#syntax-split-splice gx#syntax-quote?
+                      gx#stx-pair? gx#stx-pair/null? gx#stx-null? gx#stx-list?
+                      gx#stx-vector? gx#stx-box? gx#stx-datum?
+                      gx#stx-boolean? gx#stx-keyword? gx#stx-char?
+                      gx#stx-number? gx#stx-fixnum? gx#stx-string?
+                      gx#stx-symbol? gx#stx-false?
+                      gx#stx-car gx#stx-cdr gx#stx-e gx#stx-length
+                      gx#free-identifier=? gx#bound-identifier=?
+                      gx#stx-eq? gx#stx-eqv? gx#stx-equal?
+                      struct-instance? class-instance? direct-instance?
+                      direct-struct-instance? direct-class-instance?
+                      unchecked-slot-ref unchecked-field-ref
+                      slot-ref ##structure-ref ##structure-type
+                      ##structure-instance-of? ##structure-direct-instance-of?
+                      object-type class-of))
+          (and (predicate-type id) #t)
+          (let ((t (optimizer-resolve-type sym)))
+            (and (!procedure? t)
+                 (let ((sig (!procedure-signature t)))
+                   (and (!signature? sig)
+                        (equal? (!signature-effect sig) '(pure)))))))))
+
+  (def (match-expr-pure? expr)
+    (ast-case expr (%#ref %#quote %#quote-syntax %#lambda %#case-lambda
+                    %#call %#call-unchecked
+                    %#struct-instance? %#struct-direct-instance?
+                    %#struct-ref %#struct-direct-ref %#struct-unchecked-ref)
+      ((%#ref _) #t)
+      ((%#quote _) #t)
+      ((%#quote-syntax _) #t)
+      ((%#lambda _ _) #t)
+      ((%#case-lambda . _) #t)
+      ((%#struct-instance? _ obj) (match-expr-pure? #'obj))
+      ((%#struct-direct-instance? _ obj) (match-expr-pure? #'obj))
+      ((%#struct-ref _ _ obj) (match-expr-pure? #'obj))
+      ((%#struct-direct-ref _ _ obj) (match-expr-pure? #'obj))
+      ((%#struct-unchecked-ref _ _ obj) (match-expr-pure? #'obj))
+      ((%#call (%#lambda (_) body) arg)
+       (and (match-expr-pure? #'arg)
+            (match-expr-pure? #'body)))
+      ((%#call (%#ref op) arg ...)
+       (and (pure-match-op? #'op)
+            (andmap match-expr-pure? #'(arg ...))))
+      ((%#call-unchecked (%#ref op) arg ...)
+       (and (pure-match-op? #'op)
+            (andmap match-expr-pure? #'(arg ...))))
+      (_ #f)))
+
+  (def (with-impure-barrier K)
+    ;; Clear all 5 match-fact maps together (including env-type-map) so an
+    ;; impure predicate never leaks stale facts and never triggers optimize-f
+    ;; inlining of subsequent clauses without matching env-bind-ht CSE entries.
+    (let ((saved-assert (hash->list env-assert-ht))
+          (saved-bind   (hash->list env-bind-ht))
+          (saved-type   (hash->list env-type-map))
+          (saved-count  (hash->list env-count-map))
+          (saved-eqf    (hash->list env-eqf-map)))
+      (hash-clear! env-assert-ht)
+      (hash-clear! env-bind-ht)
+      (hash-clear! env-type-map)
+      (hash-clear! env-count-map)
+      (hash-clear! env-eqf-map)
+      (let ((res (K)))
+        (hash-clear! env-assert-ht)
+        (hash-clear! env-bind-ht)
+        (hash-clear! env-type-map)
+        (hash-clear! env-count-map)
+        (hash-clear! env-eqf-map)
+        (for-each (lambda (p) (hash-put! env-assert-ht (car p) (cdr p))) saved-assert)
+        (for-each (lambda (p) (hash-put! env-bind-ht (car p) (cdr p))) saved-bind)
+        (for-each (lambda (p) (hash-put! env-type-map (car p) (cdr p))) saved-type)
+        (for-each (lambda (p) (hash-put! env-count-map (car p) (cdr p))) saved-count)
+        (for-each (lambda (p) (hash-put! env-eqf-map (car p) (cdr p))) saved-eqf)
+        res)))
+
   (def (do-assert-with-sexpr expr sexpr val K)
-    (let* ((trail (push-assert-sexpr! sexpr val []))
-           (trail (fold-assert-type! expr val trail))
-           (res (K)))
-      (undo-all! trail)
-      res))
+    (if (match-expr-pure? expr)
+      (let* ((trail (push-assert-sexpr! sexpr val []))
+             (trail (fold-assert-type! expr val trail))
+             (res (K)))
+        (undo-all! trail)
+        res)
+      (with-impure-barrier K)))
 
   (def (predicate-type id)
     (let (sym (identifier-symbol id))
@@ -570,7 +665,10 @@ namespace: gxc
              (cond
               ((countf-symbol #'count)
                => (lambda (sym)
-                    (push-count-entry! #'id sym (stx-e #'datum) val trail)))
+                    (let ((d (stx-e #'datum)))
+                      (if (fixnum? d)
+                        (push-count-entry! #'id sym d val trail)
+                        trail))))
               (else trail)))
             (_ trail)))
 
@@ -668,9 +766,10 @@ namespace: gxc
            ((#f)
             (optimize-e #'E))
            (else
-            (let ((K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-e #'K)))
+            (let ((pure? (match-expr-pure? #'test))
+                  (K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-e #'K)))
                   (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
-              (if (ast-repr-equal? K E)
+              (if (and pure? (ast-repr-equal? K E))
                 K
                 ['%#if #'test K E]))))))
 
@@ -739,9 +838,10 @@ namespace: gxc
              ((#f)
               (optimize-f #'E))
              (else
-              (let ((K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-f #'K)))
+              (let ((pure? (match-expr-pure? #'test))
+                    (K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-f #'K)))
                     (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
-                (if (ast-repr-equal? K E)
+                (if (and pure? (ast-repr-equal? K E))
                   K
                   ['%#if #'test K E]))))))
 
@@ -784,7 +884,10 @@ namespace: gxc
                    (cond
                     ((countf-symbol #'count)
                      => (lambda (sym)
-                          (assert-count #'id sym (stx-e #'datum))))
+                          (let ((d (stx-e #'datum)))
+                            (if (fixnum? d)
+                              (assert-count #'id sym d)
+                              #!void))))
                     (else #!void)))
                   (_ #!void)))
 
@@ -889,19 +992,23 @@ namespace: gxc
                  (if (hash-key? neg datum) #f #!void)))))))))
 
   (def (bind-e bind body (continue optimize-e))
-    (let lp ((rest bind) (subst []) (locals []) (trail []))
+    (let lp ((rest bind) (subst []) (locals []) (trail []) (saw-impure? #f))
       (match rest
         ([b . rest]
          (with ([id . expr] b)
-           (let* ((sexpr (fast-expr-key expr))
-                  (hit (hash-ref env-bind-ht sexpr +absent+)))
-             (if (not (eq? hit +absent+))
-               (lp rest (cons (cons id hit) subst) locals trail)
-               (lp rest subst (cons [[id] expr] locals)
-                   (push-bind-entry! sexpr id trail))))))
+           (if (and (not saw-impure?) (match-expr-pure? expr))
+             (let* ((sexpr (fast-expr-key expr))
+                    (hit (hash-ref env-bind-ht sexpr +absent+)))
+               (if (not (eq? hit +absent+))
+                 (lp rest (cons (cons id hit) subst) locals trail #f)
+                 (lp rest subst (cons [[id] expr] locals)
+                     (push-bind-entry! sexpr id trail) #f)))
+             (lp rest subst (cons [[id] expr] locals) trail #t))))
         (else
          (let* ((body (if (null? subst) body (apply-expression-subst* body subst: subst)))
-                (body (let ((res (continue body)))
+                (body (let ((res (if saw-impure?
+                                   (with-impure-barrier (lambda () (continue body)))
+                                   (continue body))))
                         (undo-all! trail)
                         res)))
            (if (null? locals)

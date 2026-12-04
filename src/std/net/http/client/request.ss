@@ -38,18 +38,102 @@
 (def http-connect
   (make-parameter #f))
 
+(def +max-content-length-digits+ 20)
+(def +max-content-length+ #xffffffffffffffff)
+
 (def (parse-response-content-length (value : :string))
   => :integer
   (let ((end (string-length value)))
     (when (fxzero? end)
       (raise-io-error http-request "empty Content-Length" value))
+    (when (fx> end +max-content-length-digits+)
+      (raise-io-error http-request "Content-Length exceeds maximum" value))
     (let loop ((i 0) (acc 0))
       (if (fx= i end)
-        acc
+        (begin
+          (when (> acc +max-content-length+)
+            (raise-io-error http-request "Content-Length exceeds maximum" value))
+          acc)
         (let ((d (fx- (char->integer (string-ref value i)) 48)))
           (unless (fx<= 0 d 9)
             (raise-io-error http-request "invalid Content-Length" value))
           (loop (fx1+ i) (+ (* acc 10) d)))))))
+
+(def (%header-values-ci (headers : :list) (name : :string))
+  => :list
+  (let loop ((rest headers) (acc []))
+    (if (pair? rest)
+      (let ((h (car rest)))
+        (if (and (pair? h) (string? (car h)) (string-ci=? (car h) name))
+          (loop (cdr rest) (cons (cdr h) acc))
+          (loop (cdr rest) acc)))
+      (reverse! acc))))
+
+(def (%split-te-tokens (value : :string))
+  => :list
+  (let ((len (string-length value)))
+    (def (skip-ows i)
+      (let lp ((i i))
+        (if (and (fx< i len)
+                 (let ((c (string-ref value i)))
+                   (or (char=? c #\space) (char=? c #\tab))))
+          (lp (fx1+ i))
+          i)))
+    (def (trim-end start end)
+      (let lp ((e end))
+        (if (and (fx> e start)
+                 (let ((c (string-ref value (fx1- e))))
+                   (or (char=? c #\space) (char=? c #\tab))))
+          (lp (fx1- e))
+          e)))
+    (let loop ((i 0) (acc []))
+      (let* ((s (skip-ows i))
+             (comma (let scan ((j s))
+                      (cond
+                       ((fx= j len) len)
+                       ((char=? (string-ref value j) #\,) j)
+                       (else (scan (fx1+ j))))))
+             (e (trim-end s comma)))
+        (when (fx= s e)
+          (raise-io-error http-request "invalid Transfer-Encoding" value))
+        (let ((tok (substring value s e)))
+          (if (fx= comma len)
+            (reverse! (cons tok acc))
+            (loop (fx1+ comma) (cons tok acc))))))))
+
+(def (%response-chunked? (te-vals : :list))
+  => :boolean
+  (if (null? te-vals)
+    #f
+    (let ((tokens (let lp ((rest te-vals) (acc []))
+                    (if (pair? rest)
+                      (lp (cdr rest) (append! acc (%split-te-tokens (car rest))))
+                      acc))))
+      (when (null? tokens)
+        (raise-io-error http-request "empty Transfer-Encoding"))
+      (let lp ((rest tokens) (seen-chunked? #f))
+        (let ((tok (car rest))
+              (tail (cdr rest)))
+          (if (null? tail)
+            (cond
+             ((not (string-ci=? tok "chunked"))
+              (raise-io-error http-request "unsupported Transfer-Encoding" tokens))
+             (seen-chunked?
+              (raise-io-error http-request "duplicate chunked Transfer-Encoding" tokens))
+             (else #t))
+            (if (string-ci=? tok "chunked")
+              (raise-io-error http-request "chunked Transfer-Encoding must be final" tokens)
+              (lp tail seen-chunked?))))))))
+
+(def (%response-content-length (cl-vals : :list))
+  (if (null? cl-vals)
+    #f
+    (let ((first (parse-response-content-length (car cl-vals))))
+      (for-each (lambda (v)
+                  (unless (= (parse-response-content-length v) first)
+                    (raise-io-error http-request "conflicting Content-Length headers" cl-vals)))
+                (cdr cl-vals))
+      first)))
 
 (def (string-contains-ci? (haystack : :string) (needle : :string))
   => :boolean
@@ -87,7 +171,18 @@
               (not (and (string? k)
                         (or (string-ci=? k "Authorization")
                             (string-ci=? k "Cookie")
-                            (string-ci=? k "Proxy-Authorization"))))))
+                            (string-ci=? k "Proxy-Authorization")
+                            (string-ci=? k "Host"))))))
+          headers))
+
+(def (strip-body-headers (headers : :list))
+  => :list
+  (filter (lambda (h)
+            (let ((k (car h)))
+              (not (and (string? k)
+                        (or (string-ci=? k "Content-Length")
+                            (string-ci=? k "Content-Type")
+                            (string-ci=? k "Transfer-Encoding"))))))
           headers))
 
 (def (http-request (url :  URL)
@@ -160,11 +255,15 @@
                       (close-hop!)
                       (set! handed-off? #t)
                       (let* ((next-url (URL-relative location url))
-                             (next-headers
+                             (see-other? (fx= status 303))
+                             (base-headers
                               (if (same-origin? url next-url)
                                 user-headers
                                 (strip-sensitive-headers user-headers)))
-                             (see-other? (fx= status 303)))
+                             (next-headers
+                              (if see-other?
+                                (strip-body-headers base-headers)
+                                base-headers)))
                         (http-request next-url
                                       method: (if see-other? "GET" method)
                                       headers: next-headers
@@ -177,15 +276,17 @@
                             (or (string-ci=? method "HEAD")
                                 (fx= status 204)
                                 (fx= status 304)))
-                           (transfer-encoding
-                            (aget "Transfer-Encoding" headers))
-                           (chunked?
-                            (and (not no-body?)
-                                 transfer-encoding
-                                 (string-contains-ci? transfer-encoding "chunked")))
+                           (te-vals
+                            (if no-body? [] (%header-values-ci headers "Transfer-Encoding")))
+                           (cl-vals
+                            (if no-body? [] (%header-values-ci headers "Content-Length")))
+                           (_ (when (and (pair? te-vals) (pair? cl-vals))
+                                (raise-io-error http-request
+                                                "conflicting Transfer-Encoding and Content-Length"
+                                                headers: headers)))
+                           (chunked? (%response-chunked? te-vals))
                            (content-length
-                            (and (not no-body?) (not chunked?)
-                                 (aget "Content-Length" headers)))
+                            (and (not chunked?) (%response-content-length cl-vals)))
                            (r
                             (cond
                              (no-body?
@@ -195,7 +296,7 @@
                                 (set! active-reader cr)
                                 cr))
                              (content-length
-                              (reader.delimit (parse-response-content-length content-length)))
+                              (reader.delimit content-length))
                              (else reader)))
                            (content-encoding
                             (and (not no-body?) (aget "Content-Encoding" headers)))

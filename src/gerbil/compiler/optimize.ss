@@ -461,10 +461,10 @@ namespace: gxc
       id (make-!class (class-type-id (ssxi-runtime-ref id)) super [] #f #f #f #t #f)))
     ([struct: id super slots]
      (optimizer-declare-builtin-class!
-      id (make-!class (class-type-id (ssxi-runtime-ref id)) super slots #f #f #f #f #f)))
+      id (make-!class (class-type-id (ssxi-runtime-ref id)) super slots #f #t #f #f #f)))
     ([class: id super slots]
      (optimizer-declare-builtin-class!
-      id (make-!class (class-type-id (ssxi-runtime-ref id)) super slots #f #t #f #f #f)))))
+      id (make-!class (class-type-id (ssxi-runtime-ref id)) super slots #f #f #f #f #f)))))
 
 (def (ssxi-eval-primitive-proc! decl)
   (match decl
@@ -472,22 +472,38 @@ namespace: gxc
      (let* ((parsed (map (cut ssxi-parse-primitive-sig id <>) sigs))
             (clauses (map (lambda (p)
                             (make-!primitive-lambda (car p) #f signature: (cadr p)))
-                          parsed)))
+                          parsed))
+            (groups (make-hash-table-eq))
+            (order [])
+            (all-uclauses []))
        (optimizer-declare-type! id (make-!primitive-case-lambda clauses))
-       (let loop ((rest parsed) (unchecked-proc #f) (uclauses []))
-         (match rest
-           ([[arity _ ret unchecked] . tl]
-            (loop tl
-                  (or unchecked unchecked-proc)
-                  (cons (make-!primitive-lambda
-                         arity #f
-                         signature: (make-!signature return: ret origin: 'builtin))
-                        uclauses)))
-           (else
-            (when unchecked-proc
-              (optimizer-declare-type!
-               unchecked-proc
-               (make-!primitive-case-lambda (reverse! uclauses)))))))))
+       (for-each
+        (lambda (p)
+          (with ([arity _ ret unchecked] p)
+            (let ((uclause (make-!primitive-lambda
+                            arity #f
+                            signature: (make-!signature return: ret origin: 'builtin))))
+              (set! all-uclauses (cons uclause all-uclauses))
+              (when unchecked
+                (unless (hash-get groups unchecked)
+                  (set! order (cons unchecked order)))
+                (hash-put! groups unchecked
+                           (cons uclause (hash-ref groups unchecked [])))))))
+        parsed)
+       (cond
+        ((null? order) (void))
+        ((null? (cdr order))
+         ;; Single unchecked target inherits all primitive arities (e.g. apply/##apply).
+         (optimizer-declare-type!
+          (car order)
+          (make-!primitive-case-lambda (reverse! all-uclauses))))
+        (else
+         (for-each
+          (lambda (u)
+            (optimizer-declare-type!
+             u
+             (make-!primitive-case-lambda (reverse! (hash-ref groups u)))))
+          (reverse! order))))))
     ([id . sig]
      (with ([arity sig-obj ret unchecked] (ssxi-parse-primitive-sig id sig))
        (optimizer-declare-type!

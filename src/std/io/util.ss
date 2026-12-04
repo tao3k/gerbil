@@ -59,9 +59,7 @@
                 (let (rd (reader.read cur start))
                   (if (fx= rd 0)
                     (begin
-                      ;; Reassign buffers so unwind-protect returns ALL N cached buffers!
-                      (set! buffers (reverse! buffers))
-                      (let ((bufs buffers))
+                      (let ((bufs (reverse buffers)))
                         (if (fx> start 0)
                           (if (null? bufs)
                             (begin

@@ -15,10 +15,10 @@
 
 ;; direct reply peer (zero-router-hop local RPC target resolving a Completion directly)
 (defstruct (DirectReplyPeer Peer)
-  ((callback : :procedure)           ; static (callback target msg) — zero closure alloc
+  ((callback : :procedure)           ; static (callback target seqno msg) — zero closure alloc
    (target   : :t)                   ; Completion resolved directly by actor thread
    (protocol : :string)              ; expected reply protocol for direct send-message!
-   (seqno    : :fixnum))             ; expected reply seqno
+   (seqno    : :fixnum))             ; expected reply generation / seqno
   final: #t)
 
 ;; ensemble-wide actor handles

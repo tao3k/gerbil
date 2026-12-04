@@ -72,7 +72,7 @@
            (__drain! bio buf whi)
            (__retry bio u8))))))
   ((_ output-buffer u8)
-   (__bio-write-u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
+   (__bio-write-u8 output-buffer u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
 
 (defrules __bio-flush-output ()
   ((_ output-buffer __drain!)

@@ -572,6 +572,7 @@ static int ffi_HMAC (EVP_MD *type, ___SCMOBJ key, ___SCMOBJ bytes, int start, in
     }
   }
 #endif
+  if ((size_t)U8_LEN (key) > (size_t)INT_MAX) return 0;
   return HMAC (type, U8_DATA (key), (int)U8_LEN (key),
                U8_DATA (bytes) + start, (size_t)(end - start),
                U8_DATA (digest), NULL) != NULL;
@@ -580,7 +581,7 @@ static int ffi_HMAC (EVP_MD *type, ___SCMOBJ key, ___SCMOBJ bytes, int start, in
 /* bn */
 static ___SCMOBJ ffi_BN_free (void *bn)
 {
- BN_free ((BIGNUM *)bn);
+ BN_clear_free ((BIGNUM *)bn);
  return ___FIX (___NO_ERR);
 }
 
@@ -629,7 +630,7 @@ static EVP_PKEY* ffi_EVP_PKEY_keygen (EVP_PKEY_CTX* ctx)
   if (ok) {
     return pkey;
   } else {
-    ERR_clear_error ();
+    if (pkey) EVP_PKEY_free (pkey);
     return NULL;
   }
 }

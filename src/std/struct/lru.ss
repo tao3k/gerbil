@@ -99,17 +99,21 @@
             (set! lru.hd n)
             (set! lru.size (fx+ sz 1))))
          (else
-          ;; cache is full, evict tail BEFORE inserting new key to avoid premature rehash
+          ;; cache is full, evict tail cleanly BEFORE inserting new key so an exception
+          ;; in hash-put! leaves hash table, doubly-linked list, and size consistent.
           (using ((hd lru.hd :- Node)
                   (tl lru.tl :- Node)
                   (xl tl.prev :- Node)) ; cap > 1, so this is not #f
             (hash-remove! lru.ht tl.key)
-            (hash-put! lru.ht key n)
             (set! xl.next #f)
+            (set! tl.prev #f)
             (set! lru.tl xl)
+            (set! lru.size (fx- sz 1))
+            (hash-put! lru.ht key n)
             (set! hd.prev n)
             (set! n.next hd)
-            (set! lru.hd n)))))
+            (set! lru.hd n)
+            (set! lru.size sz)))))
       (void)))))
 
 (def (lru-cache-remove! (lru : LRUCache) key)

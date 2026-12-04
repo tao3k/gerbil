@@ -46,11 +46,18 @@
   (let* ((len (with-libcrypto-error key->bytes
                 (get_raw pkey #f)
                 positive?))
-         (bytes (make-u8vector len)))
-    (with-libcrypto-error key->bytes
-      (get_raw pkey bytes)
-      positive?)
-    bytes))
+         (bytes (make-u8vector len))
+         (ok? #f))
+    (:- (unwind-protect
+          (begin
+            (with-libcrypto-error key->bytes
+              (get_raw pkey bytes)
+              positive?)
+            (set! ok? #t)
+            bytes)
+          (unless ok?
+            (OPENSSL_cleanse bytes)))
+        :u8vector)))
 
 (def (bytes->ed25519-private-key (bytes : :u8vector))
   => PrivKey

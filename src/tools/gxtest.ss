@@ -79,18 +79,28 @@
     compile-module compile-exe))
 
 (def (datum-has-heavy-indicator? x)
-  (cond
-   ((symbol? x) (and (memq x +heavy-test-indicators+) #t))
-   ((pair? x)
-    (or (datum-has-heavy-indicator? (car x))
-        (datum-has-heavy-indicator? (cdr x))))
-   ((vector? x)
-    (let ((len (vector-length x)))
-      (let lp ((i 0))
-        (and (fx< i len)
-             (or (datum-has-heavy-indicator? (vector-ref x i))
-                 (lp (fx1+ i)))))))
-   (else #f)))
+  (let ((visited (make-hash-table-eq)))
+    (let walk ((v x))
+      (cond
+       ((symbol? v) (and (memq v +heavy-test-indicators+) #t))
+       ((pair? v)
+        (if (hash-get visited v)
+          #f
+          (begin
+            (hash-put! visited v #t)
+            (or (walk (car v))
+                (walk (cdr v))))))
+       ((vector? v)
+        (if (hash-get visited v)
+          #f
+          (begin
+            (hash-put! visited v #t)
+            (let ((len (vector-length v)))
+              (let lp ((i 0))
+                (and (fx< i len)
+                     (or (walk (vector-ref v i))
+                         (lp (fx1+ i)))))))))
+       (else #f)))))
 
 ;; Structurally classify tests that invoke the compiler, build system, or child
 ;; processes so small integration suites start early rather than forming a tail.
@@ -390,9 +400,10 @@
                                           (run-single-isolated! file)
                                           (failed! file (string-append "exit status " (number->string val)))))))
                                    ((eof-ok)
-                                    (when reused? (emit-lines! file lines))
                                     (close-gxtest-worker! w #f)
-                                    (set! w #f))
+                                    (set! w #f)
+                                    (when reused?
+                                      (run-single-isolated! file)))
                                    ((eof-signal)
                                     (close-gxtest-worker! w #f)
                                     (set! w #f)
@@ -477,52 +488,59 @@
           (displayln 'OK)
           (force-output))
         (notice-error `(HARNESS (,file)) result)))
-    (let loop ()
-      (let (req (with-catch (lambda (_) #!eof) (lambda () (read orig-in))))
-        (if (eof-object? req)
-          0
-          (match req
-            ([seq file]
-             (let ((saved-dir (current-directory))
-                   (saved-lp (load-path))
-                   (saved-ctx (current-expander-context))
-                   (saved-env (snapshot-env))
-                   (tg (make-thread-group 'gxtest-job))
-                   (code 42))
-               (unwind-protect
-                 (try
-                  (let (job-thread
-                        (thread-start!
-                         (make-thread
-                          (lambda ()
-                            (let* ((mod (prepare-module file allow #t))
-                                   (harness (TestHarness (object->string [file])
-                                                         (TestConfig verbosity: verbosity capture-output?: #f)
-                                                         [mod]))
-                                   (result (test-run! harness)))
-                              (display-test-result file result)
-                              (if (test-result-ok? result) 0 42)))
-                          'gxtest-job tg)))
-                    (set! code (thread-join! job-thread)))
-                  (catch (e)
-                    (display-exception e orig-err)
-                    (set! code 42)))
-                 (begin
-                   (with-catch void (lambda () (kill-thread-group! tg)))
-                   (with-catch void (lambda () (current-directory saved-dir)))
-                   (with-catch void (lambda () (set-load-path! saved-lp)))
-                   (with-catch void (lambda () (current-expander-context saved-ctx)))
-                   (with-catch void (lambda () (restore-env! saved-env)))
-                   (with-catch void (lambda () (force-output orig-out)))
-                   (with-catch void (lambda () (force-output orig-err)))))
-               (write-char #\nul orig-out)
-               (display (string-append "GXTEST-DONE:" token ":"
-                                       (number->string seq) ":"
-                                       (number->string code) "\n")
-                        orig-out)
-               (force-output orig-out)
-               (loop)))
-            (else 0)))))))
+    (let ((read-err '#(gxtest-read-err)))
+      (let loop ()
+        (let (req (with-catch (lambda (e)
+                                (display-exception e orig-err)
+                                read-err)
+                              (lambda () (read orig-in))))
+          (cond
+           ((eq? req read-err) 42)
+           ((eof-object? req) 0)
+           (else
+            (match req
+              ([seq file]
+               (let ((saved-dir (current-directory))
+                     (saved-lp (load-path))
+                     (saved-ctx (current-expander-context))
+                     (saved-env (snapshot-env))
+                     (tg (make-thread-group 'gxtest-job))
+                     (code 42))
+                 (unwind-protect
+                   (try
+                    (let (job-thread
+                          (thread-start!
+                           (make-thread
+                            (lambda ()
+                              (parameterize ((current-input-port (open-input-string "")))
+                                (let* ((mod (prepare-module file allow #t))
+                                       (harness (TestHarness (object->string [file])
+                                                             (TestConfig verbosity: verbosity capture-output?: #f)
+                                                             [mod]))
+                                       (result (test-run! harness)))
+                                  (display-test-result file result)
+                                  (if (test-result-ok? result) 0 42))))
+                            'gxtest-job tg)))
+                      (set! code (thread-join! job-thread)))
+                    (catch (e)
+                      (display-exception e orig-err)
+                      (set! code 42)))
+                   (begin
+                     (with-catch void (lambda () (kill-thread-group! tg)))
+                     (with-catch void (lambda () (current-directory saved-dir)))
+                     (with-catch void (lambda () (set-load-path! saved-lp)))
+                     (with-catch void (lambda () (current-expander-context saved-ctx)))
+                     (with-catch void (lambda () (restore-env! saved-env)))
+                     (with-catch void (lambda () (force-output orig-out)))
+                     (with-catch void (lambda () (force-output orig-err)))))
+                 (write-char #\nul orig-out)
+                 (display (string-append "GXTEST-DONE:" token ":"
+                                         (number->string seq) ":"
+                                         (number->string code) "\n")
+                          orig-out)
+                 (force-output orig-out)
+                 (loop)))
+              (else 42)))))))))
 
 (def (run-tests args filter features verbosity)
   (gerbil-load-expander!)

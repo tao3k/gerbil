@@ -107,6 +107,7 @@
         (if prev prev cand)))))
 
 (def (%nursery-wake! (n :- Nursery))
+  (declare (not interrupts-enabled))
   (let ((sync (struct-atomic-ref Nursery n sync acquire)))
     (when sync
       (let ((mx (##car sync))
@@ -129,9 +130,10 @@
 
 (def (%nursery-active-add! (n :- Nursery) (delta :- :fixnum))
   => :fixnum
+  (declare (not interrupts-enabled))
   (let loop ()
     (let ((cur (:- (struct-atomic-ref Nursery n active sequentially-consistent) :fixnum)))
-      (if (fx= (:- (struct-atomic-cas! Nursery n active cur (fx+ cur delta) sequentially-consistent) :fixnum) cur)
+      (if (##fx= (:- (struct-atomic-cas! Nursery n active cur (##fx+ cur delta) sequentially-consistent) :fixnum) cur)
         cur
         (begin
           (__cpu-relax!)
@@ -142,20 +144,21 @@
   (fx> (:- (struct-atomic-ref Nursery n cancelled acquire) :fixnum) 0))
 
 (def (%nursery-record-error! (n :- Nursery) exc)
-  (let ()
-    (declare (not interrupts-enabled))
-    (when (##fx= (:- (struct-atomic-cas! Nursery n err-state 0 1 acquire-release) :fixnum) 0)
-      (set! n.first-err exc)
-      (struct-atomic-set! Nursery n err-state 2 sequentially-consistent)))
+  (declare (not interrupts-enabled))
+  (when (##fx= (:- (struct-atomic-cas! Nursery n err-state 0 1 acquire-release) :fixnum) 0)
+    (set! n.first-err exc)
+    (struct-atomic-set! Nursery n err-state 2 sequentially-consistent))
   (struct-atomic-set! Nursery n cancelled 1 sequentially-consistent)
-  (when (fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0)
+  (when (##fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0)
     (%nursery-wake! n)))
 
 (def (nursery-cancel! (n : Nursery))
   => :void
-  (struct-atomic-set! Nursery n cancelled 1 sequentially-consistent)
-  (when (fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0)
-    (%nursery-wake! n))
+  (let ()
+    (declare (not interrupts-enabled))
+    (struct-atomic-set! Nursery n cancelled 1 sequentially-consistent)
+    (when (##fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0)
+      (%nursery-wake! n)))
   (void))
 
 (def (%nursery-active-inc-into! (n :- Nursery) (done-box :- :vector))
@@ -169,15 +172,17 @@
           (loop))))))
 
 (def (%nursery-child-done! (n :- Nursery))
+  (declare (not interrupts-enabled))
   (let ((prev (%nursery-active-add! n -1)))
-    (when (and (fx= prev 1)
-               (fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0))
+    (when (and (##fx= prev 1)
+               (##fx> (:- (struct-atomic-ref Nursery n waiters sequentially-consistent) :fixnum) 0))
       (%nursery-wake! n))))
 
 ;; Atomic exactly-once completion token: done-box[0] transitions 1 (not added) ->
 ;; 0 (active incremented) -> 2 (decremented once), eliminating both spawn-failure
 ;; active leaks and double-decrement on async interrupt during child exit.
 (def (%nursery-child-done-once! (n :- Nursery) (done-box :- :vector))
+  (declare (not interrupts-enabled))
   (when (##fx= (:- (__atomic-fx-cas! done-box 0 0 2 (__memory-order-code acquire-release)) :fixnum) 0)
     (%nursery-child-done! n)))
 
@@ -227,34 +232,41 @@
   (let ((done-box (##vector 1))
         (entered-box (##vector #f))
         (started? #f))
-    (unwind-protect
-      (begin
-        (unless (%nursery-spawn-enter! n entered-box)
-          (raise-context-error nursery-spawn/name "Nursery is closed" n))
-        (with-catch
-         (lambda (e)
-           (unless started?
-             (%nursery-child-done-once! n done-box))
-           (raise e))
+    (:- (with-unwind-protect
          (lambda ()
-           ;; Zero ___POLL between spawn-actor returning and (set! started? #t).
-           (let ()
-             (declare (not interrupts-enabled))
-             (%nursery-active-inc-into! n done-box)
-             (let ((thr
-                    (spawn-actor
-                     (lambda ()
-                       (unwind-protect
-                         (with-catch
-                          (lambda (e) (%nursery-record-error! n e))
-                          (lambda () (if (null? args) (f) (apply f args))))
-                         (%nursery-child-done-once! n done-box)))
-                     '()
-                     name
-                     n.tgroup)))
-               (set! started? #t)
-               thr)))))
-      (%nursery-spawn-leave! n entered-box))))
+           (unless (%nursery-spawn-enter! n entered-box)
+             (raise-context-error nursery-spawn/name "Nursery is closed" n))
+           (with-catch
+            (lambda (e)
+              (declare (not interrupts-enabled))
+              (unless started?
+                (%nursery-child-done-once! n done-box))
+              (raise e))
+            (lambda ()
+              ;; Zero ___POLL between spawn-actor returning and (set! started? #t).
+              (let ()
+                (declare (not interrupts-enabled))
+                (%nursery-active-inc-into! n done-box)
+                (let ((thr
+                       (spawn-actor
+                        (lambda ()
+                          (with-unwind-protect
+                           (lambda ()
+                             (with-catch
+                              (lambda (e) (%nursery-record-error! n e))
+                              (lambda () (if (null? args) (f) (apply f args)))))
+                           (lambda ()
+                             (declare (not interrupts-enabled))
+                             (%nursery-child-done-once! n done-box))))
+                        '()
+                        name
+                        n.tgroup)))
+                  (set! started? #t)
+                  thr)))))
+         (lambda ()
+           (declare (not interrupts-enabled))
+           (%nursery-spawn-leave! n entered-box)))
+        :thread)))
 
 (def (nursery-spawn (n : Nursery) (f : :procedure) . args)
   => :thread
@@ -346,6 +358,7 @@
         (if prev prev cand)))))
 
 (def (%pfor-wake! (sync-box :- :vector))
+  (declare (not interrupts-enabled))
   (let ((sync (__atomic-slot-load sync-box 0 (__memory-order-code acquire))))
     (when sync
       (let ((mx (##car sync))
@@ -386,13 +399,18 @@
         (__atomic-fx-store! ctrl 64 0 (__memory-order-code release)))))))
 
 (def (%pfor-record-error! (ctrl :- :vector) (err-box :- :vector) (sync-box :- :vector) exc)
-  (let ()
-    (declare (not interrupts-enabled))
-    (when (##fx= (:- (__atomic-fx-cas! ctrl 32 0 1 (__memory-order-code acquire-release)) :fixnum) 0)
-      (##vector-set! err-box 0 exc)
-      (__atomic-fx-store! ctrl 32 2 (__memory-order-code sequentially-consistent))))
+  (declare (not interrupts-enabled))
+  (when (##fx= (:- (__atomic-fx-cas! ctrl 32 0 1 (__memory-order-code acquire-release)) :fixnum) 0)
+    (##vector-set! err-box 0 exc)
+    (__atomic-fx-store! ctrl 32 2 (__memory-order-code sequentially-consistent)))
   (__atomic-fx-store! ctrl 16 1 (__memory-order-code sequentially-consistent))
-  (when (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+  (when (##fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+    (%pfor-wake! sync-box)))
+
+(def (%pfor-helper-done! (ctrl :- :vector) (sync-box :- :vector))
+  (declare (not interrupts-enabled))
+  (when (and (##fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
+             (##fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
     (%pfor-wake! sync-box)))
 
 (def (%pfor-check-error! (ctrl :- :vector) (err-box :- :vector))
@@ -448,11 +466,11 @@
                            (grab)))))))))
              (helper-thunk
               (lambda ()
-                (unwind-protect
-                  (run-worker)
-                  (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
-                             (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                    (%pfor-wake! sync-box))))))
+                (with-unwind-protect
+                 run-worker
+                 (lambda ()
+                   (declare (not interrupts-enabled))
+                   (%pfor-helper-done! ctrl sync-box))))))
         (##vector-set! ctrl 48 (fx- nw 1))
         (unwind-protect
           (begin
@@ -550,11 +568,11 @@
                 (let ((wid w))
                   (spawn-thread
                    (lambda ()
-                     (unwind-protect
-                       (run-slice wid)
-                       (when (and (fx= (:- (__atomic-fx-fetch-sub! ctrl 48 1 (__memory-order-code sequentially-consistent)) :fixnum) 1)
-                                  (fx> (:- (__atomic-fx-load ctrl 64 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-                         (%pfor-wake! sync-box))))
+                     (with-unwind-protect
+                      (lambda () (run-slice wid))
+                      (lambda ()
+                        (declare (not interrupts-enabled))
+                        (%pfor-helper-done! ctrl sync-box))))
                    'parallel-reduce
                    tgroup)
                   (spawn-loop (fx+ w 1)))))

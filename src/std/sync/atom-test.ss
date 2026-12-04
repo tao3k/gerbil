@@ -252,4 +252,18 @@
           (check-equal? (atomic-fxbox-ref seen-val (memory-order acquire)) 42)
           ;; Subsequent swap does not re-fire removed watcher
           (check-equal? (atom-swap! a (lambda (x) (fx+ x 1))) 43)
-          (check-equal? (atomic-fxbox-ref calls (memory-order acquire)) 1)))))))
+          (check-equal? (atomic-fxbox-ref calls (memory-order acquire)) 1))))
+
+    (test-case "M25: checked Atom contracts on mutators and initial/current validator checks"
+      (check-exception (atom -1 validator: (lambda (v) (and (fixnum? v) (fx>= v 0)))) true)
+      (let ((a (atom -5)))
+        (check-exception (atom-validator-set! a (lambda (v) (and (fixnum? v) (fx>= v 0)))) true)
+        (check-equal? (atom-deref a) -5))
+      (check-exception (atom-reset! 'not-an-atom 1) ContractViolation?)
+      (check-exception (atom-reset-values! 'not-an-atom 1) ContractViolation?)
+      (check-exception (atom-swap! 'not-an-atom identity) ContractViolation?)
+      (check-exception (atom-swap-values! 'not-an-atom identity) ContractViolation?)
+      (check-exception (atom-compare-and-set! 'not-an-atom 0 1) ContractViolation?)
+      (check-exception (atom-add-watch! 'not-an-atom 'k void) ContractViolation?)
+      (check-exception (atom-remove-watch! 'not-an-atom 'k) ContractViolation?)
+      (check-exception (atom-increment! 'not-an-atom 1) ContractViolation?)))))

@@ -266,17 +266,19 @@ namespace: gxc
          (compile-e self #'body))))))
 
 (def (collect-type-letrec-values% self stx (expression-type apply-basic-expression-type))
-  (def (collect-e hd expr)
+  (def (collect-e hd expr (skip-mutated? #f))
     (ast-case hd ()
       ((id)
        (identifier? #'id)
-       (let (sym (identifier-symbol #'id))
-         (alet (type (expression-type expr))
-           (if (!class-meta? type)
-             (begin
-               (optimizer-declare-class! sym (!class-meta-class type))
-               (optimizer-declare-type! sym (optimizer-resolve-class stx 'class::t) #t))
-             (optimizer-declare-type! sym type #t)))))
+       (let ((sym (identifier-symbol #'id))
+             (muts (and skip-mutated? (current-compile-mutators))))
+         (unless (and muts (hash-get muts sym))
+           (alet (type (expression-type expr))
+             (if (!class-meta? type)
+               (begin
+                 (optimizer-declare-class! sym (!class-meta-class type))
+                 (optimizer-declare-type! sym (optimizer-resolve-class stx 'class::t) #t))
+               (optimizer-declare-type! sym type #t))))))
       (_ (void))))
 
   (ast-case stx ()
@@ -287,10 +289,12 @@ namespace: gxc
      ;;    given the recursive return types
      (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
        ;; Single recursive descent avoids O(2^D) blowup on nested letrec;
-       ;; apply-refine-type-info propagates refined binding types to fixpoint.
-       (for-each collect-e #'(hd ...) #'(expr ...))
+       ;; skip mutated bindings on the second collect-e so sibling set!
+       ;; widenings recorded during compile-e are never overwritten back to
+       ;; their narrow initializer type.
+       (for-each (lambda (h e) (collect-e h e #f)) #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
-       (for-each collect-e #'(hd ...) #'(expr ...))
+       (for-each (lambda (h e) (collect-e h e #t)) #'(hd ...) #'(expr ...))
        (compile-e self #'body)))))
 
 (def (collect-top-level-type-let-values% self stx)
@@ -323,7 +327,8 @@ namespace: gxc
      (let* ((sym (identifier-symbol #'id))
             (bind-type (optimizer-resolve-type sym))
             (expr-type (apply-basic-expression-type #'expr))
-            (reduced-type (greatest-common-type stx bind-type expr-type)))
+            (reduced-type (or (greatest-common-type stx bind-type expr-type)
+                              (optimizer-resolve-class stx 't::t))))
        (when reduced-type
          (optimizer-declare-type! sym reduced-type
                                   (memq sym (current-compile-local-env))))

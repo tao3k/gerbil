@@ -1301,4 +1301,69 @@ END
           (begin
             (set-load-path! saved-lp)
             (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+
+    (test-case "M25: mutated letrec* widening, shadowed values, coalesce-boolean, MI slots & := #f"
+      (let* ((tmp (make-temporary-file-name "gxc-m25"))
+             (srcdir (path-expand "src" tmp))
+             (libdir (path-expand "lib" tmp))
+             (mod-ss (path-expand "m25-opt.ss" srcdir))
+             (saved-lp (load-path)))
+        (create-directory* srcdir)
+        (create-directory* libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file mod-ss
+              (lambda (p)
+                (write '(package: m25-opt) p) (newline p)
+                (write '(export run-m25) p) (newline p)
+                ;; T3-C1: sibling-mutated letrec* binding initialized to [] must NOT fold (null? xs) -> #t
+                (write '(def (mut-letrec-null? flag?)
+                          (def xs [])
+                          (def (add! v) (set! xs (cons v xs)))
+                          (when flag? (add! 'fail))
+                          (if (null? xs) 0 42))
+                       p) (newline p)
+                ;; T1-C2: shadowed `values` must not be miscounted as primitive multi-value return
+                (write '(def (shadow-values)
+                          (let ((values (lambda (a b) (+ a b))))
+                            (values 19 23)))
+                       p) (newline p)
+                ;; T1-H6: coalesce-boolean must not eliminate binding referenced inside RHS
+                (write '(def (coalesce-self)
+                          (let ((x 7))
+                            (if x (cons x 'ok) #f)))
+                       p) (newline p)
+                ;; T1-H11: defclass := #f default preserved
+                (write '(defclass FlagBox ((flag := #f))) p) (newline p)
+                ;; T1-H17 & T1-M28: match (values x) checks arity 1 and ? evaluates target once
+                (write '(def (match-q-once)
+                          (let ((calls 0))
+                            (def (get-x) (set! calls (fx+ calls 1)) 10)
+                            (let ((ok? (match (get-x) ((? (and fixnum? even?)) #t) (else #f))))
+                              (cons ok? calls))))
+                       p) (newline p)
+                (write '(def (match-values-arity)
+                          (match (values 1 2)
+                            ((values x) 'wrong-one)
+                            ((values a b) (+ a b))))
+                       p) (newline p)
+                (write '(def (run-m25)
+                          (list (mut-letrec-null? #t)
+                                (mut-letrec-null? #f)
+                                (shadow-values)
+                                (coalesce-self)
+                                (FlagBox-flag (FlagBox))
+                                (match-q-once)
+                                (match-values-arity)))
+                       p) (newline p)))
+            (add-load-path! libdir)
+            (compile-module mod-ss [output-dir: libdir invoke-gsc: #f optimize: #t])
+            (check (eval '(begin (import :m25-opt/m25-opt) (run-m25)))
+                   => '(42 0 42 (7 . ok) #f (#t . 1) 3))
+            ;; T1-C3: keyword-dispatch with empty keyword table #() must raise error, not SIGSEGV/SIGFPE
+            (check-exception (keyword-dispatch '#() list 'a: 1) true))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
               (delete-file-or-directory tmp #t)))))))))

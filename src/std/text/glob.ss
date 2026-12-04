@@ -66,16 +66,81 @@
      (else #f))))
 
 ;; Find earliest match of pattern[pstart..pend) (contains '?' but no '*') in str[sstart..slimit).
+;; Anchors on the longest contiguous literal sub-run via KMP so long '?' segments avoid O(M*N).
 (def (%glob-qmark-find (pattern :- :string) (pstart :- :fixnum) (pend :- :fixnum)
                        (str :- :string) (sstart :- :fixnum) (slimit :- :fixnum))
   (declare (not safe))
   (let* ((plen (fx- pend pstart))
          (max-start (fx- slimit plen)))
-    (let loop ((i sstart))
-      (cond
-       ((fx> i max-start) #f)
-       ((%glob-match-anchored? pattern pstart pend str i) i)
-       (else (loop (fx1+ i)))))))
+    (if (fx> sstart max-start)
+      #f
+      ;; Locate longest contiguous non-'?' sub-run [best-s..best-e)
+      (let find-run ((p pstart) (cur-s pstart) (best-s pstart) (best-len 0))
+        (cond
+         ((fx>= p pend)
+          (let* ((tail-len (fx- p cur-s))
+                 (as (if (fx> tail-len best-len) cur-s best-s))
+                 (alen (if (fx> tail-len best-len) tail-len best-len)))
+            (cond
+             ((fx= alen 0)
+              ;; All '?' wildcards: earliest position fits immediately
+              sstart)
+             ((fx= alen 1)
+              (let ((off (fx- as pstart))
+                    (c (##string-ref pattern as)))
+                (let loop ((i sstart))
+                  (cond
+                   ((fx> i max-start) #f)
+                   ((and (eq? (##string-ref str (fx+ i off)) c)
+                         (%glob-match-anchored? pattern pstart pend str i))
+                    i)
+                   (else (loop (fx1+ i)))))))
+             (else
+              ;; Build KMP lps once for anchor pattern[as..as+alen) and stream matches
+              (let* ((off (fx- as pstart))
+                     (ae (fx+ as alen))
+                     (search-end (fx+ max-start off alen))
+                     (lps (make-vector alen 0)))
+                (let build ((i 1) (k 0))
+                  (when (fx< i alen)
+                    (let ((pi (##string-ref pattern (fx+ as i))))
+                      (let back ((k k))
+                        (cond
+                         ((eq? pi (##string-ref pattern (fx+ as k)))
+                          (let ((k1 (fx1+ k)))
+                            (##vector-set! lps i k1)
+                            (build (fx1+ i) k1)))
+                         ((fx> k 0)
+                          (back (##vector-ref lps (fx1- k))))
+                         (else
+                          (##vector-set! lps i 0)
+                          (build (fx1+ i) 0)))))))
+                (let search ((i (fx+ sstart off)) (j 0))
+                  (if (fx>= i search-end)
+                    #f
+                    (let ((si (##string-ref str i)))
+                      (let step ((j j))
+                        (cond
+                         ((eq? si (##string-ref pattern (fx+ as j)))
+                          (let ((j1 (fx1+ j)))
+                            (if (fx= j1 alen)
+                              (let ((cand (fx- (fx1+ (fx- i alen)) off)))
+                                (if (and (%glob-match-anchored? pattern pstart as str cand)
+                                         (%glob-match-anchored? pattern ae pend str (fx+ cand off alen)))
+                                  cand
+                                  (search (fx1+ i) (##vector-ref lps (fx1- alen)))))
+                              (search (fx1+ i) j1))))
+                         ((fx> j 0)
+                          (step (##vector-ref lps (fx1- j))))
+                         (else
+                          (search (fx1+ i) 0))))))))))))
+         ((eq? (##string-ref pattern p) #\?)
+          (let ((rlen (fx- p cur-s)))
+            (if (fx> rlen best-len)
+              (find-run (fx1+ p) (fx1+ p) cur-s rlen)
+              (find-run (fx1+ p) (fx1+ p) best-s best-len))))
+         (else
+          (find-run (fx1+ p) cur-s best-s best-len)))))))
 
 ;; Whether the whole of str matches the glob pattern.
 ;; Anchored prefix/suffix checks + KMP literal-segment search guarantee O(M + N)

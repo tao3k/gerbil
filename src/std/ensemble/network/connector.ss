@@ -103,6 +103,7 @@
                                  ;; Monitor errors are outside the transport-fallback catch.
                                  (monitor.connecting! address attempt-start)
                                  (let ((released? #f)
+                                       (handshake-entered (box #f))
                                        (cand #f))
                                    (unwind-protect
                                      (let-values (((connected? retry? result)
@@ -128,14 +129,13 @@
                                                  (ignore-errors (handshake-close! candidate))
                                                  (monitor.closed! candidate)
                                                  (raise e)))
-                                             (set! released? #t)
-                                             (if (run-handshake! candidate monitor)
+                                             (if (run-handshake! candidate monitor handshake-entered)
                                                candidate
                                                (and (connector-retry-credential? candidate)
                                                     (next-credential
                                                      (cons target (remq1 address sequence))
                                                      (current-time-seconds))))))))
-                                     (unless released?
+                                     (unless (or released? (unbox handshake-entered))
                                        (if cand
                                          (begin
                                            (ignore-errors (handshake-close! cand))

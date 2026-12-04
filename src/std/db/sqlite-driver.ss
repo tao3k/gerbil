@@ -80,6 +80,20 @@ static int ffi_sqlite3_bind_text (sqlite3_stmt* stmt, int col, const char *str)
  return sqlite3_bind_text (stmt, col, str, (int)slen, SQLITE_TRANSIENT);
 }
 
+static int ffi_sqlite3_bind_text_bytes (sqlite3_stmt* stmt, int col, ___SCMOBJ data)
+{
+ ___SCMOBJ ___temp;
+ if (!stmt || !___U8VECTORP (data)) {
+  return SQLITE_MISUSE;
+ }
+ size_t dlen = (size_t)U8_LEN (data);
+ if (dlen > (size_t)INT_MAX) {
+  return SQLITE_TOOBIG;
+ }
+ const char *p = (dlen > 0) ? (const char *)U8_DATA (data) : "";
+ return sqlite3_bind_text (stmt, col, p, (int)dlen, SQLITE_TRANSIENT);
+}
+
 static void ffi_sqlite3_column_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ bytes)
 {
  ___SCMOBJ ___temp;
@@ -92,6 +106,24 @@ static void ffi_sqlite3_column_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ byte
  size_t n = (blob && blen > 0) ? ((size_t)blen < dst ? (size_t)blen : dst) : 0;
  if (n > 0) {
   memcpy (U8_DATA (bytes), blob, n);
+ }
+ if (dst > n) {
+  memset (U8_DATA (bytes) + n, 0, dst - n);
+ }
+}
+
+static void ffi_sqlite3_column_text_bytes (sqlite3_stmt* stmt, int col, ___SCMOBJ bytes)
+{
+ ___SCMOBJ ___temp;
+ if (!stmt || !___U8VECTORP (bytes)) {
+  return;
+ }
+ const unsigned char *txt = sqlite3_column_text (stmt, col);
+ int tlen = sqlite3_column_bytes (stmt, col);
+ size_t dst = (size_t)U8_LEN (bytes);
+ size_t n = (txt && tlen > 0) ? ((size_t)tlen < dst ? (size_t)tlen : dst) : 0;
+ if (n > 0) {
+  memcpy (U8_DATA (bytes), txt, n);
  }
  if (dst > n) {
   memset (U8_DATA (bytes) + n, 0, dst - n);
@@ -165,6 +197,8 @@ END-C
   "sqlite3_bind_null")
 (def-C-lambda sqlite3_bind_text (sqlite3_stmt* int UTF-8-string) int
   "ffi_sqlite3_bind_text")
+(def-C-lambda sqlite3_bind_text_bytes (sqlite3_stmt* int scheme-object) int
+  "ffi_sqlite3_bind_text_bytes")
 (def-C-lambda sqlite3_bind_zeroblob (sqlite3_stmt* int int) int
   "sqlite3_bind_zeroblob")
 (def-C-lambda sqlite3_bind_parameter_count (sqlite3_stmt*) int
@@ -189,6 +223,8 @@ END-C
   "ffi_sqlite3_column_blob")
 (def-C-lambda sqlite3_column_text (sqlite3_stmt* int) UTF-8-string
   "___return ((char*)sqlite3_column_text (___arg1, ___arg2));")
+(def-C-lambda sqlite3_column_text_bytes (sqlite3_stmt* int scheme-object) void
+  "ffi_sqlite3_column_text_bytes")
 (def-C-lambda sqlite3_column_int (sqlite3_stmt* int) int
   "sqlite3_column_int")
 (def-C-lambda sqlite3_column_int64 (sqlite3_stmt* int) int64

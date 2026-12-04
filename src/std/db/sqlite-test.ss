@@ -226,4 +226,16 @@
                                     (if (fx< i 100) (lp (fx+ i 1) (fx+ s (vector-ref seen i))) s))))
                          (check sum => 100)))
                      (stmt.close))))
-               (DB-close d))))))))
+               (DB-close d)))
+
+          (test-case "M25: embedded NUL bytes round-trip in SQLite TEXT columns"
+            (let ((d (new-db (sqlite-open ":memory:")))
+                  (txt (string #\a #\nul #\b #\λ #\nul #\c)))
+              (unwind-protect
+                (begin
+                  (DB-exec! d "CREATE TABLE nul_txt (id INTEGER, s TEXT)" [])
+                  (DB-exec! d "INSERT INTO nul_txt VALUES (1, ?)" [txt])
+                  (DB-exec! d "INSERT INTO nul_txt VALUES (2, ?)" [""])
+                  (check (DB-query d "SELECT s FROM nul_txt WHERE id = 1" []) => [txt])
+                  (check (DB-query d "SELECT s FROM nul_txt WHERE id = 2" []) => [""]))
+                (DB-close d)))))))))

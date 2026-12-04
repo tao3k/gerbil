@@ -38,7 +38,12 @@
              stmt))))
     (if cached
       (:- cached Statement)
-      (self.db.prepare sql))))
+      (let ((stmt (self.db.prepare sql)))
+        (let ((closed? (do-with-lock self.mx self.closed?)))
+          (when closed?
+            (ignore-errors (Statement-close stmt))
+            (raise-io-closed statement-cache-get "statement cache has been closed")))
+        stmt))))
 
 ;; Return a borrowed statement after resetting execution and clearing bindings.
 ;; Keep one idle statement per SQL string, closing any displaced cached statement
@@ -47,25 +52,25 @@
                           (sql  : :string)
                           (stmt : Statement))
   => :void
-  (with-catch
-   (lambda (e)
-     (ignore-errors (stmt.close))
-     (raise e))
-   (lambda ()
-     (stmt.reset!)
-     (stmt.clear!)))
-  (let ((to-close
-         (do-with-lock self.mx
-           (if self.closed?
-             stmt
-             (let ((prev (self.table.ref sql #f)))
-               (if (eq? prev stmt)
-                 #f
-                 (begin
-                   (self.table.set! sql stmt)
-                   prev)))))))
-    (when to-close
-      (ignore-errors (Statement-close to-close))))
+  (let ((stored? #f)
+        (displaced #f))
+    (unwind-protect
+      (begin
+        (stmt.reset!)
+        (stmt.clear!)
+        (do-with-lock self.mx
+          (if self.closed?
+            (set! displaced stmt)
+            (let ((prev (self.table.ref sql #f)))
+              (unless (eq? prev stmt)
+                (self.table.set! sql stmt)
+                (set! displaced prev))
+              (set! stored? #t)))))
+      (begin
+        (unless (or stored? (eq? displaced stmt))
+          (ignore-errors (stmt.close)))
+        (when displaced
+          (ignore-errors (Statement-close displaced))))))
   #!void)
 
 ;; Close all cached statements atomically and mark the cache closed so future

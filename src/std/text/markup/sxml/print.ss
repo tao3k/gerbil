@@ -20,12 +20,17 @@
 (def current-sxml-output-port (make-parameter (current-output-port)))
 (def current-sxml-output-xml? (make-parameter #t))
 
+(def (%check-quote-char! quote-char)
+  (unless (or (eqv? quote-char #\") (eqv? quote-char #\'))
+    (error "Invalid SXML attribute quote character (expected #\\\" or #\\')" quote-char)))
+
 (def (write-sxml
       sxml
       port: (port (current-sxml-output-port))
       indent: (indent #f)
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\"))
+  (%check-quote-char! quote-char)
   (match sxml
     ([(? symbol? sym) _ ...]
      (let ((s (symbol->string sym)))
@@ -111,6 +116,7 @@
     (match n
       ((? symbol?) (write-string (symbol->string n) port))
       ((? string?) (write-string n port))))
+  (%check-quote-char! quote-char)
   (match attr
     ((cons name val)
      (when (and (null? val) xml?)
@@ -183,15 +189,35 @@
        (write-sxml
 	body port: port xml?: xml? quote-char: quote-char indent: indent))
       ((*comment*)
-       (write-string "<!--" port) (for-each (cut display <> port) body)
-       (write-string "-->" port))
+       (let ((txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+         (when (or (string-contains txt "--")
+                   (and (fx> (string-length txt) 0)
+                        (eqv? (string-ref txt (fx- (string-length txt) 1)) #\-)))
+           (error "Invalid XML/HTML comment containing '--' or trailing '-'" txt))
+         (write-string "<!--" port)
+         (write-string txt port)
+         (write-string "-->" port)))
       ((*cdata*)
-       (write-string "<![CDATA[" port) (for-each (cut display <> port) body)
-       (write-string "]]>" port))
+       (let ((txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+         (when (string-contains txt "]]>")
+           (error "Invalid CDATA section containing ']]>'" txt))
+         (write-string "<![CDATA[" port)
+         (write-string txt port)
+         (write-string "]]>" port)))
       ((*decl*)
        (write-string "<!" port) (display-pi-or-decl body) (write-string ">" port))
       ((*pi*)
-       (write-string "<?" port) (display-pi-or-decl body) (write-string "?>" port))
+       (let ((txt (call-with-output-string ""
+                    (lambda (p)
+                      (when (pair? body)
+                        (when (car body) (display (car body) p))
+                        (for-each (lambda (x) (display " " p) (display x p))
+                                  (cdr body)))))))
+         (when (string-contains txt "?>")
+           (error "Invalid processing instruction containing '?>'" txt))
+         (write-string "<?" port)
+         (write-string txt port)
+         (write-string "?>" port)))
       ((*unencoded*) (for-each (cut display <> port) body))))
 
   (void))
@@ -231,10 +257,11 @@
       indent: (maybe-level #f)
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\"))
+  (%check-quote-char! quote-char)
   (def name (car el))
   (def attrs (sxml-element-attributes el))
   (def body (if attrs (cddr el) (cdr el)))
-  (def void-tag? (html-void-tag? name))
+  (def void-tag? (and (html-void-tag? name) (or (not xml?) (null? body))))
   (def outer-width (current-indentation-width))
   (def inner-width (if maybe-level (fx+ outer-width maybe-level) outer-width))
 

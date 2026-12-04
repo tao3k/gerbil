@@ -42,14 +42,18 @@
       norm
       (string-append norm "/"))))
 
-(def (path-within-root? (root-prefix : :string) (file-path : :string))
-  => :boolean
+(def (resolve-within-root (root-prefix : :string) (file-path : :string))
   (let (resolved (with-catch (lambda (_) #f)
                    (lambda () (http-resolve-realpath file-path))))
     (and (string? resolved)
          (or (string-prefix? root-prefix resolved)
              (and (fx= (fx+ (string-length resolved) 1) (string-length root-prefix))
-                  (string-prefix? resolved root-prefix))))))
+                  (string-prefix? resolved root-prefix)))
+         resolved)))
+
+(def (path-within-root? (root-prefix : :string) (file-path : :string))
+  => :boolean
+  (and (resolve-within-root root-prefix file-path) #t))
 
 (defstruct dynamic-mux ((root :- :string)
                         (handlers :- HashTable)
@@ -145,14 +149,26 @@
                 (let* ((rel (if (string-prefix? "/" server-path)
                               (substring server-path 1 (string-length server-path))
                               server-path))
-                       (file-path (string-append self.root rel)))
-                  (if (and (file-exists? file-path)
-                           (path-within-root? self.root file-path))
-                    (if (and self.servlets (equal? ".ss" (path-extension file-path)))
+                       (file-path (string-append self.root rel))
+                       (resolved (and (file-exists? file-path)
+                                      (resolve-within-root self.root file-path))))
+                  (if resolved
+                    (if (and self.servlets
+                             (or (string-ci=? ".ss" (path-extension file-path))
+                                 (string-ci=? ".ss" (path-extension resolved))))
                       (file-cache-entry file-path expire wall-now
-                                        (find-servlet-handler self.servlets self.mx file-path))
-                      (file-cache-entry file-path expire wall-now
-                                        (file-handler self.root file-path)))
+                                        (find-servlet-handler self.servlets self.mx resolved))
+                      (let ((info (file-info resolved #t)))
+                        (if (eq? (file-info-type info) 'directory)
+                          (let* ((index-html-path (path-expand "index.html" file-path))
+                                 (index-resolved (and (file-exists? index-html-path)
+                                                      (resolve-within-root self.root index-html-path))))
+                            (if index-resolved
+                              (file-cache-entry index-html-path expire wall-now
+                                                (serve-file index-resolved (file-info index-resolved #t)))
+                              (file-cache-entry file-path expire wall-now Forbidden-handler)))
+                          (file-cache-entry file-path expire wall-now
+                                            (serve-file resolved info)))))
                     (not-found-cache-entry expire))))))))
       (do-with-write-lock self.cache-lock
         (begin
@@ -218,11 +234,11 @@
 (def (find-handler tab server-path)
   (let loop ((path server-path))
     (cond
-     ((string-empty? path) #f)
+     ((string-empty? path) (hash-get tab "/"))
      ((hash-get tab path))
      ((string-rindex path #\/)
       => (lambda (index) (loop (substring path 0 index))))
-     (else #f))))
+     (else (hash-get tab "/")))))
 
 (def (server-request-path path)
   (let (components (string-split path #\/))

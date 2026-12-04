@@ -142,14 +142,49 @@
   => :void
   (%bio-write-ascii-slice! bio str 0 (string-length str)))
 
+;; Validate RFC 9110 section 5.1 non-empty ASCII token field-name via +http-tchar-table+.
+(def (%check-header-name! where (str :- :string))
+  => :void
+  (let ((end (string-length str)))
+    (when (fx= end 0)
+      (raise-bad-argument where "non-empty HTTP header name (RFC 9110 token)" str))
+    (let ()
+      (declare (not safe))
+      (let loop ((i 0))
+        (when (##fx< i end)
+          (let ((c (##char->integer (##string-ref str i))))
+            (when (or (##fx> c 255)
+                      (##fx= (##vector-ref +http-tchar-table+ c) 0))
+              (raise-bad-argument where "HTTP header name (RFC 9110 token)" str c))
+            (loop (##fx+ i 1)))))))
+  (void))
+
+;; Validate RFC 9110 section 5.5 field-value / reason-phrase octets:
+;; allows empty string, HTAB (0x09), SP (0x20), VCHAR (0x21..0x7e), obs-text (0x80..0xff);
+;; rejects NUL, other CTLs (0x00..0x08, 0x0a..0x1f), DEL (0x7f), and >U+00FF.
+(def (%check-header-value! where (str :- :string))
+  => :void
+  (let ((end (string-length str)))
+    (let ()
+      (declare (not safe))
+      (let loop ((i 0))
+        (when (##fx< i end)
+          (let ((c (##char->integer (##string-ref str i))))
+            (when (or (##fx> c 255)
+                      (##fx= c 127)
+                      (and (##fx< c 32) (##not (##fx= c 9))))
+              (raise-bad-argument where "HTTP header value (octets without CTL/NUL/DEL)" str c))
+            (loop (##fx+ i 1)))))))
+  (void))
+
 (def (%bio-write-header! (bio :- basic-output-buffer)
                          (head :- :string)
                          (value :- :string))
   => :void
   (let ((hlen (string-length head))
         (vlen (string-length value)))
-    (%check-wire-octets! write-header! head 0 hlen #t)
-    (%check-wire-octets! write-header! value 0 vlen #t)
+    (%check-header-name! write-header! head)
+    (%check-header-value! write-header! value)
     (let ()
       (declare (not safe))
       (let* ((total (fx+ hlen vlen 4))
@@ -182,16 +217,19 @@
             (%bio-write-u8! bio 10))))))
   (void))
 
-(def (%check-request-line-token! where (str :- :string) (label :- :string))
+(def (%check-request-line-token! where (str :- :string) (label :- :string) (allow-empty? :- :boolean := #f))
   => :void
   (let ((end (string-length str)))
-    (declare (not safe))
-    (let loop ((i 0))
-      (when (##fx< i end)
-        (let ((c (##char->integer (##string-ref str i))))
-          (when (or (##fx< c 33) (##fx>= c 127))
-            (raise-bad-argument where label str c))
-          (loop (##fx+ i 1))))))
+    (when (and (not allow-empty?) (fx= end 0))
+      (raise-bad-argument where label str))
+    (let ()
+      (declare (not safe))
+      (let loop ((i 0))
+        (when (##fx< i end)
+          (let ((c (##char->integer (##string-ref str i))))
+            (when (or (##fx< c 33) (##fx>= c 127))
+              (raise-bad-argument where label str c))
+            (loop (##fx+ i 1)))))))
   (void))
 
 (def (write-string! (writer : BufferedWriter)
@@ -217,7 +255,7 @@
   (%check-request-line-token! write-request-line! method "HTTP request method (printable ASCII without SP/CTL)")
   (%check-request-line-token! write-request-line! url.path "HTTP request target path (printable ASCII without SP/CTL)")
   (when url.query
-    (%check-request-line-token! write-request-line! url.query "HTTP request query (printable ASCII without SP/CTL)"))
+    (%check-request-line-token! write-request-line! url.query "HTTP request query (printable ASCII without SP/CTL)" #t))
   (%check-request-line-token! write-request-line! proto "HTTP request protocol (printable ASCII without SP/CTL)")
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
@@ -309,8 +347,10 @@
                          (status : :fixnum)
                          (text   : :string))
   => :void
-  (%check-wire-octets! write-status-line! proto 0 (string-length proto) #t)
-  (%check-wire-octets! write-status-line! text 0 (string-length text) #t)
+  (%check-request-line-token! write-status-line! proto "HTTP response protocol (printable ASCII without SP/CTL)")
+  (unless (fx<= 100 status 999)
+    (raise-bad-argument write-status-line! "HTTP status code (100..999)" status))
+  (%check-header-value! write-status-line! text)
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-status-line! bio)
@@ -852,8 +892,8 @@
       (__check-buffer-open! write-header! bio)
       (%bio-write-header! bio head value))
     (begin
-      (%check-wire-octets! write-header! head 0 (string-length head) #t)
-      (%check-wire-octets! write-header! value 0 (string-length value) #t)
+      (%check-header-name! write-header! head)
+      (%check-header-value! write-header! value)
       (write-string! writer head)
       (write-colon! writer)
       (write-space! writer)

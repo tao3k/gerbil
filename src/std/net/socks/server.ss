@@ -104,11 +104,16 @@
 
 (def (socks-server (sock : ServerSocket) (state :- socks-server-state) allow-bind?)
   (def (loop)
-    (let (cli (sock.accept))
-      (if (socks-state-spawn! state 'socks-request-handler
-            (cut socks-request-handler cli state allow-bind?))
-        (loop)
-        (ignore-errors (StreamSocket-close cli)))))
+    (let ((cli (sock.accept))
+          (handed-off? #f))
+      (unwind-protect
+        (when (socks-state-spawn! state 'socks-request-handler
+                (cut socks-request-handler cli state allow-bind?))
+          (set! handed-off? #t))
+        (unless handed-off?
+          (ignore-errors (StreamSocket-close cli))))
+      (when handed-off?
+        (loop))))
 
   (let again ()
     (try
@@ -116,9 +121,12 @@
      (catch (Closed? e)
        #!void)
      (catch (e)
+       (when (terminated-thread-exception? e)
+         (raise e))
        (log.debug "error accepting connection"
                   exception: (exception->string e))
        (unless (do-with-lock state.mx state.closed?)
+         (thread-sleep! 0.01)
          (again))))))
 
 (def (socks-request-handler (sock : StreamSocket) (state :- socks-server-state) allow-bind?)
@@ -600,6 +608,26 @@
              (and (fx= (u8vector-ref ip i) 0)
                   (lp (fx+ i 1)))))))
 
+(def (ipv4-compat-ipv6? (ip : :u8vector))
+  => :boolean
+  (and (fx= (u8vector-length ip) 16)
+       (let lp ((i 0))
+         (or (fx= i 12)
+             (and (fx= (u8vector-ref ip i) 0)
+                  (lp (fx+ i 1)))))))
+
+(def (nat64-wk-ipv6? (ip : :u8vector))
+  => :boolean
+  (and (fx= (u8vector-length ip) 16)
+       (fx= (u8vector-ref ip 0) #x00)
+       (fx= (u8vector-ref ip 1) #x64)
+       (fx= (u8vector-ref ip 2) #xff)
+       (fx= (u8vector-ref ip 3) #x9b)
+       (let lp ((i 4))
+         (or (fx= i 12)
+             (and (fx= (u8vector-ref ip i) 0)
+                  (lp (fx+ i 1)))))))
+
 (def (sensitive-host? ip)
   (cond
    ((IPAddress? ip)
@@ -613,11 +641,19 @@
    ((ip6-u8vector? ip)
     (or (equal? ip (IPAddress-bytes localhost6))
         (equal? ip (IPAddress-bytes inaddr-any6))
+        ;; fc00::/7 unique local addresses (ULA)
+        (fx= (fxand (u8vector-ref ip 0) #xfe) #xfc)
         ;; fe80::/10 link-local
         (and (fx= (u8vector-ref ip 0) #xfe)
              (fx= (fxand (u8vector-ref ip 1) #xc0) #x80))
         ;; ::ffff:a.b.c.d IPv4-mapped IPv6
         (and (ipv4-mapped-ipv6? ip)
+             (sensitive-host? (subu8vector ip 12 16)))
+        ;; ::a.b.c.d deprecated IPv4-compatible IPv6
+        (and (ipv4-compat-ipv6? ip)
+             (sensitive-host? (subu8vector ip 12 16)))
+        ;; 64:ff9b::a.b.c.d NAT64 well-known prefix (RFC 6052)
+        (and (nat64-wk-ipv6? ip)
              (sensitive-host? (subu8vector ip 12 16)))))
    (else
     (BUG "unexpected ip" ip))))

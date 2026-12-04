@@ -207,12 +207,10 @@
 
 (def (consume-chunk-trailers! (reader : BufferedReader))
   => :void
-  ;; Consume optional trailer field lines terminated by an empty CRLF line.
-  (let ((limit (box max-headers-length)))
-    (let loop ()
-      (let ((line (read-line! reader limit)))
-        (unless (fxzero? (string-length line))
-          (loop))))))
+  ;; Consume optional trailer field lines terminated by an empty CRLF line,
+  ;; enforcing RFC 9110 header name/value validation and total size limit.
+  (read-headers! reader (box max-headers-length))
+  (void))
 
 (def (read-next-chunk! (self : chunked-reader) (reader : BufferedReader))
   (when self.last

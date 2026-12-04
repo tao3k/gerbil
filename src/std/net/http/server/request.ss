@@ -278,6 +278,10 @@
      (self.ctx.writer.close))))
   (begin!
    (lambda (self status headers)
+     (when (or (and (fx>= status.code 100) (fx< status.code 200))
+               (fx= status.code 204)
+               (fx= status.code 304))
+       (raise-bad-argument response-handler "bodiless HTTP status cannot use chunked streaming" status.code))
      (response-handler-act! self 'begin!)
      (let* ((accept-encoding
              (aget "Accept-Encoding" self.request-headers))

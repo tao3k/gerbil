@@ -124,6 +124,15 @@ namespace: #f
 (def __modstate (make-hash-table-eq))
 (def __modstate-mx (make-mutex 'import))
 (def __modstate-cv (make-condition-variable 'import))
+(def __modstate-wait-for (make-hash-table-eq)) ; waiting-thread -> owner-thread
+
+(def (__modstate-cycle? self owner)
+  (let lp ((cur owner) (seen []))
+    (cond
+     ((not cur) #f)
+     ((eq? cur self) #t)
+     ((memq cur seen) #f)
+     (else (lp (hash-get __modstate-wait-for cur) (cons cur seen))))))
 
 (def (__eval-import in)
   (def (import1 in phi)
@@ -151,6 +160,7 @@ namespace: #f
   (def (eval1 ctx)
     (let loop ()
       (let ((claimed (##vector #f))
+            (done-box (##vector #f #f)) ; #(completed? result)
             (eh (##current-exception-handler)))
         (let ((res
                (##with-exception-handler
@@ -164,17 +174,33 @@ namespace: #f
                          (##vector-set! claimed 0 #f)
                          (let ((cur (hash-get __modstate ctx)))
                            (when (and (pair? cur) (eq? (car cur) 'forcing))
-                             (hash-put! __modstate ctx (list 'error exn))
+                             (cond
+                              ((##vector-ref done-box 0)
+                               ;; Completed right before async interrupt; publish real result (Model 50).
+                               (hash-put! __modstate ctx (list 'ready (##vector-ref done-box 1))))
+                              ((terminated-thread-exception? exn)
+                               ;; Do not poison __modstate permanently on async thread termination.
+                               (hash-remove! __modstate ctx))
+                              (else
+                               (hash-put! __modstate ctx (list 'error exn))))
                              (__runtime-cv-broadcast! __modstate-cv)))))))
                   (eh exn))
                 (lambda ()
                   (let ((decision
                          (let ((self (##current-thread))
                                (state (##vector 0))
+                               (waiting? (##vector #f))
                                (inner-eh (##current-exception-handler)))
                            (##with-exception-handler
                             (lambda (e)
                               (declare (not interrupts-enabled))
+                              (when (##vector-ref waiting? 0)
+                                (##vector-set! waiting? 0 #f)
+                                (if (##fx= (##vector-ref state 0) 1)
+                                  (hash-remove! __modstate-wait-for self)
+                                  (__runtime-mx-call-uninterruptible!
+                                   __modstate-mx
+                                   (lambda () (hash-remove! __modstate-wait-for self)))))
                               (__runtime-mx-unlock-if-held! __modstate-mx self state)
                               (inner-eh e))
                             (lambda ()
@@ -184,11 +210,24 @@ namespace: #f
                                 => (lambda (st)
                                      (case (car st)
                                        ((forcing)
-                                        (let ()
-                                          (declare (not interrupts-enabled))
-                                          (##vector-set! state 0 3)
-                                          (__runtime-cv-wait! __modstate-mx __modstate-cv))
-                                        '(retry))
+                                        (let ((owner (cdr st)))
+                                          (if (__modstate-cycle? self owner)
+                                            (begin
+                                              (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                              '(cycle))
+                                            (begin
+                                              (hash-put! __modstate-wait-for self owner)
+                                              (let ()
+                                                (declare (not interrupts-enabled))
+                                                (##vector-set! waiting? 0 #t)
+                                                (##vector-set! state 0 3)
+                                                (__runtime-cv-wait! __modstate-mx __modstate-cv))
+                                              (__runtime-mx-call-uninterruptible!
+                                               __modstate-mx
+                                               (lambda ()
+                                                 (hash-remove! __modstate-wait-for self)
+                                                 (##vector-set! waiting? 0 #f)))
+                                              '(retry)))))
                                        ((ready)
                                         (__runtime-mx-unlock-if-held! __modstate-mx self state)
                                         (cons 'ready (cadr st)))
@@ -202,11 +241,15 @@ namespace: #f
                                 (let ()
                                   (declare (not interrupts-enabled))
                                   (##vector-set! claimed 0 #t))
-                                (hash-put! __modstate ctx '(forcing))
+                                (hash-put! __modstate ctx (cons 'forcing self))
                                 (__runtime-mx-unlock-if-held! __modstate-mx self state)
                                 '(force))))))))
                     (if (eq? (car decision) 'force)
-                      (let ((result (__eval-module ctx)))
+                      (let ((result (__call-with-runtime-barrier (lambda () (__eval-module ctx)))))
+                        (let ()
+                          (declare (not interrupts-enabled))
+                          (##vector-set! done-box 1 result)
+                          (##vector-set! done-box 0 #t))
                         (__runtime-mx-call-uninterruptible!
                          __modstate-mx
                          (lambda ()
@@ -218,6 +261,7 @@ namespace: #f
           (case (car res)
             ((ready) (cdr res))
             ((retry) (loop))
+            ((cycle) (error "cyclic module import" (gx#expander-context-id ctx)))
             ((error) (raise (cdr res)))
             ((unexpected) (error "internal error; unexpected module state" (cdr res))))))))
 

@@ -6,7 +6,7 @@ package: gerbil/runtime
 namespace: #f
 
 (export #t)
-(import "gambit" "util" "hash" "thread" "system")
+(import "gambit" "util" "control" "hash" "thread" "system")
 
 (def __modules (make-hash-table))
 (def __load-mx (make-mutex 'loader))
@@ -16,6 +16,16 @@ namespace: #f
 (def __load-path-cell (vector []))
 (def __load-order (make-hash-table))
 (def __load-order-next 1)
+(def __load-owners (make-hash-table))      ; modpath -> owner-thread while 'loading
+(def __load-wait-for (make-hash-table-eq)) ; waiting-thread -> owner-thread
+
+(def (__load-cycle? self owner)
+  (let lp ((cur owner) (seen []))
+    (cond
+     ((not cur) #f)
+     ((eq? cur self) #t)
+     ((memq cur seen) #f)
+     (else (lp (hash-get __load-wait-for cur) (cons cur seen))))))
 (def __shared-bundle-mx (make-mutex 'shared-bundle))
 (def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime) | 'absent
 (def __shared-bundle-state 'uninitialized) ; reflects <home>/lib bundle for introspection
@@ -192,6 +202,7 @@ namespace: #f
     ;; BEFORE publishing 'loading, so neither I/O errors nor async interrupts can
     ;; leak __load-mx or strand peer waiters on 'loading / __load-cv.
     (let ((claimed (##vector #f))
+          (done-box (##vector #f #f)) ; #(completed? loaded-path)
           (eh (##current-exception-handler)))
       (let ((res
              (##with-exception-handler
@@ -206,19 +217,36 @@ namespace: #f
                          (when p
                            (##vector-set! claimed 0 #f)
                            (when (eq? (hash-get __modules modpath) 'loading)
-                             (if (eq? p 'resolving)
-                               (hash-remove! __modules modpath)
-                               (hash-put! __modules modpath (list 'error exn)))
+                             (hash-remove! __load-owners modpath)
+                             (cond
+                              ((##vector-ref done-box 0)
+                               (let ((lp (##vector-ref done-box 1)))
+                                 (hash-put! __modules modpath lp)
+                                 (unless (hash-get __load-order modpath)
+                                   (hash-put! __load-order modpath __load-order-next)
+                                   (set! __load-order-next (1+ __load-order-next)))))
+                              ((or (eq? p 'resolving) (terminated-thread-exception? exn))
+                               (hash-remove! __modules modpath))
+                              (else
+                               (hash-put! __modules modpath (list 'error exn))))
                              (__runtime-cv-broadcast! __load-cv))))))))
                 (eh exn))
               (lambda ()
                 (let ((decision
                        (let ((self (##current-thread))
                              (state (##vector 0))
+                             (waiting? (##vector #f))
                              (inner-eh (##current-exception-handler)))
                          (##with-exception-handler
                           (lambda (e)
                             (declare (not interrupts-enabled))
+                            (when (##vector-ref waiting? 0)
+                              (##vector-set! waiting? 0 #f)
+                              (if (##fx= (##vector-ref state 0) 1)
+                                (hash-remove! __load-wait-for self)
+                                (__runtime-mx-call-uninterruptible!
+                                 __load-mx
+                                 (lambda () (hash-remove! __load-wait-for self)))))
                             (__runtime-mx-unlock-if-held! __load-mx self state)
                             (inner-eh e))
                           (lambda ()
@@ -231,11 +259,25 @@ namespace: #f
                                      (__runtime-mx-unlock-if-held! __load-mx self state)
                                      (cons 'done st))
                                     ((eq? 'loading st)
-                                     (let ()
-                                       (declare (not interrupts-enabled))
-                                       (##vector-set! state 0 3)
-                                       (__runtime-cv-wait! __load-mx __load-cv))
-                                     '(retry))
+                                     (let ((owner (hash-get __load-owners modpath)))
+                                       (if (__load-cycle? self owner)
+                                         (begin
+                                           (__runtime-mx-unlock-if-held! __load-mx self state)
+                                           '(cycle))
+                                         (begin
+                                           (when owner
+                                             (hash-put! __load-wait-for self owner))
+                                           (let ()
+                                             (declare (not interrupts-enabled))
+                                             (##vector-set! waiting? 0 #t)
+                                             (##vector-set! state 0 3)
+                                             (__runtime-cv-wait! __load-mx __load-cv))
+                                           (__runtime-mx-call-uninterruptible!
+                                            __load-mx
+                                            (lambda ()
+                                              (hash-remove! __load-wait-for self)
+                                              (##vector-set! waiting? 0 #f)))
+                                           '(retry)))))
                                     ((and (pair? st) (eq? (car st) 'error))
                                      (__runtime-mx-unlock-if-held! __load-mx self state)
                                      (cons 'error (cadr st)))
@@ -247,20 +289,28 @@ namespace: #f
                                 (declare (not interrupts-enabled))
                                 (##vector-set! claimed 0 'resolving))
                               (hash-put! __modules modpath 'loading)
+                              (hash-put! __load-owners modpath self)
                               (__runtime-mx-unlock-if-held! __load-mx self state)
                               '(resolve))))))))
                   (if (eq? (car decision) 'resolve)
-                    (let ((resolved (__resolve-library-module modpath)))
+                    (let ((resolved (__call-with-runtime-barrier
+                                     (lambda () (__resolve-library-module modpath)))))
                       (if resolved
                         (begin
                           (let ()
                             (declare (not interrupts-enabled))
                             (##vector-set! claimed 0 'loading))
-                          (let ((loaded-path (__load-resolved-module resolved)))
+                          (let ((loaded-path (__call-with-runtime-barrier
+                                              (lambda () (__load-resolved-module resolved)))))
+                            (let ()
+                              (declare (not interrupts-enabled))
+                              (##vector-set! done-box 1 loaded-path)
+                              (##vector-set! done-box 0 #t))
                             (__runtime-mx-call-uninterruptible!
                              __load-mx
                              (lambda ()
                                (hash-put! __modules modpath loaded-path)
+                               (hash-remove! __load-owners modpath)
                                (unless (hash-get __load-order modpath)
                                  (hash-put! __load-order modpath __load-order-next)
                                  (set! __load-order-next (1+ __load-order-next)))
@@ -273,6 +323,7 @@ namespace: #f
                            (lambda ()
                              (##vector-set! claimed 0 #f)
                              (when (eq? (hash-get __modules modpath) 'loading)
+                               (hash-remove! __load-owners modpath)
                                (hash-remove! __modules modpath))
                              (__runtime-cv-broadcast! __load-cv)))
                           '(not-found))))
@@ -280,62 +331,94 @@ namespace: #f
         (case (car res)
           ((done) (cdr res))
           ((retry) (loop))
+          ((cycle) (error "cyclic module load" modpath))
           ((error) (raise (cdr res)))
           ((not-found) (error "module not found" modpath))
           ((unexpected) (error "inernal error; unexpected loading state" (cdr res))))))))
 
 (def (reload-module! (modpath : :string))
-  (let ((action
-         (let ((self (##current-thread))
-               (state (##vector 0))
-               (eh (##current-exception-handler)))
-           (##with-exception-handler
-            (lambda (e)
-              (declare (not interrupts-enabled))
-              (__runtime-mx-unlock-if-held! __load-mx self state)
-              (eh e))
-            (lambda ()
-              (__runtime-mx-lock-into! __load-mx self state)
-              (cond
-               ((hash-get __modules modpath)
-                => (lambda (st)
-                     (cond
-                      ((eq? st 'builtin)
-                       (__runtime-mx-unlock-if-held! __load-mx self state)
-                       '(builtin))
-                      ((eq? 'loading st)
-                       (let ()
-                         (declare (not interrupts-enabled))
-                         (##vector-set! state 0 3)
-                         (__runtime-cv-wait! __load-mx __load-cv))
-                       '(still-loading))
-                      ((string? st)
-                       (let (latest-path (__find-library-module modpath))
-                         (if (or (equal? (path-extension st) ".scm")
-                                 (not (equal? st latest-path)))
-                           (begin
-                             (hash-remove! __modules modpath)
-                             (__runtime-mx-unlock-if-held! __load-mx self state)
-                             '(reload))
-                           (begin
-                             (__runtime-mx-unlock-if-held! __load-mx self state)
-                             '(noop)))))
-                      ((and (pair? st) (eq? (car st) 'error))
-                       (hash-remove! __modules modpath)
-                       (__runtime-mx-unlock-if-held! __load-mx self state)
-                       '(reload))
-                      (else
-                       (__runtime-mx-unlock-if-held! __load-mx self state)
-                       (cons 'unexpected st)))))
-               (else
+  (let loop ()
+    (let ((action
+           (let ((self (##current-thread))
+                 (state (##vector 0))
+                 (eh (##current-exception-handler)))
+             (##with-exception-handler
+              (lambda (e)
+                (declare (not interrupts-enabled))
                 (__runtime-mx-unlock-if-held! __load-mx self state)
-                '(reload))))))))
-    (case (car action)
-      ((builtin) (error "cannot reload builtin module" modpath))
-      ((still-loading) (error "module is still loading"))
-      ((reload) (load-module modpath))
-      ((noop) (void))
-      ((unexpected) (error "inernal error; unexpected loading state" (cdr action))))))
+                (eh e))
+              (lambda ()
+                (__runtime-mx-lock-into! __load-mx self state)
+                (cond
+                 ((hash-get __modules modpath)
+                  => (lambda (st)
+                       (cond
+                        ((eq? st 'builtin)
+                         (__runtime-mx-unlock-if-held! __load-mx self state)
+                         '(builtin))
+                        ((eq? 'loading st)
+                         (let ((owner (hash-get __load-owners modpath)))
+                           (if (__load-cycle? self owner)
+                             (begin
+                               (__runtime-mx-unlock-if-held! __load-mx self state)
+                               '(still-loading))
+                             (begin
+                               (let ()
+                                 (declare (not interrupts-enabled))
+                                 (##vector-set! state 0 3)
+                                 (__runtime-cv-wait! __load-mx __load-cv))
+                               '(retry)))))
+                        ((string? st)
+                         (__runtime-mx-unlock-if-held! __load-mx self state)
+                         (cons 'check-string st))
+                        ((and (pair? st) (eq? (car st) 'error))
+                         (hash-remove! __modules modpath)
+                         (__runtime-mx-unlock-if-held! __load-mx self state)
+                         '(reload))
+                        (else
+                         (__runtime-mx-unlock-if-held! __load-mx self state)
+                         (cons 'unexpected st)))))
+                 (else
+                  (__runtime-mx-unlock-if-held! __load-mx self state)
+                  '(reload))))))))
+      (case (car action)
+        ((builtin) (error "cannot reload builtin module" modpath))
+        ((still-loading) (error "module is still loading"))
+        ((retry) (loop))
+        ((check-string)
+         (let* ((st (cdr action))
+                (latest-path (if (equal? (path-extension st) ".scm")
+                               #f
+                               (__find-library-module modpath))))
+           (if (or (equal? (path-extension st) ".scm")
+                   (not (equal? st latest-path)))
+             (let ((evicted?
+                    (let ((self (##current-thread))
+                          (state (##vector 0))
+                          (eh (##current-exception-handler)))
+                      (##with-exception-handler
+                       (lambda (e)
+                         (declare (not interrupts-enabled))
+                         (__runtime-mx-unlock-if-held! __load-mx self state)
+                         (eh e))
+                       (lambda ()
+                         (__runtime-mx-lock-into! __load-mx self state)
+                         (let ((cur (hash-get __modules modpath)))
+                           (if (equal? cur st)
+                             (begin
+                               (hash-remove! __modules modpath)
+                               (__runtime-mx-unlock-if-held! __load-mx self state)
+                               #t)
+                             (begin
+                               (__runtime-mx-unlock-if-held! __load-mx self state)
+                               #f))))))))
+               (if evicted?
+                 (load-module modpath)
+                 (loop)))
+             (void))))
+        ((reload) (load-module modpath))
+        ((noop) (void))
+        ((unexpected) (error "inernal error; unexpected loading state" (cdr action)))))))
 
 (def (__resolve-library-module modpath)
   (def (find-compiled-file npath)
@@ -361,9 +444,13 @@ namespace: #f
           ((let ((entry (__get-dir-bundle dir-norm)))
              (and entry
                   ((##vector-ref entry 1) modpath)
-                  (let (spath (find-source-file npath))
+                  (let ((spath (find-source-file npath)))
                     (or (not spath)
-                        (not (fl> (__file-mtime spath) (##vector-ref entry 4)))))
+                        (let ((mt (with-catch
+                                   (lambda (e)
+                                     (if (no-such-file-or-directory-exception? e) #f (raise e)))
+                                   (lambda () (__file-mtime spath)))))
+                          (or (not mt) (not (fl> mt (##vector-ref entry 4)))))))
                   entry))
            => (lambda (entry) ['bundle dir-norm entry modpath]))
           ((find-source-file npath)

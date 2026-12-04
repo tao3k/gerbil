@@ -3,6 +3,7 @@
 ;;; delimited input buffers
 (import :std/error
         :std/interface
+        :std/sync/atomic
         ../interface
         ./types
         ./macros
@@ -16,6 +17,12 @@
     (when delim.closed?
       (raise-io-closed where "buffer closed"))))
 
+(defrule (__delim-input! where delim)
+  (let ((inp (struct-atomic-ref delimited-input-buffer delim input acquire)))
+    (unless inp
+      (raise-io-closed where "buffer closed"))
+    inp))
+
 (def (bio-delimited-read (delim  : delimited-input-buffer)
                          (output : :u8vector)
                          (start  :~ (in-range-inclusive? 0 (u8vector-length output))
@@ -26,7 +33,8 @@
                                  :- :fixnum))
   => :fixnum
   (__check-delimited-open! delimited-read delim)
-  (let (remaining delim.remaining)
+  (let ((inp (__delim-input! delimited-read delim))
+        (remaining delim.remaining))
     (cond
      ((and (fx= start end) (fx= need 0))
       0)
@@ -38,7 +46,7 @@
               (if (<= want remaining)
                 end
                 (fx+ start remaining)))
-             (read (__bio-input-buffer-read delim.input output start end need)))
+             (read (__bio-input-buffer-read inp output start end need)))
         (set! delim.remaining (- remaining read))
         read))
      (else
@@ -46,9 +54,10 @@
 
 (def (bio-delimited-read-u8 (delim : delimited-input-buffer))
   (__check-delimited-open! delimited-read-u8 delim)
-  (let (remaining delim.remaining)
+  (let ((inp (__delim-input! delimited-read-u8 delim))
+        (remaining delim.remaining))
     (if (> remaining 0)
-      (let (u8 (__bio-input-buffer-read-u8 delim.input))
+      (let (u8 (__bio-input-buffer-read-u8 inp))
         (unless (eof-object? u8)
           (set! delim.remaining (- remaining 1)))
         u8)
@@ -56,30 +65,33 @@
 
 (def (bio-delimited-peek-u8 (delim : delimited-input-buffer))
   (__check-delimited-open! delimited-peek-u8 delim)
-  (let (remaining delim.remaining)
+  (let ((inp (__delim-input! delimited-peek-u8 delim))
+        (remaining delim.remaining))
     (if (> remaining 0)
-      (__bio-input-buffer-peek-u8 delim.input)
+      (__bio-input-buffer-peek-u8 inp)
       '#!eof)))
 
 (def (bio-delimited-put-back (delim : delimited-input-buffer) previous-input)
   => :void
-  (__check-delimited-open! delimited-peek-u8 delim)
-  (let* ((remaining delim.remaining)
+  (__check-delimited-open! delimited-put-back delim)
+  (let* ((inp (__delim-input! delimited-put-back delim))
+         (remaining delim.remaining)
          (added (cond ((pair? previous-input) (length previous-input))
                       ((null? previous-input) 0)
                       (else 1)))
          (new-remaining (+ added remaining)))
-    (__bio-input-buffer-put-back delim.input previous-input)
+    (__bio-input-buffer-put-back inp previous-input)
     (set! delim.remaining new-remaining)))
 
 (def (bio-delimited-skip (delim : delimited-input-buffer)
                          (count :~ nonnegative-fixnum? :- :fixnum))
   => :void
-  (__check-delimited-open! delimited-peek-u8 delim)
-  (let (remaining delim.remaining)
+  (__check-delimited-open! delimited-skip delim)
+  (let ((inp (__delim-input! delimited-skip delim))
+        (remaining delim.remaining))
     (if (<= count remaining)
       (begin
-        (__bio-input-buffer-skip delim.input count)
+        (__bio-input-buffer-skip inp count)
         (set! delim.remaining (- remaining count))
         (void))
       (raise-io-error BufferedReader-read-bytes "input limit exceeded" count remaining))))
@@ -87,14 +99,15 @@
 (def (bio-delimited-delimit-input (delim : delimited-input-buffer)
                                   (limit :~ nonnegative-integer? :- :integer))
   => BufferedReader
-  (__check-delimited-open! delimited-peek-u8 delim)
+  (__check-delimited-open! delimited-delimit-input delim)
   (let (limit (min limit delim.remaining))
     (BufferedReader (make-delimited-input-buffer delim limit limit #f))))
 
 (def (bio-delimited-available (delim : delimited-input-buffer)) => :fixnum
-  (__check-delimited-open! delimited-peek-u8 delim)
-  (min delim.remaining
-       (__bio-input-buffer-available delim.input)))
+  (__check-delimited-open! delimited-available delim)
+  (let ((inp (__delim-input! delimited-available delim)))
+    (min delim.remaining
+         (__bio-input-buffer-available inp))))
 
 (def +delimited-skip-step+ 1073741824) ; 1 GiB fixnum-safe skip chunk
 

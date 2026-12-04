@@ -238,6 +238,8 @@
 (def default-max-body-bytes (* 4 1024 1024))
 
 (def (read-bounded-body (reader : Reader) (max-bytes : :fixnum))
+  (when (fx< max-bytes 0)
+    (raise-bad-argument read-bounded-body "non-negative max-body-bytes" max-bytes))
   (let* ((limit (fx+ max-bytes 1))
          (buf (make-u8vector (fxmin 4096 limit)))
          (chunks [])
@@ -268,6 +270,8 @@
 ;; NB: This will catch any exception raised and convert it into an error notified to the client.
 (def (json-rpc-handler (request-processor : :procedure)
                        max-body-bytes: (max-body-bytes : :fixnum := default-max-body-bytes))
+  (when (fx< max-body-bytes 0)
+    (raise-bad-argument json-rpc-handler "non-negative max-body-bytes" max-body-bytes))
   (new-closure-handler (cut json-rpc-handler/main <> <> request-processor max-body-bytes)))
 
 (def (json-rpc-handler/main (req : Request)
@@ -303,9 +307,10 @@
     (def request-json
       (try
        (bytes->json request-u8vector)
-       (catch (_)
-         (json-rpc-handler/response
-          req res 'BAD-POST
+        (catch (e)
+          (when (terminated-thread-exception? e) (raise e))
+          (json-rpc-handler/response
+           req res 'BAD-POST
           (walist [["jsonrpc" . json-rpc-version]
                    ["error" :: (parser-error)]
                    ["id" . #!void]]))
@@ -332,7 +337,8 @@
            (wacons* "params" params
              (maybe-wacons* "id" (aget "id" url-params #f)
                (wanull)))))
-       (catch (_)
+       (catch (e)
+         (when (terminated-thread-exception? e) (raise e))
          (json-rpc-handler/response
           req res 'BAD-GET
           (walist [["jsonrpc" . json-rpc-version]
@@ -372,12 +378,20 @@
      (def result (processor method params))
      (if notification? (void) (walist [["jsonrpc" . jsonrpc]["id" . id]["result" . result]]))
      (catch (e)
-       (if (JSON-RPCError? e)
-         (return-error e)
-         (begin
+       (when (terminated-thread-exception? e)
+         (raise e))
+       (cond
+        (notification?
+         (unless (JSON-RPCError? e)
            (log.error "JSON RPC internal processor error" method: method
-                      exception: (error-message e))
-           (return-error (internal-error))))))))
+                      exception: (error-message e)))
+         (void))
+        ((JSON-RPCError? e)
+         (return-error e))
+        (else
+         (log.error "JSON RPC internal processor error" method: method
+                    exception: (error-message e))
+         (return-error (internal-error))))))))
 
 (def (json-rpc-handler/response
       (req : Request)

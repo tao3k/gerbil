@@ -145,7 +145,12 @@
         (check (BufferedReader-read-s64 brd) => -9150748177064392952)
         (check (BufferedReader-read-varuint brd) => 314159)
         (check (BufferedReader-read-varint brd) => 314159)
-        (check (BufferedReader-read-varint brd) => -314159)))
+        (check (BufferedReader-read-varint brd) => -314159))
+      ;; M25: read-varuint rejects top-limb values exceeding max-bits (e.g. 65..70 bits for max-bits=64)
+      (let ((bad65 (open-buffered-reader '#u8(#x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x02)))
+            (ok64  (open-buffered-reader '#u8(#xff #xff #xff #xff #xff #xff #xff #xff #xff #x01))))
+        (check-exception (BufferedReader-read-varuint bad65 64) true)
+        (check (BufferedReader-read-varuint ok64 64) => #xffffffffffffffff)))
 
     (test-case "char input"
       (let* ((input "the quick brown fox jumped over the lazy dog")

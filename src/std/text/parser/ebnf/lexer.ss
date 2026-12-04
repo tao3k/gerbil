@@ -23,7 +23,7 @@
 (defstruct %dfa-state (id Ls accept-R live? ascii other)
   final: #t)
 
-(defstruct %lexer-dfa (Rs states start next-id failed)
+(defstruct %lexer-dfa (Rs states start next-id failed min-failed-xoff)
   final: #t)
 
 (def (%make-dfa-state dfa Ls)
@@ -49,7 +49,7 @@
           st))))
 
 (def (%make-lexer-dfa Ls Rs)
-  (let* ((dfa (make-%lexer-dfa Rs (make-hash-table) #f 0 (make-hash-table-eqv)))
+  (let* ((dfa (make-%lexer-dfa Rs (make-hash-table) #f 0 (make-hash-table-eqv) #f))
          (start (%make-dfa-state dfa Ls)))
     (set! (%lexer-dfa-start dfa) start)
     dfa))
@@ -82,7 +82,8 @@
     (and s (hash-get s state-id) #t)))
 
 (def (%dfa-record-failed! dfa pairs)
-  (let ((failed (%lexer-dfa-failed dfa)))
+  (let ((failed (%lexer-dfa-failed dfa))
+        (min-x (%lexer-dfa-min-failed-xoff dfa)))
     (for-each
       (lambda (p)
         (let* ((sid (car p))
@@ -91,17 +92,25 @@
                       (let ((t (make-hash-table-eq)))
                         (hash-put! failed xoff t)
                         t))))
-          (hash-put! s sid #t)))
-      pairs)))
+          (hash-put! s sid #t)
+          (when (or (not min-x) (fx< xoff min-x))
+            (set! min-x xoff))))
+      pairs)
+    (set! (%lexer-dfa-min-failed-xoff dfa) min-x)))
 
 (def (%dfa-prune-failed! dfa min-xoff)
-  (let ((failed (%lexer-dfa-failed dfa)))
-    (when (fx> (hash-length failed) 0)
-      (hash-for-each
-        (lambda (xoff _)
-          (when (fx< xoff min-xoff)
-            (hash-remove! failed xoff)))
-        failed))))
+  (let ((failed (%lexer-dfa-failed dfa))
+        (cur (%lexer-dfa-min-failed-xoff dfa)))
+    (when (and cur (fx< cur min-xoff))
+      (if (fx= (hash-length failed) 0)
+        (set! (%lexer-dfa-min-failed-xoff dfa) #f)
+        (begin
+          (let lp ((x cur))
+            (when (fx< x min-xoff)
+              (hash-remove! failed x)
+              (lp (fx+ x 1))))
+          (set! (%lexer-dfa-min-failed-xoff dfa)
+            (if (fx= (hash-length failed) 0) #f min-xoff)))))))
 
 ;; ignored token [eg whitespace, comments]
 (def $ (make-token '$ #!void #f))

@@ -117,6 +117,7 @@
 ;; before consuming a slot. Always checks wakeup forwarding even when state[0]
 ;; was already cleared upon returning from condvar wait!
 (def (%cp-get-wait-abort! (cp :- ConnectionPool) state)
+  (declare (not interrupts-enabled))
   (let ((mx cp.mx)
         (cv cp.cv))
     (with-internal-mutex-uninterruptible! mx
@@ -139,6 +140,7 @@
 ;; connection-pool-get returns can never strand conn inside cp.out.
 ;; Returns #t if registered into cp.out, or #f if the pool was closed concurrently.
 (def (%cp-connect-commit! (cp :- ConnectionPool) (conn :- Driver) pending-box out-box)
+  (declare (not interrupts-enabled))
   (let ((mx cp.mx))
     (with-internal-mutex-uninterruptible! mx
       (when (##vector-ref pending-box 0)
@@ -158,6 +160,7 @@
 ;; was asynchronously aborted after inserting it into cp.out and before returning.
 ;; Returns the Driver to close if the pool is already closed, or #f if returned to cp.conns.
 (def (%cp-return-aborted! (cp :- ConnectionPool) out-box)
+  (declare (not interrupts-enabled))
   (let ((mx cp.mx)
         (cv cp.cv))
     (with-internal-mutex-uninterruptible! mx
@@ -183,6 +186,7 @@
 
 ;; Release a pending reservation on failed/aborted connect and wake one waiter if any.
 (def (%cp-connect-abort! (cp :- ConnectionPool) pending-box)
+  (declare (not interrupts-enabled))
   (let ((mx cp.mx)
         (cv cp.cv))
     (with-internal-mutex-uninterruptible! mx
@@ -236,22 +240,22 @@
                       (else
                        (set! done? #t)
                        r))))
-                 (begin
-                   (when (##vector-ref pending-box 0)
-                     (%cp-connect-abort! cp pending-box))
-                   (unless done?
-                     (let ((checked (##vector-ref out-box 0)))
-                       (cond
-                        (checked
-                         (let ((to-close (%cp-return-aborted! cp out-box)))
-                           (when to-close
-                             (using (c to-close :- Driver)
-                               (ignore-errors (c.close))))))
-                        (conn
-                         (using (c conn :- Driver)
-                           (ignore-errors (c.close)))))))
-                   (unless done?
-                     (%cp-get-wait-abort! cp state))))))
+                 (let ((to-close #f))
+                   (let ()
+                     (declare (not interrupts-enabled))
+                     (when (##vector-ref pending-box 0)
+                       (%cp-connect-abort! cp pending-box))
+                     (unless done?
+                       (let ((checked (##vector-ref out-box 0)))
+                         (cond
+                          (checked
+                           (set! to-close (%cp-return-aborted! cp out-box)))
+                          (conn
+                           (set! to-close conn))))
+                       (%cp-get-wait-abort! cp state)))
+                   (when to-close
+                     (using (c to-close :- Driver)
+                       (ignore-errors (c.close))))))))
           (cond
            ((##eq? res %cp-closed-sentinel)
             (raise-io-closed connection-pool-get "connection pool has been closed"))

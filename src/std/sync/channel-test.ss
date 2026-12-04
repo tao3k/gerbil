@@ -8,6 +8,7 @@
         :std/iter
         :std/sync/atomic
         :std/sync/barrier
+        :std/sync/completion
         :gerbil/runtime/util)
 (export channel-test)
 
@@ -625,4 +626,23 @@
             (check (thread-join! syncer 5.0 'hung) => 'synced)
             (check (thread-join! closer 5.0 'hung) => 'closed)
             (let ((got (thread-join! reader 5.0 'hung)))
-              (check (and (fixnum? got) (fx>= got 0) (fx<= got 16)) => #t)))))))))
+              (check (and (fixnum? got) (fx>= got 0) (fx<= got 16)) => #t))))))
+
+    (test-case "M25: literal #!eof payload on bounded channel wakes blocked writers (Model 48)"
+      (let* ((ch (make-channel 2))
+             (done (make-completion 'eof-writer)))
+        (channel-put ch #!eof)
+        (channel-put ch #!eof)
+        (let ((writer (spawn (lambda ()
+                               (channel-put ch 'after-eof-1)
+                               (channel-put ch 'after-eof-2)
+                               (completion-try-post! done 'ok)))))
+          (thread-sleep! 0.02)
+          (check (eof-object? (channel-get ch)) => #t)
+          (check (eof-object? (channel-get ch)) => #t)
+          (check (completion-wait! done 5.0) => 'ok)
+          (thread-join! writer 5.0)
+          (check (channel-get ch) => 'after-eof-1)
+          (check (channel-get ch) => 'after-eof-2)
+          (channel-close ch)
+          (check (eof-object? (channel-get ch)) => #t)))))))

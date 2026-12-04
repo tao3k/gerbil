@@ -231,4 +231,11 @@
                  (rd2 (open-buffered-reader (open-buffered-reader (string->utf8 wire-crlf)) bsize)))
              (check-equal? (read-csv rd1 rfc4180-csv-options) rows)
              (check-equal? (read-csv rd2 creativyst-csv-options) rows)))
-         '(2 3 4 5 7 13 64 4096))))))
+         '(2 3 4 5 7 13 64 4096))))
+    (test-case "M25: slow-path non-ASCII CSV preserves trailing empty fields"
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "a§,\n")) rfc4180-csv-options)
+                    '(("a§" "")))
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "a,\n")) rfc4180-csv-options)
+                    '(("a" "")))
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "é,,\r\n")) creativyst-csv-options)
+                    '(("é" "" ""))))))

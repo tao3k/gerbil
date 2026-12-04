@@ -384,7 +384,6 @@
           (raise-timeout actor-call "actor call already expired" dest protocol deadline))
         (let* ((st (actor-local-state))
                (cached-compl (&ActorState-direct-compl st))
-               (cached-peer (&ActorState-direct-peer st))
                (compl (if cached-compl
                         (begin
                           ;; Borrow out of ActorState so nested calls & timeouts never alias
@@ -392,17 +391,14 @@
                           (set! (&ActorState-direct-peer st) #f)
                           (:- cached-compl Completion))
                         (make-completion 'actor-call)))
-               (reply-peer (if (and cached-compl cached-peer
-                                    (##eq? (&DirectReplyPeer-protocol (:- cached-peer DirectReplyPeer))
-                                           protocol))
-                             (:- cached-peer DirectReplyPeer)
-                             (DirectReplyPeer completion-try-post! compl protocol 0)))
+               (gen (%completion-gen compl))
+               (reply-peer (DirectReplyPeer %completion-try-post-gen! compl protocol gen))
                (env (Envelope source: reply-peer
                               dest: dest
                               message: msg
                               protocol: protocol
                               options: (Options expire: exp
-                                                continue: %direct-reply-option))))
+                                                continue: (ReplyOption seqno: gen)))))
           (using (d dest :- LocalActor)
             (thread-send-fast! d.thread env))
           ;; Zero-allocation raw-flonum wait: 0 seconds->time, 0 with-catch, 0 continuation-capture!
@@ -416,7 +412,6 @@
               (begin
                 (%completion-fast-reset! compl)
                 (set! (&ActorState-direct-compl st) compl)
-                (set! (&ActorState-direct-peer st) reply-peer)
                 res))))))
     ;; Remote ensemble Handle / ActorGroup: delegate directly to standard ->>
     (->> dest msg protocol timeout: timeo expire: expire)))
@@ -442,13 +437,14 @@
                     irritants: [dest protocol deadline]))
           compl)
          ((LocalActor? dest)
-          (let* ((reply-peer (DirectReplyPeer completion-try-post! compl protocol 0))
+          (let* ((gen (%completion-gen compl))
+                 (reply-peer (DirectReplyPeer %completion-try-post-gen! compl protocol gen))
                  (env (Envelope source: reply-peer
                                 dest: dest
                                 message: msg
                                 protocol: protocol
                                 options: (Options expire: exp
-                                                  continue: %direct-reply-option))))
+                                                  continue: (ReplyOption seqno: gen)))))
             (using (d dest :- LocalActor)
               (thread-send-fast! d.thread env))
             compl))

@@ -195,33 +195,48 @@
       => :integer
       (if (fx< shift max-bits)
         (if (fx< rlo rhi)
-          (let* ((next (u8vector-ref buf rlo))
+          (let* ((rem-bits (fx- max-bits shift))
+                 (next (u8vector-ref buf rlo))
                  (limb (fxand next #x7f))
-                 (x (bitwise-ior (arithmetic-shift limb shift) x)))
-            (if (fx= (fxand next #x80) 0)
-              (let (rlo (fx+ rlo 1))
-                (__bio-input-advance! bio rlo rhi)
-                x)
-              (loop (fx+ rlo 1) rhi (fx+ shift 7) x)))
+                 (cont? (not (fx= (fxand next #x80) 0))))
+            (when (and (fx< rem-bits 7)
+                       (or cont?
+                           (not (fx= (fxarithmetic-shift-right limb rem-bits) 0))))
+              (__bio-input-advance! bio (fx+ rlo 1) rhi)
+              (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits))
+            (let ((x (bitwise-ior (arithmetic-shift limb shift) x)))
+              (if (not cont?)
+                (let (rlo (fx+ rlo 1))
+                  (__bio-input-advance! bio rlo rhi)
+                  x)
+                (loop (fx+ rlo 1) rhi (fx+ shift 7) x))))
           (begin
             (__bio-input-advance! bio rlo rhi)
             (let ((rd (__bio-input-buffer-fill! bio buf bio.rhi 1)))
               (when (fx= rd 0)
                 (raise-premature-end-of-input read-varuint)))
             (loop bio.rlo bio.rhi shift x)))
-        (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits)))))
+        (begin
+          (__bio-input-advance! bio rlo rhi)
+          (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits))))))
 
 (def (bio-read-varuint-generic (reader : BufferedReader) (max-bits : :fixnum))
   => :integer
   (let loop ((shift 0 :- :fixnum) (x 0 :- :integer))
     => :integer
     (if (fx< shift max-bits)
-      (let* ((next (reader.read-u8!))
+      (let* ((rem-bits (fx- max-bits shift))
+             (next (reader.read-u8!))
              (limb (fxand next #x7f))
-             (x (bitwise-ior (arithmetic-shift limb shift) x)))
-        (if (fx= (fxand next #x80) 0)
-          x
-          (loop (fx+ shift 7) x)))
+             (cont? (not (fx= (fxand next #x80) 0))))
+        (when (and (fx< rem-bits 7)
+                   (or cont?
+                       (not (fx= (fxarithmetic-shift-right limb rem-bits) 0))))
+          (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits))
+        (let ((x (bitwise-ior (arithmetic-shift limb shift) x)))
+          (if (not cont?)
+            x
+            (loop (fx+ shift 7) x))))
       (raise-io-error bio-read-varuint "maximum bits exceeded" shift: shift max-bits: max-bits))))
 
 (defreader-ext (read-varuint reader (max-bits 64 :~ positive-fixnum? :- :fixnum))

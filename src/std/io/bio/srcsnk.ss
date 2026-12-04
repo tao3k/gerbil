@@ -42,12 +42,20 @@
 
 (defrule (__sink-write! output-buffer input start end)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.write input start end)))
+    (let ((w (struct-atomic-ref sink-output-buffer snk writer acquire)))
+      (unless w
+        (raise-io-closed sink-write "buffer closed"))
+      (using (w w :- Writer)
+        (w.write input start end)))))
 
 (defrule (__sink-drain! output-buffer buf whi)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.write buf 0 whi)
-    (__bio-output-consume! snk)))
+    (let ((w (struct-atomic-ref sink-output-buffer snk writer acquire)))
+      (unless w
+        (raise-io-closed sink-write "buffer closed"))
+      (using (w w :- Writer)
+        (w.write buf 0 whi)
+        (__bio-output-consume! snk)))))
 
 (defrule (__sink-close! output-buffer)
   (using (snk output-buffer :- sink-output-buffer)
@@ -103,10 +111,10 @@
   => :void
   (unless src.closed?
     (when (fx< src.rlo src.rhi)
-      (raise-io-error source-detach! "cannot detach source; buffer contains residual data" (fx- src.rlo src.rhi)))
+      (raise-io-error source-detach! "cannot detach source; buffer contains residual data" (fx- src.rhi src.rlo)))
     (when (%bio-try-claim-close! source-input-buffer src)
       (let ((buf (%bio-take-field! source-input-buffer src buf)))
-        (set! src.reader #f)
+        (%bio-take-field! source-input-buffer src reader)
         (when (and buf src.cached?)
           (buffer-cache.put! buf))))))
 
@@ -156,7 +164,7 @@
         (when (and buf (fx> whi 0))
           (__sink-drain! snk buf whi))
         (begin
-          (set! snk.writer #f)
+          (%bio-take-field! sink-output-buffer snk writer)
           (when (and buf snk.cached?)
             (buffer-cache.put! buf)))))))
 

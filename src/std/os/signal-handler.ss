@@ -241,6 +241,10 @@ static void ffi_signal_dispatch(int signo)
     do {
       result = write(fd, &message, sizeof(message));
     } while (result < 0 && errno == EINTR);
+    if (result <= 0 && (result == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))) {
+      atomic_store_explicit(
+        &ffi_signal_wake_outstanding, 0, memory_order_seq_cst);
+    }
   }
   errno = saved_errno;
 }
