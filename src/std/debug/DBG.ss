@@ -6,5 +6,3 @@
 
 (import
   (only-in :gerbil/runtime DBG DBG-printer DBG-helper))
-
-(DBG-printer write)

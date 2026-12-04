@@ -2,6 +2,9 @@
 ;;; © Gerbil Contributors
 ;;; SMP runtime, sync, and actor concurrency regression tests.
 (import :std/test
+        :std/test/base
+        :std/test/unit
+        :std/iter
         :std/error
         :std/actor
         :std/sync/spinlock
@@ -1893,4 +1896,98 @@
                 (barrier-wait! bar)
                 (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) workers)))
             (when (file-exists? tmp)
-              (with-catch void (lambda () (delete-file-or-directory tmp #t))))))))))
+              (with-catch void (lambda () (delete-file-or-directory tmp #t)))))))
+
+      (test-case "M23: do-check-exception non-masking, verbose polarity, MIME contracts, 12-VP RWLock hash-iter & TestSuite CAS stress"
+        ;; 1. do-check-exception MUST fail when expr does not raise (even for true / Error?)
+        (let ((ex1 (with-catch identity (lambda () (check-exception 42 true) #f)))
+              (ex2 (with-catch identity (lambda () (check-exception 42 Error?) #f))))
+          (check (TestError? ex1) => #t)
+          (check (TestError? ex2) => #t))
+        ;; 2. verbose must stay silent at VERBOSITY-QUIET and print at VERBOSITY-CHATTY
+        (let ((quiet-out
+               (with-output-to-string
+                 (lambda ()
+                   (parameterize ((current-test-verbosity VERBOSITY-QUIET))
+                     (verbose "should-not-appear")))))
+              (chatty-out
+               (with-output-to-string
+                 (lambda ()
+                   (parameterize ((current-test-verbosity VERBOSITY-CHATTY))
+                     (verbose "should-appear"))))))
+          (check quiet-out => "")
+          (check (string-contains chatty-out "should-appear") ? number?))
+        ;; 3. MIME string-key validation and extensionless path guard
+        (check-exception (add-mime-type 123 "m23") ContractViolation?)
+        (check-exception (add-mime-type "application/x-m23" 456) ContractViolation?)
+        (check (path-extension->mime-type-name "README") => #f)
+        (check (path-extension->mime-type-name "") => #f)
+        ;; 4. 12-VP SMP stress: RWLock locked-hash-table concurrent early-exit in-hash + writers
+        (let* ((cores (smp-core-count))
+               (nreaders cores)
+               (nwriters cores)
+               (rw (make-rwlock 'm23-rw-ht-stress))
+               (lht (make-hash-table lock: rw))
+               (bar (make-barrier (+ nreaders nwriters 1))))
+          (for (i (in-range 128))
+            (hash-put! lht i i))
+          (let ((readers
+                 (map (lambda (r)
+                        (spawn/name `(m23-rw-iter-r ,r)
+                          (lambda ()
+                            (barrier-post! bar)
+                            (barrier-wait! bar)
+                            (let lp ((k 0))
+                              (when (fx< k 40)
+                                ;; Early exit via in-range 5 must never leak read lock
+                                (for (([key . val] (in-hash lht))
+                                      (idx (in-range 5)))
+                                  (when (or (deleted-object? key) (unused-object? key))
+                                    (error "tombstone leaked into hash-iter" key)))
+                                (lp (fx+ k 1))))
+                            'ok)))
+                      (iota nreaders)))
+                (writers
+                 (map (lambda (w)
+                        (spawn/name `(m23-rw-iter-w ,w)
+                          (lambda ()
+                            (barrier-post! bar)
+                            (barrier-wait! bar)
+                            (let lp ((k 0))
+                              (when (fx< k 60)
+                                (let ((key (fxmodulo (+ (* w 37) k) 128)))
+                                  (if (fx= (fxand k 1) 0)
+                                    (hash-put! lht key (+ w k))
+                                    (hash-remove! lht key)))
+                                (lp (fx+ k 1))))
+                            'ok)))
+                      (iota nwriters))))
+            (barrier-post! bar)
+            (barrier-wait! bar)
+            (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) readers)
+            (for-each (lambda (th) (check (thread-join! th 20.0 'hung) => 'ok)) writers)
+            (hash-put! lht 'final-check 'ok)
+            (check (hash-get lht 'final-check) => 'ok)))
+        ;; 5. 12-VP concurrent test-case-add! CAS stress (zero lost test cases)
+        (let* ((cores (smp-core-count))
+               (nworkers (fx* 2 cores))
+               (per-worker 25)
+               (suite (make-TestSuite "m23-cas-suite" void))
+               (bar (make-barrier (+ nworkers 1)))
+               (workers
+                (map (lambda (w)
+                       (spawn/name `(m23-tc-add ,w)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (let lp ((k 0))
+                             (when (fx< k per-worker)
+                               (parameterize ((current-test-suite suite))
+                                 (test-case-add! (make-TestCase (string-append "tc-" (number->string w) "-" (number->string k)) void)))
+                               (lp (fx+ k 1))))
+                           'ok)))
+                     (iota nworkers))))
+          (barrier-post! bar)
+          (barrier-wait! bar)
+          (for-each (lambda (th) (check (thread-join! th 15.0 'hung) => 'ok)) workers)
+          (check (length (TestObject-subtests suite)) => (fx* nworkers per-worker)))))))

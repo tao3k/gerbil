@@ -6,8 +6,22 @@
         :std/io
         :std/io/bio/buffer
         :std/sync/barrier
+        :std/sync/channel
         ./chunked)
 (export chunked-test)
+
+(defstruct m23-blocking-src (ch closed-count) final: #t)
+(defmethod {read m23-blocking-src}
+  (lambda (self out start end need)
+    (let ((v (channel-get (m23-blocking-src-ch self))))
+      (if (eq? v 'closed)
+        (raise-io-closed m23-blocking-src "closed")
+        0))))
+(defmethod {close m23-blocking-src}
+  (lambda (self)
+    (set! (m23-blocking-src-closed-count self)
+      (fx+ (m23-blocking-src-closed-count self) 1))
+    (channel-try-put (m23-blocking-src-ch self) 'closed)))
 
 (def chunked-test
   (test-suite "chunked io"
@@ -116,4 +130,41 @@
               (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)
               (ignore-errors (Closer-close mw))
               (ignore-errors (Closer-close mr)))
-            (loop (fx+ round 1))))))))
+            (loop (fx+ round 1))))))
+
+    (test-case "M23: mid-chunk PrematureEndOfInput, post-close IOClosed, and non-deadlocking close vs blocked read"
+      ;; 1. Truncated mid-chunk EOF raises PrematureEndOfInput (never silent truncation)
+      (let* ((mr (open-buffered-reader (string->utf8 "a\r\nabc")))
+             (cr (open-chunked-reader mr))
+             (buf (make-u8vector 16 0)))
+        (check (Reader-read cr buf 0 3 0) => 3)
+        (check-exception (Reader-read cr buf 0 16 0) PrematureEndOfInput?))
+      ;; 2. Closer-close must not forge EOF (subsequent read raises IOClosed)
+      (let* ((mr (open-buffered-reader (string->utf8 "4\r\ntest\r\n0\r\n\r\n")))
+             (cr (open-chunked-reader mr))
+             (buf (make-u8vector 8 0)))
+        (Closer-close cr)
+        (check-exception (Reader-read cr buf 0 8 0) Closed?))
+      ;; 3. Concurrent close while another thread is blocked inside Reader-read
+      ;;    must close the underlying reader outside self.mx without deadlocking
+      (let* ((ch (make-channel))
+             (src (make-m23-blocking-src ch 0))
+             (blocking-reader (open-buffered-reader (Reader src)))
+             (cr (open-chunked-reader blocking-reader))
+             (started (make-barrier 2))
+             (reader-th
+              (spawn/name 'm23-chunked-blocked-read
+                (lambda ()
+                  (barrier-post! started)
+                  (barrier-wait! started)
+                  (with-catch (lambda (e) (or (Closed? e) (IOError? e)))
+                    (lambda ()
+                      (Reader-read cr (make-u8vector 8 0) 0 8 1)
+                      #f))))))
+        (barrier-post! started)
+        (barrier-wait! started)
+        (thread-sleep! 0.02)
+        (Closer-close cr)
+        (Closer-close cr)
+        (check (thread-join! reader-th 5.0 'hung) => #t)
+        (check (m23-blocking-src-closed-count src) => 1)))))

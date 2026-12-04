@@ -17,8 +17,91 @@
         token-stream-loc
         $ $? $$ $$?)
 
-(defstruct token-stream (cs buf Ls Rs $$)
+(defstruct token-stream (cs buf Ls Rs $$ dfa)
   final: #t)
+
+(defstruct %dfa-state (id Ls accept-R live? ascii other)
+  final: #t)
+
+(defstruct %lexer-dfa (Rs states start next-id failed)
+  final: #t)
+
+(def (%make-dfa-state dfa Ls)
+  (let* ((states (%lexer-dfa-states dfa))
+         (existing (hash-get states Ls)))
+    (or existing
+        (let* ((id (%lexer-dfa-next-id dfa))
+               (Rs (%lexer-dfa-Rs dfa))
+               (accept-R
+                (let lp ((ls Ls) (rs Rs))
+                  (and (pair? ls)
+                       (if (delta (car ls))
+                         (car rs)
+                         (lp (cdr ls) (cdr rs))))))
+               (live?
+                (let lp ((ls Ls))
+                  (and (pair? ls)
+                       (or (not (@nul? (car ls)))
+                           (lp (cdr ls))))))
+               (st (make-%dfa-state id Ls accept-R live? (make-vector 128 #f) #f)))
+          (set! (%lexer-dfa-next-id dfa) (fx+ id 1))
+          (hash-put! states Ls st)
+          st))))
+
+(def (%make-lexer-dfa Ls Rs)
+  (let* ((dfa (make-%lexer-dfa Rs (make-hash-table) #f 0 (make-hash-table-eqv)))
+         (start (%make-dfa-state dfa Ls)))
+    (set! (%lexer-dfa-start dfa) start)
+    dfa))
+
+(def (%dfa-step! dfa st ch)
+  (let ((code (char->integer ch)))
+    (if (fx< code 128)
+      (let* ((vec (%dfa-state-ascii st))
+             (cached (vector-ref vec code)))
+        (or cached
+            (let* ((Ls* (map (lambda (L) (if (@nul? L) @nul (deriv L ch)))
+                             (%dfa-state-Ls st)))
+                   (nxt (%make-dfa-state dfa Ls*)))
+              (vector-set! vec code nxt)
+              nxt)))
+      (let* ((tab (or (%dfa-state-other st)
+                      (let ((t (make-hash-table-eq)))
+                        (set! (%dfa-state-other st) t)
+                        t)))
+             (cached (hash-get tab ch)))
+        (or cached
+            (let* ((Ls* (map (lambda (L) (if (@nul? L) @nul (deriv L ch)))
+                             (%dfa-state-Ls st)))
+                   (nxt (%make-dfa-state dfa Ls*)))
+              (hash-put! tab ch nxt)
+              nxt))))))
+
+(def (%dfa-failed? dfa state-id xoff)
+  (let ((s (hash-get (%lexer-dfa-failed dfa) xoff)))
+    (and s (hash-get s state-id) #t)))
+
+(def (%dfa-record-failed! dfa pairs)
+  (let ((failed (%lexer-dfa-failed dfa)))
+    (for-each
+      (lambda (p)
+        (let* ((sid (car p))
+               (xoff (cdr p))
+               (s (or (hash-get failed xoff)
+                      (let ((t (make-hash-table-eq)))
+                        (hash-put! failed xoff t)
+                        t))))
+          (hash-put! s sid #t)))
+      pairs)))
+
+(def (%dfa-prune-failed! dfa min-xoff)
+  (let ((failed (%lexer-dfa-failed dfa)))
+    (when (fx> (hash-length failed) 0)
+      (hash-for-each
+        (lambda (xoff _)
+          (when (fx< xoff min-xoff)
+            (hash-remove! failed xoff)))
+        failed))))
 
 ;; ignored token [eg whitespace, comments]
 (def $ (make-token '$ #!void #f))
@@ -41,7 +124,7 @@
 ;; => token-stream
 (def (lex input Ls Rs)
   (let (cs (lexer-input-stream input))
-    (make-token-stream cs [] Ls Rs #f)))
+    (make-token-stream cs [] Ls Rs #f (%make-lexer-dfa Ls Rs))))
 
 ;; simples possible lexer: produces character tokens for every char in the stream
 (def (lex-chars input)
@@ -52,7 +135,7 @@
    (token-stream-cs ts)))
 
 (def (token-stream-get ts)
-  (with ((token-stream cs buf Ls Rs) ts)
+  (with ((token-stream cs buf Ls Rs _ dfa) ts)
     (match buf
       ([tok . rest]
        (set! (token-stream-buf ts)
@@ -60,7 +143,7 @@
        tok)
       (else
        (let lp ()
-         (let (next (lex1 cs Ls Rs))
+         (let (next (lex1 cs dfa))
            (if ($? next)
              (lp)
              next)))))))
@@ -115,9 +198,8 @@
     (raise-bad-argument lexer "input source; input-port, string or char-stream" inp))))
 
 ;; cs: char-stream
-;; Ls: list of rlangs for each lexeme; matches longest, with ties resolved in order
-;; Rs: list of reductions receiving lexeme text and location to construct a token
-(def (lex1 cs Ls Rs)
+;; dfa: stream-local lazy Brzozowski DFA with Reps (1998) O(N) failed-state memoization
+(def (lex1 cs dfa)
   (def (chars->string chars)
     (list->string (reverse chars)))
 
@@ -129,64 +211,56 @@
     (let (tok (token-e 'ERROR (chars->string chars) start end))
       (raise-parse-error lex "No lexeme matching input" tok)))
 
-  (def (loop Ls chars len start E)
-    (let (next (char-stream-getc cs))
-      (if (eof-object? next)
-        (if (null? chars)
-          ;; we are not parsing any lexeme, this plain old eof
-          #!eof
-          ;; check if any L is nullable, then it matches the lexeme
-          (let lp ((rest-Ls Ls) (rest-Rs Rs))
-            (match rest-Ls
-              ([L . rest-Ls]
-               (match rest-Rs
-                 ([R . rest-Rs]
-                  (if (delta L)
-                    (let (end (char-stream-loc cs))
-                      (R (chars->string chars) (location-delta start end)))
-                    (lp rest-Ls rest-Rs)))))
-              (else
-               ;; no match, fail with incomplete parse
-               (E chars len)))))
-        (let* ((chars (cons next chars))
-               (len (##fx+ len 1))
-               (Ls* (map (cut deriv <> next) Ls))
-               (deltas (map delta Ls*)))
-          (cond
-           ((ormap values deltas)
-            ;; some lexeme has matched
-            ;; try for longer match with an E that returns the current lexeme
-            (let* ((end (char-stream-loc cs))
-                   (E (lambda (xchars xlen)
-                        ;; return extra chars to the stream
-                        (let (count (##fx- xlen len))
-                          (let lp ((rest xchars) (k 0))
-                            (when (##fx< k count)
-                              (match rest
-                                ([char . rest]
-                                 (char-stream-ungetc cs char)
-                                 (lp rest (##fx+ k 1)))))))
-                        ;; find first match and apply rule
-                        (let lp ((rest-deltas deltas) (rest-Rs Rs))
-                          (match rest-deltas
-                            ([hd . rest-deltas]
-                             (match rest-Rs
-                               ([R . rest-Rs]
-                                (if hd
-                                  (R (chars->string chars) (location-delta start end))
-                                  (lp rest-deltas rest-Rs))))))))))
-              (loop Ls* chars len start E)))
-           ((ormap (? (not @nul?)) Ls*)
-            ;; some lexeme is still matching, continue
-            (loop Ls* chars len start E))
-           (else
-            ;; no lexeme matches, continue with E
-            (E chars len)))))))
+  (def (unget-excess! chars excess)
+    (let lp ((rest chars) (n excess))
+      (if (##fx> n 0)
+        (begin
+          (char-stream-ungetc cs (car rest))
+          (lp (cdr rest) (##fx- n 1)))
+        rest)))
+
+  (def (finish chars len start best-R best-len best-end suffix-pairs)
+    (when (pair? suffix-pairs)
+      (%dfa-record-failed! dfa suffix-pairs))
+    (cond
+     (best-R
+      (let ((matched-chars (unget-excess! chars (##fx- len best-len))))
+        (best-R (chars->string matched-chars) (location-delta start best-end))))
+     ((null? chars)
+      #!eof)
+     (else
+      (let (end (char-stream-loc cs))
+        (raise-e chars start end)))))
 
   (let* ((first (char-stream-getc cs)) ; get the right starting location!
          (start (char-stream-loc cs))
          (_ (char-stream-ungetc cs first))
-         (E (lambda (chars _len)
-              (let (end (char-stream-loc cs))
-                (raise-e chars start end)))))
-    (loop Ls [] 0 start E)))
+         (start-state (%lexer-dfa-start dfa)))
+    (%dfa-prune-failed! dfa (location-xoff start))
+    (let loop ((st start-state)
+               (chars [])
+               (len 0)
+               (best-R #f)
+               (best-len 0)
+               (best-end start)
+               (suffix-pairs []))
+      (let (next (char-stream-getc cs))
+        (if (eof-object? next)
+          (finish chars len start best-R best-len best-end suffix-pairs)
+          (let* ((chars (cons next chars))
+                 (len (##fx+ len 1))
+                 (nxt (%dfa-step! dfa st next))
+                 (xoff (location-xoff (char-stream-loc cs))))
+            (cond
+             ((%dfa-state-accept-R nxt)
+              => (lambda (R)
+                   (if (or (not (%dfa-state-live? nxt))
+                           (%dfa-failed? dfa (%dfa-state-id nxt) xoff))
+                     (finish chars len start R len (char-stream-loc cs) [])
+                     (loop nxt chars len R len (char-stream-loc cs) []))))
+             ((or (not (%dfa-state-live? nxt))
+                  (%dfa-failed? dfa (%dfa-state-id nxt) xoff))
+              (finish chars len start best-R best-len best-end suffix-pairs))
+             (else
+              (loop nxt chars len best-R best-len best-end
+                    (cons (cons (%dfa-state-id nxt) xoff) suffix-pairs))))))))))

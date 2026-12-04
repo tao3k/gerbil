@@ -427,4 +427,23 @@
       (with-s3-response
        (s3-test-response "" "500 Internal Server Error")
        (lambda (client (bucket : S3Bucket))
-         (check-exception (bucket.copy-to! "test/source" "dest") s3-client-error?))))))
+         (check-exception (bucket.copy-to! "test/source" "dest") s3-client-error?))))
+
+    (test-case "M23: S3 empty key rejection, strict bucket validation, and leading-slash key URL"
+      (using ((client (test-client) : S3Client))
+        (for-each
+          (lambda (bad-bucket)
+            (check-exception (client.create-bucket! bad-bucket) s3-client-error?))
+          '("." ".." "bad@bucket" "bad:bucket" "bad%20bucket" "bad\\bucket"))
+        (using (bucket (client.create-bucket! "m23-s3") : S3Bucket)
+          (unwind-protect
+            (begin
+              (check-exception (bucket.get "") s3-client-error?)
+              (check-exception (bucket.put! "" #u8(1)) s3-client-error?)
+              (check-exception (bucket.delete! "") s3-client-error?)
+              (check-exception (bucket.exists? "") s3-client-error?)
+              ;; Leading-slash key constructs a valid URL via URL-from-components
+              (bucket.put! "/lead/obj" (string->utf8 "ok") content-type: "text/plain")
+              (check (bucket.get "/lead/obj") => (string->utf8 "ok"))
+              (bucket.delete! "/lead/obj"))
+            (ignore-errors (client.delete-bucket! "m23-s3"))))))))

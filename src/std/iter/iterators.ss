@@ -104,7 +104,9 @@
 (def* in-range-inclusive
   (((end : :number))
    => Iterator
-   (iter-in-range<= 0 end 1))
+   (if (< end 0)
+     (iter-in-range>= 0 end -1)
+     (iter-in-range<= 0 end  1)))
   (((start : :number) (end : :number))
    => Iterator
    (if (> start end)
@@ -210,7 +212,7 @@
        (let loop ((cursor self.cursor :- :fixnum))
          (if (fx< cursor end)
            (let (k (vector-ref tab cursor))
-             (if (eq? k unused-obj)
+             (if (or (eq? k unused-obj) (deleted-object? k))
                (loop (fx+ cursor 2))
                (let (v (vector-ref tab (fx+ cursor 1)))
                  (set! self.cursor (fx+ cursor 2))
@@ -221,12 +223,16 @@
   => Iterator
   (Iterator (raw-table-iterator tab iter-e)))
 
+;; Snapshot entries in a single atomic ht.for-each call so locked hash tables
+;; (RWLock/SpinLock) release their lock BEFORE yielding to the caller, avoiding
+;; read-lock leaks/deadlocks on early exit or concurrent mutation.
 (def (hash-iter (ht : HashTable) (iter-e : :procedure))
   => Iterator
-  (in-coroutine
-   (lambda ((yield :- :procedure))
-     (ht.for-each
-      (lambda (k v) (yield (iter-e k v)))))))
+  (let (entries [])
+    (ht.for-each
+     (lambda (k v)
+       (set! entries (cons (iter-e k v) entries))))
+    (in-list (reverse! entries))))
 
 (def (in-hash (ht : HashTable))
   => Iterator
@@ -256,35 +262,50 @@
 (implement Iterable HashTable
   (iter __in-hash))
 
+(defstruct %coroutine-raised (err) final: #t)
+
 (defstruct coroutine-iterator
   ((proc     :- :procedure)
-   (continue :- :procedure)
+   (continue :- :t)
    (done?    :- :boolean))
   final: #t)
 
 (implement Iterator coroutine-iterator
   (next!
    (lambda (self)
-     (cond
-      (self.done? #!eof)
-      (self.continue
-       => (lambda (continue)
-            (let/cc K
-              (set! self.continue K)
-              (continue))))
-      (else
-       (let/cc K
-         (set! self.continue K)
-         (self.proc
-          (lambda (value)
-            (let/cc K
-              (let (continue self.continue)
+     (let ((val
+            (cond
+             (self.done? #!eof)
+             (self.continue
+              => (lambda (continue)
+                   (let/cc K
+                     (set! self.continue K)
+                     (continue))))
+             (else
+              (let/cc K
                 (set! self.continue K)
-                (continue value)))))
-         (set! self.done? #t)
-         (let (continue self.continue)
-           (set! self.continue #f)
-           (continue #!eof))))))))
+                (with-catch
+                 (lambda (e)
+                   (set! self.done? #t)
+                   (let (continue self.continue)
+                     (set! self.continue #f)
+                     ;; Re-raise in the active caller's continuation K, not the
+                     ;; initial call's dynamic exception handler extent.
+                     (continue (make-%coroutine-raised e))))
+                 (lambda ()
+                   (self.proc
+                    (lambda (value)
+                      (let/cc K
+                        (let (continue self.continue)
+                          (set! self.continue K)
+                          (continue value)))))))
+                (set! self.done? #t)
+                (let (continue self.continue)
+                  (set! self.continue #f)
+                  (continue #!eof)))))))
+       (if (%coroutine-raised? val)
+         (raise (%coroutine-raised-err val))
+         val)))))
 
 (def (in-coroutine (proc : :procedure))
   => Iterator

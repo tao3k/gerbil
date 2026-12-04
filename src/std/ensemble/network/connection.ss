@@ -1609,9 +1609,7 @@
                   (set! entry.blobs (##vector-ref fields 3)))
                 (set! entry.worker (spawn-network-thread 'connection-admission (cut connection-opening-thread entry))))
               (begin
-                ;; Capacity refusal skips token deserialization/authorization, not
-                ;; mandatory outer field validation of a fresh OPEN.
-                (decode-frame-payload type payload limits: p.scheduler.limits)
+                ;; Outer field validation already completed on line 1591 above.
                 (using (work (connection-control-reserve! p.scheduler frame-open-reject id 2 #t) :- ConnectionWork)
                   (connection-control-fill! work [reason-limit])))))
           (stream-wake-signal! p.wake)
@@ -1811,7 +1809,7 @@
       (set! entry.notified? #t)
       (with-stream-io-lock p.mx
         (connection-opening-check! entry)
-        (when (StreamState-aborted? entry.io.state)
+        (when (stream-io-aborted? entry.io)
           (raise-io-closed connection-opening-thread "Stream closed during admission"))
         (when (fx= entry.direction DIRECTION-IN)
           (set! entry.control
@@ -1874,12 +1872,13 @@
             (let (registered (and entry.registered? (connection-scheduler-find self.parent.scheduler entry.id)))
               (when (or (not registered)
                         (using (registered :- ConnectionStream)
-                          (and (stream-io-retirable? entry.io)
-                               (or (not self.parent.scheduler.in-flight)
-                                   (not (= (ConnectionWork-id self.parent.scheduler.in-flight) entry.id)))
-                               (andmap (lambda (work) (or (not work) (eq? (ConnectionWork-state work) 'released)))
-                                       [registered.credit registered.fin registered.reset])
-                               (or (not (StreamState-aborted? entry.io.state)) registered.reset? self.parent.closed?))))
+                          (let-values (((retirable? aborted?) (stream-io-retire-status entry.io)))
+                            (and retirable?
+                                 (or (not self.parent.scheduler.in-flight)
+                                     (not (= (ConnectionWork-id self.parent.scheduler.in-flight) entry.id)))
+                                 (andmap (lambda (work) (or (not work) (eq? (ConnectionWork-state work) 'released)))
+                                         [registered.credit registered.fin registered.reset])
+                                 (or (not aborted?) registered.reset? self.parent.closed?)))))
                 (when registered (connection-scheduler-remove! self.parent.scheduler entry.id))
                 (set! self.openings (remq1 entry self.openings)))))))
       done)))
@@ -1897,7 +1896,8 @@
           (when (and entry.pending? (not entry.cancelled?)
                      (or (not next) (< entry.deadline (time->seconds next))))
             (set! next (seconds->time entry.deadline))))
-        (%cv-broadcast! entry.cv))
+        (when (or entry.cancelled? entry.success?)
+          (%cv-broadcast! entry.cv)))
       self.openings)
     next))
 
@@ -2015,6 +2015,11 @@
         (when (> required self.parent.expire)
           (unless (connection-protect-renewal-locked! self)
             (raise-io-error connection-request-renewal! "Renewal protection capacity unavailable"))
+          (when (or (and self.renewal.operation self.renewal.operation.finished?)
+                    (and self.renewal.wire-request
+                         (not self.renewal.wire-request.settled?)
+                         (memq self.renewal.wire-request.state '(succeeded failed))))
+            (connection-renewal-settle! self self.renewal))
           (set! self.renewal.request-order (+ self.renewal.request-order 1))
           (set! request.order self.renewal.request-order)
           (set! self.renewal.requests (cons request self.renewal.requests))
@@ -2568,60 +2573,66 @@
                                  (suffix : :list))
   => :void
   (using (p self.parent :- ConnectionParent)
-    (let (tokens
-          (let next-choice ()
-            (let (tokens
-                  (if round.adaptive?
-                    (make-adaptive-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
-                                               (if (zero? round.scope.id) proto:/network/connect
-                                                   (ConnectionOpening-protocol (connection-renewal-entry self round.scope)))
-                                               round.target round.headroom (current-time-seconds)
-                                               (if (zero? round.scope.id) self.config.connection-ttl self.config.stream-ttl)
-                                               seed: (or round.parent round.scope.seed))
-                    (make-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
-                                      proto:/network/connect round.target round.headroom (current-time-seconds) round.parent)))
-              (if (pair? tokens) tokens
-                  (let-values (((available? parent)
-                                (with-stream-io-lock p.mx
-                                  (connection-renewal-check! self round)
-                                  (renewal-next-parent! round.operation round.target round.headroom (current-time-seconds)))))
-                    (if available?
-                      (begin (set! round.parent parent) (next-choice))
-                      (begin
-                        (with-stream-io-lock p.mx
-                          (connection-renewal-fail! self round
-                                                    (Closed "No eligible renewal credentials" where: 'connection-renewal-encode!)
-                                                    reason-no-credentials))
-                        (raise round.error))))))))
-      (let* ((base (frame-payload-size type (append prefix [[]] suffix) p.scheduler.limits))
-             (protected? (zero? round.scope.id))
-             (work
-              (with-stream-io-lock p.mx
-                (connection-renewal-check! self round)
-                (unless round.staging-work
-                  (raise-context-error connection-renewal-encode! "Missing admitted encoding ownership"))
-                round.staging-work)))
-        (using (work :- ConnectionWork)
-          (unless (and (eq? work.state 'staging) (fx= work.type type) (fx>= work.size base))
-            (raise-context-error connection-renewal-encode! "Invalid admitted encoding ownership"))
-          (try
-            (let* ((blobs (encode-auth-bundle tokens (fx- work.size (fx- base 4))))
-                   (fields (append prefix [blobs] suffix))
-                   (size (frame-payload-size type fields p.scheduler.limits)))
-              (with-stream-io-lock p.mx
-                (connection-renewal-check! self round)
-                (set! round.tokens (list->vector tokens))
-                (let (unused (fx- work.size size))
-                  (set! p.scheduler.control-bytes (fx- p.scheduler.control-bytes unused))
-                  (when protected? (set! p.scheduler.renewal-bytes (fx- p.scheduler.renewal-bytes unused))))
-                (set! work.size size)
-                (connection-control-fill! work fields)
-                (set! round.phase (if (renewal-offer? type) 'offer-ready 'auth-ready))
-                (stream-wake-signal! p.wake)))
-            (finally
-              (with-stream-io-lock p.mx
-                (when (eq? work.state 'staging) (connection-control-cancel! work))
-                (stream-wake-signal! p.wake)))))))))
+    (let-values (((protocol scope-seed)
+                  (with-stream-io-lock p.mx
+                    (connection-renewal-check! self round)
+                    (values (if (zero? round.scope.id)
+                              proto:/network/connect
+                              (ConnectionOpening-protocol (connection-renewal-entry self round.scope)))
+                            round.scope.seed))))
+      (let (tokens
+            (let next-choice ()
+              (let (tokens
+                    (if round.adaptive?
+                      (make-adaptive-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
+                                                 protocol
+                                                 round.target round.headroom (current-time-seconds)
+                                                 (if (zero? round.scope.id) self.config.connection-ttl self.config.stream-ttl)
+                                                 seed: (or round.parent scope-seed))
+                      (make-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
+                                        proto:/network/connect round.target round.headroom (current-time-seconds) round.parent)))
+                (if (pair? tokens) tokens
+                    (let-values (((available? parent)
+                                  (with-stream-io-lock p.mx
+                                    (connection-renewal-check! self round)
+                                    (renewal-next-parent! round.operation round.target round.headroom (current-time-seconds)))))
+                      (if available?
+                        (begin (set! round.parent parent) (next-choice))
+                        (begin
+                          (with-stream-io-lock p.mx
+                            (connection-renewal-fail! self round
+                                                      (Closed "No eligible renewal credentials" where: 'connection-renewal-encode!)
+                                                      reason-no-credentials))
+                          (raise round.error))))))))
+        (let* ((base (frame-payload-size type (append prefix [[]] suffix) p.scheduler.limits))
+               (protected? (zero? round.scope.id))
+               (work
+                (with-stream-io-lock p.mx
+                  (connection-renewal-check! self round)
+                  (unless round.staging-work
+                    (raise-context-error connection-renewal-encode! "Missing admitted encoding ownership"))
+                  round.staging-work)))
+          (using (work :- ConnectionWork)
+            (unless (and (eq? work.state 'staging) (fx= work.type type) (fx>= work.size base))
+              (raise-context-error connection-renewal-encode! "Invalid admitted encoding ownership"))
+            (try
+              (let* ((blobs (encode-auth-bundle tokens (fx- work.size (fx- base 4))))
+                     (fields (append prefix [blobs] suffix))
+                     (size (frame-payload-size type fields p.scheduler.limits)))
+                (with-stream-io-lock p.mx
+                  (connection-renewal-check! self round)
+                  (set! round.tokens (list->vector tokens))
+                  (let (unused (fx- work.size size))
+                    (set! p.scheduler.control-bytes (fx- p.scheduler.control-bytes unused))
+                    (when protected? (set! p.scheduler.renewal-bytes (fx- p.scheduler.renewal-bytes unused))))
+                  (set! work.size size)
+                  (connection-control-fill! work fields)
+                  (set! round.phase (if (renewal-offer? type) 'offer-ready 'auth-ready))
+                  (stream-wake-signal! p.wake)))
+              (finally
+                (with-stream-io-lock p.mx
+                  (when (eq? work.state 'staging) (connection-control-cancel! work))
+                  (stream-wake-signal! p.wake))))))))))
 
 (def (connection-renewal-await! (self  : NetworkConnection)
                                 (round : RenewalRound)
@@ -2685,38 +2696,42 @@
                                     round.scope.id
                                     (if (zero? round.scope.id) [round.id round.selected-index] [round.id]))
           (set! round.phase 'commit-ready)))
-      (using (selection
-              (select-auth-candidate self.candidate.context
-                                     (decode-auth-bundle (##vector-ref round.peer-fields 3))
-                                     self.candidate.peer self.candidate.host
-                                     (if (zero? round.scope.id) proto:/network/connect
-                                         (ConnectionOpening-protocol (connection-renewal-entry self round.scope)))
-                                     round.target round.headroom (current-time-seconds)) :- AuthSelection)
-        (with-stream-io-lock self.parent.mx
-          (connection-renewal-check! self round)
-          (if selection.candidate
-            (begin
-              (set! round.peer-token selection.candidate.token)
-              (set! round.selected-index selection.candidate.index)
-              (set! round.expire selection.candidate.token.expire))
-            (connection-renewal-fail! self round
-                                      (Closed "Renewal authorization refused" where: 'connection-renewal-thread)
-                                      selection.reason)))
-        (if (zero? round.scope.id)
-          (begin
-            (with-stream-io-lock self.parent.mx
-              (connection-renewal-check! self round)
-              (let-values (((available? parent)
-                            (renewal-next-parent! round.operation round.target round.headroom (current-time-seconds))))
-                (unless available?
-                  (raise-io-closed connection-renewal-thread "No renewal credential choices"))
-                (set! round.parent parent)))
-            (connection-renewal-encode! self round frame-renew-auth [round.id round.selected-index] []))
+      (let (protocol
+            (if (zero? round.scope.id)
+              proto:/network/connect
+              (with-stream-io-lock self.parent.mx
+                (connection-renewal-check! self round)
+                (ConnectionOpening-protocol (connection-renewal-entry self round.scope)))))
+        (using (selection
+                (select-auth-candidate self.candidate.context
+                                       (decode-auth-bundle (##vector-ref round.peer-fields 3))
+                                       self.candidate.peer self.candidate.host protocol
+                                       round.target round.headroom (current-time-seconds)) :- AuthSelection)
           (with-stream-io-lock self.parent.mx
             (connection-renewal-check! self round)
-            (connection-renewal-send! self round #f frame-stream-renew-auth round.scope.id
-                                      [round.id round.selected-index])
-            (set! round.phase 'auth-ready)))))
+            (if selection.candidate
+              (begin
+                (set! round.peer-token selection.candidate.token)
+                (set! round.selected-index selection.candidate.index)
+                (set! round.expire selection.candidate.token.expire))
+              (connection-renewal-fail! self round
+                                        (Closed "Renewal authorization refused" where: 'connection-renewal-thread)
+                                        selection.reason)))
+          (if (zero? round.scope.id)
+            (begin
+              (with-stream-io-lock self.parent.mx
+                (connection-renewal-check! self round)
+                (let-values (((available? parent)
+                              (renewal-next-parent! round.operation round.target round.headroom (current-time-seconds))))
+                  (unless available?
+                    (raise-io-closed connection-renewal-thread "No renewal credential choices"))
+                  (set! round.parent parent)))
+              (connection-renewal-encode! self round frame-renew-auth [round.id round.selected-index] []))
+            (with-stream-io-lock self.parent.mx
+              (connection-renewal-check! self round)
+              (connection-renewal-send! self round #f frame-stream-renew-auth round.scope.id
+                                        [round.id round.selected-index])
+              (set! round.phase 'auth-ready))))))
     (connection-renewal-await! self round 'complete)
     (catch (failure)
       (if (with-stream-io-lock self.parent.mx (or self.parent.closed? self.parent.scheduler.closed?))
@@ -2831,21 +2846,23 @@
           (set! wire.error (Timeout "Renewal request expired" where: 'connection-renewal-settle!))
           (when wire.control (connection-control-cancel! wire.control)))
         (when (memq wire.state '(succeeded failed))
-          (let (wire-timeout? (and (eq? wire.state 'failed)
-                                   (or (Timeout? wire.error)
-                                       (eqv? wire.result reason-timeout))))
-            (for-each
-              (lambda ((request :- RenewalRequest))
-                (when (and (pending? request)
-                           (if (eq? wire.state 'succeeded)
-                             (or (<= request.target wire.target)
-                                 (<= request.target expire))
-                             (and (<= request.target wire.target)
-                                  (or (not wire-timeout?)
-                                      (<= request.deadline wire.deadline)))))
-                  (set! request.state wire.state)
-                  (set! request.error wire.error)))
-              scope.requests))
+          (unless wire.settled?
+            (let (wire-timeout? (and (eq? wire.state 'failed)
+                                     (or (Timeout? wire.error)
+                                         (eqv? wire.result reason-timeout))))
+              (for-each
+                (lambda ((request :- RenewalRequest))
+                  (when (and (pending? request)
+                             (if (eq? wire.state 'succeeded)
+                               (or (<= request.target wire.target)
+                                   (<= request.target expire))
+                               (and (<= request.target wire.target)
+                                    (or (not wire-timeout?)
+                                        (<= request.deadline wire.deadline)))))
+                    (set! request.state wire.state)
+                    (set! request.error wire.error)))
+                scope.requests))
+            (set! wire.settled? #t))
           (when (or (not wire.control) (eq? (ConnectionWork-state wire.control) 'released))
             (set! scope.wire-request #f))))
       ;; Terminal wire results may still own output. Reconsider namespace limits
@@ -2904,19 +2921,23 @@
                                        (scope   : RenewalScope)
                                        (request : RenewalRequest))
   => :void
-  (if (= scope.request-id #xffffffffffffffff)
-    (begin
-      (set! scope.exhausted? #t)
-      (set! request.state 'failed)
-      (set! request.error (Closed "Renewal request IDs exhausted" where: 'connection-renewal-request-wire!)))
+  (cond
+   ((= scope.request-id #xffffffffffffffff)
+    (set! scope.exhausted? #t)
+    (set! request.state 'failed)
+    (set! request.error (Closed "Renewal request IDs exhausted" where: 'connection-renewal-request-wire!)))
+   ((< self.parent.scheduler.control-limit 25)
+    (set! request.state 'failed)
+    (set! request.error (Closed "Peer control limit too small for renewal request" where: 'connection-renewal-request-wire!)))
+   (else
     (let (id (+ scope.request-id 1))
-      (set! scope.request-id id)
       (using (wire (RenewalRequest target: request.target deadline: request.deadline
                                    adaptive?: request.adaptive? auth: request.auth scope: scope id: id) :- RenewalRequest)
-        (set! scope.wire-request wire)
         (connection-renewal-send! self #f wire frame-renew-request 0
                                   [id wire.target wire.deadline
-                                      (if wire.adaptive? lease-mode-adaptive lease-mode-fixed)] #f)))))
+                                      (if wire.adaptive? lease-mode-adaptive lease-mode-fixed)] #f)
+        (set! scope.request-id id)
+        (set! scope.wire-request wire))))))
 
 ;; No IO/crypto/callbacks. The single parent service owns timing and only starts
 ;; bounded workers. Deferred input has its own original deadline/correlation.

@@ -42,9 +42,7 @@
   (do-with-lock self.mx
     (let ((reader (struct-atomic-ref chunked-reader self reader acquire)))
       (unless reader
-        (if (and self.last (fx= need 0))
-          (set! end start)
-          (raise-io-closed chunked-reader-read "chunked reader is closed")))
+        (raise-io-closed chunked-reader-read "chunked reader is closed"))
       (let loop ((start start :- :fixnum)
                  (need  need  :- :fixnum)
                  (read  0     :- :fixnum))
@@ -59,38 +57,34 @@
               read))
            ((>= self.remaining want)
             (let (rd (BufferedReader-read reader buffer start end need))
-              (cond
-               ((fx> rd 0)
-                (set! self.remaining
-                  (- self.remaining rd))
-                (fx+ read rd))
-               ((fx> need 0)
-                (raise-premature-end-of-input chunked-reader-read))
-               (else read))))
+              (if (fx> rd 0)
+                (begin
+                  (set! self.remaining
+                    (- self.remaining rd))
+                  (fx+ read rd))
+                (raise-premature-end-of-input chunked-reader-read))))
            ((> self.remaining 0)
             (let* ((rem (:- self.remaining :fixnum))
                    (sub-need (fxmin need rem))
                    (rd (BufferedReader-read reader buffer start (fx+ start rem) sub-need)))
-              (cond
-               ((fx> rd 0)
-                (set! self.remaining
-                  (- self.remaining rd))
-                (loop (fx+ start rd)
-                      (fxmax (fx- need rd) 0)
-                      (fx+ read rd)))
-               ((fx> need 0)
-                (raise-premature-end-of-input chunked-reader-read))
-               (else read))))
+              (if (fx> rd 0)
+                (begin
+                  (set! self.remaining
+                    (- self.remaining rd))
+                  (loop (fx+ start rd)
+                        (fxmax (fx- need rd) 0)
+                        (fx+ read rd)))
+                (raise-premature-end-of-input chunked-reader-read))))
            (else
             (read-next-chunk! self reader)
             (loop start need read))))))))
 
 (def (chunked-reader-close (self : chunked-reader))
   => :void
-  (let ((reader
-         (do-with-lock self.mx
-           (set! self.last #t)
-           (struct-atomic-swap! chunked-reader self reader #f acquire-release))))
+  ;; Atomically take ownership of the underlying reader and close it OUTSIDE
+  ;; self.mx so a concurrent close immediately unblocks a reader parked inside
+  ;; self.mx without deadlocking, and never forges self.last = #t.
+  (let ((reader (struct-atomic-swap! chunked-reader self reader #f acquire-release)))
     (when reader
       (BufferedReader-close reader)))
   #!void)

@@ -61,6 +61,7 @@
    (id        :  :integer := 0)
    (order     :  :integer := 0)
    (state     :  :symbol := 'pending)
+   (settled?  :  :boolean := #f)
    (error     :  :t := #f)
    (control   :  :t := #f)
    (result    :  :t := #f))

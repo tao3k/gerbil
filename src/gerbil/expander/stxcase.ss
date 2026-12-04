@@ -35,27 +35,45 @@ namespace: gx
            ((pattern) (local-pattern-e e))
            (else (BUG arg))))))
 
-    (def (constant-subtree-stats e)
-      (match e
-        ([tag . body]
-         (case tag
-           ((datum) (values #t 0 1))
-           ((term)  (values #t 1 1))
-           ((cons)
-            (let-values (((hc ht hn) (constant-subtree-stats (car body))))
-              (if hc
-                (let-values (((tc tt tn) (constant-subtree-stats (cdr body))))
-                  (if tc
-                    (values #t (fx+ ht tt) (fx+ 1 hn tn))
-                    (values #f 0 0)))
-                (values #f 0 0))))
-           ((vector box)
-            (let-values (((c t n) (constant-subtree-stats body)))
-              (if c
-                (values #t t (fx+ 1 n))
-                (values #f 0 0))))
-           (else (values #f 0 0))))
-        (else (values #f 0 0))))
+    (def (precompute-compact-nodes root)
+      (let ((compact #f))
+        (def (mark-compact! node)
+          (unless compact
+            (set! compact (make-hash-table-eq)))
+          (hash-put! compact node #t))
+        (let walk ((e root))
+          (match e
+            ([tag . body]
+             (case tag
+               ((datum) (values #t 0 1))
+               ((term)  (values #t 1 1))
+               ((cons)
+                (let-values (((hc ht hn) (walk (car body)))
+                             ((tc tt tn) (walk (cdr body))))
+                  (if (and hc tc)
+                    (let ((terms (fx+ ht tt))
+                          (nodes (fx+ 1 hn tn)))
+                      (when (or (fx>= terms 3) (fx>= nodes 6))
+                        (mark-compact! e))
+                      (values #t terms nodes))
+                    (values #f 0 0))))
+               ((vector box)
+                (let-values (((c t n) (walk body)))
+                  (if c
+                    (let ((nodes (fx+ 1 n)))
+                      (when (or (fx>= t 3) (fx>= nodes 6))
+                        (mark-compact! e))
+                      (values #t t nodes))
+                    (values #f 0 0))))
+               ((splice)
+                (match body
+                  ([_ hd iv . _]
+                   (walk hd)
+                   (walk iv)))
+                (values #f 0 0))
+               (else (values #f 0 0))))
+            (else (values #f 0 0))))
+        compact))
 
     (def (datum-contains-vector? d)
       (cond
@@ -76,8 +94,8 @@ namespace: gx
     (def (generate-compact-constant e)
       (let ((refs [])
             (ref-count 0)
-            (mark-refs [])
-            (quote-refs []))
+            (mark-buckets (make-hash-table-eq))
+            (quote-buckets (make-hash-table-eq)))
         (def (push-ref! body)
           (let (idx ref-count)
             (set! ref-count (fx1+ ref-count))
@@ -87,33 +105,37 @@ namespace: gx
         ;; Opcode 1 only consumes the mark list from (quote-syntax body), so all
         ;; identifier-wrap terms sharing the exact same marks share one ref slot.
         (def (intern-mark-ref! body marks)
-          (let lp ((rest mark-refs))
-            (match rest
-              ([[m . idx] . tail]
-               (if (marks=? m marks)
-                 idx
-                 (lp tail)))
-              (else
-               (let (idx (push-ref! body))
-                 (set! mark-refs (cons (cons marks idx) mark-refs))
-                 idx)))))
+          (let* ((key (car marks))
+                 (bucket (hash-ref mark-buckets key [])))
+            (let lp ((rest bucket))
+              (match rest
+                ([[m . idx] . tail]
+                 (if (marks=? m marks)
+                   idx
+                   (lp tail)))
+                (else
+                 (let (idx (push-ref! body))
+                   (hash-put! mark-buckets key (cons (cons marks idx) bucket))
+                   idx))))))
 
         ;; Opcode 2 returns the syntax-quote object itself, so deduplication must
         ;; preserve symbol, lexical context, mark identity, and source location.
         (def (intern-quote-ref! body id)
-          (let lp ((rest quote-refs))
-            (match rest
-              ([[q . idx] . tail]
-               (if (and (eq? (&AST-e q) (&AST-e id))
-                        (eq? (&syntax-quote-context q) (&syntax-quote-context id))
-                        (marks=? (&syntax-quote-marks q) (&syntax-quote-marks id))
-                        (equal? (&AST-source q) (&AST-source id)))
-                 idx
-                 (lp tail)))
-              (else
-               (let (idx (push-ref! body))
-                 (set! quote-refs (cons (cons id idx) quote-refs))
-                 idx)))))
+          (let* ((key (&AST-e id))
+                 (bucket (hash-ref quote-buckets key [])))
+            (let lp ((rest bucket))
+              (match rest
+                ([[q . idx] . tail]
+                 (if (and (eq? (&AST-e q) key)
+                          (eq? (&syntax-quote-context q) (&syntax-quote-context id))
+                          (marks=? (&syntax-quote-marks q) (&syntax-quote-marks id))
+                          (equal? (&AST-source q) (&AST-source id)))
+                   idx
+                   (lp tail)))
+                (else
+                 (let (idx (push-ref! body))
+                   (hash-put! quote-buckets key (cons (cons id idx) bucket))
+                   idx))))))
 
         (def (enc e)
           (match e
@@ -151,9 +173,9 @@ namespace: gx
                        (core-cons* '##vector (reverse refs)))
                      (core-list 'quote tmpl)))))
 
-    (let recur ((e e) (vars []))
-      (let-values (((const? terms nodes) (constant-subtree-stats e)))
-        (if (and const? (or (fx>= terms 3) (fx>= nodes 6)))
+    (let ((compact-nodes (precompute-compact-nodes e)))
+      (let recur ((e e) (vars []))
+        (if (and compact-nodes (hash-get compact-nodes e))
           (generate-compact-constant e)
           (match e
             ([tag . body]

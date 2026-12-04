@@ -396,7 +396,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax !class-type-slot-types)]
       ['slot-defaults :: (quote-syntax !class-type-slot-defaults)]
       ['slot-contracts :: (quote-syntax !class-type-slot-contracts)]
-      ['slot-offset :: (quote-syntax !class-type-slot-offset)]
+      ['slot-offsets :: (quote-syntax !class-type-slot-offsets)]
       ['methods :: (quote-syntax !class-type-methods)]]
      mutators:
      [['id :: (quote-syntax !class-type-id-set!)]
@@ -420,7 +420,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax !class-type-slot-types-set!)]
       ['slot-defaults :: (quote-syntax !class-type-slot-defaults-set!)]
       ['slot-contracts :: (quote-syntax !class-type-slot-contracts-set!)]
-      ['slot-offset :: (quote-syntax !class-type-slot-offset-set!)]
+      ['slot-offsets :: (quote-syntax !class-type-slot-offsets-set!)]
       ['methods :: (quote-syntax !class-type-methods-set!)]]
      unchecked-accessors:
      [['id :: (quote-syntax &!class-type-id)]
@@ -432,7 +432,7 @@ package: gerbil/core
       ['struct? :: (quote-syntax &!class-type-struct?)]
       ['final? :: (quote-syntax &!class-type-final?)]
       ['system? :: (quote-syntax &!class-type-system?)]
-      ['metaclass :: (quote-syntax !class-type-metaclass)]
+      ['metaclass :: (quote-syntax &!class-type-metaclass)]
       ['constructor-method :: (quote-syntax &!class-type-constructor-method)]
       ['type-descriptor :: (quote-syntax &!class-type-descriptor)]
       ['constructor :: (quote-syntax &!class-type-constructor)]
@@ -444,7 +444,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax &!class-type-slot-types)]
       ['slot-defaults :: (quote-syntax &!class-type-slot-defaults)]
       ['slot-contracts :: (quote-syntax &!class-type-slot-contracts)]
-      ['slot-offset :: (quote-syntax &!class-type-slot-offset)]
+      ['slot-offsets :: (quote-syntax &!class-type-slot-offsets)]
       ['methods :: (quote-syntax &!class-type-methods)]]
      unchecked-mutators:
      [['id :: (quote-syntax &!class-type-id-set!)]
@@ -468,7 +468,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax &!class-type-slot-types-set!)]
       ['slot-defaults :: (quote-syntax &!class-type-slot-defaults-set!)]
       ['slot-contracts :: (quote-syntax &!class-type-slot-contracts-set!)]
-      ['slot-offset :: (quote-syntax &!class-type-slot-offset-set!)]
+      ['slot-offsets :: (quote-syntax &!class-type-slot-offsets-set!)]
       ['methods :: (quote-syntax &!class-type-methods-set!)]])))
 
 (module MOP-4
@@ -964,7 +964,7 @@ package: gerbil/core
   (defsystem-class-info :integer integer::t (:real) exact-integer?)
   (defsystem-class-info :fixnum fixnum::t (:integer :immediate) fixnum?)
   (defsystem-class-info :bignum bignum::t (:integer :subtyped) ##bignum?)
-  (defsystem-class-info :ratnum ratnum::t (:real :subgtyped) ##ratnum?)
+  (defsystem-class-info :ratnum ratnum::t (:real :subtyped) ##ratnum?)
   (defsystem-class-info :flonum flonum::t (:real) flonum?)
   (defsystem-class-info :stflonum stflonum::t (:flonum :immediate) stflonum?)
   (defsystem-class-info :haflonum haflonum::t (:flonum :subtyped) haflonum?)

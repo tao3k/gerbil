@@ -167,7 +167,7 @@
               (begin body rest ...)
               (test.finish!)
               (notice OK ctx)
-              (test-summarize-results ctx test.results)
+              (test-summarize-results ctx (struct-atomic-ref TestObject test results acquire))
               (catch (e)
                 (notice ERROR ctx e)
                 (test-result-error ctx e)))))))))
@@ -212,17 +212,28 @@
   (do-subtest! mod MODULE current-test-module test-suite! TestSuite))
 
 (def (test-suite! (suite : TestSuite)) => TestResult
-  (do-subtest! suite SUITE current-test-suite test-case! TestCase))
+  (do-test! suite SUITE current-test-suite
+            (let ((subtests (reverse! (struct-atomic-ref TestObject suite subtests acquire))))
+              (struct-atomic-set! TestObject suite subtests subtests release)
+              (for (subtest (in-list subtests) : TestCase)
+                (let (result
+                      (let/cc E
+                        (parameterize ((current-test-exit E))
+                          (test-case! subtest))))
+                  (%test-object-push-result! suite result))))))
 
 (def (test-case! (tc : TestCase)) => TestResult
   (do-test! tc CASE current-test-case (tc.main)))
 
-;; invoked from check macros
+;; invoked from check macros — O(1) lock-free CAS prepend (reversed once in test-suite!)
 (def (test-case-add! (tc   : TestCase))
   => :void
   (using (suite (current-test-suite) : TestSuite)
-    (set! suite.subtests
-      (foldr cons [tc] suite.subtests))))
+    (let loop ()
+      (let ((cur (struct-atomic-ref TestObject suite subtests acquire)))
+        (unless (eq? (struct-atomic-cas! TestObject suite subtests cur (cons tc cur) acquire-release)
+                     cur)
+          (loop))))))
 
 (def (test-check! (desc : :t) (where : :string) (thunk : :procedure)) => :void
   (let (result

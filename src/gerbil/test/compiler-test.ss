@@ -1128,4 +1128,107 @@ END
           (begin
             (set-load-path! saved-lp)
             (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+
+    (test-case "M23: setf-macro, :ratnum/contract/kw-default fixes, import-set-template phase & 80-arm optimize-match"
+      (let* ((tmp (create-temporary-directory))
+             (libdir (path-expand "lib" tmp))
+             (mod-c (path-expand "m23-c.ss" tmp))
+             (mod-b (path-expand "m23-b.ss" tmp))
+             (mod-a (path-expand "m23-a.ss" tmp))
+             (mod-m (path-expand "m23-m.ss" tmp))
+             (mod-bad (path-expand "m23-bad.ss" tmp))
+             (saved-lp (load-path)))
+        (create-directory* libdir)
+        (add-load-path! libdir)
+        (unwind-protect
+          (begin
+            ;; Modules C (runtime target via for-template), B (phase-0 only of A), A (macro exporter)
+            (call-with-output-file mod-c
+              (lambda (p)
+                (display "package: m23-phase\n(export c-rt)\n(def (c-rt x) (+ x 100))\n" p)))
+            (call-with-output-file mod-b
+              (lambda (p)
+                (display "package: m23-phase\n(export b-only)\n(def (b-only x) (+ x 1))\n" p)))
+            (call-with-output-file mod-a
+              (lambda (p)
+                (display #<<END
+package: m23-phase
+(import (only-in :m23-phase/m23-b b-only)
+        (for-template (only-in :m23-phase/m23-c c-rt)))
+(export emit-c-rt)
+(def (emit-c-rt x)
+  (b-only 0)
+  (with-syntax ((x x))
+    #'(c-rt x)))
+END
+                         p)))
+            (call-with-output-file mod-m
+              (lambda (p)
+                (display #<<END
+package: m23-phase
+(import (for-syntax :m23-phase/m23-a))
+(export run-m23-compiler-test)
+(defsyntax (use-c stx)
+  (syntax-case stx ()
+    ((_ x) (emit-c-rt #'x))))
+;; setf-macro test (fixed #'setf-id typo in more-sugar.ss)
+(defsyntax my-box-val
+  (make-setf-macro
+   (lambda (stx)
+     (syntax-case stx ()
+       ((_ (_ b) v) #'(set-box! b v))))))
+;; def/c keyword default with contract (fixed signature-arguments-out / check-signature-spec!)
+(def/c (kw-typed-fn (a : :fixnum) k: (k 10 : :fixnum)) => :fixnum
+  (+ a k))
+;; :ratnum system class contract (fixed :subgtyped -> :subtyped in mop.ss)
+(def/c (rat-id (r : :ratnum)) => :ratnum r)
+;; 80-clause match exercising incremental optimize-match-fold-basic-blocks + ast-repr-equal?
+(def (big-match x)
+  (match x
+    ((vector 'k0 v) (+ v 0)) ((vector 'k1 v) (+ v 1)) ((vector 'k2 v) (+ v 2)) ((vector 'k3 v) (+ v 3))
+    ((vector 'k4 v) (+ v 4)) ((vector 'k5 v) (+ v 5)) ((vector 'k6 v) (+ v 6)) ((vector 'k7 v) (+ v 7))
+    ((vector 'k8 v) (+ v 8)) ((vector 'k9 v) (+ v 9)) ((vector 'k10 v) (+ v 10)) ((vector 'k11 v) (+ v 11))
+    ((vector 'k12 v) (+ v 12)) ((vector 'k13 v) (+ v 13)) ((vector 'k14 v) (+ v 14)) ((vector 'k15 v) (+ v 15))
+    ((vector 'k16 v) (+ v 16)) ((vector 'k17 v) (+ v 17)) ((vector 'k18 v) (+ v 18)) ((vector 'k19 v) (+ v 19))
+    ((vector 'k20 v) (+ v 20)) ((vector 'k21 v) (+ v 21)) ((vector 'k22 v) (+ v 22)) ((vector 'k23 v) (+ v 23))
+    ((vector 'k24 v) (+ v 24)) ((vector 'k25 v) (+ v 25)) ((vector 'k26 v) (+ v 26)) ((vector 'k27 v) (+ v 27))
+    ((vector 'k28 v) (+ v 28)) ((vector 'k29 v) (+ v 29)) ((vector 'k30 v) (+ v 30)) ((vector 'k31 v) (+ v 31))
+    ((vector 'k32 v) (+ v 32)) ((vector 'k33 v) (+ v 33)) ((vector 'k34 v) (+ v 34)) ((vector 'k35 v) (+ v 35))
+    ((vector 'k36 v) (+ v 36)) ((vector 'k37 v) (+ v 37)) ((vector 'k38 v) (+ v 38)) ((vector 'k39 v) (+ v 39))
+    (_ -1)))
+(def (run-m23-compiler-test)
+  (let ((b (box 1)))
+    (set! (my-box-val b) 77)
+    (list (use-c 5)
+          (unbox b)
+          (kw-typed-fn 3)
+          (kw-typed-fn 3 k: 20)
+          (rat-id 1/3)
+          (big-match #(k39 100))
+          (big-match #(miss 0)))))
+END
+                         p)))
+            ;; Invalid case-lambda/c arg-2 type must fail compilation (fixed check-signature-spec!)
+            (call-with-output-file mod-bad
+              (lambda (p)
+                (display "package: m23-phase\n(def bad (case-lambda/c (((x : :fixnum) (y : NoSuchM23Type)) (+ x y))))\n" p)))
+            (compile-module mod-c [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-b [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-a [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-m [output-dir: libdir invoke-gsc: #t optimize: #t keep-scm: #t])
+            (execute-pending-compile-jobs!)
+            ;; Verify generated loader loads m23-c (for-template) and NOT m23-b (A's phase-0 only)
+            (let* ((rt-scm (path-expand "m23-phase/m23-m__rt.scm" libdir))
+                   (rt-text (call-with-input-file rt-scm (cut read-line <> #f))))
+              (check (string-contains rt-text "m23-phase/m23-c") ? number?)
+              (check (string-contains rt-text "m23-phase/m23-b") => #f))
+            (check (eval '(begin (import :m23-phase/m23-m) (run-m23-compiler-test)))
+                   => (list 105 77 13 23 1/3 139 -1))
+            (check-exception
+             (compile-module mod-bad [output-dir: libdir invoke-gsc: #f optimize: #f])
+             syntax-error?))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
               (delete-file-or-directory tmp #t)))))))))

@@ -227,33 +227,142 @@ namespace: gxc
                  blocks)))))))
 
 (def (optimize-match-fold-basic-blocks blocks)
-  (let lp ((rest blocks) (blocks []))
-    (match rest
-      ([block . rest]
-       (match block
-         ([name restart: kont assert]
-          (ast-case kont (%#lambda)
-            ((%#lambda () body)
-             (let* ((body (optimize-match-block #'body assert [] rest))
-                    (block [name restart: ['%#lambda [] body] assert])
-                    (blocks (cons block blocks))
-                    (rest (optimize-match-prune-blocks rest blocks))
-                    (rest (optimize-match-fuse-restart-blocks rest blocks)))
-               (lp rest blocks)))))
-         ([name continue: kont assert bind]
-          (ast-case kont (%#lambda)
-            ((%#lambda (id ...) body)
-             (let* ((body (optimize-match-block #'body assert bind rest))
-                    (block [name continue: ['%#lambda #'(id ...) body] assert bind])
-                    (blocks (cons block blocks))
-                    (rest (optimize-match-prune-blocks rest blocks))
-                    (rest (optimize-match-fuse-restart-blocks rest blocks)))
-               (lp rest blocks)))))))
-      (else
-       (foldl (lambda (block r)
-                (with ([name _ kont . _] block)
-                  (cons (cons name kont) r)))
-              [] blocks)))))
+  (let ((block-table (make-hash-table-eq))
+        (konts-rtab (make-hash-table-eq))
+        (konts-ref-owner (make-hash-table-eq)))
+    (def (record-finalized-block! block)
+      (let (local-rtab (make-hash-table-eq))
+        (apply-collect-runtime-refs (caddr block) table: local-rtab)
+        (hash-for-each
+          (lambda (sym cnt)
+            (hash-update! konts-rtab sym (cut fx+ <> cnt) 0)
+            (hash-put! konts-ref-owner sym block))
+          local-rtab)))
+
+    (for-each
+      (lambda (block)
+        (let (name (car block))
+          (when name
+            (hash-put! block-table (identifier-symbol name) block))))
+      blocks)
+
+    (let lp ((rest blocks) (done []))
+      (match rest
+        ([block . rest]
+         (match block
+           ([name restart: kont assert]
+            (let* ((sym (and name (identifier-symbol name)))
+                   (_ (when sym (hash-remove! block-table sym)))
+                   (rc (if sym (hash-ref konts-rtab sym 0) 1)))
+              (if (fxzero? rc)
+                (lp rest done)
+                (let ((assert
+                       (if (and sym (fx= rc 1))
+                         (optimize-match-assert-restart (hash-get konts-ref-owner sym) name)
+                         assert)))
+                  (ast-case kont (%#lambda)
+                    ((%#lambda () body)
+                     (let* ((body (optimize-match-block #'body assert [] block-table))
+                            (block [name restart: ['%#lambda [] body] assert]))
+                       (record-finalized-block! block)
+                       (lp rest (cons block done)))))))))
+           ([name continue: kont assert bind]
+            (let* ((sym (identifier-symbol name))
+                   (_ (hash-remove! block-table sym))
+                   (rc (hash-ref konts-rtab sym 0)))
+              (if (fxzero? rc)
+                (lp rest done)
+                (ast-case kont (%#lambda)
+                  ((%#lambda (id ...) body)
+                   (let* ((body (optimize-match-block #'body assert bind block-table))
+                          (block [name continue: ['%#lambda #'(id ...) body] assert bind]))
+                     (record-finalized-block! block)
+                     (lp rest (cons block done))))))))))
+        (else
+         (foldl (lambda (block r)
+                  (with ([name _ kont . _] block)
+                    (cons (cons name kont) r)))
+                [] done))))))
+
+(def (ast-repr-equal? a b)
+  (def (ref-call? stx)
+    (ast-case stx (%#call %#ref)
+      ((%#call (%#ref _) . _) #t)
+      (_ #f)))
+
+  (def (nonempty-simple-let? stx)
+    (ast-case stx (%#let-values)
+      ((%#let-values (((_) _) . _) _) #t)
+      (_ #f)))
+
+  (def (direct-tag stx)
+    (and (stx-pair? stx)
+         (let (h (stx-e (stx-car stx)))
+           (case h
+             ((%#if %#ref %#quote %#quote-syntax %#lambda) h)
+             ((%#call) (and (ref-call? stx) '%#call))
+             ((%#let-values) (and (nonempty-simple-let? stx) '%#let-values))
+             (else #f)))))
+
+  (def (call-may-lower-to-let? stx)
+    (ast-case stx (%#call %#ref)
+      ((%#call (%#ref rator) . _)
+       (string-prefix? "##" (symbol->string (generate-runtime-binding-id #'rator))))
+      (_ #t)))
+
+  (def (list-equal? xs ys)
+    (let lp ((xs xs) (ys ys))
+      (cond
+       ((and (null? xs) (null? ys)) #t)
+       ((or (null? xs) (null? ys)) #f)
+       ((equal-e? (car xs) (car ys) #f)
+        (lp (cdr xs) (cdr ys)))
+       (else #f))))
+
+  (def (equal-e? a b bool-ctx?)
+    (if (eq? a b)
+      #t
+      (let ((ta (direct-tag a))
+            (tb (direct-tag b)))
+        (cond
+         ((and ta tb (not (eq? ta tb)))
+          (if (or (and (eq? ta '%#call) (eq? tb '%#let-values) (call-may-lower-to-let? a))
+                  (and (eq? tb '%#call) (eq? ta '%#let-values) (call-may-lower-to-let? b)))
+            (parameterize ((current-compile-boolean-context bool-ctx?))
+              (equal? (apply-generate-runtime-repr a)
+                      (apply-generate-runtime-repr b)))
+            #f))
+         ((and (eq? ta '%#ref) (eq? tb '%#ref))
+          (ast-case a ()
+            ((_ id1)
+             (ast-case b ()
+               ((_ id2)
+                (eq? (generate-runtime-binding-id #'id1)
+                     (generate-runtime-binding-id #'id2)))))))
+         ((and (eq? ta '%#quote-syntax) (eq? tb '%#quote-syntax))
+          (equal? a b))
+         ((and (eq? ta '%#if) (eq? tb '%#if) (not bool-ctx?))
+          (ast-case a ()
+            ((_ t1 k1 e1)
+             (ast-case b ()
+               ((_ t2 k2 e2)
+                (and (equal-e? #'t1 #'t2 #t)
+                     (equal-e? #'k1 #'k2 #f)
+                     (equal-e? #'e1 #'e2 #f)))))))
+         ((and (eq? ta '%#call) (eq? tb '%#call))
+          (ast-case a ()
+            ((_ (_ r1) arg1 ...)
+             (ast-case b ()
+               ((_ (_ r2) arg2 ...)
+                (and (eq? (generate-runtime-binding-id #'r1)
+                          (generate-runtime-binding-id #'r2))
+                     (list-equal? #'(arg1 ...) #'(arg2 ...))))))))
+         (else
+          (parameterize ((current-compile-boolean-context bool-ctx?))
+            (equal? (apply-generate-runtime-repr a)
+                    (apply-generate-runtime-repr b))))))))
+
+  (equal-e? a b #f))
 
 (def (optimize-match-block body assert bind blocks)
   (defrules with-assert ()
@@ -268,24 +377,163 @@ namespace: gxc
     ((_ expr)
      (do-splice! (lambda () expr))))
 
-  (def env-assert [])
-  (def env-type [])
-  (def env-bind [])
+  (def +absent+ (gensym 'absent))
+  (def env-assert-ht (make-hash-table))
+  (def env-bind-ht (make-hash-table))
+  (def env-type-map (make-hash-table-eq))
+  (def env-count-map (make-hash-table-eq))
+  (def env-eqf-map (make-hash-table-eq))
   (def in-splice? #f)
+
+  (def (make-eqf-neg-table sym)
+    (case sym
+      ((eq?) (make-hash-table-eq))
+      ((eqv?) (make-hash-table-eqv))
+      ((equal?) (make-hash-table))
+      ((free-identifier=? stx-eq?) (make-hash-table-eq))
+      (else (make-hash-table))))
+
+  (def (undo-all! trail)
+    (let lp ((rest trail))
+      (match rest
+        ([u . rest]
+         (u)
+         (lp rest))
+        (else (void)))))
+
+  (def (push-assert-sexpr! sexpr val trail)
+    (let ((prev (hash-ref env-assert-ht sexpr +absent+)))
+      (hash-put! env-assert-ht sexpr val)
+      (cons (lambda ()
+              (if (eq? prev +absent+)
+                (hash-remove! env-assert-ht sexpr)
+                (hash-put! env-assert-ht sexpr prev)))
+            trail)))
+
+  (def (push-type-entry! id t val trail)
+    (let* ((key (identifier-symbol id))
+           (prev (hash-ref env-type-map key [])))
+      (hash-put! env-type-map key (cons [id t val] prev))
+      (cons (lambda ()
+              (if (null? prev)
+                (hash-remove! env-type-map key)
+                (hash-put! env-type-map key prev)))
+            trail)))
+
+  (def (push-count-entry! id sym count val trail)
+    (let* ((key (identifier-symbol id))
+           (prev (hash-ref env-count-map key [])))
+      (hash-put! env-count-map key (cons [id sym count val] prev))
+      (cons (lambda ()
+              (if (null? prev)
+                (hash-remove! env-count-map key)
+                (hash-put! env-count-map key prev)))
+            trail)))
+
+  (def (find-eqf-slot entries id sym)
+    (let lp ((rest entries))
+      (match rest
+        ([slot . rest]
+         (if (and (eq? (vector-ref slot 1) sym)
+                  (free-identifier=? (vector-ref slot 0) id))
+           slot
+           (lp rest)))
+        (else #f))))
+
+  (def (push-eqf-entry! id sym datum val trail)
+    (let* ((key (identifier-symbol id))
+           (entries (hash-ref env-eqf-map key []))
+           (existing (find-eqf-slot entries id sym))
+           (trail
+            (if existing
+              trail
+              (let ((slot (vector id sym (box +absent+) (make-eqf-neg-table sym))))
+                (hash-put! env-eqf-map key (cons slot entries))
+                (set! existing slot)
+                (cons (lambda ()
+                        (if (null? entries)
+                          (hash-remove! env-eqf-map key)
+                          (hash-put! env-eqf-map key entries)))
+                      trail)))))
+      (if val
+        (let* ((pos-box (vector-ref existing 2))
+               (prev-pos (unbox pos-box)))
+          (set-box! pos-box datum)
+          (cons (lambda () (set-box! pos-box prev-pos)) trail))
+        (let ((neg (vector-ref existing 3)))
+          (case sym
+            ((free-identifier=? stx-eq?)
+             (let* ((dkey (stx-e datum))
+                    (prev-bucket (hash-ref neg dkey [])))
+               (hash-put! neg dkey (cons datum prev-bucket))
+               (cons (lambda ()
+                       (if (null? prev-bucket)
+                         (hash-remove! neg dkey)
+                         (hash-put! neg dkey prev-bucket)))
+                     trail)))
+            (else
+             (if (hash-key? neg datum)
+               trail
+               (begin
+                 (hash-put! neg datum #t)
+                 (cons (lambda () (hash-remove! neg datum)) trail)))))))))
+
+  (def (simple-quote-datum? d)
+    (or (interned-symbol? d)
+        (fixnum? d)
+        (boolean? d)
+        (char? d)
+        (null? d)
+        (string? d)))
+
+  (def (fast-expr-key expr)
+    (ast-case expr (%#call %#ref %#quote)
+      ((%#ref id)
+       (cons '%fref (generate-runtime-binding-id #'id)))
+      ((%#call (%#ref rator) (%#ref arg))
+       (vector '%fc1
+               (generate-runtime-binding-id #'rator)
+               (generate-runtime-binding-id #'arg)))
+      ((%#call (%#ref rator) (%#ref arg) (%#quote datum))
+       (let ((d (stx-e #'datum)))
+         (if (simple-quote-datum? d)
+           (vector '%fc2q
+                   (generate-runtime-binding-id #'rator)
+                   (generate-runtime-binding-id #'arg)
+                   d)
+           (apply-generate-runtime-repr expr))))
+      ((%#call (%#ref rator) (%#quote datum) (%#ref arg))
+       (let ((d (stx-e #'datum)))
+         (if (simple-quote-datum? d)
+           (vector '%fc2ql
+                   (generate-runtime-binding-id #'rator)
+                   d
+                   (generate-runtime-binding-id #'arg))
+           (apply-generate-runtime-repr expr))))
+      (_ (apply-generate-runtime-repr expr))))
 
   (def (do-assert assert K)
     (if (pair? assert)
-      (let lp ((rest assert) (env-assert env-assert) (env-type env-type))
+      (let lp ((rest assert) (trail []))
         (match rest
           ([assert . rest]
            (with ([expr . val] assert)
-             (let* ((sexpr (apply-generate-runtime-repr expr))
-                    (env-assert (cons (cons sexpr val) env-assert))
-                    (env-type (fold-assert-type expr val env-type)))
-               (lp rest env-assert env-type))))
+             (let* ((sexpr (fast-expr-key expr))
+                    (trail (push-assert-sexpr! sexpr val trail))
+                    (trail (fold-assert-type! expr val trail)))
+               (lp rest trail))))
           (else
-           (do-assert! env-assert env-type K))))
+           (let ((val (K)))
+             (undo-all! trail)
+             val))))
       (K)))
+
+  (def (do-assert-with-sexpr expr sexpr val K)
+    (let* ((trail (push-assert-sexpr! sexpr val []))
+           (trail (fold-assert-type! expr val trail))
+           (res (K)))
+      (undo-all! trail)
+      res))
 
   (def (predicate-type id)
     (let (sym (identifier-symbol id))
@@ -306,13 +554,13 @@ namespace: gxc
             (optimizer-resolve-class `(predicate-type ,id) t))
            (else #f))))))
 
-  (def (fold-assert-type expr val env)
+  (def (fold-assert-type! expr val trail)
     (ast-case expr (%#call %#ref %#quote %#quote-syntax %#lambda)
       ((%#call (%#ref pred) (%#ref id))
        (cond
         ((predicate-type #'pred)
-         => (lambda (t) (cons [#'id t val] env)))
-        (else env)))
+         => (lambda (t) (push-type-entry! #'id t val trail)))
+        (else trail)))
 
       ((%#call (%#ref primop) target (%#quote datum))
        (case (identifier-symbol #'primop)
@@ -322,9 +570,9 @@ namespace: gxc
              (cond
               ((countf-symbol #'count)
                => (lambda (sym)
-                    (cons [#'id sym (stx-e #'datum) val] env)))
-              (else env)))
-            (_ env)))
+                    (push-count-entry! #'id sym (stx-e #'datum) val trail)))
+              (else trail)))
+            (_ trail)))
 
          ((##eq? eq? ##eqv? eqv? ##equal? equal?
                  gx#free-identifier=? gx#stx-eq?)
@@ -332,29 +580,29 @@ namespace: gxc
                (let (sym (eqf-symbol sym))
                  (ast-case #'target (%#ref)
                    ((%#ref id)
-                    (cons [#'id sym (stx-e #'datum) val] env))
-                   (_ env)))))
+                    (push-eqf-entry! #'id sym (stx-e #'datum) val trail))
+                   (_ trail)))))
 
-         (else env)))
+         (else trail)))
 
       ((%#call (%#ref primop) (%#quote datum) target)
-       (fold-assert-type #'(%#call (%#ref primop) target (%#quote datum)) val env))
+       (fold-assert-type! #'(%#call (%#ref primop) target (%#quote datum)) val trail))
 
       ((%#call (%#ref primop) (%#ref id) (%#quote-syntax qstx))
        (case (identifier-symbol #'primop)
          ((gx#free-identifier=? gx#stx-eq?)
           => (lambda (sym)
                (let (sym (eqf-symbol sym))
-                 (cons [#'id sym #'qstx val] env))))
-         (else env)))
+                 (push-eqf-entry! #'id sym #'qstx val trail))))
+         (else trail)))
 
       ((%#call (%#ref primop) (%#quote-syntax qstx) (%#ref id))
-       (fold-assert-type #'(%#call (%#ref primop) (%#ref id) (%#quote-syntax qstx)) val env))
+       (fold-assert-type! #'(%#call (%#ref primop) (%#ref id) (%#quote-syntax qstx)) val trail))
 
       ((%#call (%#lambda (id) body) (%#ref xid))
-       (fold-assert-type (apply-expression-subst #'body id: #'id new-id: #'xid) val env))
+       (fold-assert-type! (apply-expression-subst #'body id: #'id new-id: #'xid) val trail))
 
-      (_ env)))
+      (_ trail)))
 
   (def (countf-symbol id)
     (case (identifier-symbol id)
@@ -379,36 +627,28 @@ namespace: gxc
        #t)
       (else #f)))
 
-  (def  (do-assert! assert type K)
-    (let ((unwind-assert env-assert)
-          (unwind-type env-type))
-      (set! env-assert assert)
-      (set! env-type type)
-      (let (val (K))
-        (set! env-assert unwind-assert)
-        (set! env-type unwind-type)
-        val)))
+  (def (push-bind-entry! sexpr id trail)
+    (let ((prev (hash-ref env-bind-ht sexpr +absent+)))
+      (hash-put! env-bind-ht sexpr id)
+      (cons (lambda ()
+              (if (eq? prev +absent+)
+                (hash-remove! env-bind-ht sexpr)
+                (hash-put! env-bind-ht sexpr prev)))
+            trail)))
 
   (def (do-bind bind K)
     (if (pair? bind)
-      (do-bind! (fold-bind-env bind env-bind) K)
+      (let lp ((rest bind) (trail []))
+        (match rest
+          ([b . rest]
+           (with ([id . expr] b)
+             (let ((sexpr (fast-expr-key expr)))
+               (lp rest (push-bind-entry! sexpr id trail)))))
+          (else
+           (let ((val (K)))
+             (undo-all! trail)
+             val))))
       (K)))
-
-  (def (fold-bind-env bind env)
-    (let lp ((rest bind) (env env))
-      (match rest
-        ([bind . rest]
-         (with ([id . expr] bind)
-           (let (sexpr (apply-generate-runtime-repr expr))
-             (lp rest (cons (cons sexpr id) env)))))
-        (else env))))
-
-  (def (do-bind! env K)
-    (let (unwind env-bind)
-      (set! env-bind env)
-      (let (val (K))
-        (set! env-bind unwind)
-        val)))
 
   (def (do-splice! K)
     (let (unwind in-splice?)
@@ -420,18 +660,19 @@ namespace: gxc
   (def (optimize-e expr)
     (ast-case expr (%#if %#let-values %#letrec-values %#lambda %#call %#ref)
       ((%#if test K E)
-       (case (assert-e #'test)
-         ((#t)
-          (optimize-e #'K))
-         ((#f)
-          (optimize-e #'E))
-         (else
-          (let ((K (optimize-t #'K #'test))
-                (E (optimize-f #'E #'test)))
-            (if (equal? (apply-generate-runtime-repr K)
-                        (apply-generate-runtime-repr E))
-              K
-              ['%#if #'test K E])))))
+       (let* ((test-sexpr (fast-expr-key #'test))
+              (a (assert-e-with-sexpr #'test test-sexpr)))
+         (case a
+           ((#t)
+            (optimize-e #'K))
+           ((#f)
+            (optimize-e #'E))
+           (else
+            (let ((K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-e #'K)))
+                  (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
+              (if (ast-repr-equal? K E)
+                K
+                ['%#if #'test K E]))))))
 
       ((%#call (%#ref rator) (%#ref id) ...)
        (cond
@@ -488,20 +729,21 @@ namespace: gxc
           (else expr)))
 
         ((%#if test K E)
-         (case (assert-e #'test)
-           ((#t)
-            (if in-splice?
-              (optimize-f #'K)
-              (optimize-e #'K)))
-           ((#f)
-            (optimize-f #'E))
-           (else
-            (let ((K (optimize-t #'K #'test optimize-f))
-                  (E (optimize-f #'E #'test)))
-              (if (equal? (apply-generate-runtime-repr K)
-                          (apply-generate-runtime-repr E))
-                K
-                ['%#if #'test K E])))))
+         (let* ((test-sexpr (fast-expr-key #'test))
+                (a (assert-e-with-sexpr #'test test-sexpr)))
+           (case a
+             ((#t)
+              (if in-splice?
+                (optimize-f #'K)
+                (optimize-e #'K)))
+             ((#f)
+              (optimize-f #'E))
+             (else
+              (let ((K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-f #'K)))
+                    (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
+                (if (ast-repr-equal? K E)
+                  K
+                  ['%#if #'test K E]))))))
 
         ((%#let-values (((id) (%#ref xid)) ...) body)
          (let (body (optimize-f #'body))
@@ -519,11 +761,12 @@ namespace: gxc
         (_ expr))))
 
   (def (assert-e expr)
-    (let (sexpr (apply-generate-runtime-repr expr))
-      (cond
-       ((assoc sexpr env-assert)
-        => cdr)
-       (else
+    (assert-e-with-sexpr expr (fast-expr-key expr)))
+
+  (def (assert-e-with-sexpr expr sexpr)
+    (let (hit (hash-ref env-assert-ht sexpr +absent+))
+      (if (not (eq? hit +absent+))
+        hit
         (let assert ((expr expr))
           (ast-case expr (%#call %#ref %#quote %#quote-syntax %#lambda)
             ((%#call (%#ref pred) (%#ref id))
@@ -571,57 +814,50 @@ namespace: gxc
             ((%#call (%#lambda (id) body) (%#ref xid))
              (assert (apply-expression-subst #'body id: #'id new-id: #'xid)))
 
-            (_ #!void)))))))
+            (_ #!void))))))
 
   (def (assert-type id t)
-    (let lp ((rest env-type))
+    (let lp ((rest (hash-ref env-type-map (identifier-symbol id) [])))
       (match rest
-        ([type-info . rest]
-         (match type-info
-           ([xid xt val]
-            (if (free-identifier=? id xid)
-              (cond
-               ((eq? t xt) val)
-               (val
-                (cond
-                 ((and (!class? t) (!class? xt))
-                  (cond
-                   ((!class-subclass? xt t) #t)
-                   ((!type-disjoint? xt t) #f)
-                   (else (lp rest))))
-                 ;; Preserve disjoint shape tests, but do not confuse ordinary
-                 ;; pair/vector tests with their possibly overlapping syntax tests.
-                 ((and (memq t '(pair null vector box))
-                       (memq xt '(pair null vector box))) #f)
-                 ((and (memq t '(identifier stx-pair stx-null stx-vector stx-box))
-                       (memq xt '(identifier stx-pair stx-null stx-vector stx-box))) #f)
-                 (else (lp rest))))
-               (else
-                ;; it's a negative type assertion; we cannot satisfy it
-                ;; if it's an assertion for a supertype of ours
-                (if (and (!class? t)
-                         (!class? xt)
-                         (!class-subclass? t xt))
-                    #f
-                    (lp rest))))
-              (lp rest)))
-           (else (lp rest))))
+        ([[xid xt val] . rest]
+         (if (free-identifier=? id xid)
+           (cond
+            ((eq? t xt) val)
+            (val
+             (cond
+              ((and (!class? t) (!class? xt))
+               (cond
+                ((!class-subclass? xt t) #t)
+                ((!type-disjoint? xt t) #f)
+                (else (lp rest))))
+              ;; Preserve disjoint shape tests, but do not confuse ordinary
+              ;; pair/vector tests with their possibly overlapping syntax tests.
+              ((and (memq t '(pair null vector box))
+                    (memq xt '(pair null vector box))) #f)
+              ((and (memq t '(identifier stx-pair stx-null stx-vector stx-box))
+                    (memq xt '(identifier stx-pair stx-null stx-vector stx-box))) #f)
+              (else (lp rest))))
+            (else
+             ;; it's a negative type assertion; we cannot satisfy it
+             ;; if it's an assertion for a supertype of ours
+             (if (and (!class? t)
+                      (!class? xt)
+                      (!class-subclass? t xt))
+                 #f
+                 (lp rest))))
+           (lp rest)))
         (else #!void))))
 
   (def (assert-count id sym count)
-    (let lp ((rest env-type))
+    (let lp ((rest (hash-ref env-count-map (identifier-symbol id) [])))
       (match rest
-        ([type-info . rest]
-         (match type-info
-           ([xid xsym xcount val]
-            (if (and (eq? sym xsym) (free-identifier=? id xid))
-              (cond
-               (val (fx= count xcount))
-               ((fx= count xcount) #f)
-               (else (lp rest)))
-              (lp rest)))
-           (else
-            (lp rest))))
+        ([[xid xsym xcount val] . rest]
+         (if (and (eq? sym xsym) (free-identifier=? id xid))
+           (cond
+            (val (fx= count xcount))
+            ((fx= count xcount) #f)
+            (else (lp rest)))
+           (lp rest)))
         (else #!void))))
 
   (def (assert-eqf id sym datum)
@@ -635,43 +871,48 @@ namespace: gxc
         (else
          (raise-compile-error "Unexpected eqf symbol" body sym))))
 
-    (let lp ((rest env-type))
-      (match rest
-        ([type-info . rest]
-         (match type-info
-           ([xid xsym xdatum val]
-            (if (and (eq? sym xsym) (free-identifier=? id xid))
-              (let (=? (eqf sym))
-                (cond
-                 (val (=? datum xdatum))
-                 ((=? datum xdatum) #f)
-                 (else (lp rest))))
-              (lp rest)))
-           (else
-            (lp rest))))
-        (else #!void))))
+    (let ((slot (find-eqf-slot (hash-ref env-eqf-map (identifier-symbol id) []) id sym)))
+      (if (not slot)
+        #!void
+        (let ((pos (unbox (vector-ref slot 2))))
+          (if (not (eq? pos +absent+))
+            ((eqf sym) datum pos)
+            (let ((neg (vector-ref slot 3)))
+              (case sym
+                ((free-identifier=? stx-eq?)
+                 (let ((bucket (hash-get neg (stx-e datum))))
+                   (if (and bucket (let ((=? (eqf sym)))
+                                     (find (cut =? datum <>) bucket)))
+                     #f
+                     #!void)))
+                (else
+                 (if (hash-key? neg datum) #f #!void)))))))))
 
   (def (bind-e bind body (continue optimize-e))
-    (let lp ((rest bind) (subst []) (locals []) (env env-bind))
+    (let lp ((rest bind) (subst []) (locals []) (trail []))
       (match rest
-        ([bind . rest]
-         (with ([id . expr] bind)
-           (let (sexpr (apply-generate-runtime-repr expr))
-             (cond
-              ((aget sexpr env-bind)
-               => (lambda (xid)
-                    (lp rest (cons (cons id xid) subst) locals env)))
-              (else
-               (lp rest subst (cons [[id] expr] locals) (cons (cons sexpr id) env)))))))
+        ([b . rest]
+         (with ([id . expr] b)
+           (let* ((sexpr (fast-expr-key expr))
+                  (hit (hash-ref env-bind-ht sexpr +absent+)))
+             (if (not (eq? hit +absent+))
+               (lp rest (cons (cons id hit) subst) locals trail)
+               (lp rest subst (cons [[id] expr] locals)
+                   (push-bind-entry! sexpr id trail))))))
         (else
          (let* ((body (if (null? subst) body (apply-expression-subst* body subst: subst)))
-                (body (do-bind! env (cut continue body))))
+                (body (let ((res (continue body)))
+                        (undo-all! trail)
+                        res)))
            (if (null? locals)
              body
              ['%#let-values locals body]))))))
 
   (def (lookup-block id)
-    (find (lambda (block) (free-identifier=? (car block) id)) blocks))
+    (if (hash-table? blocks)
+      (let (block (hash-get blocks (identifier-symbol id)))
+        (and block (free-identifier=? (car block) id) block))
+      (find (lambda (block) (free-identifier=? (car block) id)) blocks)))
 
   (def (inline-block block args)
     (let (kont (caddr block))

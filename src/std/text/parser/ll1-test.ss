@@ -5,6 +5,8 @@
   :std/text/parser/char-set
   :std/text/parser/ebnf/rx-parser
   :std/text/parser/ebnf/stream
+  :std/text/parser/ebnf/rlang
+  :std/text/parser/ebnf/lexer
   "./ll1")
 
 (export ll1-test)
@@ -119,4 +121,20 @@ Game 5: 6 red, 1 blue, 3 green; 2 blue, 1 red, 2 green" =>
             (if (eof-object? c)
               (check cnt => 10000)
               (lp (fx+ cnt 1)))))
-        (check (not (not (char-stream-loc cs))) => #t)))))
+        (check (not (not (char-stream-loc cs))) => #t)))
+
+    (test-case "M23: EBNF lexer lazy DFA + Reps failure memoization linear maximal-munch backtracking"
+      (let* ((input (make-string 800 #\a))
+             (ts (lex (open-input-string input)
+                      [(@cat (@rep+ (@char #\a)) (@char #\b)) (@char #\a)]
+                      [(lambda (t l) 'ab) (lambda (t l) 'a)]))
+             (t0 (##current-time-point))
+             (cnt (let lp ((n 0))
+                    (let ((tok (token-stream-get ts)))
+                      (if (eof-object? tok)
+                        n
+                        (begin
+                          (check tok => 'a)
+                          (lp (fx+ n 1))))))))
+        (check cnt => 800)
+        (check (< (- (##current-time-point) t0) 0.5) => #t)))))

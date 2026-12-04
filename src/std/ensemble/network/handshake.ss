@@ -291,11 +291,9 @@
           (self.socket.close)
           (raise e))
         (finally
-          (if (and read-ok? (not result) self.peer-rejected?)
-            ;; Peer already delivered a valid REJECT and closed; do not let a
-            ;; concurrent EPIPE/closed error from the write worker mask it.
-            (ignore-errors (network-thread-join! worker))
-            (network-thread-join! worker))))
+          (let (wres (thread-join! worker))
+            (when (and read-ok? result (NetworkThreadError? wres))
+              (raise (NetworkThreadError-exception wres))))))
       result)))
 
 ;; Explicit local refusal, called by the driver for credential/admission/election

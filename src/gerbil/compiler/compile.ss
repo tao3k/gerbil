@@ -466,7 +466,7 @@ namespace: gxc
     => (lambda (count)
          (let ((len (stx-length hd))
                (cmp (if (stx-list? hd) fx= fx>=)))
-           (if (or (fx= len 0) (cmp count len))
+           (if (cmp count len)
              #!void
              (raise-compile-error "Value count mismatch" expr hd)))))
    (else
@@ -1081,34 +1081,42 @@ namespace: gxc
 
 ;;; loader
 (def (generate-runtime-loader-import% self stx)
+  (def visited (make-hash-table-eq))
+
   (def (import-set-template in phi)
-    (let ((iphi (fx+ phi (import-set-phi in)))
-          (imports (module-context-import (import-set-source in))))
-      (let lp ((rest imports) (r []))
-        (match rest
-          ([in . rest]
-           (cond
-            ((module-context? in)
-             (if (fxzero? iphi)
-               (lp rest (cons in r))
-               (lp rest r)))
-            ((module-import? in)
-             (let (iphi (fx+ phi (module-import-phi in)))
-               (if (fxzero? iphi)
-                 (lp rest (cons (module-export-context (module-import-source in)) r))
-                 (lp rest r))))
-            ((import-set? in)
-             (let (xphi (fx+ iphi (import-set-phi in)))
-               (cond
-                ((fxzero? xphi)
-                 (lp rest (cons (import-set-source in) r)))
-                ((fxpositive? xphi)
-                 (lp rest (foldl cons r (import-set-template in iphi))))
-                (else
-                 (lp rest r)))))
-            (else
-             (lp rest r))))
-          (else r)))))
+    (let* ((src (import-set-source in))
+           (iphi (fx+ phi (import-set-phi in)))
+           (seen (hash-ref visited src [])))
+      (if (memv iphi seen)
+        []
+        (begin
+          (hash-put! visited src (cons iphi seen))
+          (let ((imports (module-context-import src)))
+            (let lp ((rest imports) (r []))
+              (match rest
+                ([in . rest]
+                 (cond
+                  ((module-context? in)
+                   (if (fxzero? iphi)
+                     (lp rest (cons in r))
+                     (lp rest r)))
+                  ((module-import? in)
+                   (let (xphi (fx+ iphi (module-import-phi in)))
+                     (if (fxzero? xphi)
+                       (lp rest (cons (module-export-context (module-import-source in)) r))
+                       (lp rest r))))
+                  ((import-set? in)
+                   (let (xphi (fx+ iphi (import-set-phi in)))
+                     (cond
+                      ((fxzero? xphi)
+                       (lp rest (cons (import-set-source in) r)))
+                      ((fxpositive? xphi)
+                       (lp rest (foldl cons r (import-set-template in iphi))))
+                      (else
+                       (lp rest r)))))
+                  (else
+                   (lp rest r))))
+                (else r))))))))
 
   (ast-case stx ()
     ((_ . imports)
@@ -1342,11 +1350,14 @@ namespace: gxc
       (if (interned-symbol? sym) sym
           (generate-runtime-gensym-reference sym)))
 
-    (with ((expander-mark subst ctx phi trace) mark)
-      (let (subs (if subst (hash->list subst) []))
-        (cons phi
-              (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
-                   subs)))))
+    (let ((phi (&expander-mark-phi mark))
+          (subs (with-lock __expander-mark-subst-mutex
+                  (lambda ()
+                    (let (subst (&expander-mark-subst mark))
+                      (if subst (hash->list subst) []))))))
+      (cons phi
+            (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
+                 subs))))
 
   (def (context-ref ctx)
     (if (module-context? (phi-context-super ctx))

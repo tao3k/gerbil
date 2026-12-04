@@ -88,7 +88,7 @@
 (defrules for1-dispatch (in-range
                          in-range-inclusive
                          in-integers
-                         in-numbers
+                         in-number-series
                          in-list
                          in-vector
                          in-hash
@@ -100,7 +100,7 @@
    (for1-in-range-inclusive dispatch range))
   ((_ dispatch (in-integers . range))
    (for1-in-integers dispatch range))
-  ((_ dispatch (in-numbers . range))
+  ((_ dispatch (in-number-series . range))
    (for1-in-numbers dispatch range))
   ((_ dispatch (in-list lst))
    (for-each dispatch lst))
@@ -146,8 +146,8 @@
   ((_ dispatch (start end) ops ...)
    (let (($start start) ($end end))
      (if (> $start $end)
-       (for1-in-range-generic dispatch (start end -1) ops ...)
-       (for1-in-range-generic dispatch (start end 1) ops ...))))
+       (for1-in-range-generic dispatch ($start $end -1) ops ...)
+       (for1-in-range-generic dispatch ($start $end 1) ops ...))))
   ((_ dispatch (end) ops ...)
    (for1-in-range-generic dispatch (0 end) ops ...)))
 
@@ -160,15 +160,15 @@
   ((_ dispatch (start))
    (for1-in-integers dispatch (start 1)))
   ((_ dispatch ())
-   (for1-in-integer (0 1))))
+   (for1-in-integers dispatch (0 1))))
 
 (defrules for1-in-numbers ()
   ((_ dispatch (start succ stop?))
-   (let ($start start)
+   (let (($start start) ($succ succ) ($stop? stop?))
      (let loop ((k $start))
-       (unless (stop? k)
+       (unless ($stop? k)
          (dispatch k)
-         (loop (succ k)))))))
+         (loop ($succ k)))))))
 
 (defsyntax-case for1-generic ()
   ((_ dispatch iter-expr)

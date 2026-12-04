@@ -19,11 +19,12 @@
 (defstruct capability-context
   ((database :- ucan-db)
    (keystore :- Keystore)
-   (implicit-roots :- :list)
+   (implicit-roots :- HashTable)
    (private-keys :- HashTable)
    (public-keys :- LRUCache)
    (normalized-dids :- LRUCache)
    (mutex :- :mutex)
+   (keystore-mx :- :mutex)
    (closed? :- :boolean)
    (this :- CapabilityContext))
   final: #t transparent: #f)
@@ -51,13 +52,17 @@
   (let* ((public-keys (make-LRUCache public-key-cache-size))
          (database (open-ucan-db path cleanup-interval: cleanup-interval)))
     (try
-     (using (self (capability-context database keystore (keystore.list-keys)
-                                      (make-hash-table-string)
-                                      public-keys (make-LRUCache public-key-cache-size)
-                                      (make-mutex 'capability-context) #f #f)
-                  :- capability-context)
-       (set! self.this (CapabilityContext self))
-       self.this)
+     (let (implicit-roots (make-hash-table-string))
+       (for-each (lambda ((did :- :string)) (hash-put! implicit-roots did #t))
+                 (keystore.list-keys))
+       (using (self (capability-context database keystore implicit-roots
+                                        (make-hash-table-string)
+                                        public-keys (make-LRUCache public-key-cache-size)
+                                        (make-mutex 'capability-context)
+                                        (make-mutex 'capability-context-keystore) #f #f)
+                    :- capability-context)
+         (set! self.this (CapabilityContext self))
+         self.this))
      (catch (e)
        (close-ucan-db! database)
        (raise e)))))
@@ -81,24 +86,41 @@
    (else
     (raise-bad-argument capability-context-normalize-did "invalid Ed25519 did:key prefix" did))))
 
-;; Fetch a private key once and retain it for the context's lifetime. Lookup and
-;; insertion hold the context mutex; the keystore returns a fresh native key.
+;; Fetch a private key once and retain it for the context's lifetime. Cache hits
+;; only touch self.mutex; keystore I/O runs under self.keystore-mx outside
+;; self.mutex so persistent flock/fsync calls cannot stall concurrent lookups.
 (def (capability-context-private-key (self : capability-context)
                                      (did : :string))
   => PrivKey
   (set! did (capability-context-normalize-did self did))
-  (with-capability-context capability-context-private-key self
-    (or (self.private-keys.ref did #f)
-        (let (key (self.keystore.get-private-key did))
-          (self.private-keys.set! did key)
-          key))))
+  (or (with-capability-context capability-context-private-key self
+        (self.private-keys.ref did #f))
+      (do-with-lock self.keystore-mx
+        (or (with-capability-context capability-context-private-key self
+              (self.private-keys.ref did #f))
+            (let (key (self.keystore.get-private-key did))
+              (try
+                (with-capability-context capability-context-private-key self
+                  (let (existing (self.private-keys.ref did #f))
+                    (if existing
+                      (begin
+                        (foreign-release! (PrivKey-key key))
+                        existing)
+                      (begin
+                        (self.private-keys.set! did key)
+                        key))))
+                (catch (e)
+                  (foreign-release! (PrivKey-key key))
+                  (raise e))))))))
 
-;; Persist first, then populate the cache from the keystore rather than retaining
-;; the caller's native key. Existing cached principals need not be loaded again.
+;; Persist first outside self.mutex, then populate the cache from the keystore
+;; rather than retaining the caller's native key.
 (def (capability-context-add-principal! (self : capability-context)
                                         (priv : PrivKey))
   => :string
-  (let (did (with-capability-context capability-context-add-principal! self
+  (with-capability-context capability-context-add-principal! self (void))
+  (let (did (do-with-lock self.keystore-mx
+              (with-capability-context capability-context-add-principal! self (void))
               (self.keystore.put-private-key! priv)))
     (capability-context-private-key self did)
     did))
@@ -112,7 +134,9 @@
 ;; Enumerate all stored principals, including keys not yet loaded into the cache.
 (def (capability-context-principals (self : capability-context))
   => :list
-  (with-capability-context capability-context-principals self
+  (with-capability-context capability-context-principals self (void))
+  (do-with-lock self.keystore-mx
+    (with-capability-context capability-context-principals self (void))
     (self.keystore.list-keys)))
 
 ;; Touch hits in the LRU and decode only on a miss. Eviction drops a reference,
@@ -123,11 +147,19 @@
   (or (with-capability-context capability-context-public-key self
         (lru-cache-get self.public-keys did))
       (let (key (did->public-key did))
-        (with-capability-context capability-context-public-key self
-          (or (lru-cache-get self.public-keys did)
-              (begin
-                (lru-cache-put! self.public-keys did key)
-                key))))))
+        (try
+          (with-capability-context capability-context-public-key self
+            (let (existing (lru-cache-get self.public-keys did))
+              (if existing
+                (begin
+                  (foreign-release! (PubKey-key key))
+                  existing)
+                (begin
+                  (lru-cache-put! self.public-keys did key)
+                  key))))
+          (catch (e)
+            (foreign-release! (PubKey-key key))
+            (raise e))))))
 
 ;; Sign the supplied chain without choosing an output anchor or saving the token.
 ;; The helper reenters get-principal, so the context mutex is not held around it.
@@ -146,10 +178,14 @@
   (let* ((database (with-capability-context capability-context-verify self self.database))
          (result (verify-token token self.this)))
     (if (!VerificationOK? result)
-      (if (or (ormap (lambda ((did :- :string)) (token-rooted-at? token did self.this))
-                     self.implicit-roots)
-              (ormap (lambda ((did :- :string)) (token-rooted-at? token did self.this))
-                     (ucan-db-roots database))
+      (if (or (let loop ((cur token :- Token))
+                (let (issuer (capability-context-normalize-did self cur.issuer))
+                  (cond
+                   ((or (hash-key? self.implicit-roots issuer)
+                        (ucan-db-root? database issuer))
+                    #t)
+                   (cur.chain => loop)
+                   (else #f))))
               (ormap (lambda ((anchor :- Token)) (token-anchored-at? token anchor self.this))
                      (ucan-db-input-anchors database true)))
         !VerificationOK

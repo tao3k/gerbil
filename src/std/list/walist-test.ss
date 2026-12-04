@@ -12,7 +12,7 @@
       (check-equal? (wakey? (a1b2) 'c) #f)
       (check-equal? (waget (a1b2) 'a) 1)
       (check-equal? (waget (a1b2) 'b) 2)
-      (check-exception (waget (a1b2) 'c) true)
+      (check-equal? (waget (a1b2) 'c) #f)
       (check-equal? (wassoc (a1b2) 'a) '(a . 1))
       (check-equal? (wassoc (a1b2) 'b) '(b . 2))
       (check-equal? (wassoc (a1b2) 'c) #f)

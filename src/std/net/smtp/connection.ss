@@ -56,13 +56,14 @@
           (timeout->deadline
            (if (IOTimeout? timeo) timeo (IOTimeout timeo))))
          (input-timeout (if (IOTimeout? itimeo) itimeo (IOTimeout itimeo)))
-         (sock (tcp-connect (resolve->endpoint addr) deadline))
+         (sock #f)
          (reader #f)
          (writer #f)
          (conn #f)
          (handed-off? #f))
     (:- (unwind-protect
           (begin
+            (set! sock (tcp-connect (resolve->endpoint addr) deadline))
             (set! reader (open-buffered-reader (StreamSocket-reader sock)))
             (set! writer (open-buffered-writer (StreamSocket-writer sock)))
             (set! conn (make-smtp-connection sock
@@ -82,11 +83,12 @@
                   (smtp-expect (conn.this.STARTTLS) "220")
                   (unless (fxzero? (conn.reader.available))
                     (raise-io-error smtp-connect "Unexpected buffered plaintext after STARTTLS"))
-                  (session-put-socket!
-                   conn (ssl-client-upgrade conn.sock
-                                            timeout: deadline
-                                            context: context
-                                            host: (resolve->host addr)))
+                  (let (tls-sock #f)
+                    (set! tls-sock (ssl-client-upgrade conn.sock
+                                                       timeout: deadline
+                                                       context: context
+                                                       host: (resolve->host addr)))
+                    (session-put-socket! conn tls-sock))
                   (conn.sock.set-input-timeout! deadline)
                   (conn.sock.set-output-timeout! deadline)
                   ;; TLS discards the pre-upgrade capabilities; EHLO starts afresh.
@@ -101,7 +103,7 @@
             (if conn
               (session-close! conn)
               (begin
-                (when reader (ignore-errors (buffer-detach! reader)))
-                (when writer (ignore-errors (buffer-detach! writer)))
-                (ignore-errors (StreamSocket-close sock))))))
+                (when sock (ignore-errors (StreamSocket-close sock)))
+                (when reader (ignore-errors (Closer-close reader)))
+                (when writer (ignore-errors (Closer-close writer)))))))
         SMTP)))

@@ -73,14 +73,14 @@
               (unless (fx<= 0 digit 9)
                 (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
               (loop (fx1+ index) (fx+ (fx* length 10) digit)))))
-        (let loop ((index 0 :- :fixnum) (length 0 :- :integer))
-          => :integer
-          (if (fx= index end)
-            length
-            (let (digit (fx- (char->integer (string-ref value index)) 48))
-              (unless (fx<= 0 digit 9)
-                (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
-              (loop (fx1+ index) (+ (* length 10) digit))))))))
+        (begin
+          (let loop ((index 0 :- :fixnum))
+            (when (fx< index end)
+              (let (digit (fx- (char->integer (string-ref value index)) 48))
+                (unless (fx<= 0 digit 9)
+                  (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
+                (loop (fx1+ index)))))
+          (string->number value 10)))))
   (let loop ((rest headers :- :list) (length #f :? :integer))
     => (Maybe :integer)
     (if (pair? rest)
@@ -304,20 +304,19 @@
        (write-headers! self.ctx.writer headers)
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
-       (let* ((chunked
-               (open-chunked-writer self.ctx.writer))
-              (compressed
-               (cond
-                ((equal? compress-method "gzip")
-                 (open-deflate-gz-writer chunked flush: #t))
-                ((equal? compress-method "deflate")
-                 (open-deflate-writer chunked flush: #t))
-                (else #f))))
-         (let ((bw (open-buffered-writer (or compressed chunked))))
-           (set! self.chunked chunked)
+       (let ((chunked (open-chunked-writer self.ctx.writer)))
+         (set! self.chunked chunked)
+         (let ((compressed
+                (cond
+                 ((equal? compress-method "gzip")
+                  (open-deflate-gz-writer chunked flush: #t))
+                 ((equal? compress-method "deflate")
+                  (open-deflate-writer chunked flush: #t))
+                 (else #f))))
            (set! self.compressed compressed)
-           (set! self.buffered bw)
-           bw)))))
+           (let ((bw (open-buffered-writer (or compressed chunked))))
+             (set! self.buffered bw)
+             bw))))))
   (redirect!
    (lambda (self url headers)
      (response-handler-check-act! self 'redirect!)

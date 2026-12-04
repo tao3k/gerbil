@@ -134,6 +134,13 @@
     (set! entry.commit-cutoff self.generation)
     (set! self.commits (fx+ self.commits 1))))
 
+(def (network-owner-work? (self : NetworkOwner)
+                          (peer : :string))
+  => :boolean
+  (do-with-lock self.mutex
+    (using (entry (self.peers.ref peer #f) :? NetworkPeer)
+      (and entry entry.work #t))))
+
 ;; Return the existing logical work unchanged to join it. Opening/committed work
 ;; cannot be displaced by a newly requested outgoing attempt; #f means join the
 ;; existing election instead. No physical capacity is consumed here.
@@ -530,8 +537,11 @@
                                 (raise-io-error network-connect! "Self connection" peer))
                               (using (old (self.sessions.ref peer #f) :? NetworkSession)
                                 (cond
-                                 ((and old (not (and (eq? old.state 'ready)
-                                                     (not (network-connection-live? old.connection)))))
+                                 ((and old
+                                       (or (and (eq? old.state 'ready)
+                                                (network-connection-live? old.connection))
+                                           (and (eq? old.state 'pending)
+                                                (< (current-time-seconds) old.deadline))))
                                   old)
                                  ((null? addrs)
                                   (raise-io-error network-connect! "No live connection or pending establishment" peer))
@@ -541,9 +551,11 @@
                                   (let* ((target (if lease 0
                                                      (or required
                                                          (resolve-auth-expiration start self.config.connection-ttl))))
-                                         ;; Do not duplicate a still-finishing driver
-                                         ;; after its published connection has closed.
+                                         ;; Check owner.peers[peer].work directly so an incoming
+                                         ;; session displacing an aborting outgoing session cannot
+                                         ;; spawn a second concurrent driver on the same NetworkOutgoing.
                                          (work (and (not (and old old.work (not old.work.finished?)))
+                                                    (not (network-owner-work? self.owner peer))
                                                     (network-outgoing! self.owner peer deadline target))))
                                     (if (not work)
                                       (begin
@@ -608,7 +620,6 @@
                     (operation-deadline (current-time-seconds) self.config.renewal-timeout
                                         deadline: wait-deadline)
                     (operation-deadline start self.config.renewal-timeout)))
-              (connection-protect-renewal! conn)
               (connection-request-renewal! conn required request-deadline auth)))
           conn.this)))))
 

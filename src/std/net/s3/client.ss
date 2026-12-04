@@ -49,6 +49,12 @@
                       endpoint))
     url))
 
+(def (s3-validate-key! (key : :string))
+  => :void
+  (when (fx= (string-length key) 0)
+    (raise-s3-error s3-client "Object key must not be empty" key))
+  (void))
+
 (def (s3-encode-key (key : :string))
   => :string
   (string-join (map uri-encode (string-split key #\/)) "/"))
@@ -56,22 +62,28 @@
 (def (s3-validate-bucket-name! (name : :string))
   => :void
   (let ((len (string-length name)))
-    (when (fx= len 0)
-      (raise-s3-error s3-client "Bucket name must not be empty" name))
+    (when (or (fx= len 0) (equal? name ".") (equal? name ".."))
+      (raise-s3-error s3-client "Invalid bucket name" name))
     (let lp ((i 0))
       (when (fx< i len)
-        (let ((ch (string-ref name i)))
-          (when (or (char=? ch #\/) (char=? ch #\?) (char=? ch #\#)
-                    (char=? ch #\return) (char=? ch #\newline) (char=? ch #\space))
+        (let* ((ch (string-ref name i))
+               (code (char->integer ch)))
+          (when (or (fx< code 33) (fx>= code 127)
+                    (char=? ch #\/) (char=? ch #\?) (char=? ch #\#)
+                    (char=? ch #\%) (char=? ch #\@) (char=? ch #\:)
+                    (char=? ch #\\))
             (raise-s3-error s3-client "Invalid character in bucket name" name)))
         (lp (fx+ i 1)))))
   (void))
 
 (defrule (with-s3-request (var expr) body ...)
-  (let ((var expr))
+  (let ((var #f))
     (unwind-protect
-      (begin body ...)
-      (ignore-errors (Request-close var)))))
+      (begin
+        (set! var expr)
+        body ...)
+      (when var
+        (ignore-errors (Request-close var))))))
 
 (def (s3-client
       endpoint: (endpoint : :string := "https://s3.amazonaws.com")
@@ -147,29 +159,33 @@
 
 (defmethod {list-objects bucket}
   (lambda (self)
-    (:- (let loop ((marker #f) (acc []))
-          (let-values (((keys truncated? next-marker)
-                        (with-s3-request
-                          (request (s3-request/error self.client
-                                     verb: 'GET
-                                     bucket: self.name
-                                     query: (if marker (list (cons "marker" marker)) [])))
-                          (let* ((root (s3-response-root (Request-content request)))
-                                 (page-keys (s3-object-keys root))
-                                 (trunc? (s3-list-truncated? root))
-                                 (nxt (and trunc?
-                                           (or (s3-next-marker root)
-                                               (and (pair? page-keys) (last page-keys))))))
-                            (values page-keys trunc? nxt)))))
-            (let ((merged (foldl cons acc keys)))
-              (if (and truncated? next-marker (not (equal? next-marker marker)))
-                (loop next-marker merged)
-                (reverse merged)))))
+    (:- (let ((seen (make-hash-table-string)))
+          (let loop ((marker #f) (acc []))
+            (when marker
+              (hash-put! seen marker #t))
+            (let-values (((keys truncated? next-marker)
+                          (with-s3-request
+                            (request (s3-request/error self.client
+                                       verb: 'GET
+                                       bucket: self.name
+                                       query: (if marker (list (cons "marker" marker)) [])))
+                            (let* ((root (s3-response-root (Request-content request)))
+                                   (page-keys (s3-object-keys root))
+                                   (trunc? (s3-list-truncated? root))
+                                   (nxt (and trunc?
+                                             (or (s3-next-marker root)
+                                                 (and (pair? page-keys) (last page-keys))))))
+                              (values page-keys trunc? nxt)))))
+              (let ((merged (foldl cons acc keys)))
+                (if (and truncated? next-marker (not (hash-key? seen next-marker)))
+                  (loop next-marker merged)
+                  (reverse merged))))))
         :list))
   interface: S3Bucket)
 
 (defmethod {get bucket}
   (lambda (self key)
+    (s3-validate-key! key)
     (:- (with-s3-request (request (s3-request/error self.client
                                     verb: 'GET
                                     bucket: self.name
@@ -180,6 +196,7 @@
 
 (defmethod {exists? bucket}
   (lambda (self key)
+    (s3-validate-key! key)
     (:- (with-s3-request (request (s3-request self.client
                                     verb: 'HEAD
                                     bucket: self.name
@@ -197,6 +214,7 @@
 (defmethod {put! bucket}
   (lambda (self key data
                 content-type: content-type)
+    (s3-validate-key! key)
     (with-s3-request (request (s3-request/error self.client
                                 verb: 'PUT
                                 bucket: self.name
@@ -209,6 +227,7 @@
 
 (defmethod {delete! bucket}
   (lambda (self key)
+    (s3-validate-key! key)
     (with-s3-request (request (s3-request/error self.client
                                 verb: 'DELETE
                                 bucket: self.name
@@ -219,6 +238,8 @@
 
 (defmethod {copy-to! bucket}
   (lambda (self source destination)
+    (s3-validate-key! source)
+    (s3-validate-key! destination)
     (with-s3-request
       (request (s3-request self.client
                  verb: 'PUT
@@ -278,10 +299,13 @@
                      (path : :string)
                      (query : :string))
   => URL
-  (URL (string-append self.endpoint.proto "://" host path
-                      (if (string-empty? query)
-                        ""
-                        (string-append "?" query)))))
+  ;; Use URL-from-components so keys with a leading "/" (path "//...") preserve
+  ;; the exact SigV4 canonical URI without failing parse-url-tail's "//" rule.
+  (URL-from-components self.endpoint.proto
+                       host
+                       (if (string-empty? query)
+                         path
+                         (string-append path "?" query))))
 
 (def (s3-request (self : s3-client-impl)
                  verb: (verb : :symbol := 'GET)
@@ -334,13 +358,13 @@
          (url (s3-request-url self host request-path query-string)))
     (case verb
       ((GET)
-       (http-get url headers: wire-headers body: body))
+       (http-get url headers: wire-headers body: body follow-redirects: #f))
       ((PUT)
-       (http-put url headers: wire-headers body: body))
+       (http-put url headers: wire-headers body: body follow-redirects: #f))
       ((DELETE)
-       (http-delete url headers: wire-headers body: body))
+       (http-delete url headers: wire-headers body: body follow-redirects: #f))
       ((HEAD)
-       (http-head url headers: wire-headers body: body))
+       (http-head url headers: wire-headers body: body follow-redirects: #f))
       (else
        (raise-s3-error s3-request
                        "Unsupported request method"

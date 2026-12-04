@@ -17,6 +17,8 @@
       (check (nth-value 5 (f)) => 6)
       (check (call-with-values f first-value) => 1)
       (check (call-with-values f second-value) => 2)
+      ;; M23: first-class nth-value reference
+      (check (let ((g nth-value)) (g 2 (f))) => 3)
       (check (first-value 42) => 42)
       (check-exception (first-value (values)) true)
       (check-exception (second-value 3) true)

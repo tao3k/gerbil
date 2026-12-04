@@ -4,6 +4,7 @@
 
 (import :std/test
         :std/error
+        :std/sync/rwlock
         :std/iter)
 (export iter-test)
 
@@ -189,4 +190,68 @@
               (y '(a b c d e))
               unless (odd? x))
           (displayln x " " y)))
-      (check-output (test-for-unless6) "0 a\n2 c\n4 e\n"))))
+      (check-output (test-for-unless6) "0 a\n2 c\n4 e\n"))
+
+    (test-case "M23: tombstone filtering, atomic locked-hash snapshot, in-range/in-integers/in-coroutine fixes"
+      ;; 1. raw-table-iterator skips deleted tombstones in in-hash / in-hash-keys / in-hash-values / forN
+      (let ((ht (make-hash-table)))
+        (for (i (in-range 20))
+          (hash-put! ht i (* i 10)))
+        (for (i (in-range 0 20 2))
+          (hash-remove! ht i))
+        (let ((ks1 (list-sort < (for/collect (k (in-hash-keys ht)) k)))
+              (vs1 (list-sort < (for/collect (v (in-hash-values ht)) v)))
+              (ps1 (list-sort < (for/collect (([k . v] (in-hash ht)) (idx (in-integers)))
+                                  (check v => (* k 10))
+                                  k))))
+          (check ks1 => '(1 3 5 7 9 11 13 15 17 19))
+          (check vs1 => '(10 30 50 70 90 110 130 150 170 190))
+          (check ps1 => '(1 3 5 7 9 11 13 15 17 19))))
+      ;; 2. hash-iter atomic snapshot: breaking early out of RWLock locked-hash-table iteration
+      ;;    must NOT leak the read lock or self-deadlock on subsequent hash-put!
+      (let* ((rw (make-rwlock 'm23-iter-rw))
+             (lht (make-hash-table lock: rw)))
+        (for (i (in-range 100))
+          (hash-put! lht i (* i 2)))
+        (let ((seen 0))
+          (for (([k . v] (in-hash lht))
+                (idx (in-range 3)))
+            (set! seen (+ seen 1)))
+          (check seen => 3))
+        (hash-put! lht 'post-early-exit 42)
+        (check (hash-get lht 'post-early-exit) => 42))
+      ;; 3. in-range evaluates start and end exactly once
+      (let ((sc 0) (ec 0))
+        (check (for/collect (i (in-range (begin (set! sc (+ sc 1)) 1)
+                                         (begin (set! ec (+ ec 1)) 4)))
+                 i)
+               => '(1 2 3))
+        (check sc => 1)
+        (check ec => 1))
+      ;; 4. single-iterator (for (i (in-integers)) ...) compiles and runs
+      (check (let/cc exit
+               (let ((acc []))
+                 (for (i (in-integers))
+                   (when (= i 4) (exit (reverse acc)))
+                   (set! acc (cons i acc)))))
+             => '(0 1 2 3))
+      ;; 5. negative 1-arg in-range-inclusive agrees across for1 and forN
+      (check (for/collect (i (in-range-inclusive -3)) i) => '(0 -1 -2 -3))
+      (check (for/collect ((i (in-range-inclusive -3)) (j (in-integers))) (cons i j))
+             => '((0 . 0) (-1 . 1) (-2 . 2) (-3 . 3)))
+      ;; 6. in-number-series evaluates succ/stop? once in for1
+      (let ((succ-evals 0) (stop-evals 0))
+        (check (for/collect (x (in-number-series 0
+                                                 (begin (set! succ-evals (+ succ-evals 1)) (cut + <> 2))
+                                                 (begin (set! stop-evals (+ stop-evals 1)) (cut >= <> 6))))
+                 x)
+               => '(0 2 4))
+        (check succ-evals => 1)
+        (check stop-evals => 1))
+      ;; 7. in-coroutine cleans up on error instead of resurrecting stale continuation
+      (let ((it (in-coroutine (lambda (yield)
+                                (yield 1)
+                                (error "boom")))))
+        (check (Iterator-next! it) => 1)
+        (check-exception (Iterator-next! it) Error?)
+        (check (Iterator-next! it) => #!eof)))))

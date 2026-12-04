@@ -101,4 +101,32 @@
                   acc))))
         (barrier-post! bar)
         (barrier-wait! bar)
-        (for-each (lambda (th) (check (thread-join! th 20.0) => 'ok)) workers)))))
+        (for-each (lambda (th) (check (thread-join! th 20.0) => 'ok)) workers)))
+
+    (test-case "M23: run-process stdin EOF close before status and large-writer early-reader-abort"
+      ;; 1. Child reading stdin until EOF with coprocess: void must NOT deadlock
+      (check (run-process ["cat"] stdin-redirection: #t stdout-redirection: #f coprocess: void)
+             => (void))
+      ;; 2. Child reading stdin until EOF when coprocess writes without closing output port
+      (check (run-process ["cat"]
+                          stdin-redirection: #t
+                          stdout-redirection: #f
+                          coprocess: (lambda (p)
+                                       (display "hello-m23\n" p)
+                                       (force-output p)))
+             => (void))
+      ;; 3. Early reader abort while writer pushes >128KB (> kernel pipe buffer) exits cleanly
+      (let ((tag (gensym 'm23-big-abort))
+            (chunk (make-string 4096 #\x)))
+        (check-exception
+         (filter-with-process ["cat"]
+           (lambda (proc)
+             (let lp ((k 0))
+               (when (fx< k 64)
+                 (display chunk proc)
+                 (newline proc)
+                 (lp (fx+ k 1)))))
+           (lambda (proc)
+             (read-line proc)
+             (raise tag)))
+         (cut eq? <> tag))))))

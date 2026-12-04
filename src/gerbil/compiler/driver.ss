@@ -733,35 +733,42 @@ namespace: gxc
 
 (def (find-runtime-module-deps ctx)
   (def ht (make-hash-table-eq))
+  (def visited (make-hash-table-eq))
 
   (def (import-set-template in phi)
-    (let ((iphi (fx+ phi (import-set-phi in)))
-          (imports (module-context-import (import-set-source in))))
-      (let lp ((rest imports) (r []))
-        (match rest
-          ([in . rest]
-           (cond
-            ((module-context? in)
-             (if (fxzero? iphi)
-               (lp rest (cons in r))
-               (lp rest r)))
-            ((module-import? in)
-             (let (iphi (fx+ phi (module-import-phi in)))
-               (if (fxzero? iphi)
-                 (lp rest (cons (module-export-context (module-import-source in)) r))
-                 (lp rest r))))
-            ((import-set? in)
-             (let (xphi (fx+ iphi (import-set-phi in)))
-               (cond
-                ((fxzero? xphi)
-                 (lp rest (cons (import-set-source in) r)))
-                ((fxpositive? xphi)
-                 (lp rest (foldl cons r (import-set-template in iphi))))
-                (else
-                 (lp rest r)))))
-            (else
-             (lp rest r))))
-          (else r)))))
+    (let* ((src (import-set-source in))
+           (iphi (fx+ phi (import-set-phi in)))
+           (seen (hash-ref visited src [])))
+      (if (memv iphi seen)
+        []
+        (begin
+          (hash-put! visited src (cons iphi seen))
+          (let ((imports (module-context-import src)))
+            (let lp ((rest imports) (r []))
+              (match rest
+                ([in . rest]
+                 (cond
+                  ((module-context? in)
+                   (if (fxzero? iphi)
+                     (lp rest (cons in r))
+                     (lp rest r)))
+                  ((module-import? in)
+                   (let (xphi (fx+ iphi (module-import-phi in)))
+                     (if (fxzero? xphi)
+                       (lp rest (cons (module-export-context (module-import-source in)) r))
+                       (lp rest r))))
+                  ((import-set? in)
+                   (let (xphi (fx+ iphi (import-set-phi in)))
+                     (cond
+                      ((fxzero? xphi)
+                       (lp rest (cons (import-set-source in) r)))
+                      ((fxpositive? xphi)
+                       (lp rest (foldl cons r (import-set-template in iphi))))
+                      (else
+                       (lp rest r)))))
+                  (else
+                   (lp rest r))))
+                (else r))))))))
 
   (def (find-deps rest deps)
     (match rest

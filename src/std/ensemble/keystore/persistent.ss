@@ -224,8 +224,10 @@
                         (device-close parent))))))
               (begin
                 (set! self.salt (keystore-snapshot-salt (persistent-keystore-load-snapshot self)))
+                (persistent-keystore-unlock! self)
                 (set! self.key (derive-keystore-key passphrase self.salt))))
-            (persistent-keystore-unlock! self))
+            (when create?
+              (persistent-keystore-unlock! self)))
           ;; Authenticate again under a shared lock before transferring ownership
           ;; of salt, key and both devices to the returned public interface.
           (let (store (keystore-init! self))

@@ -54,20 +54,25 @@
       pseudo-terminal: (pseudo-terminal #f)
       ;; NB: defaults for show-console differ from Gambit. See above.
       show-console: (show-console #f))
-  (let* ((settings
-          [path: (car command)
-           arguments: (cdr command)
-           environment: environment
-           directory: directory
-           stdin-redirection: stdin-redirection
-           stdout-redirection: stdout-redirection
-           stderr-redirection: stderr-redirection
-           pseudo-terminal: pseudo-terminal
-           show-console: show-console])
-         (process (open-process settings))
-         (reaped? #f))
+  (let ((settings
+         [path: (car command)
+          arguments: (cdr command)
+          environment: environment
+          directory: directory
+          stdin-redirection: stdin-redirection
+          stdout-redirection: stdout-redirection
+          stderr-redirection: stderr-redirection
+          pseudo-terminal: pseudo-terminal
+          show-console: show-console])
+        (process #f)
+        (reaped? #f))
     (try
+     (set! process (open-process settings))
      (def result (coprocess process))
+     ;; Send EOF on stdin once coprocess returns so child processes reading
+     ;; until EOF do not deadlock before process-status.
+     (when stdin-redirection
+       (ignore-errors (close-output-port process)))
      (def status (process-status process))
      (set! reaped? #t)
      (when check-status
@@ -75,10 +80,12 @@
         status settings)) ;; NB: pass settings to help inform error messages.
      result
      (finally
-      ;; Close pipes ignoring EPIPE from an already-exited child and reap if needed.
-      (ignore-errors (close-port process))
-      (unless reaped?
-        (ignore-errors (process-status process)))))))
+      (when process
+        ;; Close pipes ignoring EPIPE from an already-exited child and reap
+        ;; without blocking indefinitely if unwinding on an error/interrupt.
+        (ignore-errors (close-port process))
+        (unless reaped?
+          (ignore-errors (process-status process 0 #f))))))))
 
 ;; Run a batch process: stdin closed, stdout and stderr on the current console.
 (def (run-process/batch command
@@ -126,8 +133,7 @@
    coprocess:
    (lambda (process)
      (let* ((reader-ok? #f)
-            (wt (spawn/name
-                 ['writing-to command]
+            (wt (make-thread
                  (lambda ()
                    (with-catch
                     (lambda (e) (cons 'err e))
@@ -137,27 +143,25 @@
                           (writer process)
                           (force-output process))
                         (ignore-errors (close-output-port process)))
-                      (cons 'ok (void))))))))
+                      (cons 'ok (void)))))
+                 ['writing-to command])))
        (unwind-protect
-         (let ((res (reader process)))
-           (set! reader-ok? #t)
-           res)
+         (begin
+           (thread-start! wt)
+           (let ((res (reader process)))
+             (set! reader-ok? #t)
+             res))
          (let ((wt-res #f))
            (ignore-errors (close-input-port process))
            ;; When the reader exited early/errored, close stdin immediately so the
            ;; writer wakes with EPIPE/closed-port and exits cooperatively.
            (unless reader-ok?
              (ignore-errors (close-output-port process)))
-           (set! wt-res
-             (with-catch
-              (lambda (_) 'timeout)
-              (cut thread-join! wt (if reader-ok? 5.0 1.0) 'timeout)))
-           (when (eq? wt-res 'timeout)
-             (ignore-errors (close-output-port process))
+           (unless (thread-state-uninitialized? (thread-state wt))
              (set! wt-res
                (with-catch
-                (lambda (_) 'timeout)
-                (cut thread-join! wt 2.0 'timeout))))
+                (lambda (e) (cons 'err e))
+                (cut thread-join! wt))))
            (ignore-errors (close-port process))
            (when (and reader-ok? (pair? wt-res) (eq? (car wt-res) 'err))
              (raise (cdr wt-res)))))))))

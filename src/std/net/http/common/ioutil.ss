@@ -182,6 +182,18 @@
             (%bio-write-u8! bio 10))))))
   (void))
 
+(def (%check-request-line-token! where (str :- :string) (label :- :string))
+  => :void
+  (let ((end (string-length str)))
+    (declare (not safe))
+    (let loop ((i 0))
+      (when (##fx< i end)
+        (let ((c (##char->integer (##string-ref str i))))
+          (when (or (##fx< c 33) (##fx>= c 127))
+            (raise-bad-argument where label str c))
+          (loop (##fx+ i 1))))))
+  (void))
+
 (def (write-string! (writer : BufferedWriter)
                     (str    : :string))
   => :void
@@ -189,10 +201,12 @@
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-string! bio)
       (%bio-write-string! bio str))
-    (for (i (in-range 0 (string-length str)))
-      (let* ((char (##string-ref str i))
-             (int  (##char->integer char)))
-        (writer.write-u8 int))))
+    (let ((len (string-length str)))
+      (%check-wire-octets! write-string! str 0 len #f)
+      (for (i (in-range 0 len))
+        (let* ((char (##string-ref str i))
+               (int  (##char->integer char)))
+          (writer.write-u8 int)))))
   (void))
 
 (def (write-request-line! (writer : BufferedWriter)
@@ -200,6 +214,11 @@
                           (method : :string)
                           (proto  : :string := "HTTP/1.1"))
   => :void
+  (%check-request-line-token! write-request-line! method "HTTP request method (printable ASCII without SP/CTL)")
+  (%check-request-line-token! write-request-line! url.path "HTTP request target path (printable ASCII without SP/CTL)")
+  (when url.query
+    (%check-request-line-token! write-request-line! url.query "HTTP request query (printable ASCII without SP/CTL)"))
+  (%check-request-line-token! write-request-line! proto "HTTP request protocol (printable ASCII without SP/CTL)")
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-request-line! bio)

@@ -314,8 +314,7 @@
   => :void
   (def (accept)
     (using (cli (sock.accept) : StreamSocket)
-      (let ((handed-off? #f)
-            (registered? #f))
+      (let ((handed-off? #f))
         (unwind-protect
           (begin
             (syslog.debug "incoming connection"
@@ -330,14 +329,12 @@
                               self.tgroup)))
                 (if (%server-try-accept-handler! self cli thread)
                   (begin
-                    (set! registered? #t)
                     (thread-start! thread)
                     (set! handed-off? #t))
                   (syslog.warn "rejected connection; active request limit reached")))
               (syslog.warn "rejected connection; active request limit reached")))
           (unless handed-off?
-            (when registered?
-              (%server-unregister-handler! self cli))
+            (%server-unregister-handler! self cli)
             (ignore-errors (cli.close))))))
     (accept))
 
@@ -415,77 +412,80 @@
     (let ((reader-box #f)
           (writer-box #f))
       (try
-       (using ((reader (open-buffered-reader (sock.reader) cfg.request-buffer)
-                       :- BufferedReader)
-               (writer (open-buffered-writer (sock.writer) cfg.response-buffer)
-                       :- BufferedWriter))
+       (let ((reader (open-buffered-reader (sock.reader) cfg.request-buffer)))
          (set! reader-box reader)
-         (set! writer-box writer)
+         (let ((writer (open-buffered-writer (sock.writer) cfg.response-buffer)))
+           (set! writer-box writer)
+           (using ((reader :- BufferedReader)
+                   (writer :- BufferedWriter))
 
-         ;; The connection boundary must not translate a mux/application exception
-         ;; merely because it has the same type as a parser error.
-         (def reading-request-head? #f)
+             ;; The connection boundary must not translate a mux/application exception
+             ;; merely because it has the same type as a parser error.
+             (def reading-request-head? #f)
 
-         (def (handle-next-request!)
-           => :void
-           (sock.set-input-timeout! (timeout->deadline cfg.request-timeout))
-           (set! reading-request-head? #t)
-           (let* (((values method target proto)
-                   (read-request-line! reader (box cfg.max-request-line)))
-                  (headers
-                   (read-headers! reader (box cfg.max-headers)))
-                  (_ (validate-request-host! proto headers))
-                  (request
-                   (new-request method target proto headers
-                                sock reader
-                                req-logger)))
-             (set! reading-request-head? #f)
-             (let ((handler
-                    (case proto
-                      (("HTTP/1.1" "HTTP/1.0")
-                       (cfg.mux.request-handler request))
-                      (else
-                       HTTP-Version-Not-Supported-handler)))
-                   (response
-                    (rec response
-                      (new-response-handler
-                       (RequestContext sock reader writer)
-                       (Request-url request) headers
-                       (lambda (url headers)
-                         (set! (Request-url request) url)
-                         (set! (Request-headers request)
-                           (foldr cons
-                                  (Request-headers request)
-                                  headers))
-                         (using (handler (cfg.mux.request-handler request)
-                                         : RequestHandler)
-                           (handler.handle-request! request response)))))))
-               (using ((handler  : RequestHandler)
-                       (request  : Request)
-                       (response : ResponseHandler))
-                 (try
-                  (cfg.log.info method
-                                target: target
-                                proto: proto)
-                  (sock.set-output-timeout! (timeout->deadline cfg.response-timeout))
-                  (when (request-expects-continue? proto headers)
-                    (write-status-line! writer "HTTP/1.1" 100 "Continue")
-                    (write-newline! writer)
-                    (writer.flush))
-                  (handler.handle-request! request response)
-                  (catch (e)
-                    (cfg.log.error "unhandled exception in handler"
-                                   exception: (call-with-output-string ""
-                                                (cut display-exception e <>)))
-                    (unless (response-handler-acted? response)
-                      (response.write! Internal-Server-Error [] #u8())))
-                  (finally
-                   ;; Finalize response BEFORE closing request.body: on HTTPS,
-                   ;; request.body.close propagates to bidirectional ssl-socket shutdown,
-                   ;; which would destroy SSL* before compressed/chunked trailers flush.
-                   (unwind-protect
-                     (finalize-response! response)
-                     (ignore-errors (request.body.close)))))))))
+             (def (handle-next-request!)
+               => :void
+               (sock.set-input-timeout! (timeout->deadline cfg.request-timeout))
+               (set! reading-request-head? #t)
+               (let* (((values method target proto)
+                       (read-request-line! reader (box cfg.max-request-line)))
+                      (headers
+                       (read-headers! reader (box cfg.max-headers)))
+                      (_ (validate-request-host! proto headers))
+                      (request
+                       (new-request method target proto headers
+                                    sock reader
+                                    req-logger)))
+                 (set! reading-request-head? #f)
+                 (using (request : Request)
+                   (let ((response-box #f))
+                     (unwind-protect
+                       (let ((handler
+                              (case proto
+                                (("HTTP/1.1" "HTTP/1.0")
+                                 (cfg.mux.request-handler request))
+                                (else
+                                 HTTP-Version-Not-Supported-handler)))
+                             (response
+                              (rec response
+                                (new-response-handler
+                                 (RequestContext sock reader writer)
+                                 (Request-url request) headers
+                                 (lambda (url headers)
+                                   (set! (Request-url request) url)
+                                   (set! (Request-headers request)
+                                     (foldr cons
+                                            (Request-headers request)
+                                            headers))
+                                   (using (handler (cfg.mux.request-handler request)
+                                                   : RequestHandler)
+                                     (handler.handle-request! request response)))))))
+                         (set! response-box response)
+                         (using ((handler  : RequestHandler)
+                                 (response : ResponseHandler))
+                           (try
+                            (cfg.log.info method
+                                          target: target
+                                          proto: proto)
+                            (sock.set-output-timeout! (timeout->deadline cfg.response-timeout))
+                            (when (request-expects-continue? proto headers)
+                              (write-status-line! writer "HTTP/1.1" 100 "Continue")
+                              (write-newline! writer)
+                              (writer.flush))
+                            (handler.handle-request! request response)
+                            (catch (e)
+                              (cfg.log.error "unhandled exception in handler"
+                                             exception: (call-with-output-string ""
+                                                          (cut display-exception e <>)))
+                              (unless (response-handler-acted? response)
+                                (response.write! Internal-Server-Error [] #u8()))))))
+                       ;; Finalize response BEFORE closing request.body: on HTTPS,
+                       ;; request.body.close propagates to bidirectional ssl-socket shutdown,
+                       ;; which would destroy SSL* before compressed/chunked trailers flush.
+                       (unwind-protect
+                         (when response-box
+                           (finalize-response! response-box))
+                         (ignore-errors (request.body.close))))))))
 
          (try
           (handle-next-request!)
@@ -504,7 +504,7 @@
              (catch (e)
                (syslog.error "unhandled exception in handler"
                              exception: (call-with-output-string ""
-                                          (cut display-exception e <>))))))))
+                                          (cut display-exception e <>))))))))))
        (catch (e)
          (syslog.error "unhandled exception in handler setup"
                        exception: (call-with-output-string ""

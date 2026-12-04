@@ -63,7 +63,11 @@
         (check (fn 1)  => #f)
         (check (fn 2)  => #f))
       (check (filter (pred-sequence [1 2]) [1 2 'a 1 2]) => '(2 2))
-      (check (filter (pred-sequence [2] 1) [1 2 1 2]) => '(2)))
+      (check (filter (pred-sequence [2] 1) [1 2 1 2]) => '(2))
+      ;; M23: overlapping prefix match via KMP & improper list validation
+      (check (filter (pred-sequence '(a a b)) '(a a a b)) => '(b))
+      (check (filter (pred-sequence '(a b a c)) '(a b a b a c)) => '(c))
+      (check-exception (pred-sequence '(1 . 2)) ContractViolation?))
     (test-case "test pred-and"
      (check (let (fn (pred-and number?)) (fn 10) (fn 20)) => #t)
      (check (let (fn (pred-and number?)) (fn 'a) (fn 10)) => #f))

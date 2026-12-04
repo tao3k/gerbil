@@ -52,6 +52,8 @@
         stream-io-input-ready?
         stream-io-output-ready?
         stream-io-retirable?
+        stream-io-retire-status
+        stream-io-aborted?
         stream-io-status
         stream-io-expire-locked!
         stream-io-abort-locked!
@@ -1000,3 +1002,17 @@
   (with-stream-io-lock self.input-mx
     (with-stream-io-lock self.output-mx
       (stream-retirable? self.state))))
+
+(def (stream-io-retire-status (self : StreamIO))
+  => :values
+  (with-stream-io-lock self.input-mx
+    (with-stream-io-lock self.output-mx
+      (values (stream-retirable? self.state) self.state.aborted?))))
+
+;; Every writer of self.state.aborted? (stream-io-abort-locked!) holds both
+;; input-mx and output-mx, so input-mx alone synchronizes aborted? reads without
+;; contending with callers holding output-mx.
+(def (stream-io-aborted? (self : StreamIO))
+  => :boolean
+  (with-stream-io-lock self.input-mx
+    self.state.aborted?))

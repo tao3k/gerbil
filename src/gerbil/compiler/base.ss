@@ -231,15 +231,13 @@ namespace: gxc
     (match key
       ([eid . mark]
        (cond
-        ((expander-mark-subst mark)
-         => (lambda (ht)
-              (cond
-               ((hash-get ht eid)
-                => (lambda (id)
-                     (if (interned-symbol? id) id
-                         (generate-runtime-gensym-reference id))))
-               (else
-                (generate-runtime-identifier-key eid)))))
+        ((with-lock __expander-mark-subst-mutex
+           (lambda ()
+             (let (ht (expander-mark-subst mark))
+               (and ht (hash-get ht eid)))))
+         => (lambda (id)
+              (if (interned-symbol? id) id
+                  (generate-runtime-gensym-reference id))))
         (else
          (generate-runtime-identifier-key eid))))))))
 

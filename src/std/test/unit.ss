@@ -116,18 +116,17 @@
 
 (defrule (do-check-exception ctx expr exn-pred)
   (do-check! ctx expr
-    (try
-     (let (result expr)
-       (raise-test-error ctx "expected exception"
-                         test: 'expr
-                         result: result
-                         exceptation: '(catch exn-pred)))
-     (catch (e)
-       (unless (exn-pred e)
-         (raise-test-error ctx "exception does not match expectation"
-                           test: 'expr
-                           result: e
-                           expectation: 'exn-pred))))))
+    (let (res (try (cons #t expr) (catch (e) (cons #f e))))
+      (if (car res)
+        (raise-test-error ctx "expected exception"
+                          test: 'expr
+                          result: (cdr res)
+                          expectation: '(catch exn-pred))
+        (unless (exn-pred (cdr res))
+          (raise-test-error ctx "exception does not match expectation"
+                            test: 'expr
+                            result: (cdr res)
+                            expectation: 'exn-pred))))))
 
 (defsyntax-case do-check! ()
   ((_ ctx expr body rest ...)
@@ -189,6 +188,6 @@
     (equal? a b)))
 
 (def (verbose . args)
-  (when (fx>= VERBOSITY-CHATTY (current-test-verbosity))
+  (when (fx>= (current-test-verbosity) VERBOSITY-CHATTY)
     (apply displayln args)
     (force-output)))

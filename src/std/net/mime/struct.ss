@@ -1,4 +1,5 @@
 (import :gerbil/runtime/util
+        :std/error
         :std/interface
         :std/sync/mutex-guard
         (for-syntax :std/string/misc
@@ -51,7 +52,13 @@
 (def (mime-extensions-list)
   (hash->list (&%MimeSnapshot-by-ext (%mime-snapshot))))
 
+(defrule (%check-mime-key! where key)
+  (unless (string? key)
+    (raise-bad-argument where "string" key)))
+
 (def (add-mime-type name . exts)
+  (%check-mime-key! add-mime-type name)
+  (for-each (lambda (ext) (%check-mime-key! add-mime-type ext)) exts)
   (def mt (apply make-mime-type name exts))
   (with-owned-mutex-wait __mime-mx
     (let* ((cur (%mime-snapshot))
@@ -65,6 +72,13 @@
   mt)
 
 (def (add-mime-types! entries)
+  (for-each
+    (lambda (entry)
+      (unless (pair? entry)
+        (raise-bad-argument add-mime-types! "pair of (name . exts)" entry))
+      (%check-mime-key! add-mime-types! (car entry))
+      (for-each (lambda (ext) (%check-mime-key! add-mime-types! ext)) (cdr entry)))
+    entries)
   (with-owned-mutex-wait __mime-mx
     (let* ((cur (%mime-snapshot))
            (by-name (hash-copy (&%MimeSnapshot-by-name cur)))
@@ -117,13 +131,16 @@
        default)))
   (set!
    (lambda (self key val)
+     (%check-mime-key! %MimeTableView-set! key)
      (%mime-view-update! self (cut hash-put! <> key val))))
   (update!
    (lambda (self key proc default)
+     (%check-mime-key! %MimeTableView-update! key)
      (%mime-view-update! self (cut hash-update! <> key proc default))))
   (delete!
    (lambda (self key)
-     (%mime-view-update! self (cut hash-remove! <> key))))
+     (when (string? key)
+       (%mime-view-update! self (cut hash-remove! <> key)))))
   (for-each
    (lambda (self proc)
      (hash-for-each proc (%mime-view-table self (%mime-snapshot)))

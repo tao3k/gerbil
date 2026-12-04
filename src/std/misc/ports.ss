@@ -50,21 +50,23 @@
 
 ;; Put terminal into raw mode. Used by read-password
 (def (raw-mode tty)
-  (##tty-mode-set! tty
+  (when (tty? tty)
+    (tty-mode-set! tty
                    #f ;; input-allow-special
                    #f ;; input-echo
                    #t ;; input-raw
                    #t ;; output-raw
-                   0)) ;; speed
+                   0))) ;; speed
 
 ;; Set defaults back
 (def (cooked-mode tty)
-  (##tty-mode-set! tty
+  (when (tty? tty)
+    (tty-mode-set! tty
                    #t ;; input-allow-special
                    #t ;; input-echo
                    #f ;; input-raw
                    #f ;; output-raw
-                   0)) ;; speed
+                   0))) ;; speed
 
 ;; Read a password without echoing.
 (def (read-password (input (current-input-port)) (output (current-output-port))
@@ -77,10 +79,12 @@
    (if (equal? (getenv "TERM" #f) "dumb")
      ;; inside emacs, feeley's raw code does not work!
      (begin
-       (##tty-mode-set! input #f #f #f #f 0)
+       (when (tty? input)
+         (tty-mode-set! input #f #f #f #f 0))
        (let (pass (read-line input))
          (newline output)
-         pass))
+         (force-output output)
+         (if (string? pass) pass "")))
      (begin
        ;; @feeley's code, as posted on gitter
        (raw-mode input)
@@ -91,16 +95,19 @@
                       (char=? c #\newline))
                   (cooked-mode input)
                   (display "\n" output)
+                  (force-output output)
                   (list->string (reverse chars)))
                  ((or (char=? c #\backspace)
                       (char=? c #\delete))
                   (if (pair? chars)
                     (begin
                       (display "\b \b" output)
+                      (force-output output)
                       (loop (cdr chars)))
                     (loop chars)))
                  (else
                   (display "*" output)
+                  (force-output output)
                   (loop (cons c chars))))))))
    (finally
     (cooked-mode input))))

@@ -13,12 +13,12 @@
 (defstruct rlang ())
 (defstruct (nul rlang) ()          final: #t) ; null [atom]
 (defstruct (eps rlang) ()          final: #t) ; epsilon [atom]
-(defstruct (char rlang) (c)        final: #t) ; character c
+(defstruct (char rlang) (c)        final: #t equal: #t) ; character c
 (defstruct (charset rlang) (chars) final: #t) ; [...]        -- character set
 (defstruct (negset rlang) (chars)  final: #t) ; [^...]       -- negated charset
-(defstruct (alt rlang) (L1 L2)     final: #t) ; L1 | L2      -- alternation
-(defstruct (cat rlang) (L1 L2)     final: #t) ; L1 . L2      -- concatenation
-(defstruct (rep rlang) (L)         final: #t) ; L*           -- Kleene star
+(defstruct (alt rlang) (L1 L2)     final: #t equal: #t) ; L1 | L2      -- alternation
+(defstruct (cat rlang) (L1 L2)     final: #t equal: #t) ; L1 . L2      -- concatenation
+(defstruct (rep rlang) (L)         final: #t equal: #t) ; L*           -- Kleene star
 
 (def @nul (make-nul))
 (def @eps (make-eps))
