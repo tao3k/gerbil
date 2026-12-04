@@ -105,7 +105,12 @@
                       (if (= -1 i2) (write-char (read-char in) out) #f)
                       (lp i3))))))))))))))
 
-(define skip-whitespace (lambda x (apply read-while char-whitespace? x)))
+(define (skip-whitespace . o)
+  (let ((in (if (pair? o) (car o) (current-input-port))))
+    (let lp ()
+      (let ((c (peek-char in)))
+        (if (and (char? c) (char-whitespace? c))
+            (begin (read-char in) (lp)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; html-specific readers
@@ -123,34 +128,60 @@
 
 (define read-hex-integer (lambda x (apply read-while char-hex-numeric? x)))
 
+(define (read-bounded-digits in pred base max-val)
+  (let loop ((val 0) (count 0) (overflow? #f))
+    (let ((c (peek-char in)))
+      (if (and (char? c) (pred c))
+        (begin
+          (read-char in)
+          (if overflow?
+            (loop val (+ count 1) #t)
+            (let* ((code (char->integer c))
+                   (d (cond
+                       ((and (>= code 48) (<= code 57)) (- code 48))
+                       ((and (>= code 65) (<= code 70)) (- code 55))
+                       (else (- code 87))))
+                   (nxt (+ (* val base) d)))
+              (if (> nxt max-val)
+                (loop (+ max-val 1) (+ count 1) #t)
+                (loop nxt (+ count 1) #f)))))
+        (and (> count 0) val)))))
+
 (define (read-entity in)
   (read-char in)
-  (cond
-   ((eqv? (peek-char in) #\#)
-    (read-char in)
+  (let ((c (peek-char in)))
     (cond
-     ((char-numeric? (peek-char in))
-      (let* ((str (read-integer in))
-             (num (string->number str)))
-        (cond ((eqv? (peek-char in) #\;)
-               (read-char in)))
-        (cons 'entity num)))
-     ((memv (peek-char in) '(#\x #\X))
+     ((eqv? c #\#)
       (read-char in)
-      (let* ((str (read-hex-integer in))
-             (num (string->number str 16)))
+      (let ((c2 (peek-char in)))
+        (cond
+         ((and (char? c2) (char-numeric? c2))
+          (let ((num (read-bounded-digits in char-numeric? 10 #x10ffff)))
+            (cond ((eqv? (peek-char in) #\;)
+                   (read-char in)))
+            (if (and num (<= num #x10ffff))
+                (cons 'entity num)
+                (cons 'text "&#"))))
+         ((memv c2 '(#\x #\X))
+          (read-char in)
+          (let ((num (read-bounded-digits in char-hex-numeric? 16 #x10ffff)))
+            (if num
+                (begin
+                  (cond ((eqv? (peek-char in) #\;)
+                         (read-char in)))
+                  (if (<= num #x10ffff)
+                      (cons 'entity num)
+                      (cons 'text (string-append "&#" (string c2)))))
+                (cons 'text (string-append "&#" (string c2))))))
+         (else
+          (cons 'text "&#")))))
+     ((and (char? c) (char-alphabetic? c))
+      (let ((name (read-identifier in)))
         (cond ((eqv? (peek-char in) #\;)
                (read-char in)))
-        (cons 'entity num)))
+        (cons 'entity name)))
      (else
-      (cons 'text "&#"))))
-   ((char-alphabetic? (peek-char in))
-    (let ((name (read-identifier in)))
-      (cond ((eqv? (peek-char in) #\;)
-             (read-char in)))
-      (cons 'entity name)))
-   (else
-    (cons 'text "&"))))
+      (cons 'text "&")))))
 
 (define (read-quoted in entities)
   (let ((terminator (read-char in)))
@@ -163,9 +194,12 @@
         (reverse res))
        ((eqv? #\& (peek-char in))
         (let ((x (read-entity in)))
-          (lp (cons (or (and (eq? 'entity (car x))
-                             (get-entity entities (cdr x)))
-                        (string-append "&" (cdr x)))
+          (lp (cons (if (eq? 'entity (car x))
+                        (or (get-entity entities (cdr x))
+                            (if (number? (cdr x))
+                                (string-append "&#" (number->string (cdr x)))
+                                (string-append "&" (cdr x))))
+                        (cdr x))
                     res))))
        (else
         (lp (cons (read-until (lambda (c) (or (eqv? #\& c) (eqv? terminator c))) in)
@@ -239,8 +273,8 @@
                  ((eqv? (peek-char in) #\=)
                   (read-char in)
                   (let ((value (if (memv (peek-char in) '(#\" #\'))
-                                   (apply string-append
-                                          (read-quoted in entities))
+                                   (string-concatenate
+                                    (read-quoted in entities))
                                    (read-until
                                     (lambda (c)
                                       (or (char-whitespace? c)
@@ -266,27 +300,32 @@
       (read-attrs in '())
       (string->symbol (string-downcase tag))))))
 
-(define (read-decl in entities)
-  (let loop ((res '()))
-    (skip-whitespace in)
-    (let ((c (peek-char in)))
-      (cond
-       ((eof-object? c)
-        (reverse res))
-       ((eqv? c #\")
-        (loop (cons (read-quoted in entities) res)))
-       ((eqv? c #\>)
-        (read-char in)
-        (reverse res))
-       ((eqv? c #\<)
-        (read-char in)
-        (if (eqv? (peek-char in) #\!) (read-char in) #f)
-        (loop (cons (read-decl in entities) res)))
-       ((tag-char? c)
-        (loop (cons (string->symbol (read-while tag-char? in)) res)))
-       (else
-        (read-char in)
-        (loop res))))))
+(define *max-decl-depth* 64)
+
+(define (read-decl in entities . opt)
+  (let ((depth (if (pair? opt) (car opt) 0)))
+    (let loop ((res '()))
+      (skip-whitespace in)
+      (let ((c (peek-char in)))
+        (cond
+         ((eof-object? c)
+          (reverse res))
+         ((eqv? c #\")
+          (loop (cons (read-quoted in entities) res)))
+         ((eqv? c #\>)
+          (read-char in)
+          (reverse res))
+         ((eqv? c #\<)
+          (read-char in)
+          (if (eqv? (peek-char in) #\!) (read-char in) #f)
+          (if (< depth *max-decl-depth*)
+            (loop (cons (read-decl in entities (+ depth 1)) res))
+            (loop res)))
+         ((tag-char? c)
+          (loop (cons (string->symbol (read-while tag-char? in)) res)))
+         (else
+          (read-char in)
+          (loop res)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; the parser
@@ -557,7 +596,10 @@
                (lp (read-html-token in entities) (comment (cdr tok) seed) seeds tags))
               ((decl)
                (lp (read-html-token in entities)
-                   (decl (cadr tok) (fix-decl (cddr tok) seed) seed) seeds tags))
+                   (if (pair? (cdr tok))
+                     (decl (cadr tok) (fix-decl (cddr tok) seed) seed)
+                     seed)
+                   seeds tags))
               ((process)
                (lp (read-html-token in entities) (process (cdr tok) seed) seeds tags))
               (else

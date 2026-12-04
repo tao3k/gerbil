@@ -225,7 +225,7 @@ namespace: #f
 (defpred (absent-object? obj) :- :absent
   (eq? obj (macro-absent-obj)))
 
-(defpred (ddsl-token? obj) :- :dssl-token
+(defpred (dssl-token? obj) :- :dssl-token
   (or (eq? obj #!key)
       (eq? obj #!optional)
       (eq? obj #!rest)))
@@ -236,7 +236,7 @@ namespace: #f
 (defpred (dssl-optional? obj) :- :dssl-optional
   (eq? obj #!optional))
 
-(defpred (dssl-rest? obj) :- :dssl-key
+(defpred (dssl-rest? obj) :- :dssl-rest
   (eq? obj #!rest))
 
 (defpred (stflonum? obj) :- :stflonum
@@ -268,7 +268,8 @@ namespace: #f
 
 (defpred (sequence? obj) :- :sequence
   (and (##subtyped? obj)
-       (##vector-ref __subtyped-class-sequence (##subtype obj))))
+       (##vector-ref __subtyped-class-sequence (##subtype obj))
+       (not (##box? obj))))
 
 (def __subtyped-class-hvector
   (subtype-property-vector

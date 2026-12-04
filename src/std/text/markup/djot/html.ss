@@ -104,40 +104,90 @@
     []
     (render-attribute-list node extra)))
 
+(def (ascii-lowercase-string (s :- :string)) => :string
+  (let ((len (string-length s)))
+    (let check ((i 0))
+      (cond
+       ((fx>= i len) s)
+       ((char<=? #\A (##string-ref s i) #\Z)
+        (let ((out (string-copy s)))
+          (let loop ((j i))
+            (when (fx< j len)
+              (let ((c (##string-ref out j)))
+                (when (char<=? #\A c #\Z)
+                  (##string-set! out j (integer->char (fx+ 32 (char->integer c))))))
+              (loop (fx1+ j))))
+          out))
+       (else (check (fx1+ i)))))))
+
+(def (small-list? (lst :- :list) (limit :- :fixnum)) => :boolean
+  (let loop ((rest lst) (n limit))
+    (cond
+     ((null? rest) #t)
+     ((fx<= n 0) #f)
+     (else (loop (##cdr rest) (fx1- n))))))
+
+(def (attr-name-in? (name :- :string) (attrs :- :list)) => :boolean
+  (let loop ((rest attrs))
+    (and (pair? rest)
+         (or (string=? name (djot-attribute-name (##car rest)))
+             (loop (##cdr rest))))))
+
 (def (render-attribute-list (node  : djot-node)
                             (extra : :list)) => :list
   (let* ((explicit node.attributes)
-         (explicit-keys (make-hash-table))
+         (auto node.auto-attributes)
          (attributes
-          (begin
-            (for-each
-              (lambda ((a : djot-attribute)) => :void
-                (hash-put! explicit-keys a.name #t))
-              explicit)
+          (cond
+           ((null? auto) explicit)
+           ((null? explicit) auto)
+           ((small-list? explicit 8)
             (append (filter (lambda ((a : djot-attribute)) => :boolean
-                              (not (hash-get explicit-keys a.name)))
-                            node.auto-attributes)
-                    explicit)))
+                              (not (attr-name-in? a.name explicit)))
+                            auto)
+                    explicit))
+           (else
+            (let ((explicit-keys (make-hash-table-string)))
+              (for-each
+                (lambda ((a : djot-attribute)) => :void
+                  (hash-put! explicit-keys a.name #t))
+                explicit)
+              (append (filter (lambda ((a : djot-attribute)) => :boolean
+                                (not (hash-get explicit-keys a.name)))
+                              auto)
+                      explicit)))))
          (extra-class (attribute-value extra "class"))
          (own-class (attribute-value explicit "class"))
-         (seen-keys (make-hash-table)))
-    (filter-map
-     (lambda ((a :- djot-attribute)) => (Maybe XMLAttribute)
-       (let (key (string-map
-                  (lambda ((c : :char)) => :char
-                    (if (char<=? #\A c #\Z)
-                      (integer->char (+ 32 (char->integer c))) c))
-                  a.name))
-         (and (not (hash-get seen-keys key))
-              (begin
-                (hash-put! seen-keys key #t)
-                (let (value (render-string
-                             (if (and extra-class own-class (string=? a.name "class"))
-                               (string-append extra-class " " own-class)
-                               a.value)))
-                  ;; Written in ASCII lower case, as HTML parsers read names.
-                  (make-html-attribute key value))))))
-     (append extra attributes))))
+         (combined (if (null? extra) attributes (append extra attributes))))
+    (if (small-list? combined 8)
+      (let loop ((rest combined) (seen []) (acc []))
+        (if (null? rest)
+          (reverse! acc)
+          (using (a (##car rest) :- djot-attribute)
+            (let ((key (ascii-lowercase-string a.name)))
+              (if (member key seen)
+                (loop (##cdr rest) seen acc)
+                (let ((value (render-string
+                              (if (and extra-class own-class (string=? a.name "class"))
+                                (string-append extra-class " " own-class)
+                                a.value))))
+                  (loop (##cdr rest)
+                        (cons key seen)
+                        (cons (make-html-attribute key value) acc))))))))
+      (let ((seen-keys (make-hash-table-string)))
+        (filter-map
+         (lambda ((a :- djot-attribute)) => (Maybe XMLAttribute)
+           (let ((key (ascii-lowercase-string a.name)))
+             (and (not (hash-get seen-keys key))
+                  (begin
+                    (hash-put! seen-keys key #t)
+                    (let (value (render-string
+                                 (if (and extra-class own-class (string=? a.name "class"))
+                                   (string-append extra-class " " own-class)
+                                   a.value)))
+                      ;; Written in ASCII lower case, as HTML parsers read names.
+                      (make-html-attribute key value))))))
+         combined)))))
 
 (def (render-element (tag      : XMLName)
                      (node     : djot-node)

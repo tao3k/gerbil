@@ -62,9 +62,13 @@
                       (smtp-expect (smtp.RCPT recipient) "2"))
                     recipients)
           (smtp-expect (smtp.DATA) "354")
-          (for-each (lambda (line) (smtp.send-command line)) headers)
-          ;; The writer tracks the separator so an empty body needs no extra line.
+          ;; Write headers through write-data so dot-stuffing is enforced and
+          ;; headers + body share a single buffered flush at end-data.
           (using (writer (smtp.writer) : BufferedWriter)
+            (for-each (lambda (line)
+                        (write-data writer (string->utf8 line))
+                        (write-data writer '#u8(13 10)))
+                      headers)
             (writer.write-string-utf8 "\r\n")
             (for-each (lambda (part)
                         (cond

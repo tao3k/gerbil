@@ -71,21 +71,25 @@
   (do-with-lock self.mutex
     (when self.closed?
       (raise-contract-violation Keystore "keystore has been closed"))
-    (self.this.lock! write?)
-    (unwind-protect
-      (let (seeds (decrypt-keystore self.key self.salt (self.this.load-snapshot)))
-        (unwind-protect
-          (let (index (make-hash-table))
-            (for-each
-             (lambda (seed)
-               (let (did (keystore-seed->did seed))
-                 (when (hash-key? index did)
-                   (raise-contract-violation Keystore "duplicate key in snapshot"))
-                 (hash-put! index did seed)))
-             seeds)
-            (proc seeds index))
-          (for-each wipe-keystore-bytes! seeds)))
-      (self.this.unlock!))))
+    (let ((locked? #f))
+      (unwind-protect
+        (begin
+          (self.this.lock! write?)
+          (set! locked? #t)
+          (let (seeds (decrypt-keystore self.key self.salt (self.this.load-snapshot)))
+            (unwind-protect
+              (let (index (make-hash-table))
+                (for-each
+                 (lambda (seed)
+                   (let (did (keystore-seed->did seed))
+                     (when (hash-key? index did)
+                       (raise-contract-violation Keystore "duplicate key in snapshot"))
+                     (hash-put! index did seed)))
+                 seeds)
+                (proc seeds index))
+              (for-each wipe-keystore-bytes! seeds))))
+        (when locked?
+          (self.this.unlock!))))))
 
 ;; Derive the canonical public DID from a borrowed seed, releasing the temporary
 ;; native private key on every exit path without modifying the seed.

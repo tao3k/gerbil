@@ -14,12 +14,12 @@ package: gerbil
  (system: immediate::t (t::t))
  (system: char::t (immediate::t))
  (system: boolean::t (immediate::t))
- (system: atom::t (immediate::t))
+ (system: special::t (immediate::t))
+ (system: atom::t (special::t))
  (system: void::t (atom::t))
  (system: eof::t (atom::t))
  (system: true::t (boolean::t atom::t))
  (system: false::t (boolean::t atom::t))
- (system: special::t (atom::t))
  (system: number::t (t::t))
  (system: real::t (number::t))
  (system: integer::t (real::t))
@@ -918,8 +918,8 @@ package: gerbil
  ;;gc-report-set!
  ;;generate-proper-tail-calls
 
- (gensym [(() symbol::t effect: (alloc) unchecked:)
-          ((symbol::t) symbol::t effect: (alloc) unchecked:)])
+ ;; gensym is defined in :gerbil/runtime/util with a wait-free atomic SMP counter;
+ ;; never lower to Gambit's non-atomic ##gensym.
  (get-output-u8vector (port::t) u8vector::t effect: (io))
  (get-output-vector (port::t) vector::t effect: (io))
  (getenv [((string::t) string::t effect: (pure) unchecked:)

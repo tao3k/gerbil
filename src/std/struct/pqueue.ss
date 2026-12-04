@@ -27,6 +27,8 @@
 ;; cmp: heap comparison function, defaults to < (min-heap)
 (defmethod {:init! PQueue}
   (lambda (self (prio : :procedure) (cmp : :procedure := <) (isz 15))
+    (unless (and (fixnum? isz) (fx>= isz 0))
+      (raise-bad-argument make-PQueue "non-negative fixnum" isz))
     (let (e (make-vector (fx1+ isz)))
       (set! (heap-size e) 0)
       (struct-instance-init! self e cmp prio))))
@@ -62,9 +64,7 @@
 
 (def (pqueue-copy (pq : PQueue))
   => PQueue
-  (using (new (make-PQueue pq.prio pq.cmp) :- PQueue)
-    (set! new.e (vector-copy pq.e))
-    new))
+  (:- (##structure PQueue::t (vector-copy pq.e) pq.cmp pq.prio) PQueue))
 
 (defstruct PQueueIterator ((pq :- PQueue))
   final: #t)
@@ -102,12 +102,10 @@
   (vector-set! e 0 sz))
 
 (def (heap-top (e : :vector))
-  => :fixnum
-  (:- (cdr (vector-ref e 1)) :fixnum))
+  (cdr (vector-ref e 1)))
 
 (def (heap-prio (e : :vector) (i : :fixnum))
-  => :fixnum
-  (:- (car (vector-ref e i)) :fixnum))
+  (car (vector-ref e i)))
 
 (def (heap-parent (i : :fixnum))
   => :fixnum
@@ -123,45 +121,83 @@
 
 (def (heap-pop! (e : :vector) (cmp : :procedure))
   (let* ((sz (heap-size e))
-         (sz-1 (fx- sz 1)))
+         (sz-1 (fx- sz 1))
+         (saved-top (vector-ref e 1)))
     (set! (heap-size e) sz-1)
-    (unless (fxzero? sz-1)
-      (vector-set! e 1 (vector-ref e sz))
-      (let lp ((i 1))
-        (let* ((l (heap-left i))
-               (r (heap-right i))
-               (xchg
-                (if (and (fx<= l sz-1)
-                         (cmp (heap-prio e l)
-                              (heap-prio e i)))
-                  l i))
-               (xchg
-                (if (and (fx<= r sz-1)
-                         (cmp (heap-prio e r)
-                              (heap-prio e xchg)))
-                  r xchg)))
-          (when (not (fx= xchg i))
-            (heap-swap! e xchg i)
-            (lp xchg)))))))
+    (if (fxzero? sz-1)
+      (vector-set! e 1 #f)
+      (let ((cur 1))
+        (vector-set! e 1 (vector-ref e sz))
+        (vector-set! e sz #f)
+        (with-catch
+         (lambda (exn)
+           ;; Unwind swaps along the unique ancestor path cur -> 1 and restore e[1], e[sz], sz.
+           (let undo ((j cur))
+             (when (fx> j 1)
+               (let ((p (heap-parent j)))
+                 (heap-swap! e j p)
+                 (undo p))))
+           (vector-set! e sz (vector-ref e 1))
+           (vector-set! e 1 saved-top)
+           (set! (heap-size e) sz)
+           (raise exn))
+         (lambda ()
+           (let lp ((i 1))
+             (set! cur i)
+             (let* ((l (heap-left i))
+                    (r (heap-right i))
+                    (xchg
+                     (if (and (fx<= l sz-1)
+                              (cmp (heap-prio e l)
+                                   (heap-prio e i)))
+                       l i))
+                    (xchg
+                     (if (and (fx<= r sz-1)
+                              (cmp (heap-prio e r)
+                                   (heap-prio e xchg)))
+                       r xchg)))
+               (when (not (fx= xchg i))
+                 (heap-swap! e xchg i)
+                 (lp xchg))))))))))
 
 (def (heap-push! (e : :vector) (cmp : :procedure) prio obj)
   => :vector
-  (let* ((sz (heap-size e))
+  (let* ((orig e)
+         (sz (heap-size e))
          (sz+1 (fx+ sz 1))
-         (e (heap-resize! e sz+1)))
+         (e (heap-resize! e sz+1))
+         (cur sz+1))
     (vector-set! e sz+1 (cons prio obj))
-    (let lp ((i sz+1))
-      => :vector
-      (using (e :- :vector)
-        (if (fx> i 1)
-          (let (parent (heap-parent i))
-            (if (cmp (heap-prio e i)
-                     (heap-prio e parent))
-              (begin
-                (heap-swap! e parent i)
-                (lp parent))
-              e))
-          e)))))
+    (:- (with-catch
+         (lambda (exn)
+           (when (eq? e orig)
+             ;; Replay ancestor path in reverse (cur -> sz+1) and restore original heap size.
+             (let ((steps
+                    (let count ((x sz+1) (n 0))
+                      (if (fx= x cur) n (count (heap-parent x) (fx+ n 1))))))
+               (let undo ((k (fx- steps 1)) (pos cur))
+                 (when (fx>= k 0)
+                   (let ((child (fxarithmetic-shift-right sz+1 k)))
+                     (heap-swap! e pos child)
+                     (undo (fx- k 1) child)))))
+             (vector-set! e sz+1 #f)
+             (set! (heap-size e) sz))
+           (raise exn))
+         (lambda ()
+           (let lp ((i sz+1))
+             => :vector
+             (set! cur i)
+             (using (e :- :vector)
+               (if (fx> i 1)
+                 (let (parent (heap-parent i))
+                   (if (cmp (heap-prio e i)
+                            (heap-prio e parent))
+                     (begin
+                       (heap-swap! e parent i)
+                       (lp parent))
+                     e))
+                 e)))))
+        :vector)))
 
 (def (heap-swap! (e : :vector) (i : :fixnum) (j : :fixnum))
   => :void
@@ -174,7 +210,7 @@
       (begin
         (set! (heap-size e) sz+1)
         e)
-      (let (new (make-vector (fxquotient (fx* 3 len) 2)))
+      (let (new (make-vector (fxmax (fx+ sz+1 1) (fxquotient (fx* 3 len) 2))))
         (set! (heap-size new) sz+1)
         (##subvector-move! e 1 len new 1)
         new))))

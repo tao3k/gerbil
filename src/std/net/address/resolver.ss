@@ -5,6 +5,7 @@
         :std/error
         :std/list/random
         :std/string/stringer
+        :std/sync/atomic
         ./types
         ./stringer)
 (export #t)
@@ -36,24 +37,26 @@
   (DNSAddress
    (resolve
     (lambda (self)
-      (if (pair? self.resolved)
-        (:- (list-random-ref self.resolved) EndpointAddress)
-        (let* ((info
-                (try
-                  (host-info self.host)
-                  (catch (os-exception? e)
-                    (raise-resolver-error DNSAddress::resolve "Host lookup failed"
-                      (os-exception-arguments e) host: self.host))))
-               (ips
-                (map u8vector->ip-address
-                     (host-info-addresses info)))
-               (resolved
-                (map (cut InetAddress <> self.port)
-                     ips)))
-          (when (null? resolved)
-            (raise-resolver-error DNSAddress::resolve "no inet addresses" host: self.host))
-          (set! self.resolved resolved)
-          (:- (list-random-ref resolved) EndpointAddress)))))))
+      ;; Acquire-load / release-store so concurrent resolve calls sharing a DNSAddress never observe torn state.
+      (let ((cached (struct-atomic-ref DNSAddress self resolved acquire)))
+        (if (pair? cached)
+          (:- (list-random-ref cached) EndpointAddress)
+          (let* ((info
+                  (try
+                    (host-info self.host)
+                    (catch (os-exception? e)
+                      (raise-resolver-error DNSAddress::resolve "Host lookup failed"
+                        (os-exception-arguments e) host: self.host))))
+                 (ips
+                  (map u8vector->ip-address
+                       (host-info-addresses info)))
+                 (resolved
+                  (map (cut InetAddress <> self.port)
+                       ips)))
+            (when (null? resolved)
+              (raise-resolver-error DNSAddress::resolve "no inet addresses" host: self.host))
+            (struct-atomic-set! DNSAddress self resolved resolved release)
+            (:- (list-random-ref resolved) EndpointAddress))))))))
 
 (implement HostAddressResolver
   (InetAddress

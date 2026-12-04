@@ -3,9 +3,13 @@
 ;;; file io test
 (import :std/error
         :std/os/device
+        :std/os/error
         :std/os/fcntl
         :std/os/file
         :std/os/flock
+        :std/os/pipe
+        :std/sync/barrier
+        :std/time/timeout
         :std/test
         ./interface
         ./bio/api
@@ -217,4 +221,96 @@
               (check (try-file-lock tmp LOCK_SH) => #f)
               (error "expected test error")))
            true)
-          (check (try-file-lock tmp LOCK_EX) => 0))))))
+          (check (try-file-lock tmp LOCK_EX) => 0))))
+
+    (test-case "SMP concurrent FileIO read/write vs close and OS fd recycling"
+      (let ((nworkers 8))
+        (let round-loop ((round 0))
+          (when (fx< round 16)
+            (let-values (((in-dev out-dev) (pipe)))
+              (let* ((reader (Reader (InputFileIO dev: in-dev)))
+                     (writer (Writer (OutputFileIO dev: out-dev)))
+                     (bar (make-barrier (fx+ nworkers 1)))
+                     (workers
+                      (map (lambda (i)
+                             (spawn/name `(smp-file-io ,round ,i)
+                               (lambda ()
+                                 (barrier-post! bar)
+                                 (barrier-wait! bar)
+                                 (with-catch
+                                  (lambda (e)
+                                    (unless (or (io-closed-error? e)
+                                                (io-error? e)
+                                                (os-error? e))
+                                      (raise e)))
+                                  (lambda ()
+                                    (case (fxmodulo i 4)
+                                      ((0)
+                                       (let ((buf (make-u8vector 16 0)))
+                                         (Reader-read reader buf 0 16 0)))
+                                      ((1)
+                                       (Writer-write writer #u8(1 2 3 4)))
+                                      ((2)
+                                       (Reader-close reader)
+                                       (Writer-close writer))
+                                      (else
+                                       ;; Open and close a fresh pipe concurrently to stress OS fd reuse
+                                       (let-values (((r2 w2) (pipe)))
+                                         (unwind-protect
+                                           (begin
+                                             (device-write w2 #u8(42) 0 1)
+                                             (let ((b (make-u8vector 1 0)))
+                                               (device-wait-input! r2 (timeout->deadline 1))
+                                               (check (device-read r2 b 0 1) => 1)
+                                               (check (u8vector-ref b 0) => 42)))
+                                           (begin
+                                             (device-close r2)
+                                             (device-close w2))))))))
+                                 'ok)))
+                           (iota nworkers))))
+                (barrier-post! bar)
+                (barrier-wait! bar)
+                (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)
+                (ignore-errors (Reader-close reader))
+                (ignore-errors (Writer-close writer))))
+            (round-loop (fx+ round 1))))))
+
+    (test-case "M21: InputFileIO partial read followed by EOF raises PrematureEndOfInput"
+      (let ((path (string-append "/tmp/gerbil-m21-eof-" (number->string (##os-getpid)) ".bin")))
+        (unwind-protect
+          (begin
+            (call-with-output-file path (lambda (p) (write-subu8vector #u8(1 2 3) 0 3 p)))
+            (let ((rd (open-file-reader path)))
+              (unwind-protect
+                (let ((buf (make-u8vector 10 0)))
+                  ;; Requesting 5 required bytes from a 3-byte file must raise PrematureEndOfInput
+                  (check-exception (Reader-read rd buf 0 10 5) PrematureEndOfInput?))
+                (Reader-close rd))))
+          (when (file-exists? path)
+            (ignore-errors (delete-file path))))))
+
+    (test-case "M24: tempfile dir mode 0700, raw is-Writer? open-buffered-writer, string-port buf >= 4"
+      (call-with-temporary-directory "m24-mode"
+        (lambda (dir)
+          (check (fxand (file-info-mode (file-info dir)) #o777) => #o700)))
+      (call-with-temporary-file-name "m24-raw-wr"
+        (lambda (tmp)
+          (let* ((raw-io (open-output-file-io tmp (fxior O_WRONLY O_CREAT O_TRUNC) #o600))
+                 (bw (open-buffered-writer raw-io)))
+            (unwind-protect
+              (begin
+                (BufferedWriter-write bw (string->utf8 "raw-ok"))
+                (BufferedWriter-flush bw))
+              (BufferedWriter-close bw)))
+          (check (read-file-string tmp) => "raw-ok")))
+      (check-exception
+       (open-string-port-buffered-reader (open-input-string "hi") 3)
+       ContractViolation?)
+      (check-exception
+       (open-string-port-buffered-reader (open-input-string "hi") (make-u8vector 2))
+       ContractViolation?)
+      (check-exception
+       (let ((spw (open-string-port-buffered-writer (open-output-string))))
+         (BufferedWriter-write-u8 spw #xc3)
+         (BufferedWriter-close spw))
+       IOError?))))

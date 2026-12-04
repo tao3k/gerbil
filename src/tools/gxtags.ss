@@ -57,18 +57,20 @@
   => :void
   (gerbil-load-expander!)
   (let* ((registry __module-registry)
-         (saved (hash-copy registry)))
+         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
     (unwind-protect
       (make-tags/context inputs tagfile append? format)
       (restore-tag-registry! registry saved))))
 
 (def (restore-tag-registry! (registry : HashTable) (saved : HashTable))
   => :void
-  (hash-clear! registry)
-  (hash-for-each
-    (lambda (key value)
-      (hash-put! registry key value))
-    saved))
+  (with-module-registry-lock
+   (lambda ()
+     (hash-clear! registry)
+     (hash-for-each
+       (lambda (key value)
+         (hash-put! registry key value))
+       saved))))
 
 (def (make-tags/context (inputs : :list) (tagfile : :string)
                         (append? : :boolean) (format : :symbol))
@@ -92,19 +94,26 @@
   => :void
   (walk-tag-input input (cut tag-source-file <> output)))
 
-(def (walk-tag-input (input : :string) (visit : :procedure))
+(def (walk-tag-input (input : :string) (visit : :procedure)
+                     (visited : HashTable := (make-hash-table)))
   => :void
   (cond
    ((not (file-exists? input)) (error "No such file or directory" input))
    ((not (file-directory? input)) (visit input))
    (else
-    (for-each
-      (lambda (file)
-        (let (path (path-expand file input))
-          (when (or (file-directory? path)
-                    (member (path-extension path) '(".ss" ".ssi")))
-            (walk-tag-input path visit))))
-      (list-sort string<? (directory-files input))))))
+    (let* ((fi (with-catch (lambda (_) #f) (lambda () (file-info input))))
+           (key (and fi (cons (file-info-device fi) (file-info-inode fi)))))
+      (unless (and key (hash-key? visited key))
+        (when key (hash-put! visited key #t))
+        (for-each
+          (lambda (file)
+            (let ((path (path-expand file input)))
+              ;; Skip dangling symlinks while guarding directory symlink cycles via (dev . ino).
+              (when (file-exists? path)
+                (when (or (file-directory? path)
+                          (member (path-extension path) '(".ss" ".ssi")))
+                  (walk-tag-input path visit visited)))))
+          (list-sort string<? (directory-files input))))))))
 
 (def (make-tags/parallel (inputs : :list) (tagfile : :string)
                          (append? : :boolean) (format : :symbol) (jobs : :integer))
@@ -179,18 +188,19 @@
   ;; Release expanded source ASTs after each file while keeping compiled .ssi
   ;; interfaces cached for the remainder of the scan.
   (let* ((registry __module-registry)
-         (saved (hash-copy registry)))
+         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
     (unwind-protect
       (tag-source-file/context filename output)
-      (begin
-        (hash-for-each
-          (lambda (key value)
-            (when (and (module-context? value)
-                       (string? (module-context-path value))
-                       (equal? (path-extension (module-context-path value)) ".ssi"))
-              (hash-put! saved key value)))
-          registry)
-        (restore-tag-registry! registry saved)))))
+      (with-module-registry-lock
+       (lambda ()
+         (hash-for-each
+           (lambda (key value)
+             (when (and (module-context? value)
+                        (string? (module-context-path value))
+                        (equal? (path-extension (module-context-path value)) ".ssi"))
+               (hash-put! saved key value)))
+           registry)
+         (restore-tag-registry! registry saved))))))
 
 (def (tag-source-file/context (filename : :string) (output : :character-port))
   => :void
@@ -320,7 +330,8 @@
     (for-each
       (lambda (tag)
         (with ([_ name loc] tag)
-          (let (path (source-location-path loc))
+          (let* ((raw-path (source-location-path loc))
+                 (path (and raw-path (path-normalize raw-path))))
             (cond
              ((or (equal? path filepath) (not path))
               (let* ((line (source-location-line loc))
@@ -400,11 +411,18 @@
 
 (def (sort-tags! (tagfile : :string))
   => :void
-  (let* ((tmp (make-temporary-file-name "TAGS"))
+  (let* ((dir (path-directory (path-expand tagfile)))
+         (tmp (parameterize ((current-temporary-directory dir))
+                (make-temporary-file-name ".TAGS.")))
          (lines (read-file-string-list tagfile))
          (sorted (list-sort string<? lines)))
     (unwind-protect
       (begin
-        (write-file-string-list tmp sorted)
-        (move-file tmp tagfile))
+        (call-with-output-file [path: tmp create: #t permissions: #o600]
+          (lambda (port)
+            (for-each (lambda (line)
+                        (display line port)
+                        (newline port))
+                      sorted)))
+        (rename-file tmp tagfile))
       (clear-temporary-file! tmp))))

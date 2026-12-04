@@ -17,7 +17,7 @@
            (ca-certificates (path-expand "ca-certificates" base-path)))
       (for (subject '("root-ca" "sub-ca"))
         (let (cert (path-expand (string-append subject ".crt") ca-certificates))
-          (invoke "openssl" ["-text" "-in" cert])))))
+          (invoke "openssl" ["x509" "-text" "-in" cert])))))
    ((file-exists? (path-expand "caroot.pem" (ensemble-tls-base-path)))
     (displayln "caroot.pem already exists"))
    (else
@@ -51,7 +51,7 @@
       (cond
        ((hash-get opt 'view)
         (let (cert (path-expand "server.crt" base-path))
-          (invoke "openssl" ["-text" "-in" cert])))
+          (invoke "openssl" ["x509" "-text" "-in" cert])))
        ((and (not (hash-get opt 'force))
              (file-exists?  (path-expand "server.crt" base-path)))
         (displayln "server.crt already exists; use --force to force certificate generation"))

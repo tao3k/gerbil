@@ -9,6 +9,7 @@ namespace: gxc
         "../runtime/error"
         "base"
         "compile"
+        "optimize-base"
         "optimize")
 (export compile-module compile-exe gsc-compile-object
         gsc-compile-to-c gsc-compile-dynamic-file gsc-worker-pool-shutdown!
@@ -27,6 +28,11 @@ namespace: gxc
 (defrules with-driver-mutex ()
   ((_ expr)
    (with-lock +driver-mutex+ (lambda () expr))))
+
+(def +fs-mutex+ (make-mutex 'compiler/fs))
+(def (ensure-directory* dir)
+  (unless (file-exists? dir)
+    (with-lock +fs-mutex+ (lambda () (create-directory* dir)))))
 
 (def (compile-timestamp)
   (inexact->exact (floor (time->seconds (current-time)))))
@@ -56,20 +62,27 @@ namespace: gxc
             (file-exists? path)
             (file-exists? (string-append path ".tmp")))
     (error "Compilation output requires a fresh, non-nested path" path))
-  (let* ((output (vector (make-mutex 'compiler/output)
+  (let* ((tmp-path (string-append path ".tmp"))
+         (renamed? #f)
+         (output (vector (make-mutex 'compiler/output)
                          (make-hash-table)
                          []
                          (make-hash-table)))
          (result (parameterize ((current-compilation-output output))
                    (thunk))))
-    (with-output-to-file [path: (string-append path ".tmp") permissions: #o600
-                          char-encoding: 'UTF-8 eol-encoding: 'lf]
-      (lambda ()
-        (write ['compilation-output
-                ['files (hash->list (vector-ref output 1)) ...]
-                ['gsc (reverse (vector-ref output 2)) ...]])
-        (newline)))
-    (rename-file (string-append path ".tmp") path)
+    (unwind-protect
+      (begin
+        (with-output-to-file [path: tmp-path permissions: #o600
+                              char-encoding: 'UTF-8 eol-encoding: 'lf]
+          (lambda ()
+            (write ['compilation-output
+                    ['files (hash->list (vector-ref output 1)) ...]
+                    ['gsc (reverse (vector-ref output 2)) ...]])
+            (newline)))
+        (rename-file tmp-path path)
+        (set! renamed? #t))
+      (when (and (not renamed?) (file-exists? tmp-path))
+        (with-catch void (lambda () (delete-file tmp-path)))))
     result))
 
 (def (read-compilation-output path)
@@ -160,23 +173,20 @@ namespace: gxc
     (with-output-to-file [path: path . scheme-file-settings] fun)
     (record-compilation-file! path)))
 
-(def +gerbil-gsc+ #f)
+(def +gerbil-gsc+
+  (delay-atomic (getenv "GERBIL_GSC" default-gerbil-gsc)))
 (def (gerbil-gsc)
-  (unless +gerbil-gsc+
-    (set! +gerbil-gsc+ (getenv "GERBIL_GSC" default-gerbil-gsc)))
-  +gerbil-gsc+)
+  (force +gerbil-gsc+))
 
-(def +gerbil-gcc+ #f)
+(def +gerbil-gcc+
+  (delay-atomic (getenv "GERBIL_GCC" default-gerbil-gcc)))
 (def (gerbil-gcc)
-  (unless +gerbil-gcc+
-    (set! +gerbil-gcc+ (getenv "GERBIL_GCC" default-gerbil-gcc)))
-  +gerbil-gcc+)
+  (force +gerbil-gcc+))
 
-(def +gerbil-ar+ #f)
+(def +gerbil-ar+
+  (delay-atomic (getenv "GERBIL_AR" default-gerbil-ar)))
 (def (gerbil-ar)
-  (unless +gerbil-ar+
-    (set! +gerbil-ar+ (getenv "GERBIL_AR" default-gerbil-ar)))
-  +gerbil-ar+)
+  (force +gerbil-ar+))
 
 (def (gerbil-rpath gerbil-libdir)
   (string-append
@@ -240,9 +250,9 @@ namespace: gxc
          (parallel?   (pgetq parallel: opts)))
 
     (when outdir
-      (with-driver-mutex (create-directory* outdir)))
+      (ensure-directory* outdir))
     (when optimize
-      (with-driver-mutex (optimizer-info-init!)))
+      (optimizer-info-init!))
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
                    (current-compile-gsc-options gsc-options)
@@ -258,7 +268,7 @@ namespace: gxc
                    (current-compilation-target target)
                    (current-expander-compiling? #t))
       (verbose "compile " srcpath)
-      (compile-top-module (with-driver-mutex (import-module srcpath))))))
+      (compile-top-module (import-module srcpath)))))
 
 (def (compile-exe srcpath (opts []))
   (unless (string? srcpath)
@@ -275,7 +285,7 @@ namespace: gxc
          (debug       (pgetq debug: opts))
          (parallel?   (pgetq parallel: opts)))
     (when outdir
-      (with-driver-mutex (create-directory* outdir)))
+      (ensure-directory* outdir))
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
                    (current-compilation-target target)
@@ -289,7 +299,7 @@ namespace: gxc
                    (current-compile-parallel parallel?)
                    (current-expander-compiling? #t))
       (verbose "compile exe " srcpath)
-      (compile-executable-module (with-driver-mutex (import-module srcpath)) opts))))
+      (compile-executable-module (import-module srcpath) opts))))
 
 (def (compile-executable-module ctx opts)
   (if (pgetq full-program-optimization: opts)
@@ -428,30 +438,43 @@ namespace: gxc
                  (locked #f)
                  (unlock
                   (lambda ()
-                    (close-port locked)
-                    (delete-file lock))))
-            (let retry ()
-              (if (file-exists? lock)
-                (begin
-                  (thread-sleep! .01)
-                  (retry))
-                (begin
-                  (set! locked
-                    (with-catch false (cut open-file [path: lock create: #t])))
-                  (unless locked
-                    (retry)))))
-
+                    (when locked
+                      (let ((p locked))
+                        (unwind-protect
+                          (with-catch void (lambda () (close-port p)))
+                          (begin
+                            (with-catch void (lambda () (delete-file lock)))
+                            (set! locked #f))))))))
             (unwind-protect
-              (when (or (not (file-exists? o-path))
-                        (not scm-path)
-                        (file-newer? scm-path o-path))
-                (let (gsc-cc-opts (gsc-cc-options static: #f))
-                  (gsc-compile-object (gerbil-gsc)
-                                      c-path
-                                      [gsc-cc-opts ... gsc-static-opts ...])))
+              (begin
+                (let retry ()
+                  (if (file-exists? lock)
+                    (begin
+                      (thread-sleep! .01)
+                      (retry))
+                    (begin
+                      (let ((p (with-catch
+                                (lambda (e)
+                                  (if (file-exists-exception? e)
+                                    #f
+                                    (raise e)))
+                                (cut open-file [path: lock create: #t]))))
+                        (let ()
+                          (declare (not interrupts-enabled))
+                          (set! locked p)))
+                      (unless locked
+                        (thread-sleep! .01)
+                        (retry)))))
+                (when (or (not (file-exists? o-path))
+                          (not scm-path)
+                          (file-newer? scm-path o-path))
+                  (let (gsc-cc-opts (gsc-cc-options static: #f))
+                    (gsc-compile-object (gerbil-gsc)
+                                        c-path
+                                        [gsc-cc-opts ... gsc-static-opts ...]))))
               (unlock)))))
 
-      (with-driver-mutex (create-directory* (path-directory output-bin)))
+      (ensure-directory* (path-directory output-bin))
       (let* ((plan-refs (map (lambda (scm)
                                (path-strip-directory (path-strip-extension scm)))
                              (append src-deps-scm [src-bin-scm])))
@@ -607,12 +630,21 @@ namespace: gxc
       (newline)))
 
   (def (user-declare)
-    (let* ((gsc-opts (pgetq gsc-options: opts))
-           (gsc-prelude (and gsc-opts (member "-prelude" gsc-opts)))
-           (gsc-prelude
-            (and gsc-prelude
-                 (read (open-input-string (cadr gsc-prelude))))))
-      (let lp ((rest [gsc-prelude]) (user-decls []))
+    (let* ((gsc-opts (or (pgetq gsc-options: opts) []))
+           (forms
+            (let scan ((rest gsc-opts) (acc []))
+              (match rest
+                (["-prelude" text . tail]
+                 (let ((port (open-input-string text)))
+                   (let rlp ((acc acc))
+                     (let ((expr (read port)))
+                       (if (eof-object? expr)
+                         (scan tail acc)
+                         (rlp (cons expr acc)))))))
+                ([_ . tail]
+                 (scan tail acc))
+                (else (reverse! acc))))))
+      (let lp ((rest forms) (user-decls []))
         (match rest
           ([expr . rest]
            (match expr
@@ -660,7 +692,7 @@ namespace: gxc
              (cond-expand
                ((or freebsd netbsd) ["-lutil" "-lm"])
                (else ["-ldl" "-lm"]))))
-      (with-driver-mutex (create-directory* (path-directory output-bin)))
+      (ensure-directory* (path-directory output-bin))
       (with-output-to-scheme-file output-scm
         (cut generate-stub [runtime ... deps ... bin-scm]))
       (when (current-compile-invoke-gsc)
@@ -722,35 +754,42 @@ namespace: gxc
 
 (def (find-runtime-module-deps ctx)
   (def ht (make-hash-table-eq))
+  (def visited (make-hash-table-eq))
 
   (def (import-set-template in phi)
-    (let ((iphi (fx+ phi (import-set-phi in)))
-          (imports (module-context-import (import-set-source in))))
-      (let lp ((rest imports) (r []))
-        (match rest
-          ([in . rest]
-           (cond
-            ((module-context? in)
-             (if (fxzero? iphi)
-               (lp rest (cons in r))
-               (lp rest r)))
-            ((module-import? in)
-             (let (iphi (fx+ phi (module-import-phi in)))
-               (if (fxzero? iphi)
-                 (lp rest (cons (module-export-context (module-import-source in)) r))
-                 (lp rest r))))
-            ((import-set? in)
-             (let (xphi (fx+ iphi (import-set-phi in)))
-               (cond
-                ((fxzero? xphi)
-                 (lp rest (cons (import-set-source in) r)))
-                ((fxpositive? xphi)
-                 (lp rest (foldl cons r (import-set-template in iphi))))
-                (else
-                 (lp rest r)))))
-            (else
-             (lp rest r))))
-          (else r)))))
+    (let* ((src (import-set-source in))
+           (iphi (fx+ phi (import-set-phi in)))
+           (seen (hash-ref visited src [])))
+      (if (memv iphi seen)
+        []
+        (begin
+          (hash-put! visited src (cons iphi seen))
+          (let ((imports (module-context-import src)))
+            (let lp ((rest imports) (r []))
+              (match rest
+                ([in . rest]
+                 (cond
+                  ((module-context? in)
+                   (if (fxzero? iphi)
+                     (lp rest (cons in r))
+                     (lp rest r)))
+                  ((module-import? in)
+                   (let (xphi (fx+ iphi (module-import-phi in)))
+                     (if (fxzero? xphi)
+                       (lp rest (cons (module-export-context (module-import-source in)) r))
+                       (lp rest r))))
+                  ((import-set? in)
+                   (let (xphi (fx+ iphi (import-set-phi in)))
+                     (cond
+                      ((fxzero? xphi)
+                       (lp rest (cons (import-set-source in) r)))
+                      ((fxpositive? xphi)
+                       (lp rest (foldl cons r (import-set-template in iphi))))
+                      (else
+                       (lp rest r)))))
+                  (else
+                   (lp rest r))))
+                (else r))))))))
 
   (def (find-deps rest deps)
     (match rest
@@ -843,7 +882,7 @@ namespace: gxc
              path
              (lp rest))))
         (else
-         (raise-compile-error "cannot find static module" (expander-context-id ctx) scm))))))
+         (raise-compile-error "cannot find static module" context-id scm))))))
 
 (def (file-empty? path)
   (zero? (file-info-size (file-info path #t))))
@@ -859,16 +898,22 @@ namespace: gxc
                  (current-compile-runtime-names
                   (make-hash-table)))
     (verbose "compile " (expander-context-id ctx))
-    (when (current-compile-optimize)
-      (with-driver-mutex (optimize! ctx)))
-    (collect-bindings ctx)
-
-    (compile-runtime-code ctx)
-    (compile-meta-code ctx)
-
-    (when (and (current-compile-optimize)
-               (current-compile-generate-ssxi))
-      (compile-ssxi-code ctx))))
+    (if (current-compile-optimize)
+      (let-values (((base session overlay delta) (optimizer-session-begin! ctx)))
+        (parameterize ((current-compile-optimizer-info session)
+                       (current-compile-class-methods-overlay overlay)
+                       (current-compile-optimizer-delta delta))
+          (optimize-module-source! ctx)
+          (collect-bindings ctx)
+          (compile-runtime-code ctx)
+          (compile-meta-code ctx)
+          (when (current-compile-generate-ssxi)
+            (compile-ssxi-code ctx)))
+        (optimizer-session-commit! ctx base delta session))
+      (begin
+        (collect-bindings ctx)
+        (compile-runtime-code ctx)
+        (compile-meta-code ctx)))))
 
 (def (collect-bindings ctx)
   (apply-collect-bindings
@@ -1282,16 +1327,18 @@ namespace: gxc
 
 (def (query-gambuild-var gambuild var environment)
   (with-catch
-   (lambda (_) #f)
+   (lambda (e)
+     (if (terminated-thread-exception? e) (raise e) #f))
    (lambda ()
-     (let* ((proc (open-process [path: gambuild arguments: [var]
-                                       (if environment [environment: environment] []) ...
-                                       stdout-redirection: #t
-                                       stderr-redirection: #f]))
-            (out (read-line proc #f))
-            (status (process-status proc)))
-       (close-port proc)
-       (and (zero? status) (string? out) out)))))
+     (let (proc (open-process [path: gambuild arguments: [var]
+                                     (if environment [environment: environment] []) ...
+                                     stdout-redirection: #t
+                                     stderr-redirection: #f]))
+       (unwind-protect
+         (let* ((out (read-line proc #f))
+                (status (process-status proc)))
+           (and (zero? status) (string? out) out))
+         (with-catch void (lambda () (close-port proc))))))))
 
 (def (gambuild-obj-config program environment)
   (cond-expand
@@ -1369,10 +1416,11 @@ namespace: gxc
            #f)))
       (else #f))))
 
-(defstruct gsc-worker (proc key seq jobs))
+(defstruct gsc-worker (proc key seq jobs epoch))
 
 (def +gsc-worker-pool-mx+ (make-mutex 'compiler/gsc-worker-pool))
 (def +gsc-worker-pool+ (make-hash-table))
+(def +gsc-worker-pool-epoch+ 0)
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
 
@@ -1455,6 +1503,7 @@ namespace: gxc
   (let (all-workers
         (with-lock +gsc-worker-pool-mx+
           (lambda ()
+            (set! +gsc-worker-pool-epoch+ (fx1+ +gsc-worker-pool-epoch+))
             (let (ws [])
               (hash-for-each (lambda (_ bucket) (set! ws (append bucket ws)))
                              +gsc-worker-pool+)
@@ -1463,15 +1512,15 @@ namespace: gxc
     (for-each gsc-worker-close! all-workers)))
 
 (def (gsc-worker-checkout key program init-e-args environment)
-  (let (idle
-        (with-lock +gsc-worker-pool-mx+
-          (lambda ()
-            (let (bucket (hash-ref +gsc-worker-pool+ key []))
-              (if (pair? bucket)
-                (begin
-                  (hash-put! +gsc-worker-pool+ key (cdr bucket))
-                  (car bucket))
-                #f)))))
+  (let-values (((idle epoch)
+                (with-lock +gsc-worker-pool-mx+
+                  (lambda ()
+                    (let (bucket (hash-ref +gsc-worker-pool+ key []))
+                      (if (pair? bucket)
+                        (begin
+                          (hash-put! +gsc-worker-pool+ key (cdr bucket))
+                          (values (car bucket) +gsc-worker-pool-epoch+))
+                        (values #f +gsc-worker-pool-epoch+)))))))
     (or idle
         (let (proc (open-process
                     [path: program
@@ -1480,16 +1529,22 @@ namespace: gxc
                      stdin-redirection: #t
                      stdout-redirection: #t
                      stderr-redirection: #f]))
-          (make-gsc-worker proc key 0 0)))))
+          (make-gsc-worker proc key 0 0 epoch)))))
 
 (def (gsc-worker-return! w)
   (if (fx>= (gsc-worker-jobs w) +gsc-worker-max-jobs+)
     (gsc-worker-close! w)
-    (with-lock +gsc-worker-pool-mx+
-      (lambda ()
-        (let (key (gsc-worker-key w))
-          (hash-put! +gsc-worker-pool+ key
-                     (cons w (hash-ref +gsc-worker-pool+ key []))))))))
+    (let ((stale?
+           (with-lock +gsc-worker-pool-mx+
+             (lambda ()
+               (if (fx= (gsc-worker-epoch w) +gsc-worker-pool-epoch+)
+                 (let (key (gsc-worker-key w))
+                   (hash-put! +gsc-worker-pool+ key
+                              (cons w (hash-ref +gsc-worker-pool+ key [])))
+                   #f)
+                 #t)))))
+      (when stale?
+        (gsc-worker-close! w)))))
 
 (def (safe-gsc-init-expr? expr)
   (and (string? expr)
@@ -1560,49 +1615,66 @@ namespace: gxc
         ([scm-abs out-abs init-e-args opts]
          (let* ((prog-abs (path-expand program))
                 (key (list prog-abs init-e-args environment))
-                (w (with-catch (lambda (_) #f)
-                     (lambda () (gsc-worker-checkout key program init-e-args environment)))))
-           (if (not w)
-             (invoke program args environment: environment)
-             (let* ((seq (fx1+ (gsc-worker-seq w)))
-                    (proc (gsc-worker-proc w))
-                    (reply
-                     (with-catch
-                      (lambda (_) #f)
-                      (lambda ()
-                        (set! (gsc-worker-seq w) seq)
-                        (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
-                        (write (list seq (current-directory) scm-abs out-abs opts) proc)
-                        (newline proc)
-                        (force-output proc)
-                        (read proc)))))
-               (match reply
-                 (['gerbil-gsc-reply rseq 'ok diag]
-                  (when (eqv? rseq seq)
-                    (when (and (string? diag) (not (string-empty? diag)))
-                      (display diag (current-error-port)))
-                    (gsc-worker-return! w))
-                  (unless (eqv? rseq seq)
-                    (gsc-worker-close! w)
-                    (when (file-exists? out-abs)
-                      (with-catch void (lambda () (delete-file out-abs))))
-                    (invoke program args environment: environment)))
-                 (['gerbil-gsc-reply rseq 'err diag]
-                  (gsc-worker-close! w)
-                  (when (file-exists? out-abs)
-                    (with-catch void (lambda () (delete-file out-abs))))
-                  (if (and (eqv? rseq seq) (string? diag) (not (string-empty? diag)))
-                    (begin
-                      (display diag (current-error-port))
-                      (raise-compile-error "Compilation error; gsc compile-file-to-target failed"
-                                           [program . args]
-                                           diag))
-                    (invoke program args environment: environment)))
-                 (else
-                  (gsc-worker-close! w)
-                  (when (file-exists? out-abs)
-                    (with-catch void (lambda () (delete-file out-abs))))
-                  (invoke program args environment: environment)))))))))))
+                (w #f)
+                (handled? #f))
+           (unwind-protect
+             (begin
+               (let ((checked (with-catch (lambda (e)
+                                            (if (terminated-thread-exception? e) (raise e) #f))
+                                (lambda () (gsc-worker-checkout key program init-e-args environment)))))
+                 (let ()
+                   (declare (not interrupts-enabled))
+                   (set! w checked)))
+               (if (not w)
+                 (invoke program args environment: environment)
+                 (let* ((seq (fx1+ (gsc-worker-seq w)))
+                        (proc (gsc-worker-proc w))
+                        (reply
+                         (with-catch
+                          (lambda (e)
+                            (if (terminated-thread-exception? e) (raise e) #f))
+                          (lambda ()
+                            (set! (gsc-worker-seq w) seq)
+                            (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
+                            (write (list seq (current-directory) scm-abs out-abs opts) proc)
+                            (newline proc)
+                            (force-output proc)
+                            (read proc)))))
+                   (match reply
+                     (['gerbil-gsc-reply rseq 'ok diag]
+                      (if (eqv? rseq seq)
+                        (begin
+                          (set! handled? #t)
+                          (gsc-worker-return! w)
+                          (when (and (string? diag) (not (string-empty? diag)))
+                            (display diag (current-error-port))))
+                        (begin
+                          (set! handled? #t)
+                          (gsc-worker-close! w)
+                          (when (file-exists? out-abs)
+                            (with-catch void (lambda () (delete-file out-abs))))
+                          (invoke program args environment: environment))))
+                     (['gerbil-gsc-reply rseq 'err diag]
+                      (set! handled? #t)
+                      (gsc-worker-close! w)
+                      (when (file-exists? out-abs)
+                        (with-catch void (lambda () (delete-file out-abs))))
+                      (if (and (eqv? rseq seq) (string? diag) (not (string-empty? diag)))
+                        (begin
+                          (display diag (current-error-port))
+                          (raise-compile-error "Compilation error; gsc compile-file-to-target failed"
+                                               [program . args]
+                                               diag))
+                        (invoke program args environment: environment)))
+                     (else
+                      (set! handled? #t)
+                      (gsc-worker-close! w)
+                      (when (file-exists? out-abs)
+                        (with-catch void (lambda () (delete-file out-abs))))
+                      (invoke program args environment: environment))))))
+             (when (and w (not handled?))
+               (set! handled? #t)
+               (gsc-worker-close! w)))))))))
 
 (register-compile-executor-cleanup! gsc-worker-pool-shutdown!)
 (##add-exit-job! gsc-worker-pool-shutdown!)
@@ -1765,7 +1837,7 @@ namespace: gxc
          (let* ((out-oN (next-gambit-object-file (path-strip-extension norm-input)))
                 (out-name (path-strip-directory out-oN))
                 (mod-ref (path-strip-extension out-name))
-                (tmp-c (string-append out-oN ".tmp.c"))
+                (tmp-c (string-append out-oN "." (symbol->string (gensym 'tmp)) ".c"))
                 (gsc-c-args ["-c" "-o" tmp-c
                              "-module-ref" mod-ref
                              "-linker-name" out-name
@@ -1921,10 +1993,8 @@ namespace: gxc
             (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
                       [stage-c stage-o stage-ldd]))
           (begin
-            (with-driver-mutex
-             (begin
-               (create-directory* (path-directory out-c))
-               (create-directory* (path-directory stage-ldd))))
+            (ensure-directory* (path-directory out-c))
+            (ensure-directory* (path-directory stage-ldd))
             (let-values (((cc-opts ld-opts link-opts) (split-gsc-compile-args args)))
               (let (dyn-cc-opts (cond-expand
                                   (visualc "-D___DYNAMIC")
@@ -2011,7 +2081,7 @@ namespace: gxc
        (module-source-directory ctx)))))
 
   (let (path (file-path))
-    (with-driver-mutex (create-directory* (path-directory path)))
+    (ensure-directory* (path-directory path))
     path))
 
 (def (compile-static-output-file ctx)
@@ -2028,7 +2098,7 @@ namespace: gxc
         (path-expand file "static")))))
 
   (let (path (file-path))
-    (with-driver-mutex (create-directory* (path-directory path)))
+    (ensure-directory* (path-directory path))
     path))
 
 (def (compile-exe-output-file ctx opts)
@@ -2056,14 +2126,17 @@ namespace: gxc
              stderr-redirection: (stderr-redirection #t)
              environment: (environment #f))
   (verbose "invoke " [program . args])
-  (let* ((proc (open-process [path: program arguments: args
-                                    (if environment [environment: environment] []) ...
-                                    stdout-redirection: stdout-redirection
-                                    stderr-redirection: stderr-redirection]))
-         (output (and (or stdout-redirection stderr-redirection)
-                      (read-line proc #f))))
-    (let (status (process-status proc))
-      (close-port proc)
+  (let (proc (open-process [path: program arguments: args
+                                  (if environment [environment: environment] []) ...
+                                  stdout-redirection: stdout-redirection
+                                  stderr-redirection: stderr-redirection]))
+    (let-values (((output status)
+                  (unwind-protect
+                    (let* ((output (and (or stdout-redirection stderr-redirection)
+                                        (read-line proc #f)))
+                           (status (process-status proc)))
+                      (values output status))
+                    (with-catch void (lambda () (close-port proc))))))
       (cond
        ((and (not stdout-redirection) stderr-redirection)
         ;; Always forward captured stderr to (current-error-port) so warnings

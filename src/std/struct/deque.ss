@@ -157,13 +157,39 @@
        #!eof
        (pop-back! self.dq)))))
 
+(defstruct DequeNodeFrontIterator ((node :- :t))
+  final: #t)
+
+(defstruct DequeNodeBackIterator ((node :- :t))
+  final: #t)
+
+(implement Iterator DequeNodeFrontIterator
+  (next!
+   (lambda (self)
+     (let ((n self.node))
+       (if n
+         (using (n :- Node)
+           (set! self.node n.next)
+           n.e)
+         #!eof)))))
+
+(implement Iterator DequeNodeBackIterator
+  (next!
+   (lambda (self)
+     (let ((n self.node))
+       (if n
+         (using (n :- Node)
+           (set! self.node n.prev)
+           n.e)
+         #!eof)))))
+
 (def (in-deque-front (dq : Deque))
   => Iterator
-  (Iterator (make-DequeFrontIterator (deque-copy dq))))
+  (Iterator (make-DequeNodeFrontIterator dq.front)))
 
 (def (in-deque-back (dq : Deque))
   => Iterator
-  (Iterator (make-DequeBackIterator (deque-copy dq))))
+  (Iterator (make-DequeNodeBackIterator dq.back)))
 
 (def (in-deque-front! (dq : Deque))
   => Iterator

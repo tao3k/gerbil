@@ -108,25 +108,30 @@ package: gerbil/core
                  (type-reference? t)))))
 
     (def (resolve-type stx id)
-      (let loop ((t (syntax-local-value id false)))
+      (let loop ((cur id) (t (syntax-local-value id false)) (seen []))
         (cond
          ((class-type-info? t) t)
          ((interface-info? t) t)
          ((type-reference? t)
-          (loop (syntax-local-value (type-reference-identifier t) false)))
+          (when (memq t seen)
+            (raise-syntax-error #f "cyclic type reference" stx id cur))
+          (let (next (type-reference-identifier t))
+            (loop next (syntax-local-value next false) (cons t seen))))
          ((not t)
           (raise-syntax-error #f "unresolved type" stx id))
          (else
           (raise-syntax-error #f "unexpected type; expected class, interface or type reference" stx id t)))))
 
     (def (resolve-type->identifier stx id)
-      (let loop ((id id) (t (syntax-local-value id false)))
+      (let loop ((cur id) (t (syntax-local-value id false)) (seen []))
         (cond
-         ((class-type-info? t) id)
-         ((interface-info? t) id)
+         ((class-type-info? t) cur)
+         ((interface-info? t) cur)
          ((type-reference? t)
-          (let (id (type-reference-identifier t))
-            (loop id (syntax-local-value id false))))
+          (when (memq t seen)
+            (raise-syntax-error #f "cyclic type reference" stx id cur))
+          (let (next (type-reference-identifier t))
+            (loop next (syntax-local-value next false) (cons t seen))))
          ((not t)
           (raise-syntax-error #f "unresolved type" stx id))
          (else
@@ -486,9 +491,10 @@ package: gerbil/core
        ((!class-type-slot-defaults klass)
         => (lambda (slot-defaults)
              (cond
-              ((agetq slot slot-defaults) => syntax-local-introduce)
-              (else #f))))
-       (else #f)))
+              ((assq slot slot-defaults)
+               => (lambda (pair) (syntax-local-introduce (cdr pair))))
+              (else absent-value))))
+       (else absent-value)))
 
     (def (!class-slot-contract klass slot)
       (cond
@@ -646,7 +652,7 @@ package: gerbil/core
        (expand #'var (resolve-type->identifier stx #'Type) #'(body ...) #f #t #t))
       ((_ (var ~ @Type) body ...)
        (type-reference? (syntax-local-value #'@Type false))
-       (with-syntax ((Type (type-reference-identifier (syntax-local-value #'@Type))))
+       (with-syntax ((Type (resolve-type->identifier stx #'@Type)))
          #'(with-class (var ~ Type) body ...)))
       ((_ (var : Type) body ...)
        (syntax-local-class-type-info? #'Type)
@@ -703,7 +709,7 @@ package: gerbil/core
        (expand #'var (resolve-type->identifier stx #'Interface) #'(body ...) #f #t #t))
       ((_ (var ~ @Type) body ...)
        (type-reference? (syntax-local-value #'@Type false))
-       (with-syntax ((Type (type-reference-identifier (syntax-local-value #'@Type))))
+       (with-syntax ((Type (resolve-type->identifier stx #'@Type)))
          #'(with-interface (var ~ Type) body ...)))
       ((_ (var : Interface) body ...)
        (and (identifier? #'var)
@@ -939,62 +945,80 @@ package: gerbil/core
     (lambda (o)
       (or (eq? o `val) ...))))
 
-(module ClassMeta
+(module ClassMetaState
   (export #t)
-  (import "expander" "mop" MOP-2 MOP-3)
+  (def __class-meta-mutex (make-mutex 'core/class-meta)))
+
+(module ClassMeta
+  (export #t (import: ClassMetaState))
+  (import ClassMetaState (phi: +1 ClassMetaState) "expander" "mop" MOP-2 MOP-3)
   (def (!class-precedence-list klass)
-    (cond
-     ((!class-type-precedence-list klass))
-     (else
-      (let* (((values precedence-list base-struct)
-              (c4-linearize [] (!class-type-super klass)
-                            get-precedence-list:
-                            (lambda (klass-id)
-                              (cons klass-id (!class-precedence-list (syntax-local-value klass-id))))
-                            struct:
-                            (lambda (klass-id)
-                              (!class-type-struct? (syntax-local-value klass-id)))
-                            eq: free-identifier=?
-                            get-name: stx-e))
-             (precedence-list
-              (cond
-               ((memq (!class-type-id klass) '(t object class))
-                precedence-list)
-               ((member ':object precedence-list free-identifier=?)
-                precedence-list)
-               ((!class-type-system? klass)
-                (if (member ':t precedence-list free-identifier=?)
-                  precedence-list
-                  (append precedence-list [(core-quote-syntax ':t)])))
-               (else
-                (let loop ((tail precedence-list) (head []))
-                  (match tail
-                    ([hd . rest]
-                     (if (free-identifier=? hd ':t)
-                       (foldl cons (cons (core-quote-syntax ':object) tail) head)
-                       (loop rest (cons hd head))))
-                    (else
-                     (foldl cons [(core-quote-syntax ':object)
-                                  (core-quote-syntax ':t)]
-                            head))))))))
-        (set! (!class-type-precedence-list klass) precedence-list)
-        precedence-list))))
+    (or (with-lock __class-meta-mutex
+          (lambda () (!class-type-precedence-list klass)))
+        (let* (((values precedence-list base-struct)
+                (c4-linearize [] (!class-type-super klass)
+                              get-precedence-list:
+                              (lambda (klass-id)
+                                (cons klass-id (!class-precedence-list (syntax-local-value klass-id))))
+                              struct:
+                              (lambda (klass-id)
+                                (!class-type-struct? (syntax-local-value klass-id)))
+                              eq: free-identifier=?
+                              get-name: stx-e))
+               (precedence-list
+                (cond
+                 ((memq (!class-type-id klass) '(t object class))
+                  precedence-list)
+                 ((member ':object precedence-list free-identifier=?)
+                  precedence-list)
+                 ((!class-type-system? klass)
+                  (if (member ':t precedence-list free-identifier=?)
+                    precedence-list
+                    (append precedence-list [(core-quote-syntax ':t)])))
+                 (else
+                  (let loop ((tail precedence-list) (head []))
+                    (match tail
+                      ([hd . rest]
+                       (if (free-identifier=? hd ':t)
+                         (foldl cons (cons (core-quote-syntax ':object) tail) head)
+                         (loop rest (cons hd head))))
+                      (else
+                       (foldl cons [(core-quote-syntax ':object)
+                                    (core-quote-syntax ':t)]
+                              head))))))))
+          (with-lock __class-meta-mutex
+            (lambda ()
+              (or (!class-type-precedence-list klass)
+                  (begin
+                    (set! (!class-type-precedence-list klass) precedence-list)
+                    precedence-list)))))))
 
   (defmethod {precedence-list class-type-info}
     !class-precedence-list)
 
   (begin-syntax
     (def (meta-object-methods! meta)
-      (cond
-       ((meta-object-methods meta))
-       (else
-        (let (tab (make-hash-table-eq))
-          (set! (meta-object-methods meta) tab)
-          tab)))))
+      (with-lock __class-meta-mutex
+        (lambda ()
+          (or (meta-object-methods meta)
+              (let (tab (make-hash-table-eq))
+                (set! (meta-object-methods meta) tab)
+                tab)))))
+
+    (def (meta-object-method-put! meta method proc)
+      (with-lock __class-meta-mutex
+        (lambda ()
+          (let (tab (or (meta-object-methods meta)
+                        (let (tab (make-hash-table-eq))
+                          (set! (meta-object-methods meta) tab)
+                          tab)))
+            (hash-put! tab method proc))))))
 
   (def (meta-object-method-ref meta method)
-    (alet (tab (meta-object-methods meta))
-      (hash-get tab method)))
+    (with-lock __class-meta-mutex
+      (lambda ()
+        (alet (tab (meta-object-methods meta))
+          (hash-get tab method)))))
 
   (def (get-meta-object-method meta method)
     (or (meta-object-method-ref meta method)
@@ -1039,8 +1063,9 @@ package: gerbil/core
        (unless (meta-object? meta)
          (raise-syntax-error #f "not a meta-object" stx #'klass meta))
        #'(begin-syntax
-           (let (tab (meta-object-methods! (syntax-local-value #'klass)))
-             (hash-put! tab 'method (lambda (arg ...) body rest ...))))))))
+           (meta-object-method-put! (syntax-local-value #'klass)
+                                    'method
+                                    (lambda (arg ...) body rest ...)))))))
 
 (module Interface
   (import TypeCast TypeReference Using
@@ -1070,16 +1095,17 @@ package: gerbil/core
 
     (def (check-signature-spec! stx signature
                                 optionals: (optionals-allowed? #t)
-                                keywords: (keywords-allowed? #t))
+                                keywords: (keywords-allowed? #t)
+                                ordered-optionals?: (ordered-optionals? #t))
       (let lp ((rest signature) (have-optional? #f) (ids []) (kws []))
         (syntax-case rest ()
           ((id . rest)
            (identifier? #'id)
            (cond
-            (have-optional?
+            ((and ordered-optionals? have-optional?)
              (raise-syntax-error #f "invalid signature; required argument after optionals" stx signature #'id))
             ((not (null? kws))
-             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments"))
+             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments" stx signature #'id))
             ((find (cut bound-identifier=? <> #'id) ids)
              (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
             (else
@@ -1090,7 +1116,7 @@ package: gerbil/core
             ((not optionals-allowed?)
              (raise-syntax-error #f "invalid signature; optionals not allowed" stx signature))
             ((not (null? kws))
-             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments"))
+             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments" stx signature #'id))
             ((find (cut bound-identifier=? <> #'id) ids)
              (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
             (else
@@ -1102,7 +1128,7 @@ package: gerbil/core
             ((not optionals-allowed?)
              (raise-syntax-error #f "invalid signature; optionals not allowed" stx signature))
             ((not (null? kws))
-             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments"))
+             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments" stx signature #'id))
             ((find (cut bound-identifier=? <> #'id) ids)
              (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
             (else
@@ -1115,26 +1141,22 @@ package: gerbil/core
           (((id . contract) . rest)
            (and (identifier? #'id)
                 (signature-contract? #'contract))
-           (cond
-            ((not optionals-allowed?)
-             (syntax-case #'contract (:=)
-               ((_ ... := default)
-                (raise-syntax-error #f "invalid signature; optionals not allowed" stx signature))
-               (_ (void))))
-            ((not (null? kws))
-             (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments"))
-            (have-optional?
-             (syntax-case #'contract (:=)
-               ((_ ... := default)
-                (begin (check-signature-contract-types! stx #'contract)
-                       (lp #'rest #t (cons #'id ids) kws)))
-               (_
-                (raise-syntax-error #f "invalid signature; expected optional argument" stx signature #'contract))))
-            ((find (cut bound-identifier=? <> #'id) ids)
-             (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
-            (else
-             (check-signature-contract-types! stx #'contract)
-             (lp #'rest have-optional? (cons #'id ids) kws))))
+           (let ((has-default?
+                  (syntax-case #'contract (:=)
+                    ((_ ... := default) #t)
+                    (_ #f))))
+             (when (and has-default? (not optionals-allowed?))
+               (raise-syntax-error #f "invalid signature; optionals not allowed" stx signature))
+             (cond
+              ((not (null? kws))
+               (raise-syntax-error #f "invalid signature; positional arguments must precede keyword arguments" stx signature #'id))
+              ((find (cut bound-identifier=? <> #'id) ids)
+               (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
+              ((and ordered-optionals? have-optional? (not has-default?))
+               (raise-syntax-error #f "invalid signature; expected optional argument" stx signature #'contract))
+              (else
+               (check-signature-contract-types! stx #'contract)
+               (lp #'rest (or have-optional? has-default?) (cons #'id ids) kws)))))
           ((kw id . rest)
            (and (stx-keyword? #'kw) (identifier? #'id))
            (cond
@@ -1157,6 +1179,24 @@ package: gerbil/core
              (raise-syntax-error #f "invalid signature; duplicate keyword" stx signature #'kw))
             (else
              (lp #'rest have-optional? (cons #'id ids) (cons (stx-e #'kw) kws)))))
+          ((kw (id default . contract) . rest)
+           (and (stx-keyword? #'kw)
+                (identifier? #'id)
+                (signature-contract? #'contract))
+           (cond
+            ((not keywords-allowed?)
+             (raise-syntax-error #f "invalid signature; keywords not allowed" stx signature))
+            ((find (cut bound-identifier=? <> #'id) ids)
+             (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
+            ((memq (stx-e #'kw) kws)
+             (raise-syntax-error #f "invalid signature; duplicate keyword" stx signature #'kw))
+            (else
+             (syntax-case #'contract (:=)
+               ((_ ... := default)
+                (raise-syntax-error #f "invalid signature; duplicate default" stx signature))
+               (_ (void)))
+             (check-signature-contract-types! stx #'contract)
+             (lp #'rest have-optional? (cons #'id ids) (cons (stx-e #'kw) kws)))))
           ((kw (id . contract) . rest)
            (and (stx-keyword? #'kw)
                 (identifier? #'id)
@@ -1171,7 +1211,11 @@ package: gerbil/core
             (else
              (check-signature-contract-types! stx #'contract)
              (lp #'rest have-optional? (cons #'id ids) (cons (stx-e #'kw) kws)))))
-          (id (identifier? #'id) #t)
+          (id (identifier? #'id)
+              (begin
+                (when (find (cut bound-identifier=? <> #'id) ids)
+                  (raise-syntax-error #f "invalid signature; duplicate identifier" stx signature #'id))
+                #t))
           (() #t)
           (_ (raise-syntax-error #f "invalid signature" stx signature rest)))))
 
@@ -1298,6 +1342,11 @@ package: gerbil/core
           ((kw (id default) . rest)
            (and (stx-keyword? #'kw) (identifier? #'id))
            (loop #'rest  (cons* #'id #'kw result)))
+          ((kw (id default . contract) . rest)
+           (and (stx-keyword? #'kw)
+                (identifier? #'id)
+                (signature-contract? #'contract))
+           (loop #'rest (cons* #'id #'kw result)))
           ((kw (id . contract) . rest)
            (and (stx-keyword? #'kw)
                 (identifier? #'id)
@@ -1397,6 +1446,11 @@ package: gerbil/core
           ((kw (id _) . rest)
            (and (stx-keyword? #'kw) (identifier? #'id))
            (loop #'rest #t (cons (core-quote-syntax 't::t) result)))
+          ((kw (id default . contract) . rest)
+           (and (stx-keyword? #'kw)
+                (identifier? #'id)
+                (signature-contract? #'contract))
+           (loop #'rest #t (cons (type-e #'contract) result)))
           ((kw (id . contract) . rest)
            (and (stx-keyword? #'kw)
                 (identifier? #'id)
@@ -1441,13 +1495,6 @@ package: gerbil/core
                #'(id ::- type)))
             ((:- type . maybe-default)
              #'(id :- type))
-            ((:~ predicate-expr ~ type . maybe-default)
-             (or (free-identifier=? #'~ #'::-)
-                 (free-identifier=? #'~ #':)
-                 (free-identifier=? #'~ #':?))
-             (if checked?
-               #'(id :~ predicate-expr ~ type)
-               #'(id ::- type)))
             ((:~ predicate-expr ~ type . maybe-default)
              (or (free-identifier=? #'~ #'::-)
                  (free-identifier=? #'~ #':)
@@ -1520,11 +1567,11 @@ package: gerbil/core
                    (signature-type-contract right-args)))
               (let ((left-contract
                      (append left-positional-contract
-                             (foldr (lambda (kwc r) (cons (cdr kwc) r))
+                             (foldr (lambda (kwc r) (cons (cddr kwc) r))
                                     [] left-kw-contract)))
                     (right-contract
                      (append right-positional-contract
-                             (foldr (lambda (kwc r) (cons (cdr kwc) r))
+                             (foldr (lambda (kwc r) (cons (cddr kwc) r))
                                     [] right-kw-contract))))
                 (unless (compatible-signature-type-contract? left-contract right-contract)
                   (return #f))))
@@ -1547,89 +1594,64 @@ package: gerbil/core
              (else #f)))
           (else (null? right-rest)))))
 
-    (def (compatible-type-contract? left right)
-      (andmap
-       (lambda (a b)
-         (syntax-case a (: :? :- :~ :=)
-           ((~ type-a . _)
-            (or (free-identifier=? #'~ #':)
-                (free-identifier=? #'~ #':-))
-            (syntax-case b (:~)
-              ((~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred ~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred := _) #t)))
-           ((:? type-a . _)
-            (syntax-case b (:~ :?)
-              ((:? type-b . _)
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred :? type-b . _)
-               (contract-type-subtype? #'type-a #'type-b))
-              (_ #f)))
-           ((:- type-a . _)
-            (syntax-case b (:~ :=)
-              ((~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred ~ type-b . rest)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred := _) #t)))
-           ((:~ pred-a : type-a . _)
-            (syntax-case b (:~)
-              ((~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred-b ~ type-b . _)
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred := _) #t)))
-           ((:~ pred-a :? type-a . _)
-            (syntax-case b (:? :~)
-              ((:? type-b . _)
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred-b :? type-b . _)
-               (contract-type-subtype? #'type-a #'type-b))
-              (_ #f)))
-           ((:~ pred-a :- type-a . _)
-            (syntax-case b (:~)
-              ((~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred-b ~ type-b . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               (contract-type-subtype? #'type-a #'type-b))
-              ((:~ pred-b := _) #t)))
-           ((:~ pred-a . _)
-            (syntax-case b (: :? :- :~)
-              ((~ . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               #f)
-              ((:~ pred-b ~ . _)
-               (or (free-identifier=? #'~ #':)
-                   (free-identifier=? #'~ #':?)
-                   (free-identifier=? #'~ #':-))
-               #f)
-              (_ #t)))))
-       left right))
+    (def (compatible-type-contract? a b)
+      (def (type-sigil? id)
+        (and (identifier? id)
+             (or (free-identifier=? id #':)
+                 (free-identifier=? id #':?)
+                 (free-identifier=? id #':-)
+                 (free-identifier=? id #'::-))))
+      (syntax-case a (: :? :- ::- :~ :=)
+        ((~ type-a . _)
+         (or (free-identifier=? #'~ #':)
+             (free-identifier=? #'~ #':-)
+             (free-identifier=? #'~ #'::-))
+         (syntax-case b (:~)
+           ((~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred ~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred . _) #t)
+           (_ #f)))
+        ((:? type-a . _)
+         (syntax-case b (:~ :?)
+           ((:? type-b . _)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred :? type-b . _)
+            (contract-type-subtype? #'type-a #'type-b))
+           (_ #f)))
+        ((:~ pred-a ~ type-a . _)
+         (or (free-identifier=? #'~ #':)
+             (free-identifier=? #'~ #':-)
+             (free-identifier=? #'~ #'::-))
+         (syntax-case b (:~)
+           ((~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred-b ~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred-b . _) #t)
+           (_ #f)))
+        ((:~ pred-a :? type-a . _)
+         (syntax-case b (:? :~)
+           ((:? type-b . _)
+            (contract-type-subtype? #'type-a #'type-b))
+           ((:~ pred-b :? type-b . _)
+            (contract-type-subtype? #'type-a #'type-b))
+           (_ #f)))
+        ((:~ pred-a . _)
+         (syntax-case b (:~)
+           ((~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #':t #'type-b))
+           ((:~ pred-b ~ type-b . _)
+            (type-sigil? #'~)
+            (contract-type-subtype? #':t #'type-b))
+           (_ #t)))
+        (_ #f)))
 
     (def (contract-type-subtype? type-a type-b)
       (cond
@@ -1637,8 +1659,12 @@ package: gerbil/core
        ((not type-b) #f)
        ((free-identifier=? type-a type-b) #t)
        (else
-        (let again ((klass-a (syntax-local-value type-a))
-                    (klass-b (syntax-local-value type-b)))
+        (let again ((type-a type-a)
+                    (type-b type-b)
+                    (klass-a (syntax-local-value type-a))
+                    (klass-b (syntax-local-value type-b))
+                    (seen-a [])
+                    (seen-b []))
           (cond
            ((eq? klass-a klass-b) #t)
            ((class-type-info? klass-a)
@@ -1651,15 +1677,14 @@ package: gerbil/core
                 #t)
                (else #f)))
              ((type-reference? klass-b)
-              (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the type reference cannot be resolved at this time, maybe it is
-               ;; a (mutually) recursive type reference.
-               ;; best we can do is ensure that it refers to the same type
-               ((free-identifier=? type-a (type-reference-identifier klass-b))
-                #t)
-               (else #f)))
+              (let ((next-b (type-reference-identifier klass-b)))
+                (cond
+                 ((memq klass-b seen-b) #f)
+                 ((syntax-local-value next-b false)
+                  => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                 ((free-identifier=? type-a next-b)
+                  #t)
+                 (else #f))))
              (else #f)))
            ((interface-info? klass-a)
             (cond
@@ -1670,47 +1695,51 @@ package: gerbil/core
                 #t)
                (else #f)))
              ((type-reference? klass-b)
-              (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the type reference cannot be resolved at this time, maybe it is
-               ;; a (mutually) recursive type reference.
-               ;; best we can do is ensure that it refers to the same type
-               ((free-identifier=? type-a (type-reference-identifier klass-b))
-                #t)
-               (else #f)))
+              (let ((next-b (type-reference-identifier klass-b)))
+                (cond
+                 ((memq klass-b seen-b) #f)
+                 ((syntax-local-value next-b false)
+                  => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                 ((free-identifier=? type-a next-b)
+                  #t)
+                 (else #f))))
              (else #f)))
            ((type-reference? klass-a)
-            (cond
-             ((syntax-local-value (type-reference-identifier klass-a) false)
-              => (lambda (klass-a) (again klass-a klass-b)))
-             ((type-reference? klass-b)
+            (let ((next-a (type-reference-identifier klass-a)))
               (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the best we can do is check that they refer to the same type
-               ((free-identifier=? (type-reference-identifier klass-a) (type-reference-identifier klass-b))
+               ((memq klass-a seen-a) #f)
+               ((syntax-local-value next-a false)
+                => (lambda (ka) (again next-a type-b ka klass-b (cons klass-a seen-a) seen-b)))
+               ((type-reference? klass-b)
+                (let ((next-b (type-reference-identifier klass-b)))
+                  (cond
+                   ((memq klass-b seen-b) #f)
+                   ((syntax-local-value next-b false)
+                    => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                   ((free-identifier=? next-a next-b)
+                    #t)
+                   (else #f))))
+               ((free-identifier=? type-b next-a)
                 #t)
-               (else #f)))
-             ;; the type reference cannot be resolved at this time, maybe it is
-             ;; a (mutually) recursive type reference.
-             ;; best we can do is ensure that it refers to the same type
-             ((free-identifier=? type-b (type-reference-identifier klass-a))
-              #t)
-             (else #f)))
+               (else #f))))
            (else #f))))))
 
     (def (signature-type-contract signature)
       (let loop ((rest signature) (positionals []) (keywords []))
-        (syntax-case #'rest ()
+        (syntax-case rest ()
           ((id . rest)
            (identifier? #'id)
            (loop #'rest (cons #'(:- :t) positionals) keywords))
           (((id default) . rest)
            (identifier? #'id)
            (loop #'rest (cons #'(:- :t) positionals) keywords))
-          ((id . contract)
-           (identifier? #'id)
+          (((id default . contract) . rest)
+           (and (identifier? #'id)
+                (signature-contract? #'contract))
+           (loop #'rest (cons #'contract positionals) keywords))
+          (((id . contract) . rest)
+           (and (identifier? #'id)
+                (signature-contract? #'contract))
            (loop #'rest (cons #'contract positionals) keywords))
           ((kw id . rest)
            (and (stx-keyword? #'kw)
@@ -1724,7 +1753,17 @@ package: gerbil/core
            (loop #'rest positionals
                  (cons (cons* (stx-e #'kw) #'id #'(:- :t))
                        keywords)))
+          ((kw (id default . contract) . rest)
+           (and (stx-keyword? #'kw)
+                (identifier? #'id)
+                (signature-contract? #'contract))
+           (loop #'rest positionals
+                 (cons (cons* (stx-e #'kw) #'id #'contract)
+                       keywords)))
           ((kw (id . contract) . rest)
+           (and (stx-keyword? #'kw)
+                (identifier? #'id)
+                (signature-contract? #'contract))
            (loop #'rest positionals
                  (cons (cons* (stx-e #'kw) #'id #'contract)
                        keywords)))
@@ -2174,19 +2213,16 @@ package: gerbil/core
   (begin-syntax
     ;; Shared closure factory for defdispatch-rule so typed functions, struct
     ;; constructors, and setters do not duplicate full syntax-case dispatch
-    ;; templates per definition. Lazy immutable vector publication keeps module
-    ;; load O(1) and SMP-safe.
+    ;; templates per definition. Atomic promise publication keeps module load
+    ;; O(1) and acquire-release safe across SMP threads.
     (def (make-dispatch-rule thunk)
-      (let (cached #f)
+      (let (cached (make-atomic-promise thunk))
         (lambda (stx)
           (cond
            ((stx-pair? stx)
             (let (args (stx-cdr stx))
               (if (stx-list? args)
-                (let (spec (or cached
-                               (let (v (thunk))
-                                 (set! cached v)
-                                 v)))
+                (let (spec (force cached))
                   (stx-wrap-source
                    (cons (##vector-ref spec 0)
                          (cons (list (##vector-ref spec 2) args)
@@ -2194,11 +2230,7 @@ package: gerbil/core
                    (stx-source stx)))
                 (raise-syntax-error #f "Bad syntax; invalid match target" stx))))
            ((identifier? stx)
-            (let (spec (or cached
-                           (let (v (thunk))
-                             (set! cached v)
-                             v)))
-              (##vector-ref spec 1)))
+            (##vector-ref (force cached) 1))
            (else
             (raise-syntax-error #f "Bad syntax; invalid match target" stx)))))))
 
@@ -2280,7 +2312,7 @@ package: gerbil/core
                       (bindings bindings))
              (match args-rest
                ([first . rest]
-                (if (stx-keyword? first)
+                (if (and (stx-keyword? first) (not (null? keywords)))
                   (let (key (stx-e first))
                     (cond
                      ((memq key fullfilled)
@@ -2324,7 +2356,7 @@ package: gerbil/core
                   ([next . rest]
                    (match args-rest
                      ([arg . args-rest*]
-                      (if (stx-keyword? arg)
+                      (if (and (stx-keyword? arg) (not (null? keywords)))
                         ;; keyword arguments start
                         (let (bindings (fold cons bindings optional-rest))
                           (implode-keywords bindings args-rest))
@@ -2484,6 +2516,38 @@ package: gerbil/core
                 (identifier? #'id)
                 (signature-contract? #'contract))
            #t)
+          (_ #f))))
+
+    (def (declare-not-interrupts-enabled? stx)
+      (syntax-case stx ()
+        ((head . clauses)
+         (and (identifier? #'head)
+              (eq? (stx-e #'head) 'declare)
+              (let loop ((rest #'clauses))
+                (syntax-case rest ()
+                  (((n ie) . more)
+                   (if (and (identifier? #'n)
+                            (eq? (stx-e #'n) 'not)
+                            (identifier? #'ie)
+                            (eq? (stx-e #'ie) 'interrupts-enabled))
+                     #t
+                     (loop #'more)))
+                  ((_ . more)
+                   (loop #'more))
+                  (_ #f)))))
+        (_ #f)))
+
+    (def (body-not-interrupts-enabled? body)
+      (let loop ((rest body))
+        (syntax-case rest ()
+          ((form . more)
+           (if (and (stx-pair? #'form)
+                    (let ((head (stx-car #'form)))
+                      (and (identifier? head)
+                           (eq? (stx-e head) 'declare))))
+             (or (declare-not-interrupts-enabled? #'form)
+                 (loop #'more))
+             #f))
           (_ #f)))))
 
   (defsyntax (def/c stx)
@@ -2507,7 +2571,7 @@ package: gerbil/core
                                       args return body))
                (defchecked-proc
                  (make-checked-proc id #'unchecked-proc #'checked-macro
-                                    args return)))
+                                    args return body)))
             #'(begin defchecked-macro defunchecked-proc defchecked-proc)))))
 
     (def (definition-body body)
@@ -2534,7 +2598,7 @@ package: gerbil/core
                       (with-procedure-unchecked-contract signature body ...)
                       return)))))))))
 
-    (def (make-checked-proc checked-proc unchecked-proc checked-macro signature return)
+    (def (make-checked-proc checked-proc unchecked-proc checked-macro signature return body)
       (with-syntax ((checked-proc   checked-proc)
                     (unchecked-proc unchecked-proc)
                     (checked-macro  checked-macro)
@@ -2543,23 +2607,28 @@ package: gerbil/core
                     (return-type    (resolve-return-type->type-descriptor stx return))
                     (in             (signature-arguments-in signature))
                     ((out ...)      (signature-arguments-out signature)))
-        (if (stx-list? #'in)
-          (syntax/loc stx
-            (define-values (checked-proc)
-              (lambda in
-                (with-procedure-signature (signature return unchecked-proc)
-                  (begin-annotation (@type return-type)
-                    (with-procedure-contract signature
-                      (unchecked-proc out ...)))))
-              macro: checked-macro))
-          (syntax/loc stx
-            (define-values (checked-proc)
-              (lambda in
-                (with-procedure-signature (signature return unchecked-proc)
-                  (begin-annotation (@type return-type)
-                    (with-procedure-contract signature
-                      (##apply unchecked-proc out ...)))))
-              macro: checked-macro)))))
+        (with-syntax ((wrapper-body
+                       (if (stx-list? #'in)
+                         #'(with-procedure-signature (signature return unchecked-proc)
+                             (begin-annotation (@type return-type)
+                               (with-procedure-contract signature
+                                 (unchecked-proc out ...))))
+                         #'(with-procedure-signature (signature return unchecked-proc)
+                             (begin-annotation (@type return-type)
+                               (with-procedure-contract signature
+                                 (##apply unchecked-proc out ...)))))))
+          (if (body-not-interrupts-enabled? body)
+            (syntax/loc stx
+              (define-values (checked-proc)
+                (lambda in
+                  (declare (not interrupts-enabled))
+                  wrapper-body)
+                macro: checked-macro))
+            (syntax/loc stx
+              (define-values (checked-proc)
+                (lambda in
+                  wrapper-body)
+                macro: checked-macro))))))
 
     (def (make-checked-macro checked-macro checked-proc unchecked-proc signature return)
       (with-syntax ((checked-macro  checked-macro)
@@ -2646,15 +2715,23 @@ package: gerbil/core
 
   (defsyntax (lambda/c stx)
     (def (make-lambda signature return body)
-      (with-syntax ((in (signature-arguments-in signature))
-                    (signature signature)
-                    (return return)
-                    ((body ...) body))
-        (syntax/loc stx
-          (lambda in
-            (with-procedure-signature (signature return #f)
-              (with-procedure-contract signature
-                body ...))))))
+      (let ((no-intr? (body-not-interrupts-enabled? body)))
+        (with-syntax ((in (signature-arguments-in signature))
+                      (signature signature)
+                      (return return)
+                      ((body ...) body))
+          (if no-intr?
+            (syntax/loc stx
+              (lambda in
+                (declare (not interrupts-enabled))
+                (with-procedure-signature (signature return #f)
+                  (with-procedure-contract signature
+                    body ...))))
+            (syntax/loc stx
+              (lambda in
+                (with-procedure-signature (signature return #f)
+                  (with-procedure-contract signature
+                    body ...))))))))
 
     (syntax-case stx (=>)
       ((_ args => return body ...)
@@ -2891,7 +2968,7 @@ package: gerbil/core
                   (cons #'id sig-contract)))
                ((sigil what . rest)
                 (loop #'rest))
-               (_ (raise-syntax-error #f stx "invalid interface method implementation; unexpected argument contract" stx arg))))))))
+               (_ (raise-syntax-error #f "invalid interface method implementation; unexpected argument contract" stx arg))))))))
 
     (def (lambda-head self args positionals keywords tail type-id)
       (def (syntax-error! what detail)
@@ -2970,7 +3047,7 @@ package: gerbil/core
          (and (identifier? #'form)
               (or (free-identifier=? #'form #'case-lambda/c)
                   (free-identifier=? #'form #'case-lambda))
-              (stx-map method-receiver? #'(self ...)))
+              (stx-andmap method-receiver? #'(self ...)))
          (with-syntax* (((receiver ...) (stx-map lambda-receiver #'(self ...)))
                         (((body ...) ...) (stx-map (cut method-body <> <> #f)
                                                    #'(receiver ...)
@@ -3118,7 +3195,7 @@ package: gerbil/core
       (syntax-case slot-spec (:=)
         ((id default) #'default)
         ((id ... := default) #'default)
-        (_ #f)))
+        (_ absent-value)))
 
     (def (infer-slot-type slot type-a type-b)
       (cond
@@ -3126,8 +3203,12 @@ package: gerbil/core
        ((not type-b) type-a)
        ((free-identifier=? type-a type-b) type-a)
        (else
-        (let again ((klass-a (syntax-local-value type-a))
-                    (klass-b (syntax-local-value type-b)))
+        (let again ((type-a type-a)
+                    (type-b type-b)
+                    (klass-a (syntax-local-value type-a))
+                    (klass-b (syntax-local-value type-b))
+                    (seen-a [])
+                    (seen-b []))
           (cond
            ((eq? klass-a klass-b) type-a)
            ((class-type-info? klass-a)
@@ -3143,16 +3224,16 @@ package: gerbil/core
                (else
                 (raise-syntax-error #f "incompatible slot types" stx slot type-a type-b))))
              ((type-reference? klass-b)
-              (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the type reference cannot be resolved at this time, maybe it is
-               ;; a (mutually) recursive type reference.
-               ;; best we can do is ensure that it refers to the same type
-               ((free-identifier=? type-a (type-reference-identifier klass-b))
-                type-a)
-               (else
-                (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b))))
+              (when (memq klass-b seen-b)
+                (raise-syntax-error #f "cyclic type reference" stx slot type-b))
+              (let ((next-b (type-reference-identifier klass-b)))
+                (cond
+                 ((syntax-local-value next-b false)
+                  => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                 ((free-identifier=? type-a next-b)
+                  type-a)
+                 (else
+                  (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b)))))
              (else
               (raise-syntax-error #f "incompatible slot types" stx slot type-a type-b))))
            ((interface-info? klass-a)
@@ -3168,100 +3249,100 @@ package: gerbil/core
                (else
                 (raise-syntax-error #f "incompatible slot types" stx slot type-a type-b))))
              ((type-reference? klass-b)
-              (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the type reference cannot be resolved at this time, maybe it is
-               ;; a (mutually) recursive type reference.
-               ;; best we can do is ensure that it refers to the same type
-               ((free-identifier=? type-a (type-reference-identifier klass-b))
-                type-a)
-               (else
-                (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b))))
+              (when (memq klass-b seen-b)
+                (raise-syntax-error #f "cyclic type reference" stx slot type-b))
+              (let ((next-b (type-reference-identifier klass-b)))
+                (cond
+                 ((syntax-local-value next-b false)
+                  => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                 ((free-identifier=? type-a next-b)
+                  type-a)
+                 (else
+                  (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b)))))
              (else
               (raise-syntax-error #f "incompatible slot types" stx slot type-a type-b))))
            ((type-reference? klass-a)
-            (cond
-             ((syntax-local-value (type-reference-identifier klass-a) false)
-              => (lambda (klass-a) (again klass-a klass-b)))
-             ((type-reference? klass-b)
+            (when (memq klass-a seen-a)
+              (raise-syntax-error #f "cyclic type reference" stx slot type-a))
+            (let ((next-a (type-reference-identifier klass-a)))
               (cond
-               ((syntax-local-value (type-reference-identifier klass-b) false)
-                => (lambda (klass-b) (again klass-a klass-b)))
-               ;; the best we can do is check that they refer to the same type
-               ((free-identifier=? (type-reference-identifier klass-a) (type-reference-identifier klass-b))
-                type-a)
+               ((syntax-local-value next-a false)
+                => (lambda (ka) (again next-a type-b ka klass-b (cons klass-a seen-a) seen-b)))
+               ((type-reference? klass-b)
+                (when (memq klass-b seen-b)
+                  (raise-syntax-error #f "cyclic type reference" stx slot type-b))
+                (let ((next-b (type-reference-identifier klass-b)))
+                  (cond
+                   ((syntax-local-value next-b false)
+                    => (lambda (kb) (again type-a next-b klass-a kb seen-a (cons klass-b seen-b))))
+                   ((free-identifier=? next-a next-b)
+                    type-a)
+                   (else
+                    (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b)))))
+               ((free-identifier=? type-b next-a)
+                type-b)
                (else
-                (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b))))
-             ;; the type reference cannot be resolved at this time, maybe it is
-             ;; a (mutually) recursive type reference.
-             ;; best we can do is ensure that it refers to the same type
-             ((free-identifier=? type-b (type-reference-identifier klass-a))
-              type-b)
-             (else
-              (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b))))
+                (raise-syntax-error #f "cannot resolve type reference to determine slot type compatibility" stx slot type-a type-b)))))
            (else
             (raise-syntax-error #f "unexpected slot type" stx slot type-a klass-a)))))))
 
     ;; super list => (values slots {hash slot -> type})
     (def (get-mixin-slots super)
       (def tab (make-hash-table-eq))
+      (def visited (make-hash-table-eq))
       (let loop ((rest super) (result []))
         (match rest
           ([type-id . rest]
-           (let* ((klass (resolve-type stx type-id))
-                  (slots (!class-type-slots klass)))
-             (let loop-inner ((rest-slots slots) (result result))
-               (match rest-slots
-                 ([slot . rest-slots]
-                  (let (slot-type (hash-ref tab slot absent-value))
-                    (cond
-                     ((eq? slot-type absent-value)
-                      (hash-put! tab slot (!class-slot-type klass slot))
-                      (loop-inner rest-slots (cons slot result)))
-                     ((not slot-type)
-                      ;; it's there, but we don't have a type
-                      (hash-put! tab slot (!class-slot-type klass slot))
-                      (loop-inner rest-slots result))
+           (let ((klass (resolve-type stx type-id)))
+             (if (hash-get visited klass)
+               (loop rest result)
+               (begin
+                 (hash-put! visited klass #t)
+                 (let loop-inner ((rest-slots (!class-type-slots klass)) (result result))
+                   (match rest-slots
+                     ([slot . rest-slots]
+                      (let (slot-type (hash-ref tab slot absent-value))
+                        (cond
+                         ((eq? slot-type absent-value)
+                          (hash-put! tab slot (!class-slot-type klass slot))
+                          (loop-inner rest-slots (cons slot result)))
+                         ((not slot-type)
+                          ;; it's there, but we don't have a type
+                          (hash-put! tab slot (!class-slot-type klass slot))
+                          (loop-inner rest-slots result))
+                         (else
+                          (let (other-slot-type (!class-slot-type klass slot))
+                            (let (slot-type (infer-slot-type slot other-slot-type slot-type))
+                              (hash-put! tab slot slot-type)
+                              (loop-inner rest-slots result)))))))
                      (else
-                      (let (other-slot-type (!class-slot-type klass slot))
-                        (let (slot-type (infer-slot-type slot other-slot-type slot-type))
-                          (hash-put! tab slot slot-type)
-                          (loop-inner rest-slots result)))))))
-                 (else
-                  (loop (append (!class-type-super klass) rest) result))))))
+                      (loop (append (!class-type-super klass) rest) result))))))))
           (else (values (reverse! result) tab)))))
 
-    (def (get-slot-table slots mixin-slots super contract-e getf mixf)
+    (def (get-slot-table slots mixin-slots super contract-e getf mixf (absent #f))
       (def tab (make-hash-table-eq))
       (for-each
         (lambda (slot)
           (for-each
             (lambda (super-type)
-              (let (klass (syntax-local-value super-type))
-                (cond
-                 ((hash-get tab slot)
-                  => (lambda (a)
-                       (cond
-                        ((getf klass slot)
-                         => (lambda (b)
-                              (hash-put! tab slot (mixf slot a b)))))))
-                 ((getf klass slot)
-                  => (lambda (a)
-                       (hash-put! tab slot a))))))
+              (let ((klass (syntax-local-value super-type))
+                    (cur (hash-ref tab slot absent))
+                    (val (getf (syntax-local-value super-type) slot)))
+                (unless (eq? val absent)
+                  (if (eq? cur absent)
+                    (hash-put! tab slot val)
+                    (hash-put! tab slot (mixf slot cur val))))))
             super))
         mixin-slots)
       (for-each
         (lambda (slot-spec)
           (let ((slot (slot-name slot-spec))
                 (a (contract-e slot-spec)))
-            (when a
-              (cond
-               ((hash-get tab slot)
-                => (lambda (b)
-                     (hash-put! tab slot (mixf slot a b))))
-               (else
-                (hash-put! tab slot a))))))
+            (unless (eq? a absent)
+              (let ((b (hash-ref tab slot absent)))
+                (if (eq? b absent)
+                  (hash-put! tab slot a)
+                  (hash-put! tab slot (mixf slot a b)))))))
         slots)
       tab)
 
@@ -3272,20 +3353,38 @@ package: gerbil/core
                       (lambda (slot a b)
                         (defrule (incompatible-contracts!)
                           (raise-syntax-error #f "incompatible slot contracts" stx slot a b))
-                        (syntax-case a (: :? :- :~)
+                        (syntax-case a (: :? :- ::- :~)
                           ((: . _)
                            (syntax-case b (:? :~)
                              ((~ . _)
                               (or (free-identifier=? #'~ #':)
                                   (free-identifier=? #'~ #':?)
-                                  (free-identifier=? #'~ #':-))
+                                  (free-identifier=? #'~ #':-)
+                                  (free-identifier=? #'~ #'::-))
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(: type)))
                              ((:~ pred . _)
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(:~ pred : type)))))
+                          ((::- . _)
+                           (syntax-case b (:~)
+                             ((~ . _)
+                              (or (free-identifier=? #'~ #':)
+                                  (free-identifier=? #'~ #':?)
+                                  (free-identifier=? #'~ #':-)
+                                  (free-identifier=? #'~ #'::-))
+                              (with-syntax ((type (hash-ref slot-type-table slot)))
+                                (if (free-identifier=? #'~ #':)
+                                  #'(: type)
+                                  #'(::- type))))
+                             ((:~ pred . _)
+                              (with-syntax ((type (hash-ref slot-type-table slot)))
+                                #'(:~ pred ::- type)))))
                           ((:? . _)
-                           (syntax-case b (:~ :?)
+                           (syntax-case b (: :~ :?)
+                             ((: . _)
+                              (with-syntax ((type (hash-ref slot-type-table slot)))
+                                #'(: type)))
                              ((:? . _)
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(:? type)))
@@ -3298,7 +3397,8 @@ package: gerbil/core
                              ((~ . _)
                               (or (free-identifier=? #'~ #':)
                                   (free-identifier=? #'~ #':?)
-                                  (free-identifier=? #'~ #':-))
+                                  (free-identifier=? #'~ #':-)
+                                  (free-identifier=? #'~ #'::-))
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(:- type)))
                              ((:~ pred . rest)
@@ -3327,7 +3427,9 @@ package: gerbil/core
                              ((~ . _)
                               (or (free-identifier=? #'~ #':)
                                   (free-identifier=? #'~ #':?)
-                                  (free-identifier=? #'~ #':-)))
+                                  (free-identifier=? #'~ #':-))
+                              (with-syntax ((type (hash-ref slot-type-table slot)))
+                                #'(:~ pred-a :- type)))
                              ((:~ pred-b . _)
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(:~ (? (and pred-a pred-b)) :- type)))))
@@ -3339,14 +3441,29 @@ package: gerbil/core
                                   (free-identifier=? #'~ #':-))
                               (with-syntax ((type (hash-ref slot-type-table slot)))
                                 #'(:~ (? (and pred-a pred-b)) : type)))
-                             (_ (with-syntax ((type (hash-ref slot-type-table slot)))
-                                  #'(:~ pred-a : type)))))))))
+                             ((:~ pred-b . _)
+                              (cond
+                               ((hash-get slot-type-table slot)
+                                => (lambda (type)
+                                     (with-syntax ((type type))
+                                       #'(:~ (? (and pred-a pred-b)) : type))))
+                               (else
+                                #'(:~ (? (and pred-a pred-b))))))
+                             (_
+                              (cond
+                               ((hash-get slot-type-table slot)
+                                => (lambda (type)
+                                     (with-syntax ((type type))
+                                       #'(:~ pred-a : type))))
+                               (else
+                                #'(:~ pred-a))))))))))
 
     (def (get-slot-defaults slots mixin-slots super)
       (get-slot-table slots mixin-slots super
                       slot-default
                       !class-slot-default
-                      (lambda (slot a b) a)))
+                      (lambda (slot a b) a)
+                      absent-value))
 
     (def (update-slot-types! slots slot-type-table)
       (for-each
@@ -3368,6 +3485,19 @@ package: gerbil/core
        id
        (lambda (id) (raise-syntax-error #f "not a class meta type binding" stx id))))
 
+    (def (cached-ordered-slots klass)
+      (or (with-lock __class-meta-mutex
+            (lambda () (!class-type-ordered-slots klass)))
+          (let (ordered
+                (order-slots (!class-type-slots klass)
+                             (!class-type-super klass)))
+            (with-lock __class-meta-mutex
+              (lambda ()
+                (or (!class-type-ordered-slots klass)
+                    (begin
+                      (set! (!class-type-ordered-slots klass) ordered)
+                      ordered)))))))
+
     ;; TODO this has to become a base utility in :gerbil/runtime/c4
     (def (order-slots slots super)
       (let* (((values precedence-list base-struct)
@@ -3383,16 +3513,7 @@ package: gerbil/core
                             get-name: stx-e))
              (base-fields
               (if base-struct
-                (let (klass (syntax-local-value base-struct))
-                  (cond
-                   ((!class-type-ordered-slots klass))
-                   (else
-                    (let (ordered
-                          (order-slots (!class-type-slots klass)
-                                       (!class-type-super klass)))
-                      (set! (!class-type-ordered-slots klass)
-                        ordered)
-                      ordered))))
+                (cached-ordered-slots (syntax-local-value base-struct))
                 []))
              (r-fields (reverse base-fields))
              (seen-slots
@@ -3404,21 +3525,14 @@ package: gerbil/core
                 (unless (hash-get seen-slots slot)
                   (hash-put! seen-slots slot #t)
                   (set! r-fields (cons slot r-fields))))))
+        ;; Match runtime c4-compute-class-slots (runtime/c3.ss): least-specific
+        ;; ancestor first over each mixin's direct slots, then direct slots.
         (for-each
           (lambda (mixin)
             (let (klass (syntax-local-value mixin))
               (unless (!class-type-struct? klass)
-                (cond
-                 ((!class-type-ordered-slots klass)
-                  => (lambda (ordered) (for-each process-slot ordered)))
-                 (else
-                  (let (ordered
-                        (order-slots (!class-type-slots klass)
-                                     (!class-type-super klass)))
-                    (set! (!class-type-ordered-slots klass)
-                      ordered)
-                    (for-each process-slot ordered)))))))
-          precedence-list)
+                (for-each process-slot (!class-type-slots klass)))))
+          (reverse precedence-list))
         (for-each process-slot slots)
         (reverse r-fields)))
 
@@ -3429,14 +3543,14 @@ package: gerbil/core
       (def (make-id . args)
         (apply stx-identifier id args))
       (check-duplicate-identifiers (map slot-name slots) stx)
-      (check-signature-spec! stx slots keywords: #f)
+      (check-signature-spec! stx slots keywords: #f ordered-optionals?: #f)
       (check-typedef-body! body)
       (let* (((values mixin-slots slot-type-table)
               (get-mixin-slots super-ref))
+             (_ (update-slot-types! slots slot-type-table))
              (slot-contract-table (get-slot-contracts slots mixin-slots super-ref slot-type-table))
              (slot-default-table  (get-slot-defaults slots mixin-slots super-ref))
              (ordered-slots (order-slots (map slot-name slots) super-ref)))
-        (update-slot-types! slots slot-type-table)
 
         (with-syntax* (((values slots)
                         (map slot-name slots))
@@ -3713,22 +3827,22 @@ package: gerbil/core
                            (with-syntax ((contract
                                           (foldr
                                             (lambda (slot r)
-                                              (let (default (hash-get slot-default-table (stx-e slot)))
+                                              (let (default (hash-ref slot-default-table (stx-e slot) absent-value))
                                                 (cond
                                                  ((hash-get slot-contract-table (stx-e slot))
                                                   => (lambda (contract)
                                                        (with-syntax ((slot slot)
                                                                      ((contract ...) contract)
                                                                      ((default ...)
-                                                                      (if default
-                                                                        [':= default]
-                                                                        [])))
+                                                                      (if (eq? default absent-value)
+                                                                        []
+                                                                        [':= default])))
                                                          (cons* (symbol->keyword (stx-e #'slot))
                                                                 #'(slot contract ... default ...)
                                                                 r))))
                                                  (else
                                                   (cons* (symbol->keyword (stx-e slot))
-                                                         [slot default]
+                                                         [slot (if (eq? default absent-value) #f default)]
                                                          r)))))
                                             []
                                             #'(ordered-slot ...)))
@@ -3769,8 +3883,15 @@ package: gerbil/core
           body ...)
        (with-syntax (((var ...)
                       (map (lambda (b) (if (identifier? b) b (stx-car b)))
-                           #'(var/c ...))))
-         #'(let/c $loop ((var/c init) ...)
+                           #'(var/c ...)))
+                     ((bind ...)
+                      (map (lambda (b i)
+                             (if (identifier? b)
+                               [b i]
+                               (cons* (stx-car b) i (stx-cdr b))))
+                           #'(var/c ...)
+                           #'(init ...))))
+         #'(let/c $loop (bind ...)
              (if test
                (do-loop-result fini ...)
                (let () body ... ($loop (do-loop-step var step ...) ...))))))))
@@ -3794,8 +3915,15 @@ package: gerbil/core
           body ...)
        (with-syntax (((var ...)
                       (map (lambda (b) (if (identifier? b) b (stx-car b)))
-                           #'(var/c ...))))
-         #'(let/c $loop ((var/c init) ...)
+                           #'(var/c ...)))
+                     ((bind ...)
+                      (map (lambda (b i)
+                             (if (identifier? b)
+                               [b i]
+                               (cons* (stx-car b) i (stx-cdr b))))
+                           #'(var/c ...)
+                           #'(init ...))))
+         #'(let/c $loop (bind ...)
                   body ...
                   (if test
                     ($loop (do-loop-step var step ...) ...)

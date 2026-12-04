@@ -23,8 +23,10 @@
   (do-check-device-open getsockopt dev
     (cond
      (opt.getf
-      (let (buf (make-u8vector opt.size))
-        (do-syscall (__getsockopt dev.fd opt.level opt.name buf))
+      (let* ((buf (make-u8vector opt.size 0))
+             (got (do-syscall (__getsockopt dev.fd opt.level opt.name buf))))
+        (when (and (fx>= got 0) (fx< got opt.size))
+          (u8vector-shrink! buf got))
         (opt.getf buf)))
      (else
       (raise-contract-violation getsockopt "gettable sockopt" opt
@@ -33,14 +35,14 @@
 (def (socket-device-setsockopt (dev : SocketDevice)
                                (opt : SockOpt)
                                value)
-  (do-check-device-open getsockopt dev
+  (do-check-device-open setsockopt dev
     (cond
      (opt.setf
-      (let (buf (make-u8vector opt.size))
+      (let (buf (make-u8vector opt.size 0))
         (opt.setf buf value)
         (do-syscall (__setsockopt dev.fd opt.level opt.name buf))))
      (else
-      (raise-contract-violation getsockopt "settable sockopt" opt
+      (raise-contract-violation setsockopt "settable sockopt" opt
                                 device: dev)))))
 
 (C-ffi-macrology)
@@ -58,7 +60,7 @@
                              (level : :fixnum)
                              (name  : :fixnum)
                              (value : :u8vector))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG4); getsockopt(___arg1, ___arg2, ___arg3, ___arg4, &len);})")
+  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG4); int r = getsockopt(___arg1, ___arg2, ___arg3, ___arg4, &len); r < 0 ? r : (int)len;})")
 
 (def-C-syscall (__setsockopt (fd    : :fixnum)
                              (level : :fixnum)
@@ -225,11 +227,25 @@
 
 (def-C-lambda (sockopt::int::get (val : scheme-object))
   => int
-  "___result = *___U8VECTOR_AS(int*,___ARG1);")
+  "___SCMOBJ ___temp; int out = 0;
+   if (___U8VECTORP(___ARG1)) {
+     size_t sz = (size_t)___U8VECTORSIZE(___ARG1);
+     const unsigned char *p = U8_DATA(___ARG1);
+     if (sz >= sizeof(out)) {
+       memcpy(&out, p, sizeof(out));
+     } else if (sz == 1) {
+       out = (int)p[0];
+     } else if (sz == 2) {
+       unsigned short u16 = 0;
+       memcpy(&u16, p, 2);
+       out = (int)u16;
+     }
+   }
+   ___result = out;")
 
 (def-C-lambda (sockopt::int::set (val : scheme-object) (arg : int))
   => void
-  "*___U8VECTOR_AS(int*,___ARG1) = ___arg2;")
+  "___SCMOBJ ___temp; if (___U8VECTORP(___ARG1)) { int v = ___arg2; size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(v)) memcpy(U8_DATA(___ARG1), &v, sizeof(v)); }")
 
 ;; TODO accessors/mutators
 (def-C-struct linger)
@@ -277,12 +293,20 @@
 (def-C (ip_mreq-imr_multiaddr-set! (mreq : ip_mreq)
                                    (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->imr_multiaddr, ___arg2, 4)")
+  "size_t max = sizeof(___arg1->imr_multiaddr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->imr_multiaddr, 0, max);
+   if (n > 0) memcpy(&___arg1->imr_multiaddr, ___arg2, n);")
 
 (def-C (ip_mreq-imr_interface-set! (mreq : ip_mreq)
                                    (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->imr_interface, ___arg2, 4)")
+  "size_t max = sizeof(___arg1->imr_interface);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->imr_interface, 0, max);
+   if (n > 0) memcpy(&___arg1->imr_interface, ___arg2, n);")
 
 (def sockopt::ip_mreq_source::size
   ip_mreq_source::size)
@@ -301,7 +325,11 @@
 (def-C (ipv6_mreq-ipv6mr_multiaddr-set! (mreq : ipv6_mreq)
                                         (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->ipv6mr_multiaddr, ___arg2, 16)")
+  "size_t max = sizeof(___arg1->ipv6mr_multiaddr);
+   size_t src = (size_t)___U8VECTORSIZE(___ARG2);
+   size_t n = src < max ? src : max;
+   memset(&___arg1->ipv6mr_multiaddr, 0, max);
+   if (n > 0) memcpy(&___arg1->ipv6mr_multiaddr, ___arg2, n);")
 
 (def-C (ipv6_mreq-ipv6mr_interface-set! (mreq  : ipv6_mreq)
                                         (iface : :fixnum))

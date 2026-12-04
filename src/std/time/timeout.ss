@@ -42,12 +42,20 @@
   (or (not obj)
       (is-AbsTimeout? obj)))
 
+(def (%abs-timeout->flonum t)
+  => :flonum
+  (if (time? t)
+    (time->seconds t)
+    (: t :flonum)))
+
 (def (timeout->deadline timeo)
   => IOTimeout
-  (cond
-   ((__abs-timeout timeo)
-    => (lambda (t) (IOTimeout (InexactTime t))))
-   (else !NoTimeout)))
+  (if timeo
+    (cond
+     ((__abs-timeout timeo)
+      => (lambda (t) (IOTimeout (InexactTime (%abs-timeout->flonum t)))))
+     (else !NoTimeout))
+    !NoTimeout))
 
 (def (timeout->abs-timeout timeo (none #!void)
                            value: (value : :procedure := identity))
@@ -59,6 +67,6 @@
   (if timeo
     (let (timeo (__abs-timeout timeo))
       (if timeo
-        (value (: timeo :flonum))
+        (value (%abs-timeout->flonum timeo))
         (no-timeout)))
     (no-timeout)))

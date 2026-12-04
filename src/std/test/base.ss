@@ -2,7 +2,8 @@
 ;;; © vyzo
 ;;; testing support
 (import :std/error
-        :std/iter)
+        :std/iter
+        :std/sync/atomic)
 (export #t)
 
 (deferror-class TestError ())
@@ -161,15 +162,28 @@
        #'(let (ctx `(CONTEXT ,test))
            (parameterize ((param test))
              (notice CONTEXT ctx)
+             (struct-atomic-set! TestObject test results [] release)
              (try
-              (test.init!)
-              (begin body rest ...)
-              (test.finish!)
-              (notice OK ctx)
-              (test-summarize-results ctx test.results)
+              (unwind-protect
+                (begin
+                  (test.init!)
+                  body rest ...)
+                (test.finish!))
+              (let (summary
+                    (test-summarize-results ctx (struct-atomic-ref TestObject test results acquire)))
+                (unless (test-result-error? summary)
+                  (notice OK ctx))
+                summary)
               (catch (e)
                 (notice ERROR ctx e)
                 (test-result-error ctx e)))))))))
+
+(def (%test-object-push-result! (to : TestObject) (result : TestResult)) => :void
+  (let loop ()
+    (let ((cur (struct-atomic-ref TestObject to results acquire)))
+      (unless (eq? (struct-atomic-cas! TestObject to results cur (cons result cur) acquire-release)
+                   cur)
+        (loop)))))
 
 (defsyntax-case do-subtest! ()
   ((_ test CONTEXT param run-it! SubtestType)
@@ -182,7 +196,7 @@
                          (let/cc E
                            (parameterize ((current-test-exit E))
                              (run-it! subtest))))
-                     (set! test.results (cons result test.results))))))))
+                     (%test-object-push-result! test result)))))))
 
 (def (test-run! (harness : TestHarness)) => TestResult
   (if harness.config.capture-output?
@@ -204,28 +218,37 @@
   (do-subtest! mod MODULE current-test-module test-suite! TestSuite))
 
 (def (test-suite! (suite : TestSuite)) => TestResult
-  (do-subtest! suite SUITE current-test-suite test-case! TestCase))
+  (struct-atomic-set! TestObject suite subtests [] release)
+  (do-test! suite SUITE current-test-suite
+            (let ((subtests (reverse (struct-atomic-ref TestObject suite subtests acquire))))
+              (struct-atomic-set! TestObject suite subtests subtests release)
+              (for (subtest (in-list subtests) : TestCase)
+                (let (result
+                      (let/cc E
+                        (parameterize ((current-test-exit E))
+                          (test-case! subtest))))
+                  (%test-object-push-result! suite result))))))
 
 (def (test-case! (tc : TestCase)) => TestResult
   (do-test! tc CASE current-test-case (tc.main)))
 
-;; invoked from check macros
+;; invoked from check macros — O(1) lock-free CAS prepend (reversed once in test-suite!)
 (def (test-case-add! (tc   : TestCase))
   => :void
   (using (suite (current-test-suite) : TestSuite)
-    (set! suite.subtests
-      (foldr cons [tc] suite.subtests))))
+    (let loop ()
+      (let ((cur (struct-atomic-ref TestObject suite subtests acquire)))
+        (unless (eq? (struct-atomic-cas! TestObject suite subtests cur (cons tc cur) acquire-release)
+                     cur)
+          (loop))))))
 
 (def (test-check! (desc : :t) (where : :string) (thunk : :procedure)) => :void
   (let (result
         (let/cc E
           (parameterize ((current-test-exit E))
             (test-do-check! desc where thunk))))
-    (def (add-result! (to : TestObject))
-      (set! to.results
-        (cons result to.results)))
     (cond
-     ((current-test-object) => add-result!))
+     ((current-test-object) => (lambda (to) (%test-object-push-result! to result))))
     (when (test-result-error? result)
       (test-exit! result))))
 

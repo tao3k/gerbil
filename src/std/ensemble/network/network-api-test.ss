@@ -10,6 +10,7 @@
            :std/io
            :std/crypto/pkey
            :std/net/address
+           :std/os/sockaddr
            :std/sync/threads
            :std/time/time
            :std/time/timeout
@@ -334,7 +335,16 @@
                (unwind-protect
                  (using (ctx-b (open-capability-context ":memory:" store) :- CapabilityContext)
                    (unwind-protect
-                     (let (dir (make-temporary-file-name "network-api-"))
+                     (let (dir (parameterize ((current-temporary-directory
+                                               (let ((tmp (current-temporary-directory)))
+                                                 ;; Keep AF_UNIX socket paths within OS sizeof(sun_path)
+                                                 ;; when TMPDIR is a deep path (e.g. macOS /var/folders/...).
+                                                 (if (and (eq? mode 'unix)
+                                                          (fx> (fx+ (string-length tmp) 72) (sockaddr_un-path-max))
+                                                          (file-exists? "/tmp"))
+                                                   "/tmp"
+                                                   tmp))))
+                                 (make-temporary-file-name "network-api-")))
                        (unwind-protect
                          (begin
                            (create-directory dir)

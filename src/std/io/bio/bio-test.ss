@@ -81,6 +81,22 @@
         (for (i (in-range 64))
           (check (u8vector-ref buf i) => (modulo (+ 17 i) 256)))))
 
+    (test-case "delimited close idempotency and nested delimit close safety"
+      ;; Closing a delimited reader over a source-input-buffer MUST close the underlying
+      ;; buffer through Closer::close (not raw InputBuffer::close) so subsequent closes
+      ;; of the underlying reader or nested delimited readers never SIGSEGV or leak buffers.
+      (let* ((u8v (make-test-u8vector 128))
+             (mem (open-buffered-reader u8v))
+             (src (open-buffered-reader (Reader mem) 64))
+             (d1 (BufferedReader-delimit src 32))
+             (d2 (BufferedReader-delimit d1 16))
+             (buf (make-u8vector 16)))
+        (check (BufferedReader-read d2 buf) => 16)
+        (Closer-close d2)
+        (Closer-close d1)
+        (Closer-close src)
+        (Closer-close src)))
+
     (test-case "buffer refill"
       (let* ((u8v (make-test-u8vector 1024))
              (brd1 (open-buffered-reader u8v))
@@ -129,7 +145,12 @@
         (check (BufferedReader-read-s64 brd) => -9150748177064392952)
         (check (BufferedReader-read-varuint brd) => 314159)
         (check (BufferedReader-read-varint brd) => 314159)
-        (check (BufferedReader-read-varint brd) => -314159)))
+        (check (BufferedReader-read-varint brd) => -314159))
+      ;; M25: read-varuint rejects top-limb values exceeding max-bits (e.g. 65..70 bits for max-bits=64)
+      (let ((bad65 (open-buffered-reader '#u8(#x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x02)))
+            (ok64  (open-buffered-reader '#u8(#xff #xff #xff #xff #xff #xff #xff #xff #xff #x01))))
+        (check-exception (BufferedReader-read-varuint bad65 64) true)
+        (check (BufferedReader-read-varuint ok64 64) => #xffffffffffffffff)))
 
     (test-case "char input"
       (let* ((input "the quick brown fox jumped over the lazy dog")
@@ -438,6 +459,19 @@
           (BufferedWriter-write-u8 wr (char->integer #\newline))
           (BufferedWriter-write-string-utf8 wr "world"))
         (check (get-output-string port) => "hello\nworld")))
+
+    (test-case "M26: non-destructive peek-char-utf8 on truncated UTF-8 and KMP overlapping separator"
+      ;; 1-byte buffer forces bio-peek-char-utf8-generic path
+      (let* ((port (open-input-u8vector '#u8(#xe4 #xb8)))
+             (rd (open-buffered-reader port 1)))
+        (check (BufferedReader-peek-char-utf8 rd) => #\xfffd)
+        ;; Both bytes must still be unread in order
+        (check (BufferedReader-read-u8 rd) => #xe4)
+        (check (BufferedReader-read-u8 rd) => #xb8))
+      ;; Overlapping multi-char separator '(#\a #\a #\b) on "aaabrest"
+      (let ((rd (open-buffered-reader (string->utf8 "aaabrest"))))
+        (check (BufferedReader-read-line-utf8 rd '(#\a #\a #\b)) => "a")
+        (check (BufferedReader-read-line-utf8 rd) => "rest")))
     ))
 
 (def bio-port-test
@@ -665,7 +699,184 @@
         (check (BufferedReader-read rd buf 0 4 1) => 1)
         (check-exception (BufferedReader-read rd buf 0 4 1) io-error?)))
 
-    ))
+    (test-case "M16 zero-UB direct-buffer float32/float64 across unaligned offsets and tiny buffers"
+      (let ((f32-vals '(0.0 -0.0 1.0 -1.5 3.25 1e20 -1e-20 +inf.0 -inf.0))
+            (f64-vals '(0.0 -0.0 1.0 -3.141592653589793 1e200 -1e-200 +inf.0 -inf.0)))
+        ;; 1. Test every alignment offset 0..7 in memory-output/input buffers
+        (for (pad (in-range 8))
+          (let ((wr (open-buffered-writer #f 32)))
+            (for (k (in-range pad))
+              (BufferedWriter-write-u8 wr (+ 65 k)))
+            (for (v f32-vals)
+              (check (BufferedWriter-write-f32 wr v) => 4))
+            (check (BufferedWriter-write-f32 wr +nan.0) => 4)
+            (for (v f64-vals)
+              (check (BufferedWriter-write-f64 wr v) => 8))
+            (check (BufferedWriter-write-f64 wr +nan.0) => 8)
+            (let* ((bytes (get-memory-output-u8vector wr))
+                   ;; Test normal memory reader AND tiny source-input-buffer sizes (3, 5, 7, 9)
+                   ;; AND binary port generic reader!
+                   (readers
+                    (list
+                     (open-buffered-reader bytes)
+                     (open-buffered-reader (open-buffered-reader bytes) 3)
+                     (open-buffered-reader (open-buffered-reader bytes) 5)
+                     (open-buffered-reader (open-buffered-reader bytes) 7)
+                     (open-buffered-reader (open-buffered-reader bytes) 9)
+                     (open-buffered-reader (open-input-u8vector bytes)))))
+              (for (rd readers)
+                (for (k (in-range pad))
+                  (check (BufferedReader-read-u8 rd) => (+ 65 k)))
+                (for (v f32-vals)
+                  (let ((got (BufferedReader-read-f32 rd)))
+                    (if (flzero? v)
+                      (check (equal? (flzero? got) #t) => #t)
+                      (check (or (= got v)
+                                 (and (flfinite? v) (< (abs (- got v)) (* 1e-5 (+ 1.0 (abs v))))))
+                             => #t))))
+                (check (flnan? (BufferedReader-read-f32 rd)) => #t)
+                (for (v f64-vals)
+                  (let ((got (BufferedReader-read-f64 rd)))
+                    (check (= got v) => #t)))
+                (check (flnan? (BufferedReader-read-f64 rd)) => #t)))))
+        ;; 2. Tiny output buffers (size 3, 5, 6, 7) and binary port generic writer
+        (for (bsize '(3 5 6 7))
+          (let* ((wr (open-buffered-writer #f bsize))
+                 (_ (BufferedWriter-write-u8 wr 42))
+                 (_ (check (BufferedWriter-write-f32 wr 2.5) => 4))
+                 (_ (check (BufferedWriter-write-f64 wr -123456.7890123) => 8))
+                 (bytes (get-memory-output-u8vector wr))
+                 (rd (open-buffered-reader bytes)))
+            (check (BufferedReader-read-u8 rd) => 42)
+            (check (BufferedReader-read-f32 rd) => 2.5)
+            (check (BufferedReader-read-f64 rd) => -123456.7890123)))
+        (let* ((port (open-output-u8vector))
+               (wr (open-buffered-writer port)))
+          (check (BufferedWriter-write-f32 wr -7.5) => 4)
+          (check (BufferedWriter-write-f64 wr 987654321.125) => 8)
+          (BufferedWriter-flush wr)
+          (let ((rd (open-buffered-reader (get-output-u8vector port))))
+            (check (BufferedReader-read-f32 rd) => -7.5)
+            (check (BufferedReader-read-f64 rd) => 987654321.125)))
+        ;; 3. Truncated reads must raise PrematureEndOfInput
+        (check-exception (BufferedReader-read-f32 (open-buffered-reader #u8(1 2 3)))
+                         PrematureEndOfInput?)
+        (check-exception (BufferedReader-read-f64 (open-buffered-reader #u8(1 2 3 4 5 6 7)))
+                         PrematureEndOfInput?)))
+
+    (test-case "M16 bulk bio-write-string-utf8 across ASCII/multibyte runs and tiny buffers"
+      (let* ((ascii (make-string 1024 #\A))
+             (mixed (string-append "hello-café-中文-\U0001F600-"
+                                   (make-string 64 #\x)
+                                   "-résumé-日本語-\U0001F680"))
+             (expected-ascii (string->utf8 ascii))
+             (expected-mixed (string->utf8 mixed)))
+        (for (bsize '(2 3 4 5 7 16 64 4096))
+          ;; Memory writer
+          (let ((wr (open-buffered-writer #f bsize)))
+            (check (BufferedWriter-write-string-utf8 wr ascii) => (u8vector-length expected-ascii))
+            (check (get-memory-output-u8vector wr) => expected-ascii))
+          (let ((wr (open-buffered-writer #f bsize)))
+            (check (BufferedWriter-write-string-utf8 wr mixed) => (u8vector-length expected-mixed))
+            (check (get-memory-output-u8vector wr) => expected-mixed))
+          ;; Sink writer over memory output buffer (forces repeated buffer drains!)
+          (let* ((sink (open-buffered-writer #f 64))
+                 (wr (open-buffered-writer sink bsize)))
+            (check (BufferedWriter-write-string-utf8 wr mixed) => (u8vector-length expected-mixed))
+            (BufferedWriter-flush wr)
+            (check (get-memory-output-u8vector sink) => expected-mixed)))
+        ;; Slice start/end + write-line-utf8
+        (let ((wr (open-buffered-writer #f 7)))
+          (check (BufferedWriter-write-string-utf8 wr mixed 6 15)
+                 => (u8vector-length (string->utf8 (substring mixed 6 15))))
+          (check (get-memory-output-string-utf8 wr) => (substring mixed 6 15)))
+        (let ((wr (open-buffered-writer #f 3)))
+          (check (BufferedWriter-write-line-utf8 wr "café\U0001F600" '(#\return #\newline))
+                 => (+ (u8vector-length (string->utf8 "café\U0001F600")) 2))
+          (check (get-memory-output-string-utf8 wr) => "café\U0001F600\r\n")))
+
+    (test-case "M20 BIO edge cases: empty buffers, LIFO put-back, UTF-8 validation, CRLF, string-port"
+      ;; 1. Empty memory-output-buffer (#u8()) must grow cleanly without infinite recursion
+      (let ((wr (open-buffered-writer #u8())))
+        (check (BufferedWriter-write-string-utf8 wr "hello-empty") => 11)
+        (check (get-memory-output-string-utf8 wr) => "hello-empty"))
+      ;; 2. Empty memory-input-buffer put-back and skip
+      (let ((rd (open-buffered-reader #u8())))
+        (BufferedReader-skip rd 0)
+        (check-exception (BufferedReader-skip rd 1) PrematureEndOfInput?)
+        (BufferedReader-put-back rd 65)
+        (check (BufferedReader-read-u8 rd) => 65)
+        (check (BufferedReader-read-u8 rd) ? eof-object?))
+      ;; 3. bio-put-back-many with rlo > 0 forcing buffer grow must reset rlo=0
+      (let ((rd (open-buffered-reader (make-u8vector 8 99))))
+        (check (BufferedReader-read-u8 rd) => 99)
+        (BufferedReader-put-back rd '(1 2 3 4))
+        (check (BufferedReader-read-u8 rd) => 1)
+        (check (BufferedReader-read-u8 rd) => 2)
+        (check (BufferedReader-read-u8 rd) => 3)
+        (check (BufferedReader-read-u8 rd) => 4)
+        (check (BufferedReader-read-u8 rd) => 99))
+      ;; 4. port-input-buffer LIFO put-back ordering matches basic-input-buffer
+      (let* ((port (open-input-u8vector #u8(10 20 30)))
+             (rd (open-buffered-reader port)))
+        (check (BufferedReader-read-u8 rd) => 10)
+        (BufferedReader-put-back rd 2)
+        (BufferedReader-put-back rd 1)
+        (check (BufferedReader-read-u8 rd) => 1)
+        (check (BufferedReader-read-u8 rd) => 2)
+        (check (BufferedReader-read-u8 rd) => 20))
+      ;; 5. read-string-utf8 respects non-zero start offset & empty tail slice
+      (let* ((rd (open-string-buffered-reader "WORLD"))
+             (dst (string-copy "hello-----"))
+             (chars (box 0)))
+        (BufferedReader-read-string-utf8 rd dst 5 10 5 chars)
+        (check (unbox chars) => 5)
+        (check dst => "helloWORLD")
+        (check (BufferedReader-read-string-utf8 rd dst 10 10 0) => 0))
+      ;; 6. read-line-utf8 handles "\r\r\n" and EOF with trailing partial separator "\r"
+      (let ((rd (open-string-buffered-reader "abc\r\r\ndef\r")))
+        (check (BufferedReader-read-line-utf8 rd '(#\return #\newline)) => "abc\r")
+        (check (BufferedReader-read-line-utf8 rd '(#\return #\newline)) => "def\r")
+        (check (BufferedReader-read-line-utf8 rd '(#\return #\newline)) ? eof-object?))
+      ;; 7. UTF-8 overlong / surrogate / >U+10FFFF rejected with U+FFFD (both fast and generic)
+      (for (mk (list open-buffered-reader
+                     (lambda (u8v) (open-buffered-reader (open-input-u8vector u8v)))))
+        ;; Overlong 2-byte (#xc0 #xaf), overlong 3-byte (#xe0 #x80 #xaf),
+        ;; UTF-16 surrogate (#xed #xa0 #x80), > U+10FFFF (#xf4 #x90 #x80 #x80)
+        (let ((rd1 (mk #u8(#xc0 #xaf)))
+              (rd2 (mk #u8(#xe0 #x80 #xaf)))
+              (rd3 (mk #u8(#xed #xa0 #x80)))
+              (rd4 (mk #u8(#xf4 #x90 #x80 #x80))))
+          (check (BufferedReader-peek-char-utf8 rd1) => #\xfffd)
+          (check (BufferedReader-read-char-utf8 rd1) => #\xfffd)
+          (check (BufferedReader-peek-char-utf8 rd2) => #\xfffd)
+          (check (BufferedReader-read-char-utf8 rd2) => #\xfffd)
+          (check (BufferedReader-peek-char-utf8 rd3) => #\xfffd)
+          (check (BufferedReader-read-char-utf8 rd3) => #\xfffd)
+          (check (BufferedReader-peek-char-utf8 rd4) => #\xfffd)
+          (check (BufferedReader-read-char-utf8 rd4) => #\xfffd)))
+      ;; 8. string-port-output-buffer chunked multi-byte write across tiny buffers (no infinite loop)
+      (let* ((port (open-output-string))
+             (wr (open-string-port-buffered-writer port 2))
+             (payload "ab\u4e2d😀cd")
+             (bytes (string->utf8 payload)))
+        (check (BufferedWriter-write wr bytes) => (u8vector-length bytes))
+        (BufferedWriter-flush wr)
+        (check (get-output-string port) => payload))
+      ;; 9. write-uint with len == buflen (was infinite loop when len == 4 and buflen == 4)
+      (let ((wr (open-buffered-writer #f 4)))
+        (check (BufferedWriter-write-u32 wr #x01020304) => 4)
+        (check (get-memory-output-u8vector wr) => #u8(#x01 #x02 #x03 #x04)))
+      ;; 10. delimited read-u8 at EOF does not decrement remaining; delimit clamps to parent
+      (let* ((rd (open-buffered-reader #u8(1 2)))
+             (d1 (BufferedReader-delimit rd 10))
+             (d2 (BufferedReader-delimit d1 100)))
+        (check (BufferedReader-read-u8 d2) => 1)
+        (check (BufferedReader-read-u8 d2) => 2)
+        (check (BufferedReader-read-u8 d2) ? eof-object?)
+        (check (BufferedReader-read-u8 d2) ? eof-object?)))
+
+    )))
 
 ;; (def bio-varint-delimited-test
 ;;   (test-suite "varint delimited i/o"

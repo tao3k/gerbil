@@ -1366,60 +1366,71 @@
     ;; Both FINs travel on the real writer before renewal. Only one side consumes
     ;; its last buffered byte while ACK is selected or awaiting output release.
     ;; Its peer must retain unread data, even though this side is now retirable.
-   (def (check-graceful-renewal (sender? : :boolean))
-     => :void
-     (let ((gate (APIMonitor)) (held? #f))
-       (parameterize
-           ((source#current-protocol-io-hook
-             (lambda (stage parent (work : ConnectionWork))
-               (when (and (not held?) (= work.type frame-stream-renew-ack)
-                          (eq? stage (if sender? 'written 'selected)))
-                 (set! held? #t)
-                 (protocol-gate! gate 'ack work)))))
-         (call-with-protocol-networks 'unix gate
-           (lambda ((a : Network) (b : Network) ma mb address start)
-             (let* ((conn (a.connect! (b.host) [(b.listen! (address "graceful-renewal"))]))
-                    (peer (api-await mb 'connection-open (lambda (_) #t)))
-                    (stream (Connection-open-stream! conn "/renewal/graceful/v0" lease: 'connection))
-                    (incoming (api-await mb 'stream-open (lambda (_) #t)))
-                    (left (renewal-test-entry conn stream))
-                    (right (renewal-test-entry peer incoming))
-                    (target (+ 4 (max (Connection-expire conn) (Stream-expire stream))))
-                    (buffer (make-u8vector 4)))
-               (check (Writer-write (Stream-writer stream) #u8(1 3 5 7)) => 4)
-               (Writer-close (Stream-writer stream))
-               (check (Writer-write (Stream-writer incoming) #u8(1 3 5 7)) => 4)
-               (Writer-close (Stream-writer incoming))
-               (check-eq? (a.connect! (b.host) [] expire: target) conn)
-               (using ((work (api-await gate 'ack (lambda (_) #t)) :- ConnectionWork)
-                       (round work.renewal :- RenewalRound)
-                       (entry (if sender? right left) :- ConnectionOpening)
-                       (other (if sender? left right) :- ConnectionOpening))
-                 (let ((finished (if sender? incoming stream))
-                       (unread (if sender? stream incoming)))
-                   (check (Reader-read (Stream-reader finished) buffer 0 4 4) => 4)
-                   (check buffer => #u8(1 3 5 7))
-                   (check (Reader-read (Stream-reader finished) buffer 0 4 0) => 0)
-                   (let-values (((aborted? active) (stream-io-status entry.io)))
-                     (check aborted? => #f)
-                     (check active => #f))
-                   (check round.retired? => #f)
-                   (check work.state => 'in-flight)
-                   (api-record! gate 'release work)
-                   (renewal-wait!
-                    (lambda () (do-with-lock entry.owner.parent.mx
-                                 (and round.retired? (eq? work.state 'released))))
-                    (+ (##current-time-point) 2))
-                   (api-await (if sender? mb ma) 'stream-close (lambda (s) (eq? s finished)))
-                   (check round.failed? => #f)
-                   (check round.installed? => #t)
-                   (check entry.cancelled? => #f)
-                   (check (Stream-expire finished) => target)
-                   (check (Reader-read (Stream-reader unread) buffer 0 4 4) => 4)
-                   (check buffer => #u8(1 3 5 7))
-                   (check (Reader-read (Stream-reader unread) buffer 0 4 0) => 0)
-                   (check other.cancelled? => #f)
-                   (check-eq? (a.connect! (b.host) []) conn)))))))))
+    (def (check-graceful-renewal (sender? : :boolean))
+      => :void
+      (let ((gate (APIMonitor))
+            (held-mx (make-mutex 'graceful-renewal-held))
+            (held? #f))
+        (parameterize
+            ((source#current-protocol-io-hook
+              (lambda (stage parent (work : ConnectionWork))
+                (when (and (= work.type frame-stream-renew-ack)
+                           (eq? stage (if sender? 'written 'selected))
+                           (do-with-lock held-mx
+                             (if held?
+                               #f
+                               (begin (set! held? #t) #t))))
+                  (protocol-gate! gate 'ack work)))))
+          (call-with-protocol-networks 'unix gate
+            (lambda ((a : Network) (b : Network) ma mb address start)
+              (let* ((conn (a.connect! (b.host) [(b.listen! (address "graceful-renewal"))]))
+                     (peer (api-await mb 'connection-open (lambda (_) #t)))
+                     (stream (Connection-open-stream! conn "/renewal/graceful/v0" lease: 'connection))
+                     (incoming (api-await mb 'stream-open (lambda (_) #t)))
+                     (left (renewal-test-entry conn stream))
+                     (right (renewal-test-entry peer incoming))
+                     (target (+ 4 (max (Connection-expire conn) (Stream-expire stream))))
+                     (buffer (make-u8vector 4)))
+                (check (Writer-write (Stream-writer stream) #u8(1 3 5 7)) => 4)
+                (Writer-close (Stream-writer stream))
+                (check (Writer-write (Stream-writer incoming) #u8(1 3 5 7)) => 4)
+                (Writer-close (Stream-writer incoming))
+                (check-eq? (a.connect! (b.host) [] expire: target) conn)
+                (using ((work (api-await gate 'ack (lambda (_) #t)) :- ConnectionWork)
+                        (round work.renewal :- RenewalRound)
+                        (entry (if sender? right left) :- ConnectionOpening)
+                        (other (if sender? left right) :- ConnectionOpening)
+                        (ack-owner right :- ConnectionOpening))
+                  (let ((finished (if sender? incoming stream))
+                        (unread (if sender? stream incoming)))
+                    (check (Reader-read (Stream-reader finished) buffer 0 4 4) => 4)
+                    (check buffer => #u8(1 3 5 7))
+                    (check (Reader-read (Stream-reader finished) buffer 0 4 0) => 0)
+                    (let-values (((aborted? active) (stream-io-status entry.io)))
+                      (check aborted? => #f)
+                      (check active => #f))
+                    (do-with-lock ack-owner.owner.parent.mx
+                      (check round.retired? => #f)
+                      (check work.state => 'in-flight))
+                    (api-record! gate 'release work)
+                    (renewal-wait!
+                     (lambda () (do-with-lock ack-owner.owner.parent.mx
+                                  (and round.retired? (eq? work.state 'released))))
+                     (+ (##current-time-point) 5))
+                    (api-await (if sender? mb ma) 'stream-close (lambda (s) (eq? s finished)))
+                    (renewal-wait!
+                     (lambda () (= (Stream-expire finished) target))
+                     (+ (##current-time-point) 5))
+                    (do-with-lock ack-owner.owner.parent.mx
+                      (check round.failed? => #f)
+                      (check round.installed? => #t))
+                    (check entry.cancelled? => #f)
+                    (check (Stream-expire finished) => target)
+                    (check (Reader-read (Stream-reader unread) buffer 0 4 4) => 4)
+                    (check buffer => #u8(1 3 5 7))
+                    (check (Reader-read (Stream-reader unread) buffer 0 4 0) => 0)
+                    (check other.cancelled? => #f)
+                    (check-eq? (a.connect! (b.host) []) conn)))))))))
 
     ;; Direct bounded inputs under the real ACK owner's mutex isolate correlation
     ;; validation. The release hook runs after actual native IO and ownership
@@ -1546,6 +1557,83 @@
                              ;; genuine allocator test, but do not emit invented RESULTs.
                              (connection-control-cancel! remote.control)))))
                      '(operation general wire-ok wire-failed))))))))))
+
+    ;; An expired operation or wire request belongs only to callers within its
+    ;; own deadline budget; a fresher pending caller must survive settlement so
+    ;; service can start a new round under the caller's own budget, while
+    ;; non-timeout failures still settle covered pending callers immediately.
+    (def (check-timeout-settlement-isolation)
+      => :void
+      (let (gate (APIMonitor))
+        (call-with-protocol-networks 'unix gate
+          (lambda ((a : Network) (b : Network) ma mb address start)
+            (let (conn (a.connect! (b.host) [(b.listen! (address "timeout-isolation"))]))
+              (using (impl (interface-instance-object conn) :- NetworkConnection)
+                (do-with-lock impl.parent.mx
+                  (let* ((op-deadline (+ (current-time-seconds) 10))
+                         (later-deadline (+ op-deadline 4))
+                         (target (+ impl.parent.expire 4))
+                         (timeout-err (Timeout "Renewal operation expired" where: 'connection-renewal-live?))
+                         (auth-err (Closed "Peer renewal authorization refused" where: 'connection-renewal-thread)))
+                    ;; 1. Coordinator operation timeout isolates fresher local and remote callers.
+                    (using (scope (RenewalScope coordinator?: #t) :- RenewalScope)
+                      (using ((older (RenewalRequest target: target deadline: op-deadline scope: scope) :- RenewalRequest)
+                              (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest)
+                              (remote (RenewalRequest target: target deadline: later-deadline scope: scope id: 1) :- RenewalRequest))
+                        (set! scope.requests [older newer])
+                        (set! scope.remote-request remote)
+                        (set! scope.operation
+                          (RenewalOperation target: target deadline: op-deadline adaptive?: #f
+                                            finished?: #t reason: reason-timeout error: timeout-err))
+                        (source#connection-renewal-settle! impl scope)
+                        (check scope.operation => #f)
+                        (check older.state => 'failed)
+                        (check-eq? older.error timeout-err)
+                        (check newer.state => 'pending)
+                        (check newer.error => #f)
+                        (check remote.state => 'pending)
+                        (check remote.control => #f)))
+                    ;; 2. Coordinator non-timeout failure still settles fresher covered callers.
+                    (using (scope (RenewalScope coordinator?: #t) :- RenewalScope)
+                      (using (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest)
+                        (set! scope.requests [newer])
+                        (set! scope.operation
+                          (RenewalOperation target: target deadline: op-deadline adaptive?: #f
+                                            finished?: #t reason: reason-auth-failed error: auth-err))
+                        (source#connection-renewal-settle! impl scope)
+                        (check scope.operation => #f)
+                        (check newer.state => 'failed)
+                        (check-eq? newer.error auth-err)))
+                    ;; 3. Responder wire timeouts (local Timeout and peer RESULT reason-timeout)
+                    ;; isolate fresher callers, while non-timeout wire refusals still fail them.
+                    (for-each
+                      (lambda (kind)
+                        (using (scope (RenewalScope coordinator?: #f) :- RenewalScope)
+                          (using ((older (RenewalRequest target: target deadline: op-deadline scope: scope) :- RenewalRequest)
+                                  (newer (RenewalRequest target: target deadline: later-deadline scope: scope) :- RenewalRequest))
+                            (let ((wire-err (if (eq? kind 'local-timeout)
+                                              (Timeout "Renewal request expired" where: 'connection-renewal-settle!)
+                                              (Closed "Peer declined renewal request" where: 'connection-renewal-dispatch!)))
+                                  (wire-res (case kind
+                                              ((local-timeout) #f)
+                                              ((peer-timeout) reason-timeout)
+                                              ((peer-refusal) reason-auth-failed))))
+                              (set! scope.requests [older newer])
+                              (set! scope.wire-request
+                                (RenewalRequest target: target deadline: op-deadline scope: scope
+                                                state: 'failed error: wire-err result: wire-res))
+                              (source#connection-renewal-settle! impl scope)
+                              (check scope.wire-request => #f)
+                              (check older.state => 'failed)
+                              (check-eq? older.error wire-err)
+                              (if (eq? kind 'peer-refusal)
+                                (begin
+                                  (check newer.state => 'failed)
+                                  (check-eq? newer.error wire-err))
+                                (begin
+                                  (check newer.state => 'pending)
+                                  (check newer.error => #f)))))))
+                      '(local-timeout peer-timeout peer-refusal))))))))))
 
     ;; The ACK is authenticated by the genuine active round; direct locked dispatch
     ;; fixes its receipt relative to a shorter caller cutoff. The real ACK follows
@@ -2248,6 +2336,8 @@
       (test-suite "Renewal protocol boundaries and retained ownership"
         (test-case "independent caller cutoffs precede operation, wire, general and remote settlement"
           (check-settlement-cutoffs))
+        (test-case "expired operation or wire timeout settlement preserves fresher callers"
+          (check-timeout-settlement-isolation))
         (test-case "ACK installation across the caller lock cutoff cannot turn timeout into success"
           (check-waiter-cutoff #f)
           (check-waiter-cutoff #t))

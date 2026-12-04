@@ -134,7 +134,7 @@
       (method receiver arg ...))))
 
 ;; TODO extract interface method signature and check/set argument contracts
-(defrule (@call-interface-method Interface method-name obj arg ...)
+(defrule (@call-interface-method Interface method obj arg ...)
   (with-prototype (@interface-descriptor Interface)
     obj
     (@apply-prototype-method
@@ -188,7 +188,7 @@
              method
              (@interface-method-offset Interface method)
              arg ...))))
-  ((_ Interface method-name (proc obj arg ...) fallback ~ Type)
+  ((_ Interface method (proc obj arg ...) fallback ~ Type)
    (def (proc obj arg ...) => Type
      (~ (@cast (@interface-descriptor Interface)
                obj try-create-prototype
@@ -210,8 +210,8 @@
 (def (class-interface-prototype (klass          : class)
 				(descriptor     : interface-descriptor)
 				(instance-class : class))
-  (let (tab (class-type-interface-table klass))
-    (cond
-     ((__prototype-table-get tab descriptor))
-     (else
-      (create-prototype descriptor instance-class klass)))))
+  (let* ((tab (class-type-interface-table klass))
+         (proto (__prototype-table-get tab descriptor)))
+    (if (and proto (not (void? proto)))
+      proto
+      (create-prototype descriptor instance-class klass))))

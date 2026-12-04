@@ -5,6 +5,7 @@
         :std/interface
         :std/io/interface
         :std/io/file
+        :std/sync/rwlock
         :std/sync/threads
         :std/vector/u8vector
         ./device
@@ -48,8 +49,10 @@
   => :void)
 
 (defclass native-process
-  ((pid        :  :fixnum := 0)
-   (terminal?  :  :boolean := #f)
+  ((pid             :  :fixnum := 0)
+   (monitor-pid     :  :fixnum := 0)
+   (monitor-reaped? :  :boolean := #f)
+   (terminal?       :  :boolean := #f)
    (control    :? Writer := #f)
    (events     :? Reader := #f)
    (input      :? Writer := #f)
@@ -141,8 +144,24 @@
           (process-exit (native-process-exit-value status))
           (begin (##wait-for-io! event #t) (loop)))))))
 
-(def (monitor-process-exit-thread (events : Reader)
-                          (buffer : :u8vector))
+;; Reap the gxexec monitor PID at most once across exit, startup failure, and close (Model 61).
+(def (native-process-reap-monitor! (self : native-process))
+  => :void
+  (let ((mpid
+         (do-with-lock self.mutex
+           (if (and (fx> self.monitor-pid 0) (not self.monitor-reaped?))
+             (let ((p self.monitor-pid))
+               (set! self.monitor-reaped? #t)
+               (set! self.monitor-pid 0)
+               p)
+             0))))
+    (when (fx> mpid 0)
+      (ignore-errors (native-reap-monitor! mpid))))
+  (void))
+
+(def (monitor-process-exit-thread (self   : native-process)
+                                  (events : Reader)
+                                  (buffer : :u8vector))
   => ProcessExit
   (unwind-protect!
     (let-values (((kind value) (process-event events buffer)))
@@ -150,7 +169,9 @@
         ((2) (process-exit value))
         ((3) (raise-os-error Process.wait value))
         (else (raise-io-error Process.wait "invalid native monitor event" kind))))
-    (events.close)))
+    (unwind-protect!
+      (ignore-errors (events.close))
+      (native-process-reap-monitor! self))))
 
 ;; Start an executable with argv including argv[0], like std/os/exec.
 ;; Use gxexec for managed jobs: its monitor survives owner death, sends TERM/CONT
@@ -186,16 +207,19 @@
       (else
        (raise-context-error start-process! "cgroup execution unsupported on this platform"
                             (system-type-string)))))
-  (let ((fds (make-process_fds))
-        (buffer (make-u8vector 8))
-        (owned? #f))
+  (let* ((direct-supported? (and fork-process-device-function process-signal-function #t))
+         (monitored? (or gxexec? (not direct-supported?)))
+         (monitor-helper (if gxexec? helper "~~bin/gxexec"))
+         (fds (make-process_fds))
+         (buffer (make-u8vector 8))
+         (owned? #f))
     (using (self (native-process terminal?: terminal? grace: grace) : native-process)
-      (do-syscall (native-process-prepare! fds (if gxexec? 1 0) (if terminal? 1 0)
+      (do-syscall (native-process-prepare! fds (if monitored? 1 0) (if terminal? 1 0)
                                            (if merged? 1 0) (if pipe-in? 1 0) rows columns))
       (unwind-protect!
         (begin
           (set! self.events (Reader (InputFileIO dev: (native-process-take-device! fds 1 DIRECTION-IN))))
-          (when gxexec?
+          (when monitored?
             (set! self.control (Writer (OutputFileIO dev: (native-process-take-device! fds 0 DIRECTION-OUT)))))
           (alet (input (native-process-take-device! fds 2 DIRECTION-OUT))
             (set! self.input (Writer (OutputFileIO dev: input))))
@@ -208,15 +232,16 @@
             (set! self.errors (Reader (InputFileIO dev: errors))))
           (let* ((cwd (path-expand directory))
                  (executable (path-expand path cwd)))
-            (if gxexec?
-              (let (monitor (path-expand helper))
-                (native-spawn-monitor! fds monitor
-                  (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
-                                   (number->string (inexact->exact (floor (* grace 1000))))
-                                   cwd]
-                          (if cgroup [(path-expand cgroup)] [])
-                          [executable]
-                          argv)))
+            (if monitored?
+              (let (monitor (path-expand monitor-helper))
+                (set! self.monitor-pid
+                  (native-spawn-monitor! fds monitor
+                    (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
+                                     (number->string (inexact->exact (floor (* grace 1000))))
+                                     cwd]
+                            (if cgroup [(path-expand cgroup)] [])
+                            [executable]
+                            argv))))
               (set! self.child (native-raw-spawn! fds executable argv environment cwd terminal?))))
           (native-process-close-child-fds! fds)
           (if self.child
@@ -232,67 +257,92 @@
                   ((1) (set! self.pid value))
                   ((3) (raise-os-error start-process! value path: path))
                   (else (raise-io-error start-process! "invalid native monitor startup event" kind))))
-              (set! self.observer (spawn-thread (cut monitor-process-exit-thread self.events buffer)
+              (set! self.observer (spawn-thread (cut monitor-process-exit-thread self self.events buffer)
                               'process-exit process-thread-group))))
           (begin0 (Process self) (set! owned? #t)))
         (native-process-discard! fds)
         (unless owned? (native-process-close self))))))
 
+(def (%thread-terminated? th)
+  (or (not th)
+      (let ((st (thread-state th)))
+        (or (thread-state-normally-terminated? st)
+            (thread-state-abnormally-terminated? st)))))
+
 (def (native-process-signal! (self   : native-process)
                              (signo  : :fixnum)
                              (group? : :boolean))
   => :void
-  (do-with-lock self.mutex
-    (when self.closed?
-      (raise-io-closed Process.signal "process closed"))
-    (if self.child
-      (do-syscall (##os-device-process-signal self.child signo))
-      (begin
-        (u8vector-s32-native-set! self.command 0 (if group? 2 1))
-        (u8vector-s32-native-set! self.command 4 signo)
-        (self.control.write self.command))))
+  ;; Never hold self.mutex across blocking control pipe write (Model 56).
+  (let-values (((ctrl cmd)
+                (do-with-lock self.mutex
+                  (when self.closed?
+                    (raise-io-closed Process.signal "process closed"))
+                  (if self.child
+                    (begin
+                      (do-syscall (process-signal-function self.child signo))
+                      (values #f #f))
+                    (let ((buf (make-u8vector 8)))
+                      (u8vector-s32-native-set! buf 0 (if group? 2 1))
+                      (u8vector-s32-native-set! buf 4 signo)
+                      (values self.control buf))))))
+    (when ctrl
+      (using (ctrl :- Writer)
+        (ctrl.write cmd))))
   (void))
 
 ;; Called with the process mutex held; the timer owns its device until joined.
 (def (native-process-stop! (self : native-process))
   => :void
   (cond
-   (self.control (self.control.close))
+   (self.control (ignore-errors (self.control.close)))
    ((and self.child (not self.stopper))
     (if self.observer
       (begin
-        (do-syscall (##os-device-process-signal self.child SIGTERM))
-        (do-syscall (##os-device-process-signal self.child SIGCONT))
+        (do-syscall (process-signal-function self.child SIGTERM) ESRCH EPERM)
+        (do-syscall (process-signal-function self.child SIGCONT) ESRCH EPERM)
         (set! self.stopper
           (spawn-thread
            (lambda ()
              (unless (thread-join!/error self.observer self.grace #f)
-               (do-syscall (##os-device-process-signal self.child SIGKILL))))
+               (do-syscall (process-signal-function self.child SIGKILL) ESRCH EPERM)))
            'process-stop process-thread-group)))
       ;; Construction failed after exec, before an observer could be started.
       (begin
-        (do-syscall (##os-device-process-signal self.child SIGKILL))
+        (do-syscall (process-signal-function self.child SIGKILL) ESRCH EPERM)
         (direct-process-exit-thread self.child)))))
   (void))
 
 (def (native-process-close (self : native-process))
   => :void
-  (do-with-lock self.mutex
-    (unless self.closed?
-      (set! self.closed? #t)
+  (let ((stopper #f))
+    (unwind-protect!
+      (do-with-lock self.mutex
+        (unless self.closed?
+          (set! self.closed? #t)
+          (unwind-protect!
+            (native-process-stop! self)
+            (when self.input (ignore-errors (self.input.close)))
+            (when self.output (ignore-errors (self.output.close)))
+            (when self.errors (ignore-errors (self.errors.close)))))
+        (set! stopper self.stopper))
       (unwind-protect!
-        (native-process-stop! self)
-        (when self.input (self.input.close))
-        (when self.output (self.output.close))
-        (when self.errors (self.errors.close)))))
-  (when self.stopper (thread-join!/error self.stopper))
-  (if self.observer
-    (thread-join!/error self.observer)
-    (when self.events (self.events.close)))
-  (do-with-lock self.mutex
-    (when self.child
-      (foreign-release! self.child)
-      (set! self.child #f)))
+        (when stopper (ignore-errors (thread-join!/error stopper)))
+        (unwind-protect!
+          (if self.observer
+            (ignore-errors (thread-join!/error self.observer))
+            (when self.events (ignore-errors (self.events.close))))
+          ;; Release the child foreign pointer ONLY after both stopper and observer
+          ;; have actually terminated so neither thread can UAF self.child (Model 56),
+          ;; and reap any gxexec monitor PID if startup failed before observer ran (Model 61).
+          (unwind-protect!
+            (do-with-lock self.mutex
+              (when (and self.child
+                         (%thread-terminated? self.stopper)
+                         (%thread-terminated? self.observer))
+                (foreign-release! self.child)
+                (set! self.child #f)))
+            (native-process-reap-monitor! self))))))
   (void))
 
 (implement Closer native-process
@@ -329,5 +379,14 @@
        (when self.closed? (raise-io-closed Process.resize "process closed"))
        (unless self.master
          (raise-contract-violation Process.resize "process has no terminal"))
-       (do-check-device-open Process.resize self.master
-         (terminal-resize! self.master.fd rows columns))))))
+       (let* ((out-obj (and self.output (interface-instance-object self.output)))
+              (io-obj  (if (terminal-reader? out-obj)
+                         (interface-instance-object (terminal-reader-input out-obj))
+                         out-obj)))
+         (if (InputFileIO? io-obj)
+           (using (io io-obj :- InputFileIO)
+             (do-with-read-lock io.lock
+               (do-check-device-open Process.resize self.master
+                 (terminal-resize! self.master.fd rows columns))))
+           (do-check-device-open Process.resize self.master
+             (terminal-resize! self.master.fd rows columns))))))))

@@ -33,5 +33,12 @@
     (test-case "test acons"
       (check-equal? (acons 'a 1 [['b . 2]]) [['a . 1]['b . 2]])
       (check-equal? (acons [] [] []) [[[]]])
-      (check-equal? (acons 'a 10 [['a . 1]['b . 2]]) [['a . 10]['a . 1]['b . 2]])
-    )))
+      (check-equal? (acons 'a 10 [['a . 1]['b . 2]]) [['a . 10]['a . 1]['b . 2]]))
+    (test-case "M22: scan-first missing-key tail sharing and malformed alist rejection"
+      (let* ((base [['a . 1] ['b . 2] ['c . 3]])
+             (res (asetq base 'missing 99)))
+        (check (eq? (cdr res) base) => #t)
+        (check res => [['missing . 99] ['a . 1] ['b . 2] ['c . 3]]))
+      (check-exception (asetq! (list 'not-a-pair) 'a 1) contract-violation-error?)
+      (check-exception (aremq 'a '(not-a-pair)) contract-violation-error?)
+      (check-exception (aremq! 'a (list 'not-a-pair)) contract-violation-error?))))

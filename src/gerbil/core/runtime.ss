@@ -1428,6 +1428,7 @@ package: gerbil/core
 
     ;; :gerbil/runtime/util
     raise-contract-violation-error
+    gensym
     displayln
     display*
     file-newer?
@@ -1505,7 +1506,7 @@ package: gerbil/core
 
     ;; :gerbil/runtime/table
     symbolic?
-    symblic-hash
+    symbolic-hash
     eq-hash
     eqv-hash
     procedure-hash
@@ -1569,6 +1570,8 @@ package: gerbil/core
     class-type-properties-put!
     class-type-constructor
     class-type-methods
+    class-type-specializer
+    class-type-interface
     &class-type-id
     &class-type-name
     &class-type-super
@@ -1579,6 +1582,9 @@ package: gerbil/core
     &class-type-slot-table
     &class-type-properties
     &class-type-constructor
+    &class-type-methods
+    &class-type-specializer
+    &class-type-interface
     type-field-list
     class-type-slot-list
     class-type-field-count
@@ -1731,13 +1737,14 @@ package: gerbil/core
     dssl-optional?
     dssl-rest?
     dssl-key?
+    stflonum?
+    haflonum?
     sequence?
     hvector?
     weak?
     object-port?
     character-port?
     byte-port?
-    character-port?
     device-port?
     vector-port?
     string-port?
@@ -1748,7 +1755,7 @@ package: gerbil/core
     directory-port?
     event-queue-port?
     readenv?
-    writenv?
+    writeenv?
     vm?
 
     ;; :gerbil/runtime/error

@@ -24,7 +24,14 @@
          (unwind-protect
            (begin
              (check (foreign-tags events) => '(kevent*))
-             (check (kqueue-poll queue events 1) => 0))
+             (check (kqueue-poll queue events 1) => 0)
+             ;; Out-of-bounds event index and nchanges/nevents > capacity must raise cleanly
+             (check-exception (kevent-ident events -1) ContractViolation?)
+             (check-exception (kevent-ident events 1) ContractViolation?)
+             (check-exception (set-kevent-ident! events 1 42) ContractViolation?)
+             (check-exception (kevent-set! events 1 ident: 0 filter: 0 flags: 0) ContractViolation?)
+             (check-exception (kqueue-poll queue events 2) ContractViolation?)
+             (check-exception (kevent queue events 2 events 1) ContractViolation?))
            (kqueue-close queue))
          (check-exception (kqueue-poll queue events 1) io-error?)))))
   (else))

@@ -156,8 +156,10 @@
                (hash-put! columns el #t))
              (and (or below? (tal-element? el) (pair? statements))
                   (begin (hash-put! dynamic el #t) #t))))))
-  (mark-nodes! nodes)
-  (void))
+  ;; Keep mark-nodes! in value context so gsc does not optimize away its boolean return.
+  (if (boolean? (mark-nodes! nodes))
+    (void)
+    (void)))
 
 (def (tal-element? (el :- XMLElement)) => :boolean
   (tal-name? el.name.local))
@@ -649,8 +651,10 @@
                      (if dynamic (item dynamic attr) attr)))
                  static)
             (filter-map (lambda ((dynamic :- TALAttributeStatement))
-                          (and (not (hash-key? static-keys (key dynamic.name)))
-                               (item dynamic #f)))
+                          (let ((k (key dynamic.name)))
+                            (and (not (hash-key? static-keys k))
+                                 (eq? dynamic (hash-get dynamic-by-key k))
+                                 (item dynamic #f))))
                         dynamic))))
 
 ;;; Writes the start tag of template, checked as probe-tag checks it, with

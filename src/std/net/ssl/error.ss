@@ -29,15 +29,21 @@
 (def (ssl-local-error? (result : :t))
   => :boolean
   (match result
-    ([_ code last] (SSL_error_is_local code last))
+    ([_ code last]
+     (and (fixnum? code) (integer? last) (>= last 0)
+          (SSL_error_is_local code last)))
     (else #f)))
 
 (defrule (raise-ssl-error where result)
   (let (errstr
         (match result
-          ((? fixnum? result)
-           (ERR_error_string result))
+          ((? integer? result)
+           (if (>= result 0)
+             (ERR_error_string result)
+             "unknown error"))
           ([_ _ last]
-           (ERR_error_string last))
+           (if (and (integer? last) (>= last 0))
+             (ERR_error_string last)
+             "unknown error"))
           (else "unknown error")))
     (raise (SSLError "SSL error" irritants: ['where errstr result] where: (exception-context where)))))

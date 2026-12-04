@@ -24,6 +24,7 @@
 ;;; TODO: add private repos support
 
 (import :std/cli/getopt
+        (only-in :std/error ignore-errors)
         :std/format
         :std/hash/misc
         :std/iter
@@ -167,31 +168,31 @@
        (pkg-new .?package .?name .?link))
       ((build)
        (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                   .?build-optimized .?build-debug .?global))
+                   .?build-optimized .?build-debug .?global-env))
       ((clean)
-       (clean-pkgs .pkg .?global))
+       (clean-pkgs .pkg .?global-env))
       ((deps)
-       (manage-deps .deps .?add .?install .?update .?remove .?global))
+       (manage-deps .deps .?add .?install .?update .?remove .?global-env))
       ((link)
-       (link-pkg .pkg .src .?global))
+       (link-pkg .pkg .src .?global-env))
       ((unlink)
-       (unlink-pkgs .pkg .?force .?global))
+       (unlink-pkgs .pkg .?force .?global-env))
       ((install)
-       (install-pkgs .pkg .?global))
+       (install-pkgs .pkg .?global-env))
       ((uninstall)
-       (uninstall-pkgs .pkg .?force .?global))
+       (uninstall-pkgs .pkg .?force .?global-env))
       ((update)
-       (update-pkgs .pkg .?global))
+       (update-pkgs .pkg .?global-env))
       ((list)
-       (list-pkgs .?global))
+       (list-pkgs .?global-env))
       ((retag)
-       (retag-pkgs .?global))
+       (retag-pkgs .?global-env))
       ((search)
-       (search-pkgs .keywords .?directory .?as-list))
+       (search-pkgs .keywords .?directory .?as-list .?global-env))
       ((dir)
-       (manage-dirs .directories .?add .?remove .?global))
+       (manage-dirs .directories .?add .?remove .?global-env))
       ((env)
-       (env-exec .command .command-args .?global)))))
+       (env-exec .command .command-args .?global-env)))))
 
 ;;; commands
 (def (env-exec command args global?)
@@ -289,7 +290,7 @@
    (if (null? pkgs)
      ;; do local build
      (pkg-build "." dependencies? dependents?)
-     (for-each pkg-build pkgs))))
+     (for-each (cut pkg-build <> dependencies? dependents?) pkgs))))
 
 (def (clean-pkgs pkgs global?)
   (with-pkg-build-env
@@ -317,7 +318,9 @@
      (setup-local-pkg-env! #t))
    (pkg-retag)))
 
-(def (search-pkgs keywords dir as-list?)
+(def (search-pkgs keywords dir as-list? (global? #f))
+  (unless global?
+    (setup-local-pkg-env! #t))
   (pkg-search keywords dir as-list?))
 
 (def (manage-dirs dirs add? remove? global?)
@@ -338,19 +341,19 @@
 
 ;;; action implementation -- script api
 (def +root-dir+
-  (delay (gerbil-path)))
+  (delay-atomic (gerbil-path)))
 (def +pkg-root-dir+
-  (delay (path-expand "pkg" (force +root-dir+))))
+  (delay-atomic (path-expand "pkg" (force +root-dir+))))
 (def +pkg-lib-dir+
-  (delay (path-expand "lib" (force +root-dir+))))
+  (delay-atomic (path-expand "lib" (force +root-dir+))))
 (def +pkg-lib-static-dir+
-  (delay (path-expand "static" (force +pkg-lib-dir+))))
+  (delay-atomic (path-expand "static" (force +pkg-lib-dir+))))
 (def +pkg-bin-dir+
-  (delay (path-expand "bin" (force +root-dir+))))
+  (delay-atomic (path-expand "bin" (force +root-dir+))))
 
 (def pkg-root-dir
   (let (once
-        (delay
+        (delay-atomic
           (begin
             (create-directory* (force +root-dir+))
             (create-directory* (force +pkg-root-dir+))
@@ -387,17 +390,66 @@
    (when maybe-link
      (pkg-link maybe-link (current-directory)))))
 
+(def (validate-pkg-name! pkg)
+  (unless (and (string? pkg)
+               (let ((len (string-length pkg)))
+                 (and (fx> len 0)
+                      (not (eqv? (string-ref pkg 0) #\/))
+                      (not (eqv? (string-ref pkg (fx- len 1)) #\/))
+                      (not (eqv? (string-ref pkg 0) #\-))
+                      (not (string-index pkg #\nul))
+                      (not (string-index pkg #\\))
+                      (let loop ((i 0) (seg 0))
+                        (if (fx<= i len)
+                          (if (or (fx= i len) (eqv? (string-ref pkg i) #\/))
+                            (let ((slen (fx- i seg)))
+                              (and (fx> slen 0)
+                                   (not (and (fx= slen 1) (eqv? (string-ref pkg seg) #\.)))
+                                   (not (and (fx= slen 2)
+                                             (eqv? (string-ref pkg seg) #\.)
+                                             (eqv? (string-ref pkg (fx+ seg 1)) #\.)))
+                                   (loop (fx+ i 1) (fx+ i 1))))
+                            (loop (fx+ i 1) seg))
+                          #t)))))
+    (error "Invalid package name" pkg))
+  pkg)
+
+(def (validate-pkg-tag! tag)
+  (when tag
+    (unless (and (string? tag)
+                 (fx> (string-length tag) 0)
+                 (not (eqv? (string-ref tag 0) #\-))
+                 (not (string-index tag #\nul))
+                 (not (string-contains tag "..")))
+      (error "Invalid package tag" tag)))
+  tag)
+
+(def (path-within-dir? dir candidate)
+  (let* ((base (path-normalize* dir))
+         (prefix (string-append base "/"))
+         (norm (path-normalize* candidate)))
+    (string-prefix? prefix norm)))
+
+(def (pkg-path-in-root pkg (root (pkg-root-dir)))
+  (validate-pkg-name! pkg)
+  (let ((dest (path-expand pkg root)))
+    (unless (path-within-dir? root dest)
+      (error "Package path escapes package root" pkg dest))
+    dest))
+
 (def (pkg+tag pkg)
   (let* ((pt (string-split pkg #\@))
          (pkg (car pt))
          (tag (let (kdr (cdr pt))
                 (and (not (null? kdr))
                      (car kdr)))))
+    (validate-pkg-tag! tag)
     (values pkg tag)))
 
 (def (pkg-install pkg)
   (with-pkg-build-env
    (let* (((values pkg tag) (pkg+tag pkg))
+          (_ (validate-pkg-name! pkg))
           (current-tag (pkg-tag-get pkg)))
      (def (install-it tag)
         (pkg-fetch pkg tag)
@@ -416,15 +468,20 @@
 
 (def (pkg-install-deps pkg)
   (with-pkg-build-env
-   (let* ((plist (pkg-plist pkg))
-          (deps  (pgetq depend: plist [])))
-     (for-each pkg-install deps))))
+   (let* (((values pkg _) (pkg+tag pkg))
+          (st (pkg-build-env-status pkg)))
+     (unless (memq st '(installing-dependencies dependencies-installed building built))
+       (pkg-build-env-status-set! pkg 'installing-dependencies)
+       (let* ((plist (pkg-plist pkg))
+              (deps  (pgetq depend: plist [])))
+         (for-each pkg-install deps))
+       (pkg-build-env-status-set! pkg 'dependencies-installed)))))
 
 (def (pkg-uninstall pkg (force? #f))
   (with-pkg-build-env
    (let* ((root (pkg-root-dir))
-          (dest (path-expand pkg root)))
-     (and (file-exists? dest)
+          (dest (pkg-path-in-root pkg root)))
+     (and (file-exists? dest #f)
           (not (file-symbolic-link? dest))
           (begin
             (unless force?
@@ -433,8 +490,9 @@
                   (error "Refuse to uninstall package; orphaned dependencies" deps))))
             (pkg-clean pkg)
             (displayln "... uninstall " pkg)
-            (run-process ["rm" "-rf" (path-normalize* dest)]
+            (run-process ["rm" "-rf" "--" (path-normalize* dest)]
                          coprocess: void)
+            (pkg-plist-invalidate! pkg)
             (let (tagf (pkg-tag-file pkg))
               (when (file-exists? tagf)
                 (delete-file tagf)))
@@ -456,23 +514,25 @@
 (def (pkg-update-git pkg)
   (let* ((root (pkg-root-dir))
          ((values pkg tag) (pkg+tag pkg))
-         (dest (path-expand pkg root)))
+         (dest (pkg-path-in-root pkg root)))
     (unless (file-exists? dest)
       (error "Cannot update unknown package" pkg))
     (and (not (file-symbolic-link? dest))
          (pkg-fetch-git pkg tag))))
 
 (def (pkg-fetch pkg tag)
-  ;; TODO: Insert any package name validation or support for "all"
+  (validate-pkg-name! pkg)
+  (validate-pkg-tag! tag)
   (pkg-fetch-git pkg tag))
 
 (def (pkg-fetch-git pkg tag)
+  (validate-pkg-tag! tag)
   (let* ((root (pkg-root-dir))
-         (dest (path-expand pkg root)))
+         (dest (pkg-path-in-root pkg root)))
     (if (file-exists? dest)
       (begin
         (displayln "... fetching " pkg)
-        (run-process ["git" "fetch" "-q"]
+        (run-process ["git" "fetch" "-q" "--"]
                      directory: dest
                      coprocess: void
                      stdout-redirection: #f))
@@ -480,7 +540,7 @@
             (clone-url (git-clone-url pkg)))
         (displayln "... cloning " pkg)
         (create-directory* path)
-        (run-process ["git" "clone" "-q" clone-url]
+        (run-process ["git" "clone" "-q" "--" clone-url]
                      directory: path
                      coprocess: void
                      stdout-redirection: #f)))
@@ -492,29 +552,35 @@
                    stdout-redirection: #f)
       (call-with-output-file (pkg-tag-file pkg)
         (cut write tag <>)))
-    (let (tag (pkg-tag-get pkg))
-      (when (not (pkg-tag-semver? tag))
+    (let (cur-tag (pkg-tag-get pkg))
+      (when (and (string? cur-tag)
+                 (not (string-empty? cur-tag))
+                 (not (pkg-tag-semver? cur-tag)))
+        (validate-pkg-tag! cur-tag)
         (displayln "... pulling")
-        (run-process ["git" "pull" "-q" "origin" tag]
+        (run-process ["git" "pull" "-q" "--" "origin" cur-tag]
                      directory: dest
                      coprocess: void
-                     stdout-redirection: #f)))))
+                     stdout-redirection: #f)))
+    (pkg-plist-invalidate! pkg)))
 
 (def (pkg-tag-file pkg)
   (let* ((root (pkg-root-dir))
-         (dest (path-expand pkg root)))
+         (dest (pkg-path-in-root pkg root)))
     (string-append dest ".tag")))
 
 (def (pkg-tag-get pkg)
   (let ((tagf (pkg-tag-file pkg))
-        (top (path-expand pkg (pkg-root-dir))))
+        (top (pkg-path-in-root pkg (pkg-root-dir))))
     (cond
      ((file-exists? tagf)
-      (call-with-input-file tagf read))
+      (let ((v (call-with-input-file tagf read)))
+        (and (string? v) v)))
      ((file-exists? top)
-      (run-process ["git" "branch" "--show-current"]
-                   directory: top
-                   coprocess: read-line))
+      (let ((v (run-process ["git" "branch" "--show-current"]
+                            directory: top
+                            coprocess: read-line)))
+        (and (string? v) (not (string-empty? v)) v)))
      (else #f))))
 
 (def (pkg-tag-incompatible? current other)
@@ -560,10 +626,10 @@
           (else other)))))))
 
 (def +rx-semver+
-  (pregexp "v(\\d+\\.)*\\d+"))
+  (pregexp "^v(\\d+\\.)*\\d+$"))
 
 (def (pkg-tag-semver? tag)
-  (pregexp-match +rx-semver+ tag))
+  (and (string? tag) (pregexp-match +rx-semver+ tag)))
 
 (def (pkg-tag-semver tag)
   (map string->number
@@ -572,8 +638,8 @@
 
 (def (pkg-link pkg src)
   (let* ((root (pkg-root-dir))
-         (dest (path-expand pkg root)))
-    (when (file-exists? dest)
+         (dest (pkg-path-in-root pkg root)))
+    (when (file-exists? dest #f)
       (error "Cannot link package; destination already exists" pkg dest))
     ;; We could do some sanity checks about the source package:
     ;; - make sure the source exists, and is a directory
@@ -582,20 +648,60 @@
     ;; - etc ...
     ;; ... but where to stop, so just trust the user and link!
     (create-directory* (path-directory dest))
-    (create-symbolic-link src dest)))
+    (create-symbolic-link src dest)
+    (pkg-plist-invalidate! pkg)))
 
 (def (pkg-unlink pkg (force? #f))
   (let* ((root (pkg-root-dir))
-         (dest (path-expand pkg root)))
-    (when (file-exists? dest)
+         (dest (pkg-path-in-root pkg root)))
+    (when (file-exists? dest #f)
       (unless (file-symbolic-link? dest)
         (error "Cannot unlink package; not a symbolic link" dest))
       (unless force?
         (let (deps (pkg-dependents pkg))
           (unless (null? deps)
             (error "Refuse to unlink package; orphaned dependencies" deps))))
-      (pkg-clean pkg)
-      (delete-file dest))))
+      (when (file-exists? dest)
+        (pkg-clean pkg))
+      (delete-file dest)
+      (pkg-plist-invalidate! pkg))))
+
+(def (pkg-reverse-deps-table pkgs)
+  (let ((rdeps (make-hash-table)))
+    (for-each
+      (lambda (xpkg)
+        (let* (((values xname _) (pkg+tag xpkg))
+               (deps (pgetq depend: (pkg-plist xpkg) [])))
+          (for-each
+            (lambda (dep)
+              (let ((values dname _) (pkg+tag dep))
+                (hash-put! rdeps dname (cons xname (hash-ref rdeps dname [])))))
+            deps)))
+      pkgs)
+    (hash-for-each
+      (lambda (k vs)
+        (hash-put! rdeps k (remove-duplicates (reverse! vs))))
+      rdeps)
+    rdeps))
+
+(def (pkg-topo-sort pkgs)
+  ;; DFS post-order topological sort: dependencies appear before their dependents.
+  (let ((state (make-hash-table))
+        (rdeps (pkg-reverse-deps-table pkgs))
+        (order []))
+    (def (visit pkg)
+      (let (st (hash-get state pkg))
+        (cond
+         ((eq? st 'done) (void))
+         ((eq? st 'visiting)
+          (error "Circular dependency between packages" pkg))
+         (else
+          (hash-put! state pkg 'visiting)
+          (for-each visit (hash-ref rdeps pkg []))
+          (hash-put! state pkg 'done)
+          (set! order (cons pkg order))))))
+    (for-each visit pkgs)
+    order))
 
 (def (pkg-build pkg (dependencies? #f) (dependents? #f))
   (def build-options
@@ -613,73 +719,94 @@
   (with-pkg-build-env
    (cond
     ((equal? pkg "all")
-     (let* ((pkgs (pkg-list))
-            (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-            (pkgs+deps (map cons pkgs deps))
-            (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-       (for-each (cut pkg-build <> #f) (map car sorted))))
+     (for-each (cut pkg-build <> #f #f) (pkg-topo-sort (pkg-list))))
     ((equal? pkg ".")
+     (when dependencies?
+       (for-each
+         (lambda (dep)
+           (let ((values dpkg _) (pkg+tag dep))
+             (pkg-build dpkg #t #f)))
+         (pgetq depend: (pkg-plist ".") [])))
      (displayln "... build in current directory")
      (pkg-manifest! pkg)
      (let (build.ss (path-expand "build.ss" (current-directory)))
        (run-process [build.ss "compile" build-options ...]
                     stdout-redirection: #f)))
     (else
-     (case (pkg-build-env-status pkg)
-       ((built) (void)) ;; already built, do not rebuild.
-       ((installing-dependencies building) (error "Circular dependency building" pkg))
-       ((#f dependencies-installed)
-        (pkg-build-env-status-set! pkg 'building)
-        (let* ((root (pkg-root-dir))
-               (path (path-expand pkg root))
-               (_ (unless (file-exists? path)
-                    (error "Cannot build unknown package" pkg)))
-               (build.ss (pkg-build-script pkg)))
-          (displayln "... build " pkg)
-          (pkg-manifest! pkg)
-          (run-process [build.ss "compile" build-options ...]
-                       directory: path
-                       coprocess: void
-                       stdout-redirection: #f)
-          (pkg-build-env-status-set! pkg 'built)
-          (when dependents?
-            (for-each
-              (lambda (p)
-                (unless (pkg-build-env-status p)
-                  (pkg-build p #t #t)))
-              (pkg-dependents pkg))))))))))
+     (let ((values pkg _) (pkg+tag pkg))
+       (validate-pkg-name! pkg)
+       (case (pkg-build-env-status pkg)
+         ((built) (void)) ;; already built, do not rebuild.
+         ((installing-dependencies building) (error "Circular dependency building" pkg))
+         ((#f dependencies-installed)
+          (let ((prev-status (pkg-build-env-status pkg))
+                (built? #f))
+            (pkg-build-env-status-set! pkg 'building)
+            (unwind-protect
+              (let* ((root (pkg-root-dir))
+                     (path (pkg-path-in-root pkg root))
+                     (_ (unless (file-exists? path)
+                          (error "Cannot build unknown package" pkg)))
+                     (build.ss (pkg-build-script pkg)))
+                (when dependencies?
+                  (for-each
+                    (lambda (dep)
+                      (let ((values dpkg _) (pkg+tag dep))
+                        (pkg-build dpkg #t #f)))
+                    (pgetq depend: (pkg-plist pkg) [])))
+                (displayln "... build " pkg)
+                (pkg-manifest! pkg)
+                (run-process [build.ss "compile" build-options ...]
+                             directory: path
+                             coprocess: void
+                             stdout-redirection: #f)
+                (pkg-build-env-status-set! pkg 'built)
+                (set! built? #t))
+              (unless built?
+                (pkg-build-env-status-set! pkg prev-status)))
+            (when dependents?
+              (for-each
+                (lambda (p)
+                  (unless (pkg-build-env-status p)
+                    (pkg-build p #t #t)))
+                (pkg-dependents pkg)))))))))))
 
 (def (pkg-manifest! pkg)
   (let* (((values pkg _) (pkg+tag pkg))
+         (_ (unless (equal? pkg ".") (validate-pkg-name! pkg)))
          (plist (pkg-plist pkg))
          (deps (pgetq depend: plist []))
+         (seen (make-hash-table))
+         (_ (hash-put! seen pkg #t))
          (deps
-          (let recur ((rest deps) (result []))
-            (match rest
-              ([dep . rest]
-               (let ((values dep _) (pkg+tag dep))
-                 ;; check for external package manager installed deps (eg NiX)
-                 (if (file-exists? (pkg-plist-path dep))
-                   (let* ((plist (pkg-plist dep))
-                          (deps (pgetq depend: plist [])))
-                     (recur rest (recur deps (cons dep result))))
-                   ;; just record the dep, we don't have the pkg contents
-                   ;; for transitive
-                   (recur rest (cons dep result)))))
-              (else
-               (remove-duplicates result)))))
+          (remove-duplicates
+           (let recur ((rest deps) (result []))
+             (match rest
+               ([dep . rest]
+                (let ((values dep _) (pkg+tag dep))
+                  (if (hash-get seen dep)
+                    (recur rest result)
+                    (begin
+                      (hash-put! seen dep #t)
+                      ;; check for external package manager installed deps (eg Nix)
+                      (if (file-exists? (pkg-plist-path dep))
+                        (let* ((plist (pkg-plist dep))
+                               (deps (pgetq depend: plist [])))
+                          (recur rest (recur deps (cons dep result))))
+                        ;; record external dep without crashing on missing transitive metadata
+                        (recur rest (cons dep result)))))))
+               (else result)))))
          (manifests
           (let lp ((rest deps) (result []))
             (match rest
               ([dep . rest]
-               (let (manifest
-                     (call-with-input-file
-                         (path-expand (string-append dep ".manifest")
-                           (pkg-root-dir))
-                       read))
-                 (lp rest (append result manifest))))
+               (let ((manifest-path (string-append (pkg-path-in-root dep) ".manifest")))
+                 (if (file-exists? manifest-path)
+                   (let ((manifest (call-with-input-file manifest-path read)))
+                     (lp rest (if (list? manifest) (foldl cons result manifest) result)))
+                   (lp rest result))))
               (else
-               (remove-duplicates result)))))
+               (remove-duplicates (reverse! result))))))
          (gerbil-version
           (cons "Gerbil" (gerbil-version-string)))
          (gambit-version
@@ -710,12 +837,14 @@
                     version)))
         (call-with-output-file [path: "manifest.ss" create: 'maybe truncate: #t]
           (cut write-version-manifest manifest1 <>)))
-      (let (pkg-path (path-expand pkg (pkg-root-dir)))
+      (let (pkg-path (pkg-path-in-root pkg))
         (when (file-exists? pkg-path)
           (let* ((version
-                  (run-process ["git" "describe" "--tags" "--always"]
-                               directory: pkg-path
-                               coprocess: read-line))
+                  (if (file-exists? (path-expand ".git" pkg-path))
+                    (run-process ["git" "describe" "--tags" "--always"]
+                                 directory: pkg-path
+                                 coprocess: read-line)
+                    "unknown"))
                  (manifest1
                   (cons pkg version)))
             (call-with-output-file [path: (path-expand "manifest.ss" pkg-path)
@@ -728,11 +857,7 @@
 (def (pkg-clean pkg)
   (cond
    ((equal? pkg "all")
-    (let* ((pkgs (pkg-list))
-           (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-           (pkgs+deps (map cons pkgs deps))
-           (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-      (for-each (cut pkg-clean <>) (map car sorted))))
+    (for-each pkg-clean (pkg-topo-sort (pkg-list))))
    ((equal? pkg ".")
     (displayln "... clean current package")
     (let (build.ss (path-expand "build.ss" (current-directory)))
@@ -740,9 +865,9 @@
                    stdout-redirection: #f)))
    (else
      (let* ((root (pkg-root-dir))
-            (path (path-expand pkg root))
+            (path (pkg-path-in-root pkg root))
             (_ (unless (file-exists? path)
-                 (error "Cannot build unknown package" pkg)))
+                 (error "Cannot clean unknown package" pkg)))
             (build.ss (pkg-build-script pkg)))
        (displayln "... clean " pkg)
        (run-process [build.ss "clean"]
@@ -778,7 +903,7 @@
     (displayln "... tagging packages")
     (force-output)
     (run-process/batch
-      [(path-expand "~~bin/gxtags") dirs ...]
+      [(path-expand "~~bin/gxtags") "--" dirs ...]
       directory: root)))
 
 ;; package directory search
@@ -797,8 +922,8 @@
         ([hd . rest]
          (match hd
            ([pkg . plist]
-            (let (description (pgetq description: plist))
-              (if (andmap (lambda (matches?) (matches? pkg description))
+            (let ((description (pgetq description: plist)))
+              (if (andmap (lambda (matches?) (matches? pkg (if (string? description) description "")))
                           matching)
                 (lp rest (cons (cons pkg description) result))
                 (lp rest result))))
@@ -880,11 +1005,12 @@
               (else
                (remove-duplicates
                 (append current (reverse new))))))))
-    (call-with-output-file
-        (if global?
-          (pkg-directory-user-dirs-path)
-          (pkg-directory-local-dirs-path))
-      (cut write new <>))))
+    (let (out-path (if global?
+                     (pkg-directory-user-dirs-path)
+                     (pkg-directory-local-dirs-path)))
+      (create-directory* (path-directory out-path))
+      (call-with-output-file out-path
+        (cut write new <>)))))
 
 (def (pkg-directory-dirs-remove remove-dirs global?)
   (let* ((current
@@ -900,11 +1026,12 @@
                  (lp rest (cons dir new))))
               (else
                (reverse new))))))
-    (call-with-output-file
-        (if global?
-          (pkg-directory-user-dirs-path)
-          (pkg-directory-local-dirs-path))
-      (cut write new <>))))
+    (let (out-path (if global?
+                     (pkg-directory-user-dirs-path)
+                     (pkg-directory-local-dirs-path)))
+      (create-directory* (path-directory out-path))
+      (call-with-output-file out-path
+        (cut write new <>)))))
 
 (def (pkg-directory-urls)
   (let* ((default-dirs [+mighty-gerbils-pkg-directory+])
@@ -918,10 +1045,22 @@
   (parameterize ((current-expander-context (make-top-context)))
     (eval-syntax '(import :std/net/request))
     (apply values
-      (map eval-syntax '(http-get request-status request-status-text request-url request-text)))))
+      (map eval-syntax '(http-get request-status request-status-text request-url request-text request-close)))))
+
+(def (read-pkg-directory-list text)
+  (let ((val (call-with-input-string
+              text
+              (lambda (p)
+                (input-port-readtable-set!
+                 p
+                 (readtable-sharing-allowed?-set (input-port-readtable p) #f))
+                (read p)))))
+    (if (list? val)
+      val
+      (error "Expected list in package directory response" val))))
 
 (def (pkg-directory-list-all)
-  (defvalues (http-get request-status request-status-text request-url request-text)
+  (defvalues (http-get request-status request-status-text request-url request-text request-close)
     (pkg-directory-http))
   (remove-duplicates
    (for/fold (result []) (url (pkg-directory-urls))
@@ -931,28 +1070,34 @@
                                  ": " (or (error-message exn) "(unknown error)"))
                   #f)
                 (cut http-get url)))
-       (if (and req (fx= (request-status req) 200))
-         (let (pkgs (with-catch
-                     (lambda (exn)
-                       (displayln/err "*** WARNING error retrieving packages from "
-                                      (request-url req)
-                                      ": " (or (error-message exn) "(unknown error)"))
-                       [])
-                     (lambda () (call-with-input-string (request-text req) read))))
-           (append result pkgs))
-         (begin
-           (displayln/err "error retrieving packages from " url
-                          ": " (request-status-text req))
-           result))))))
+       (unwind-protect
+         (if (and req (fx= (request-status req) 200))
+           (let (pkgs (with-catch
+                       (lambda (exn)
+                         (displayln/err "*** WARNING error retrieving packages from "
+                                        (request-url req)
+                                        ": " (or (error-message exn) "(unknown error)"))
+                         [])
+                       (lambda () (read-pkg-directory-list (request-text req)))))
+             (append result pkgs))
+           (begin
+             (when req
+               (displayln/err "error retrieving packages from " url
+                              ": " (request-status-text req)))
+             result))
+         (when req
+           (ignore-errors (request-close req))))))))
 
 (def (pkg-directory-list dir)
-  (defvalues (http-get request-status request-status-text _request-url request-text)
+  (defvalues (http-get request-status request-status-text _request-url request-text request-close)
     (pkg-directory-http))
   (let* ((url (pkg-directory-url dir))
          (req (http-get url)))
-    (if (fx= (request-status req) 200)
-      (call-with-input-string (request-text req) read)
-      (error "error retrieving packages" url (request-status-text req)))))
+    (unwind-protect
+      (if (fx= (request-status req) 200)
+        (read-pkg-directory-list (request-text req))
+        (error "error retrieving packages" url (request-status-text req)))
+      (ignore-errors (request-close req)))))
 
 ;; package directory management
 (def (pkg-directory-manage dirs add? remove? global?)
@@ -985,11 +1130,11 @@
       (let ((values xpkg _) (pkg+tag dep))
         (let lp ((rest current-deps))
           (match rest
-            ([hd . rest]
+            ([hd . tl]
              (let ((values dpkg _) (pkg+tag hd))
                (if (equal? xpkg dpkg)
-                  (set! (car rest) dep)
-                  (lp rest))))
+                 (set! (car rest) dep)
+                 (lp tl))))
             (else
              (set! current-deps (append current-deps [dep])))))))
 
@@ -1043,8 +1188,14 @@
          (error "unspecified action; use --add, --update or --remove")))))))
 
 ;;; internal
+(def +pkg-plist-mx+
+  (make-mutex 'gxpkg/plist))
 (def +pkg-plist+
   (make-hash-table))
+
+(def (pkg-plist-invalidate! pkg)
+  (do-with-lock +pkg-plist-mx+
+    (hash-remove! +pkg-plist+ pkg)))
 
 (def (pkg-plist pkg)
   (cond
@@ -1052,27 +1203,32 @@
     (let* ((gerbil.pkg (path-expand "gerbil.pkg" (current-directory)))
            (plist (call-with-input-file gerbil.pkg read)))
       (if (eof-object? plist) [] plist)))
-   ((hash-get +pkg-plist+ pkg))
+   ((do-with-lock +pkg-plist-mx+ (hash-get +pkg-plist+ pkg)))
    (else
     (let* ((gerbil.pkg (pkg-plist-path pkg))
            (_ (unless (file-exists? gerbil.pkg)
                 (error "bad package; missing gerbil.pkg" pkg)))
            (plist (call-with-input-file gerbil.pkg read))
            (plist (if (eof-object? plist) [] plist)))
-      (hash-put! +pkg-plist+ pkg plist)
+      (do-with-lock +pkg-plist-mx+
+        (hash-put! +pkg-plist+ pkg plist))
       plist))))
 
 (def (pkg-plist-path pkg)
   (let* ((root (pkg-root-dir))
-         (path (path-expand pkg root)))
+         (path (pkg-path-in-root pkg root)))
     (path-expand "gerbil.pkg" path)))
 
 (def (pkg-build-script pkg)
   (let* ((root (pkg-root-dir))
-         (path (path-expand pkg root))
-        (plist (pkg-plist pkg))
+         (path (pkg-path-in-root pkg root))
+         (plist (pkg-plist pkg))
          (build (pgetq build: plist))
+         (_ (when (and build (or (not (string? build)) (string-index build #\nul)))
+              (error "bad package; invalid build script" pkg build)))
          (build.ss (path-expand (or build "build.ss") path)))
+    (unless (path-within-dir? path build.ss)
+      (error "bad package; build script escapes package directory" pkg build.ss))
     (unless (file-exists? build.ss)
       (error "bad package; missing build script" pkg build.ss))
     (path-normalize build.ss)))
@@ -1094,15 +1250,18 @@
     (filter-map dependent pkgs)))
 
 (def (pkg-dependents* pkg (pkgs (pkg-list)))
-  (let (deps (pkg-dependents pkg pkgs))
-    (let lp ((rest deps) (r []))
+  (let* (((values pkg _) (pkg+tag pkg))
+         (rdeps (pkg-reverse-deps-table pkgs))
+         (seen (make-hash-table)))
+    (let lp ((rest (hash-ref rdeps pkg [])) (r []))
       (match rest
-        ([pkg . rest]
-         (if (member pkg r)
+        ([p . rest]
+         (if (hash-get seen p)
            (lp rest r)
-           (let (deps (pkg-dependents pkg pkgs))
-             (lp (foldl cons rest deps)
-                 (cons pkg r)))))
+           (begin
+             (hash-put! seen p #t)
+             (lp (foldl cons rest (hash-ref rdeps p []))
+                 (cons p r)))))
         (else r)))))
 
 (def (file-directory? path)
@@ -1132,10 +1291,12 @@
 
 (def (git-clone-url pkg)
   (if (getenv "GERBIL_PKG_GIT_USER" #f)
-    (let* ((split-at (string-index pkg #\/))
-           (base (substring pkg 0 split-at))
-           (repo  (substring pkg (1+ split-at) (string-length pkg))))
-      (string-append "git@" base ":" repo ".git"))
+    (let ((split-at (string-index pkg #\/)))
+      (unless split-at
+        (error "Invalid package name for git SSH URL; missing '/'" pkg))
+      (let ((base (substring pkg 0 split-at))
+            (repo (substring pkg (1+ split-at) (string-length pkg))))
+        (string-append "git@" base ":" repo ".git")))
     (string-append "https://" pkg ".git")))
 
 (def (path-normalize* (path : :string)) => :string

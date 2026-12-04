@@ -15,7 +15,7 @@ namespace: #f
 (def (__load-gxi)
   (__current-compiler __compile-top)
   (__current-expander  gx#core-expand)
-  (set! __eval-module gx#core-eval-module)
+  (__atomic-slot-exchange! __eval-module-cell 0 gx#core-eval-module (__memory-order-code release))
 
   (def +readtable+ __*readtable*)
   ;; do this here so that import failures can report friendly error messages
@@ -124,6 +124,15 @@ namespace: #f
 (def __modstate (make-hash-table-eq))
 (def __modstate-mx (make-mutex 'import))
 (def __modstate-cv (make-condition-variable 'import))
+(def __modstate-wait-for (make-hash-table-eq)) ; waiting-thread -> owner-thread
+
+(def (__modstate-cycle? self owner)
+  (let lp ((cur owner) (seen []))
+    (cond
+     ((not cur) #f)
+     ((eq? cur self) #t)
+     ((memq cur seen) #f)
+     (else (lp (hash-get __modstate-wait-for cur) (cons cur seen))))))
 
 (def (__eval-import in)
   (def (import1 in phi)
@@ -149,47 +158,125 @@ namespace: #f
       (error "Unexpected import" in))))
 
   (def (eval1 ctx)
-    (mutex-lock! __modstate-mx)
-    (cond
-     ((hash-get __modstate ctx)
-      => (lambda (state)
-           (case (car state)
-             ((forcing)
-              (mutex-unlock! __modstate-mx __modstate-cv)
-              (eval1 ctx))
-             ((ready)
-              (mutex-unlock! __modstate-mx)
-              (cadr state))
-             ((error)
-              (mutex-unlock! __modstate-mx)
-              (raise (cadr state)))
-             (else
-              (mutex-unlock! __modstate-mx)
-              (error "internal error; unexpected module state" state)))))
-     (else
-      (hash-put! __modstate ctx '(forcing))
-      (mutex-unlock! __modstate-mx)
-      (with-catch
-          (lambda (exn)
-            (mutex-lock! __modstate-mx)
-            (hash-put! __modstate ctx `(error ,exn))
-            (condition-variable-broadcast! __modstate-cv)
-            (mutex-unlock! __modstate-mx)
-            (raise exn))
-        (lambda ()
-          (let (result (__eval-module ctx))
-            (mutex-lock! __modstate-mx)
-            (hash-put! __modstate ctx `(ready, result))
-            (condition-variable-broadcast! __modstate-cv)
-            (mutex-unlock! __modstate-mx)
-            result))))))
+    (let loop ()
+      (let ((claimed (##vector #f))
+            (done-box (##vector #f #f)) ; #(completed? result)
+            (eh (##current-exception-handler)))
+        (let ((res
+               (##with-exception-handler
+                (lambda (exn)
+                  (declare (not interrupts-enabled))
+                  (when (##vector-ref claimed 0)
+                    (__runtime-mx-call-uninterruptible!
+                     __modstate-mx
+                     (lambda ()
+                       (when (##vector-ref claimed 0)
+                         (##vector-set! claimed 0 #f)
+                         (let ((cur (hash-get __modstate ctx)))
+                           (when (and (pair? cur) (eq? (car cur) 'forcing))
+                             (cond
+                              ((##vector-ref done-box 0)
+                               ;; Completed right before async interrupt; publish real result (Model 50).
+                               (hash-put! __modstate ctx (list 'ready (##vector-ref done-box 1))))
+                              ((terminated-thread-exception? exn)
+                               ;; Do not poison __modstate permanently on async thread termination.
+                               (hash-remove! __modstate ctx))
+                              (else
+                               (hash-put! __modstate ctx (list 'error exn))))
+                             (__runtime-cv-broadcast! __modstate-cv)))))))
+                  (eh exn))
+                (lambda ()
+                  (let ((decision
+                         (let ((self (##current-thread))
+                               (state (##vector 0))
+                               (waiting? (##vector #f))
+                               (inner-eh (##current-exception-handler)))
+                           (##with-exception-handler
+                            (lambda (e)
+                              (declare (not interrupts-enabled))
+                              (when (##vector-ref waiting? 0)
+                                (##vector-set! waiting? 0 #f)
+                                ;; State 2 = held in smp-sync-impl.ss (1 = acquiring, 3 = cv-wait; Model 60).
+                                (if (##fx= (##vector-ref state 0) 2)
+                                  (hash-remove! __modstate-wait-for self)
+                                  (__runtime-mx-call-uninterruptible!
+                                   __modstate-mx
+                                   (lambda () (hash-remove! __modstate-wait-for self)))))
+                              (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                              (inner-eh e))
+                            (lambda ()
+                              (__runtime-mx-lock-into! __modstate-mx self state)
+                              (cond
+                               ((hash-get __modstate ctx)
+                                => (lambda (st)
+                                     (case (car st)
+                                       ((forcing)
+                                        (let ((owner (cdr st)))
+                                          (if (__modstate-cycle? self owner)
+                                            (begin
+                                              (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                              '(cycle))
+                                            (begin
+                                              (let ()
+                                                (declare (not interrupts-enabled))
+                                                (##vector-set! waiting? 0 #t)
+                                                (hash-put! __modstate-wait-for self owner)
+                                                (##vector-set! state 0 3)
+                                                (__runtime-cv-wait! __modstate-mx __modstate-cv))
+                                              (__runtime-mx-call-uninterruptible!
+                                               __modstate-mx
+                                               (lambda ()
+                                                 (hash-remove! __modstate-wait-for self)
+                                                 (##vector-set! waiting? 0 #f)))
+                                              '(retry)))))
+                                       ((ready)
+                                        (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                        (cons 'ready (cadr st)))
+                                       ((error)
+                                        (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                        (cons 'error (cadr st)))
+                                       (else
+                                        (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                        (cons 'unexpected st)))))
+                               (else
+                                (let ()
+                                  (declare (not interrupts-enabled))
+                                  (##vector-set! claimed 0 #t))
+                                (hash-put! __modstate ctx (cons 'forcing self))
+                                (__runtime-mx-unlock-if-held! __modstate-mx self state)
+                                '(force))))))))
+                    (if (eq? (car decision) 'force)
+                      (let ((result (__call-with-runtime-barrier (lambda () (__eval-module ctx)))))
+                        (let ()
+                          (declare (not interrupts-enabled))
+                          (##vector-set! done-box 1 result)
+                          (##vector-set! done-box 0 #t))
+                        (__runtime-mx-call-uninterruptible!
+                         __modstate-mx
+                         (lambda ()
+                           (hash-put! __modstate ctx (list 'ready result))
+                           (##vector-set! claimed 0 #f)
+                           (__runtime-cv-broadcast! __modstate-cv)))
+                        (cons 'ready result))
+                      decision))))))
+          (case (car res)
+            ((ready) (cdr res))
+            ((retry) (loop))
+            ((cycle) (error "cyclic module import" (gx#expander-context-id ctx)))
+            ((error) (raise (cdr res)))
+            ((unexpected) (error "internal error; unexpected module state" (cdr res))))))))
 
   (if (pair? in)
     (for-each (lambda (in) (import1 in 0)) in)
     (import1 in 0)))
 
+(def __eval-module-cell (vector #f))
+
 (def (__eval-module obj)
-  (gx#core-eval-module obj))
+  (let ((fn (__atomic-slot-load __eval-module-cell 0 (__memory-order-code acquire))))
+    (if fn
+      (fn obj)
+      (gx#core-eval-module obj))))
 
 (def (__interrupt-handler)
   (when __DEBUG
@@ -204,56 +291,71 @@ namespace: #f
          (display-continuation-backtrace cont (current-error-port) 1 1 0 stack-trace-head)))))
   (##default-user-interrupt-handler))
 
-(def (gerbil-runtime-init! builtin-modules)
-  (unless __runtime-initialized
-    ;; set this to true, we want those stack traces in our programs
-    (dump-stack-trace? #t)
-    ;; initialize the load path
-    (let* ((home (gerbil-home))
-           (libdir (path-expand "lib" home))
-           (userpath
-            (path-expand "lib" (gerbil-path)))
-           (loadpath
-            (if (getenv "GERBIL_BUILD_PREFIX" #f)
-              [libdir]
-              [userpath libdir]))
-           (loadpath
-            (cond
-             ((getenv "GERBIL_LOADPATH" #f)
-              => (lambda (envvar)
-                   (append
-                    (filter (lambda (x) (not (string-empty? x)))
-                            (string-split envvar #\:))
-                    loadpath)))
-             (else loadpath))))
-      (set-load-path! loadpath))
-
-    ;; initialize the modue registry
-    (for-each
-      (lambda (mod)
-        (hash-put! __modules mod 'builtin)
-        (hash-put! __modules (string-append mod "~0") 'builtin))
-      builtin-modules)
-
-    ;; set the interrupt-handler
-    (current-user-interrupt-handler __interrupt-handler)
-
-    ;; et the readtable
-    (current-readtable __*readtable*)
-
-    ;; randomize the default random source
-    (random-source-randomize! default-random-source)
-    ;; all done
-    (set! __runtime-initialized #t)))
-
-;; expander loading hook
+;; Atomic double-checked once-initialization guards for runtime and expander init.
+;; Release-publishes 1 strictly AFTER init completes under __init-mx so concurrent
+;; callers either wait for completion or safely retry after a transient failure.
+(def __init-mx (make-mutex 'gerbil-init))
+(def __runtime-initialized-cell (vector 0))
+(def __expander-loaded-cell (vector 0))
 (def __expander-loaded #f)
 (def __runtime-initialized #f)
 
+(def (gerbil-runtime-init! builtin-modules)
+  (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
+    (with-lock __init-mx
+      (lambda ()
+        (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
+          ;; set this to true, we want those stack traces in our programs
+          (dump-stack-trace? #t)
+          ;; initialize the load path
+          (let* ((home (gerbil-home))
+                 (libdir (path-expand "lib" home))
+                 (userpath
+                  (path-expand "lib" (gerbil-path)))
+                 (loadpath
+                  (if (getenv "GERBIL_BUILD_PREFIX" #f)
+                    [libdir]
+                    [userpath libdir]))
+                 (loadpath
+                  (cond
+                   ((getenv "GERBIL_LOADPATH" #f)
+                    => (lambda (envvar)
+                         (append
+                          (filter (lambda (x) (not (string-empty? x)))
+                                  (string-split envvar #\:))
+                          loadpath)))
+                   (else loadpath))))
+            (set-load-path! loadpath))
+
+          ;; initialize the module registry under __load-mx
+          (with-lock __load-mx
+            (lambda ()
+              (for-each
+                (lambda (mod)
+                  (hash-put! __modules mod 'builtin)
+                  (hash-put! __modules (string-append mod "~0") 'builtin))
+                builtin-modules)))
+
+          ;; set the interrupt-handler
+          (current-user-interrupt-handler __interrupt-handler)
+
+          ;; set the readtable
+          (current-readtable __*readtable*)
+
+          ;; randomize the default random source
+          (random-source-randomize! default-random-source)
+          ;; publish initialized strictly AFTER all side effects complete
+          (set! __runtime-initialized #t)
+          (__atomic-fx-store! __runtime-initialized-cell 0 1 (__memory-order-code release)))))))
+
 (def (gerbil-load-expander!)
-  (unless __runtime-initialized
+  (when (##fx= (__atomic-fx-load __runtime-initialized-cell 0 (__memory-order-code acquire)) 0)
     (error "runtime has not been initialized"))
-  (unless __expander-loaded
-    (__load-gxi)
-    ;; and make it idempotent
-    (set! __expander-loaded #t)))
+  (when (##fx= (__atomic-fx-load __expander-loaded-cell 0 (__memory-order-code acquire)) 0)
+    (with-lock __init-mx
+      (lambda ()
+        (when (##fx= (__atomic-fx-load __expander-loaded-cell 0 (__memory-order-code acquire)) 0)
+          (__load-gxi)
+          ;; publish loaded strictly AFTER __load-gxi succeeds (idempotent & retryable)
+          (set! __expander-loaded #t)
+          (__atomic-fx-store! __expander-loaded-cell 0 1 (__memory-order-code release)))))))

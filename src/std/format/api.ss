@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; high level format api
-(import :std/serde/interface
+(import :std/error
+        :std/serde/interface
 	:std/serde/serialize
 	:std/serde/deserialize
         :std/io/interface
@@ -55,22 +56,31 @@
       (fold-format-string folder fmt [] args)))
 
   (def (fold-format-ops-for-stx stx writer ctx ops)
-    (with-identifiers ((writer.write-char writer writer ".write-char-utf8")
+    (with-identifiers ((writer.write writer writer ".write")
+                       (writer.write-char writer writer ".write-char-utf8")
                        (writer.format-float writer writer ".format-float"))
-      (let loop ((rest ops) (result []))
+      ;; Coalesce adjacent literal chars into static UTF-8 u8vector bulk writes.
+      (def (flush-chars pending result)
+        (cond
+         ((null? pending) result)
+         ((null? (cdr pending))
+          (with-syntax ((arg (car pending)))
+            (cons #'(writer.write-char arg) result)))
+         (else
+          (let ((bytes (string->utf8 (list->string pending))))
+            (with-syntax ((bytes bytes))
+              (cons #'(writer.write 'bytes) result))))))
+      (let loop ((rest ops) (pending []) (result []))
 	(match rest
 	  ([op . rest]
 	   (match op
 	     (['char arg]
-	      (with-syntax ((arg arg))
-		(loop rest
-                      (cons #'(writer.write-char arg)
-		            result))))
+              (loop rest (cons arg pending) result))
 	     (['int arg how flags width precision]
 	      (with ([prefix-char base upper-case?]
                      (or (agetq how __integer-conversions)
 		         (raise-syntax-error #f "integer format specifier" stx how)))
-		(loop rest
+		(loop rest []
 		      (cons
 		       (with-syntax ((writer writer) (arg arg) (flags flags)
 			             (width width) (precision precision)
@@ -78,27 +88,27 @@
                                      (base base) (upper-case? upper-case?))
                          #'(do-write-integer writer (: arg :integer) 'flags
                                              width precision prefix base upper-case?))
-		       result))))
+		       (flush-chars pending result)))))
 	     (['float arg how flags width precision]
-	      (loop rest
+	      (loop rest []
 		    (cons (with-syntax ((writer writer) (arg arg) (flags flags)
                                         (width width) (precision precision)
                                         (how (char->integer how)))
                             #'(writer.format-float (: arg :flonum) 'flags width precision how))
-                          result)))
+                          (flush-chars pending result))))
              (['object arg how]
               (with-syntax ((writer writer) (ctx ctx) (arg arg))
-                (loop rest
+                (loop rest []
                       (cons (case how
                               ((#\a) #'(format-display writer arg ctx))
-                              ((#\s) #'(format-write writer arg ctx))
+                              ((#\s #\w) #'(format-write writer arg ctx))
                               ((#\q) #'(format-debug writer arg ctx))
                               (else
-                               (raise-syntax-error #f "object format specifier: %a, %s, or %q" stx how #'arg)))
-                            result))))
+                               (raise-syntax-error #f "object format specifier: %a, %s, %w, or %q" stx how #'arg)))
+                            (flush-chars pending result)))))
              (else
               (raise-syntax-error #f "unexpected format operation" stx op))))
-          (else result))))))
+          (else (flush-chars pending result)))))))
 
 ;; writer
 (defsyntax-case format ()
@@ -109,11 +119,19 @@
           (ctx    (syntax-local-temp '$ctx))
           (ops    (fold-format-ops-for-stx stx writer ctx ops)))
      (with-syntax ((writer writer) (ctx ctx) ((op ...) ops))
-       #'(let (ctx (format-context))
+       #'(let ((ctx (format-context))
+               (done? #f))
            (using (writer (open-buffered-writer #f very-small-buffer-size)
                           :- BufferedWriter)
-             op ...
-             (get-memory-output-string-utf8 writer))))))
+             (:- (unwind-protect
+                   (begin
+                     op ...
+                     (let ((out (get-memory-output-string-utf8 writer)))
+                       (set! done? #t)
+                       out))
+                   (unless done?
+                     (ignore-errors (Closer-close writer))))
+                 :string))))))
   ((_ fmt-string arg ...)
    #'(apply-formatter
       (make-formatter fmt-string)
@@ -142,9 +160,15 @@
             (else
              (using (writer (open-buffered-writer output very-small-buffer-size)
                             :- BufferedWriter)
-               (begin0
-                   (do-write (wr 0) op ... wr)
-                 (buffer-detach! writer)))))))))
+               (let ((done? #f))
+                 (:- (unwind-protect
+                       (let ((wr (do-write (wr 0) op ... wr)))
+                         (set! done? #t)
+                         wr)
+                       (if done?
+                         (buffer-detach! writer)
+                         (ignore-errors (buffer-detach! writer))))
+                     :fixnum)))))))))
   ((_ output fmt-string arg ...)
    #'(apply-formatter-to-output
       (make-formatter fmt-string)

@@ -145,10 +145,10 @@
   (and (fixnum? n) (fx<= -32768 n 32767)))
 
 (definline (sint32? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= (- (expt 2 31)) n (@eval (1- (expt 2 31))))))
+  (and (exact-integer? n) (<= (@eval (- (expt 2 31))) n (@eval (1- (expt 2 31))))))
 
 (definline (sint64? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= (- (expt 2 63)) n (@eval (1- (expt 2 63))))))
+  (and (exact-integer? n) (<= (@eval (- (expt 2 63))) n (@eval (1- (expt 2 63))))))
 
 (definline (positive-integer? (n : :t)) => :boolean
   (and (exact-integer? n) (positive? n)))
@@ -178,6 +178,7 @@
 ;; Normalize an integer into a signed integer of given length in bits
 (def (normalize-sint (x : :integer) (length-in-bits : :fixnum)) => :integer
   (cond
+   ((fx<= length-in-bits 0) 0)
    ((< (integer-length x) length-in-bits) x)
    ((bit-set? (1- length-in-bits) x) (replace-bit-field length-in-bits 0 x -1))
    (else (extract-bit-field length-in-bits 0 x))))
@@ -208,17 +209,19 @@
 ;; TODO: offer an alternate module that offers cryptographic-ready arithmetic primitives via FFI
 
 ;; Does `f` divide `n`?
-(def (divides? (f : :integer) (n :~ uint? :- :integer)) => :boolean
+(def (divides? (f : :integer) (n : :integer)) => :boolean
   (if (zero? f)
       (zero? n)
       (zero? (modulo n f))))
 
 ;; Given integers a and b, return values x y d such that
-;; d is (non-negative) gcd of a and b, and a*x+b+y=d
+;; d is (non-negative) gcd of a and b, and a*x+b*y=d
 (def (bezout (a : :integer) (b : :integer)) => :values
   (def (eea a b) ;; Extended Euclid's Algorithm, where b is non-negative
     (if (zero? b)
-      (values 1 0 a)
+      (if (negative? a)
+        (values -1 0 (- a))
+        (values 1 0 a))
       (let*-values (((q r) (floor/ a b)) ;; a=q*b+r ;; r=a-q*b ;; 0<=r<b
                     ((x y d) (eea b r))) ;; d=b*x+r*y=b*x+(a-q*b)*y=b*(x-q*y)+a*y
          (values y (- x (* q y)) d))))
@@ -260,11 +263,12 @@
                      a
                      (let (he (half e))
                        (f (if (odd? e) (mult-mod a x n) a)
-                          (if (positive? e) (mult-mod x x n) 0)
+                          (if (positive? he) (mult-mod x x n) 0)
                           he)))))
-        (if (negative? e)
-          (f a (invert-mod x n) (- e))
-          (f a x e)))))
+        (let ((a0 (modulo a n)))
+          (if (negative? e)
+            (f a0 (invert-mod x n) (- e))
+            (f a0 x e))))))
 
 ;; same as (modulo (expt x e) n)
 (def (expt-mod (x : :integer)

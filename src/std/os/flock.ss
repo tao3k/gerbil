@@ -7,7 +7,7 @@
         ./device
         ./error
         ./fcntl
-        (only-in ./file FileDevice O_RDONLY O_WRONLY))
+        (only-in ./file FileDevice O_RDONLY O_WRONLY __open))
 (export flock flock/block
         open-input-file/lock
         open-output-file/lock
@@ -16,8 +16,9 @@
 
 (def (flock (dev : OSDevice) (op : :fixnum))
   => (Maybe :fixnum)
-  (do-check-device-open flock dev
-    (flock-fd dev.fd op)))
+  (let ((res (do-check-device-open flock dev
+               (flock-fd dev.fd op))))
+    (and res (:- res :fixnum))))
 
 ;; Poll cooperatively instead of blocking an OS thread.
 (def (flock/block (dev   : OSDevice)
@@ -47,18 +48,19 @@
                  (target   : :t))
   => :void
   (let (deadline (timeout->abs-timeout timeo #f))
-    (let loop ()
+    (let loop ((backoff 0.001))
       (unless (try-lock)
         (let (now (##current-time-point))
           (when (and deadline (>= now deadline))
             (raise-timeout flock/block
               "deadline for flock operation exceeded"
               target op))
-          (thread-sleep!
-           (if deadline
-             (min (random-real) (max 0 (- deadline now)))
-             (random-real))))
-        (loop)))))
+          (let ((delay (* backoff (+ 0.5 (random-real)))))
+            (thread-sleep!
+             (if deadline
+               (min delay (max 0.0 (- deadline now)))
+               delay)))
+          (loop (min 0.05 (* backoff 2.0))))))))
 
 (def (open-input-file/lock (path  : :string)
                            (timeo : :t := !NoTimeout)
@@ -74,7 +76,7 @@
                             (timeo : :t := !NoTimeout)
                             op:    (op    : :fixnum := LOCK_EX)
                             flags: (flags : :fixnum := (fxior O_WRONLY O_CREAT))
-                            mode:  (mode  : :fixnum := S_IRWXU))
+                            mode:  (mode  : :fixnum := #o600))
   => FileDevice
   (open-file/lock path op timeo
                   direction: DIRECTION-OUT
@@ -88,11 +90,10 @@
                      flags:     (flags     : :fixnum)
                      mode:      (mode      : :fixnum))
   => FileDevice
-  (let* ((fd (open/lock path op timeo flags: flags mode: mode))
-         (raw
-          (with-error (__close-fd fd)
-            (__open-raw-device 'file-lock fd direction))))
-    (FileDevice raw fd direction path)))
+  (let ((fd (open/lock path op timeo flags: flags mode: mode)))
+    (:- (__make-os-device-from-fd 'file-lock fd direction
+                                  (lambda (raw fd dir) (FileDevice raw fd dir path)))
+        FileDevice)))
 
 (def (open/lock (path  : :string)
                 (op    : :fixnum)
@@ -100,18 +101,17 @@
                 flags: (flags : :fixnum)
                 mode:  (mode  : :fixnum))
   => :fixnum
-  (let* ((flags
-          (cond-expand
-            (linux (fxior flags O_NONBLOCK O_CLOEXEC))
-            (else flags)))
+  (when (string-index path #\nul)
+    (raise-bad-argument open/lock "path without embedded NUL byte" path))
+  (let* ((open-flags (fxand (fxior flags O_NONBLOCK O_CLOEXEC) (fxnot O_TRUNC)))
          ;; Opening must not modify existing contents before we own the lock.
          (fd (do-syscall
-              (__open (string->c-string path) (fxand flags (fxnot O_TRUNC)) mode))))
+              (__open (string->c-string path) open-flags mode))))
     (with-error (__close-fd fd)
-      (cond-expand
-        ((not linux)
-         (fcntl-setfl! fd O_NONBLOCK)
-         (fcntl-setfd! fd FD_CLOEXEC)))
+      (when (fx= O_NONBLOCK 0)
+        (fcntl-setfl! fd O_NONBLOCK))
+      (when (fx= O_CLOEXEC 0)
+        (fcntl-setfd! fd FD_CLOEXEC))
       (flock-fd/block fd op timeo fd)
       (unless (fxzero? (fxand flags O_TRUNC))
         (do-syscall (__ftruncate-zero fd)))
@@ -125,11 +125,6 @@
 
 (def-C-syscall (__flock-syscall (fd :- :fixnum) (op :- :fixnum))
   "flock(___arg1, ___arg2)")
-
-(def-C-syscall (__open (path  :- :u8vector)
-                       (flags :- :fixnum)
-                       (mode  :- :fixnum))
-  "open(___arg1, ___arg2, ___arg3)")
 
 (def-C-syscall (__ftruncate-zero (fd :- :fixnum))
   "ftruncate(___arg1, 0)")

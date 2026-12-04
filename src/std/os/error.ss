@@ -78,8 +78,12 @@
      :integer))
 
 (defrule (with-error cleanup body rest ...)
-  (try body rest ...
-       (catch (e) cleanup (raise e))))
+  (let ((committed? #f))
+    (unwind-protect
+      (begin0 (begin body rest ...)
+        (set! committed? #t))
+      (unless committed?
+        cleanup))))
 
 (defrules errno-case (else)
   ((_ r ((errcase ...) expr ...) ... (else rest ...))
@@ -92,7 +96,30 @@
 
 (C-ffi-macrology)
 (C-include "<errno.h>"
+           "<stdio.h>"
            "<string.h>")
+
+(C-declare #<<END-C
+static __thread char ffi_strerror_buf[256];
+
+static char *ffi_strerror(int errnum)
+{
+#if defined(__GLIBC__) && !((_POSIX_C_SOURCE >= 200112L) && !_GNU_SOURCE)
+  char *msg = strerror_r(errnum, ffi_strerror_buf, sizeof(ffi_strerror_buf));
+  if (msg) {
+    return msg;
+  }
+#else
+  if (strerror_r(errnum, ffi_strerror_buf, sizeof(ffi_strerror_buf)) == 0) {
+    ffi_strerror_buf[sizeof(ffi_strerror_buf) - 1] = 0;
+    return ffi_strerror_buf;
+  }
+#endif
+  snprintf(ffi_strerror_buf, sizeof(ffi_strerror_buf), "Unknown error %d", errnum);
+  return ffi_strerror_buf;
+}
+END-C
+)
 
 (def-C (__errno)
   => :fixnum
@@ -100,7 +127,7 @@
 
 (def-C-lambda (strerror (errno : int))
   => char-string
-  "strerror")
+  "ffi_strerror")
 
 (def-C-const*
   E2BIG

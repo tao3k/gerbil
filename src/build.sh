@@ -125,13 +125,17 @@ build_gambit() {
   feedback_low "Building Gambit in ${GERBIL_BUILD_PREFIX}/gambit"
   feedback_mid "Building core gambit"
   (cd gambit && rm -rf boot gsc-boot) || die
-  (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1}" && $m bootstrap && $m from-scratch)
+  (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1}" && $m bootstrap && $m bootclean && $m lib-phase1 && $m core) || die
 
   feedback_mid "Installing Gambit to ${GERBIL_BUILD_PREFIX}"
   cp -v gambit/gsi/gsi "${GERBIL_STAGE0}/bin"
   cp -v gambit/gsc/gsc gambit/bin/gambuild-C "${GERBIL_BUILD_PREFIX}/bin"
   cp -v gambit/include/gambit.h gambit/include/gambit-not*.h "${GERBIL_BUILD_PREFIX}/include"
   cp -v gambit/lib/*\#.scm "${GERBIL_BUILD_PREFIX}/lib"
+  if [ -d gambit/lib/_thread ]; then
+      mkdir -p "${GERBIL_BUILD_PREFIX}/lib/_thread"
+      cp -v gambit/lib/_thread/hdr-*.scm "${GERBIL_BUILD_PREFIX}/lib/_thread"
+  fi
   cp -v gambit/lib/_define-syntax.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/gsc/*\#.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/lib/_gambit.c "${GERBIL_BUILD_PREFIX}/lib"
@@ -228,6 +232,7 @@ build_stage1 () {
 
   ## stage1 build
   feedback_mid "preparing core build"
+  rm -rf "${target_lib_gerbil}" "${target_lib_static}"/gerbil__*
   mkdir -p "${target_lib_gerbil}"
   cp -v gerbil/builtin.ssxi.ss gerbil/builtin-inline-rules.ssxi.ss "${target_lib_gerbil}"
   mkdir -p "${target_lib_static}"
@@ -242,7 +247,7 @@ build_stage1 () {
   "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
   feedback_mid "compiling gerbil bach"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
   ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
   unset GERBIL_HOME

@@ -17,10 +17,8 @@
     (if mx?
       (let (mx (make-mutex))
         (lambda (x)
-          (mutex-lock! mx)
-          (let (obj (do-cache-get x))
-            (mutex-unlock! mx)
-            obj)))
+          (do-with-lock mx
+            (do-cache-get x))))
       do-cache-get))
   (lambda (x y)
     (cmp-e (cache-get x) (cache-get y))))
@@ -31,11 +29,11 @@
     (string-cmp (string-e x) (string-e y))))
 
 (defsymbolic symbol<? :symbol symbol->string string<?)
-(defsymbolic symbol<=? :symbol symbol->string string=?)
+(defsymbolic symbol<=? :symbol symbol->string string<=?)
 (defsymbolic symbol>? :symbol symbol->string string>?)
 (defsymbolic symbol>=? :symbol symbol->string string>=?)
 
 (defsymbolic keyword<? :keyword keyword->string string<?)
-(defsymbolic keyword<=? :keyword keyword->string string=?)
+(defsymbolic keyword<=? :keyword keyword->string string<=?)
 (defsymbolic keyword>? :keyword keyword->string string>?)
 (defsymbolic keyword>=? :keyword keyword->string string>=?)

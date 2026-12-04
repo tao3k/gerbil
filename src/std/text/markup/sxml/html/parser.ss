@@ -9,7 +9,13 @@
   html-escape
   html-character-escapes)
 
-(def (integer->utf8-string n) (utf8->string (u8vector n)))
+(def (integer->utf8-string n)
+  (if (and (exact-integer? n)
+           (>= n 0)
+           (<= n #x10ffff)
+           (not (and (>= n #xd800) (<= n #xdfff))))
+    (string (integer->char n))
+    "\xfffd;"))
 
 (def (print-sxml sxml (out (current-output-port)))
   (sxml-display-as-html sxml out))

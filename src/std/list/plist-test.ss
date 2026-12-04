@@ -30,4 +30,10 @@
       (check-equal? (premq 'c ['a 1 'b 2]) ['a 1 'b 2])
       (check-equal? (premq 'a []) [])
       (check-equal? (premq 'a ['a 1]) []))
-    ))
+    (test-case "M22: scan-first missing-key tail sharing and odd-length plist rejection"
+      (let* ((base ['a 1 'b 2 'c 3])
+             (res (psetq base 'missing 99)))
+        (check (eq? (cddr res) base) => #t)
+        (check res => ['missing 99 'a 1 'b 2 'c 3]))
+      (check-exception (premq 'a ['a]) contract-violation-error?)
+      (check-exception (premq! 'a (list 'a 1 'b)) contract-violation-error?))))

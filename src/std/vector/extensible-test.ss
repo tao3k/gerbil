@@ -51,4 +51,8 @@
       (check (ExtensibleBitVector-push! e 0) => 21)
       (check (ExtensibleBitVector-push! e 1) => 22)
       (check (ExtensibleBitVector-fill-pointer-set! e 22) => 22)
-      (check (ExtensibleBitVector->bits e) => 665772))))
+      (check (ExtensibleBitVector->bits e) => 665772))
+    (test-case "M24: out-of-bounds fill-pointer rejected in constructors"
+      (check-exception (make-ExtensibleVector (make-vector 2) 3) true)
+      (check-exception (make-ExtensibleU8Vector (make-u8vector 2) 3) true)
+      (check-exception (make-ExtensibleBitVector (make-u8vector 1) 9) true))))

@@ -115,4 +115,15 @@
        ("  3.14" 314/1000 width: 6 scale: 1 fractional-digits: 2)
        (".314" 314/1000)))
     (test-case "print decimal error"
-      (check-exception (decimal->string 317/100 width: 3) LossOfPrecision?))))
+      (check-exception (decimal->string 317/100 width: 3) LossOfPrecision?))
+
+    (test-case "M21: decimal mark placement, negative zero-pad, and zero exponent DoS guard"
+      (check (decimal->string 100 always-decimal?: #t) => "100.")
+      (check (decimal->string 100 fractional-digits: 2) => "100.00")
+      (check (decimal->string -5 width: 4 pad: #\0) => "-005")
+      (check (string->decimal "0e100000000" exponent-allowed: #t) => 0)
+      (check (string->decimal "0.000e-100000000" exponent-allowed: #t) => 0))
+    (test-case "M24: EOF after digits with exponent-allowed and huge exponent DoS guard"
+      (check (string->decimal "42" exponent-allowed: "eE") => 42)
+      (check (string->decimal "3.5" exponent-allowed: "eE") => 7/2)
+      (check-exception (string->decimal "1e999999999" exponent-allowed: #t) ParseError?))))

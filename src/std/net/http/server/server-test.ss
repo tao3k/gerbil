@@ -5,18 +5,25 @@
   :std/error
   :std/interface
   :std/io
+  :std/io/tempfile
   :std/log
   :std/list/walist
   :std/net/address
   :std/net/http/server
   :std/net/url
   :std/os/error
+  :std/sync/barrier
   :std/sync/channel
   :std/test
   :std/time/timeout
   (only-in ../common/ioutil
            read-request-line!
            read-headers!
+           write-request-line!
+           write-status-line!
+           write-header!
+           write-headers!
+           write-string!
            max-headers-length
            HTTPInputError
            HTTPInputError?
@@ -1343,5 +1350,535 @@
           (test-case "startup continues after one listener fails"
             (partial-listener-failure))
           (test-case "startup fails when every listener fails"
-            (all-listeners-fail))))
+            (all-listeners-fail))
+          (test-case "SMP concurrent HTTP burst, rapid stop/restart, and stop-abort recovery"
+            (let* ((vm-cores (##current-vm-processor-count))
+                   (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                                  (let ((v (and s (string->number s))))
+                                    (if (and (fixnum? v) (fx> v 0)) v 0))))
+                   (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+                   (nworkers (fx* 2 cores))
+                   (smp-addr (InetAddress localhost4 20014))
+                   (smp-listen "inet4:127.0.0.1:20014"))
+              ;; A. 2x-oversubscribed concurrent burst + mid-flight stop & immediate restart
+              (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/smp-burst")))
+                (let ((server
+                       (new-http-server
+                        (ServerConfig
+                         mux: (new-static-mux
+                               rest: "/"
+                               (new-closure-handler
+                                (lambda (req resp)
+                                  (ResponseHandler-write! resp OK '() (string->utf8 "ok")))))
+                         log: log
+                         listen: [smp-listen]))))
+                  (unwind-protect
+                    (begin
+                      (Server-start! server)
+                      (let* ((bar (make-barrier (fx+ nworkers 1)))
+                             (clients
+                              (let mk ((i 0) (acc []))
+                                (if (fx< i nworkers)
+                                  (mk (fx+ i 1)
+                                      (cons
+                                       (spawn/name `(smp-http-cli ,i)
+                                         (lambda ()
+                                           (barrier-post! bar)
+                                           (barrier-wait! bar)
+                                           (let req-loop ((k 0))
+                                             (when (fx< k 6)
+                                               (with-catch
+                                                (lambda (_) (void))
+                                                (lambda ()
+                                                  (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                                    (unwind-protect
+                                                      (let ((w (StreamSocket-writer c))
+                                                            (r (StreamSocket-reader c))
+                                                            (buf (make-u8vector 256)))
+                                                        (Writer-write w (string->utf8 "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                                        (Reader-read r buf))
+                                                      (ignore-errors (Socket-close c))))))
+                                               (req-loop (fx+ k 1))))
+                                           'ok))
+                                       acc))
+                                  acc))))
+                        (barrier-post! bar)
+                        (barrier-wait! bar)
+                        (thread-sleep! 0.03)
+                        (let ((t0 (##current-time-point)))
+                          (Server-stop! server)
+                          (check (< (- (##current-time-point) t0) 2.5) => #t))
+                        (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) clients)
+                        (check (Server-active-connections server) => 0))
+                      ;; Immediate restart & verify healthy response
+                      (Server-start! server)
+                      (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                        (unwind-protect
+                          (let ((w (StreamSocket-writer c))
+                                (r (StreamSocket-reader c))
+                                (buf (make-u8vector 256)))
+                            (Writer-write w (string->utf8 "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                            (let* ((n (Reader-read r buf))
+                                   (s (utf8->string (subu8vector buf 0 n))))
+                              (check (and (>= (string-length s) 12)
+                                          (string=? (substring s 0 12) "HTTP/1.1 200")) => #t)))
+                          (ignore-errors (Socket-close c))))
+                      (Server-stop! server)
+                      (check (Server-active-connections server) => 0))
+                    (ignore-errors (Server-stop! server)))))
+              ;; B. Async abort of server-stop! during drain must NOT corrupt mx or stick stopping?
+              (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/smp-abort")))
+                (let ((entered (make-channel 1))
+                      (gate (make-channel 1))
+                      (abort-tag (gensym 'http-stop-abort))
+                      (server #f)
+                      (cli #f))
+                  (unwind-protect
+                    (begin
+                      (set! server
+                        (new-http-server
+                         (ServerConfig
+                          mux: (new-static-mux
+                                rest: "/"
+                                (new-closure-handler
+                                 (lambda (req resp)
+                                   (channel-put entered #t)
+                                   (channel-get gate)
+                                   (ResponseHandler-write! resp OK '() #u8()))))
+                          log: log
+                          listen: [smp-listen])))
+                      (Server-start! server)
+                      (set! cli (tcp-connect smp-addr (IOTimeout 2)))
+                      (Writer-write (StreamSocket-writer cli)
+                                    (string->utf8 "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                      (check (channel-get/bounded entered 4 #f) => #t)
+                      ;; Spawn stopper 1 and asynchronously abort it while parked in condvar drain
+                      (let ((stopper1
+                             (spawn/name 'smp-http-stopper1
+                               (lambda ()
+                                 (parameterize ((dump-stack-trace? #f))
+                                   (with-catch
+                                    (lambda (e) (if (eq? e abort-tag) 'aborted e))
+                                    (lambda ()
+                                      (Server-stop! server)
+                                      'stopped)))))))
+                        (thread-sleep! 0.05)
+                        (with-catch void
+                          (lambda ()
+                            (##thread-intr! stopper1 #t (lambda () (raise abort-tag)))))
+                        (check (with-catch
+                                (lambda (e)
+                                  (unless (and (uncaught-exception? e)
+                                               (eq? (uncaught-exception-reason e) abort-tag))
+                                    (raise e))
+                                  'aborted)
+                                (lambda ()
+                                  (thread-join! stopper1 5.0)))
+                               => 'aborted))
+                      ;; Unblock handler and verify second server-stop! recovers & drains promptly
+                      (channel-try-put gate #t)
+                      (let ((t0 (##current-time-point)))
+                        (Server-stop! server)
+                        (check (< (- (##current-time-point) t0) 2.0) => #t))
+                      (check (Server-active-connections server) => 0))
+                    (begin
+                      (channel-try-put gate #t)
+                      (when cli (ignore-errors (Socket-close cli)))
+                      (when server (ignore-errors (Server-stop! server)))))))
+              ;; C. Concurrent caching-file-handler reads vs >32KB growth invalidation & unlink TOCTOU
+              (call-with-temporary-file-name "httpd-cache-file"
+                (lambda (fpath)
+                  (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/smp-file-cache")))
+                    (let ((server #f)
+                          (small-body (make-string 128 #\a))
+                          (big-body (make-string 40000 #\b)))
+                      (call-with-output-file fpath (lambda (p) (display small-body p)))
+                      (unwind-protect
+                        (begin
+                          (set! server
+                            (new-http-server
+                             (ServerConfig
+                              mux: (new-static-mux
+                                    path: "/f"
+                                    (new-caching-file-handler fpath))
+                              log: log
+                              listen: [smp-listen])))
+                          (Server-start! server)
+                          (let* ((bar (make-barrier (+ nworkers 1)))
+                                 (workers
+                                  (let mk ((i 0) (acc []))
+                                    (if (< i nworkers)
+                                      (mk (+ i 1)
+                                          (cons
+                                           (spawn/name `(smp-httpd-file ,i)
+                                             (lambda ()
+                                               (barrier-post! bar)
+                                               (barrier-wait! bar)
+                                               (if (= i 0)
+                                                 ;; Mutate file size across cache threshold & unlink/recreate
+                                                 (let lp ((k 0))
+                                                   (when (< k 6)
+                                                     (call-with-output-file fpath
+                                                       (lambda (p)
+                                                         (display (if (even? k) big-body small-body) p)))
+                                                     (thread-sleep! 0.005)
+                                                     (when (= k 3)
+                                                       (ignore-errors (delete-file fpath))
+                                                       (thread-sleep! 0.005))
+                                                     (lp (+ k 1))))
+                                                 (let lp ((k 0))
+                                                   (when (< k 4)
+                                                     (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                                       (unwind-protect
+                                                         (let ((w (StreamSocket-writer c))
+                                                               (r (StreamSocket-reader c))
+                                                               (buf (make-u8vector 256)))
+                                                           (Writer-write w (string->utf8 "GET /f HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                                           (let* ((n (Reader-read r buf))
+                                                                  (s (utf8->string (subu8vector buf 0 n))))
+                                                             (unless (and (>= (string-length s) 12)
+                                                                          (or (string=? (substring s 0 12) "HTTP/1.1 200")
+                                                                              (string=? (substring s 0 12) "HTTP/1.1 404")))
+                                                               (error "unexpected HTTP status during caching-file-handler storm" s))))
+                                                         (ignore-errors (Socket-close c))))
+                                                     (lp (+ k 1)))))
+                                               'ok))
+                                           acc))
+                                      acc))))
+                            (barrier-post! bar)
+                            (barrier-wait! bar)
+                            (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers))
+                          ;; Deterministic missing-file 404 check (catches Status->RequestHandler CastError)
+                          (ignore-errors (delete-file fpath))
+                          (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                            (unwind-protect
+                              (let ((w (StreamSocket-writer c))
+                                    (r (StreamSocket-reader c))
+                                    (buf (make-u8vector 256)))
+                                (Writer-write w (string->utf8 "GET /f HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                (let* ((n (Reader-read r buf))
+                                       (s (utf8->string (subu8vector buf 0 n))))
+                                  (check (and (>= (string-length s) 12)
+                                              (string=? (substring s 0 12) "HTTP/1.1 404")) => #t)))
+                              (ignore-errors (Socket-close c))))
+                          (Server-stop! server)
+                          (check (Server-active-connections server) => 0))
+                        (begin
+                          (when server (ignore-errors (Server-stop! server)))
+                          (ignore-errors (delete-file fpath))))))))
+
+              ;; D. M16 zero-cons HTTP/1.1 parser & bulk writer across 1/2/3/5/7-byte chunk boundaries
+              (let ((req-wire
+                     (string-append
+                      "GET /api/v2/items?q=1 HTTP/1.1\r\n"
+                      "host:   example.com:8080  \t \r\n"
+                      "x-custom-multi-hyphen:  \t alpha \t  beta  \t\r\n"
+                      "x-empty:   \t  \r\n"
+                      "content-length: 0\r\n"
+                      "X-UPPER-lower: Ok\r\n"
+                      "\r\n")))
+                (for-each
+                  (lambda (chunk-sz)
+                    (let* ((raw (string->utf8 req-wire))
+                           ;; Tiny source-input-buffer forces every header name, value,
+                           ;; OWS run, and CR/LF pair to straddle refill boundaries.
+                           (rd (open-buffered-reader (open-buffered-reader raw) chunk-sz))
+                           (req-budget (box 1024))
+                           (hdr-budget (box max-headers-length)))
+                      (let-values (((m t p) (read-request-line! rd req-budget)))
+                        (check m => "GET")
+                        (check t => "/api/v2/items?q=1")
+                        (check p => "HTTP/1.1"))
+                      (check (read-headers! rd hdr-budget)
+                             => '(("Host" . "example.com:8080")
+                                  ("X-Custom-Multi-Hyphen" . "alpha \t  beta")
+                                  ("X-Empty" . "")
+                                  ("Content-Length" . "0")
+                                  ("X-Upper-Lower" . "Ok")))
+                      ;; Budget accounting across tiny chunk boundary
+                      (let* ((b (box 6))
+                             (rd2 (open-buffered-reader
+                                   (open-buffered-reader (string->utf8 "X: a\r\n\r\n"))
+                                   chunk-sz)))
+                        (check (read-headers! rd2 b) => '(("X" . "a")))
+                        (check (unbox b) => 0))
+                      ;; Error classes preserved across split CR / LF boundaries
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: val\rX"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedLineEnding?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: val\r"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       PrematureEndOfInput?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "Bad Name: v\r\n\r\n"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedHeaderName?)
+                      (check-exception
+                       (read-headers!
+                        (open-buffered-reader
+                         (open-buffered-reader (string->utf8 "X: bad\x01;val\r\n\r\n"))
+                         chunk-sz)
+                        (box max-headers-length))
+                       MalformedHeaderValue?)))
+                  '(1 2 3 5 7 13 4096))
+                ;; Bulk writer consistency across tiny/large memory buffers & binary port generic writer
+                (let ((expected
+                       (string-append
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: text/plain\r\n"
+                        "X-Test: value-123\r\n"
+                        "Connection: close\r\n")))
+                  (for-each
+                    (lambda (bsize)
+                      (let ((wr (open-buffered-writer #f bsize)))
+                        (write-status-line! wr "HTTP/1.1" 200 "OK")
+                        (write-headers! wr '(("Content-Type" . "text/plain")
+                                             ("X-Test" . "value-123")
+                                             ("Connection" . "close")))
+                        (check (get-memory-output-string-utf8 wr) => expected)))
+                    '(3 7 16 4096))
+                  (let* ((port (open-output-u8vector))
+                         (wr (open-buffered-writer port)))
+                    (write-status-line! wr "HTTP/1.1" 200 "OK")
+                    (write-headers! wr '(("Content-Type" . "text/plain")
+                                         ("X-Test" . "value-123")
+                                         ("Connection" . "close")))
+                    (BufferedWriter-flush wr)
+                    (check (utf8->string (get-output-u8vector port)) => expected))))
+
+              ;; E. M16 wait-free CoW caching-file-handler zero-tear live-edit storm (Model 31)
+              (call-with-temporary-file-name "httpd-m16-cow-file"
+                (lambda (fpath)
+                  (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/m16-cow-file")))
+                    (let ((server #f)
+                          (make-ver-body
+                           (lambda (v)
+                             (make-string 256 (integer->char (+ 65 (modulo v 26)))))))
+                      (call-with-output-file fpath (lambda (p) (display (make-ver-body 0) p)))
+                      (unwind-protect
+                        (begin
+                          (set! server
+                            (new-http-server
+                             (ServerConfig
+                              mux: (new-static-mux
+                                    path: "/cow"
+                                    (new-caching-file-handler fpath))
+                              log: log
+                              listen: [smp-listen])))
+                          (Server-start! server)
+                          (let* ((bar (make-barrier (+ nworkers 1)))
+                                 (workers
+                                  (let mk ((i 0) (acc []))
+                                    (if (< i nworkers)
+                                      (mk (+ i 1)
+                                          (cons
+                                           (spawn/name `(m16-cow-file ,i)
+                                             (lambda ()
+                                               (barrier-post! bar)
+                                               (barrier-wait! bar)
+                                               (if (= i 0)
+                                                 (let lp ((v 1))
+                                                   (when (<= v 8)
+                                                     (call-with-output-file fpath
+                                                       (lambda (p) (display (make-ver-body v) p)))
+                                                     (thread-sleep! 0.004)
+                                                     (lp (+ v 1))))
+                                                 (let lp ((k 0))
+                                                   (when (< k 8)
+                                                     (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                                       (unwind-protect
+                                                         (let ((w (StreamSocket-writer c))
+                                                               (r (StreamSocket-reader c))
+                                                               (buf (make-u8vector 1024)))
+                                                           (Writer-write w (string->utf8 "GET /cow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                                           (let* ((n (let rd ((off 0))
+                                                                       (if (< off 1024)
+                                                                         (let ((got (Reader-read r buf off 1024 0)))
+                                                                           (if (> got 0) (rd (+ off got)) off))
+                                                                         off)))
+                                                                  (resp (utf8->string (subu8vector buf 0 n)))
+                                                                  (sep (string-contains resp "\r\n\r\n")))
+                                                             (unless (and sep (string-prefix? "HTTP/1.1 200" resp))
+                                                               (error "unexpected CoW file response" resp))
+                                                             (let ((body (substring resp (+ sep 4) (string-length resp))))
+                                                               (when (> (string-length body) 0)
+                                                                 (let ((ch0 (string-ref body 0)))
+                                                                   ;; Zero torn bytes: every byte in the response matches its version char
+                                                                   (let chk ((bi 1))
+                                                                     (when (< bi (string-length body))
+                                                                       (unless (char=? (string-ref body bi) ch0)
+                                                                         (error "torn body in CoW file cache" body))
+                                                                       (chk (+ bi 1)))))))))
+                                                         (ignore-errors (Socket-close c))))
+                                                     (lp (+ k 1)))))
+                                               'ok))
+                                           acc))
+                                      acc))))
+                            (barrier-post! bar)
+                            (barrier-wait! bar)
+                            (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers))
+                          ;; After final write settles, handler must serve the latest version (v=8 -> 'I')
+                          (thread-sleep! 0.01)
+                          (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                            (unwind-protect
+                              (let ((w (StreamSocket-writer c))
+                                    (r (StreamSocket-reader c))
+                                    (buf (make-u8vector 1024)))
+                                (Writer-write w (string->utf8 "GET /cow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"))
+                                (let* ((n (let rd ((off 0))
+                                            (if (< off 1024)
+                                              (let ((got (Reader-read r buf off 1024 0)))
+                                                (if (> got 0) (rd (+ off got)) off))
+                                              off)))
+                                       (resp (utf8->string (subu8vector buf 0 n)))
+                                       (sep (string-contains resp "\r\n\r\n"))
+                                       (body (and sep (substring resp (+ sep 4) (string-length resp)))))
+                                  (check body => (make-ver-body 8))))
+                              (ignore-errors (Socket-close c))))
+                          (Server-stop! server)
+                          (check (Server-active-connections server) => 0))
+                        (begin
+                          (when server (ignore-errors (Server-stop! server)))
+                          (ignore-errors (delete-file fpath))))))))
+
+              ;; F. M17 static-mux file:/dir: trailing-rules fix, O(1) exact dispatch & precedence
+              (call-with-temporary-file-name "httpd-m17-mux-file"
+                (lambda (fpath)
+                  (let* ((h1 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h1")))))
+                         (h2 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h2")))))
+                         (h3 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h3")))))
+                         (h4 (new-closure-handler (lambda (req res) (ResponseHandler-write! res OK [] (string->utf8 "h4")))))
+                         (mk-req (lambda (p)
+                                   (Request (URL (string-append "http://localhost" p))
+                                            "HTTP/1.1" "GET" []
+                                            (open-memory-buffered-reader '#u8() #f)
+                                            #f #f))))
+                    (call-with-output-file fpath (lambda (p) (display "mux-file-body" p)))
+                    (unwind-protect
+                      (begin
+                        ;; Regression: file: and dir: followed by additional rules must NOT hang or fail
+                        (let ((m (new-static-mux
+                                  file: "/single" fpath
+                                  path: "/after-file" h1
+                                  dir: "/assets" (path-directory fpath)
+                                  path: "/after-dir" h2)))
+                          (check (eq? (ServerMux-request-handler m (mk-req "/after-file")) h1) => #t)
+                          (check (eq? (ServerMux-request-handler m (mk-req "/after-dir")) h2) => #t)
+                          (check (RequestHandler? (ServerMux-request-handler m (mk-req "/single"))) => #t)
+                          (check (RequestHandler? (ServerMux-request-handler m (mk-req "/assets/foo"))) => #t))
+                        ;; Precedence: duplicate exact path keeps first-wins; rest: shadows trailing exact path
+                        (let ((m2 (new-static-mux
+                                   path: "/dup" h1
+                                   path: "/dup" h2
+                                   rest: "/pref" h3
+                                   path: "/pref/child" h4)))
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/dup")) h1) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/pref/child")) h3) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/missing")) Not-Found-handler) => #t)))
+                      (ignore-errors (delete-file fpath))))))
+
+              ;; G. M17 directory-handler canonical root-prefix security confinement (path traversal & symlink escape)
+              (call-with-temporary-file-name "httpd-m17-dir"
+                (lambda (base)
+                  (let* ((root-dir (string-append base "-root"))
+                         (sibling-dir (string-append base "-root-secret"))
+                         (sub-dir (path-expand "sub" root-dir))
+                         (badidx-dir (path-expand "badidx" root-dir))
+                         (outside-file (path-expand "secret.txt" sibling-dir))
+                         (hello-file (path-expand "hello.txt" root-dir))
+                         (nested-file (path-expand "nested.txt" sub-dir))
+                         (index-file (path-expand "index.html" root-dir))
+                         (escape-link (path-expand "escape-link" root-dir))
+                         (badidx-link (path-expand "index.html" badidx-dir))
+                         (sibling-name (path-strip-directory sibling-dir))
+                         (server #f))
+                    (let-values (((log records) (new-test-log-sink "/net/httpd/server-test/m17-dir-sec")))
+                      (unwind-protect
+                        (begin
+                          (create-directory* sub-dir)
+                          (create-directory* badidx-dir)
+                          (create-directory* sibling-dir)
+                          (call-with-output-file outside-file (lambda (p) (display "TOP-SECRET" p)))
+                          (call-with-output-file hello-file (lambda (p) (display "HELLO-M17" p)))
+                          (call-with-output-file nested-file (lambda (p) (display "NESTED-M17" p)))
+                          (call-with-output-file index-file (lambda (p) (display "INDEX-M17" p)))
+                          (create-symbolic-link outside-file escape-link)
+                          (create-symbolic-link outside-file badidx-link)
+                          (set! server
+                            (new-http-server
+                             (ServerConfig
+                              mux: (new-static-mux dir: "/files" root-dir)
+                              log: log
+                              listen: [smp-listen])))
+                          (Server-start! server)
+                          (let ((fetch
+                                 (lambda (req-path)
+                                   (let ((c (tcp-connect smp-addr (IOTimeout 2))))
+                                     (unwind-protect
+                                       (let ((w (StreamSocket-writer c))
+                                             (r (StreamSocket-reader c))
+                                             (buf (make-u8vector 2048)))
+                                         (Writer-write w
+                                           (string->utf8
+                                            (string-append "GET " req-path " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")))
+                                         (let ((n (let rd ((off 0))
+                                                    (if (< off 2048)
+                                                      (let ((got (Reader-read r buf off 2048 0)))
+                                                        (if (> got 0) (rd (+ off got)) off))
+                                                      off))))
+                                           (utf8->string (subu8vector buf 0 n))))
+                                       (ignore-errors (Socket-close c)))))))
+                            ;; Legitimate files & index.html inside root succeed with 200 OK
+                            (let ((r1 (fetch "/files/hello.txt"))
+                                  (r2 (fetch "/files/sub/nested.txt"))
+                                  (r3 (fetch "/files/"))
+                                  (r4 (fetch "/files")))
+                              (check (string-prefix? "HTTP/1.1 200" r1) => #t)
+                              (check (string-contains r1 "HELLO-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r2) => #t)
+                              (check (string-contains r2 "NESTED-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r3) => #t)
+                              (check (string-contains r3 "INDEX-M17") ? number?)
+                              (check (string-prefix? "HTTP/1.1 200" r4) => #t)
+                              (check (string-contains r4 "INDEX-M17") ? number?))
+                            ;; Traversal, sibling-prefix, double-slash, and symlink escapes MUST return 403 Forbidden
+                            (for-each
+                              (lambda (attack-path)
+                                (let ((resp (fetch attack-path)))
+                                  (check (string-prefix? "HTTP/1.1 403" resp) => #t)
+                                  (check (string-contains resp "TOP-SECRET") => #f)))
+                              (list "/files/../../etc/hosts"
+                                    "/files/.."
+                                    "/files//etc/hosts"
+                                    (string-append "/files/../" sibling-name "/secret.txt")
+                                    "/files/escape-link"
+                                    "/files/badidx"
+                                    "/files/badidx/"))
+                            ;; Missing legitimate file inside root returns 404 Not Found
+                            (check (string-prefix? "HTTP/1.1 404" (fetch "/files/no-such-m17-file.txt")) => #t))
+                          (Server-stop! server)
+                          (check (Server-active-connections server) => 0))
+                        (begin
+                          (when server (ignore-errors (Server-stop! server)))
+                          (ignore-errors (delete-file escape-link))
+                          (ignore-errors (delete-file badidx-link))
+                          (ignore-errors (delete-file hello-file))
+                          (ignore-errors (delete-file nested-file))
+                          (ignore-errors (delete-file index-file))
+                          (ignore-errors (delete-file outside-file))
+                          (ignore-errors (delete-directory sub-dir))
+                          (ignore-errors (delete-directory badidx-dir))
+                          (ignore-errors (delete-directory root-dir))
+                          (ignore-errors (delete-directory sibling-dir))))))))))))
        (else (error "invalid GERBIL_HTTP_SERVER_TEST_ONLY" selector))))))

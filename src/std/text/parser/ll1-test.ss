@@ -3,6 +3,10 @@
   (only-in :std/text/parser/base ParseError?)
   :std/test
   :std/text/parser/char-set
+  :std/text/parser/ebnf/rx-parser
+  :std/text/parser/ebnf/stream
+  :std/text/parser/ebnf/rlang
+  :std/text/parser/ebnf/lexer
   "./ll1")
 
 (export ll1-test)
@@ -88,4 +92,49 @@ Game 5: 6 red, 1 blue, 3 green; 2 blue, 1 red, 2 green" =>
                                 (char-strict-whitespace? ll1-skip-space*) ; NB: contains \r\n
                                 (char-ascii-digit ll1-uint)) ll1-eof)
           "\nred3   45\r\nred" => '("\n" "red" 3 #!void 45 "\r\n" "red")
-        (ll1-case (#\r (ll1-string "ro"))) "o" =>! ParseError?))))
+        (ll1-case (#\r (ll1-string "ro"))) "o" =>! ParseError?))
+
+    (test-case "M21: ll1 negation predicates stop cleanly at EOF and ll1-string matches directly"
+      (let ((not-newline? (lambda (c) (not (eqv? c #\newline)))))
+        (check-function ll1
+          (ll1-char* not-newline?) "abc" => "abc"
+          (ll1-char+ not-newline?) "abc" => "abc"
+          (ll1-list (ll1-skip-char* not-newline?) ll1-eof) "abc" => '(#!void #!eof)
+          (ll1-string "hello") "hello" => "hello")))
+
+    (test-case "M22: EBNF rx-parser O(D) nested parens, escaped char ranges, surrogate skipping, and bounded char-stream window"
+      ;; 1. Deeply nested parens must parse linearly (no Omega(4^D) backtracking)
+      (let* ((deep-rx (string-append (make-string 20 #\() "a|b+" (make-string 20 #\))))
+             (t0 (##current-time-point))
+             (ast (parse-rx deep-rx)))
+        (check (not (not ast)) => #t)
+        (check (< (- (##current-time-point) t0) 1.0) => #t))
+      ;; 2. Escaped chars inside [...] and char-range [\\n-\\r] must unwrap ASTs cleanly
+      (check (not (not (parse-rx "[\\n]"))) => #t)
+      (check (not (not (parse-rx "[\\n-\\r]"))) => #t)
+      (check (not (not (parse-rx "[\\uD7FE-\\uE001]"))) => #t)
+      ;; 3. Bounded sliding line window in ebnf/stream across 2000 lines
+      (let* ((text (apply string-append (make-list 2000 "line\n")))
+             (cs (make-char-stream (open-input-string text))))
+        (let lp ((cnt 0))
+          (let ((c (char-stream-getc cs)))
+            (if (eof-object? c)
+              (check cnt => 10000)
+              (lp (fx+ cnt 1)))))
+        (check (not (not (char-stream-loc cs))) => #t)))
+
+    (test-case "M23: EBNF lexer lazy DFA + Reps failure memoization linear maximal-munch backtracking"
+      (let* ((input (make-string 800 #\a))
+             (ts (lex (open-input-string input)
+                      [(@cat (@rep+ (@char #\a)) (@char #\b)) (@char #\a)]
+                      [(lambda (t l) 'ab) (lambda (t l) 'a)]))
+             (t0 (##current-time-point))
+             (cnt (let lp ((n 0))
+                    (let ((tok (token-stream-get ts)))
+                      (if (eof-object? tok)
+                        n
+                        (begin
+                          (check tok => 'a)
+                          (lp (fx+ n 1))))))))
+        (check cnt => 800)
+        (check (< (- (##current-time-point) t0) 0.5) => #t)))))

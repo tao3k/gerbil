@@ -8,9 +8,28 @@ namespace: gx
 (export #t)
 (import "common" "stx" "core" "top")
 (declare (not safe))
+(extern namespace: #f
+  __atomic-struct-ref
+  __runtime-mx-lock-into!
+  __runtime-mx-unlock-if-held!
+  __runtime-mx-call-uninterruptible!
+  __runtime-cv-wait!
+  __runtime-cv-broadcast!)
 
 (def __module-registry (make-hash-table))
 (def __module-pkg-cache (make-hash-table))
+(def __module-registry-mutex (make-mutex 'expander/module-registry))
+(def __module-in-flight (make-hash-table))
+(def __module-waiting-on (make-hash-table-eq))
+(def __module-in-flight-cv (make-condition-variable 'expander/module-in-flight))
+
+;; Leaf lock for __module-registry, __module-pkg-cache, and single-flight
+;; tables. Never held across module expansion, eval-module, or I/O so it
+;; cannot AB-BA deadlock with per-module delay-atomic promises.
+(def (with-module-registry-lock thunk)
+  (if (eq? (mutex-state __module-registry-mutex) (current-thread))
+    (thunk)
+    (with-lock __module-registry-mutex thunk)))
 
 (defstruct module-import (source name phi weak?)
   final: #t print: (name))
@@ -129,12 +148,26 @@ namespace: gx
      (else #f))))
 
 (def (core-module->prelude-context ctx)
-  (cond
-   ((hash-get __module-registry ctx))
-   (else
-    (let (pre (make-prelude-context ctx))
-      (hash-put! __module-registry ctx pre)
-      pre))))
+  (or (with-module-registry-lock
+       (lambda () (hash-get __module-registry ctx)))
+      (let (pre (make-prelude-context ctx))
+        (with-module-registry-lock
+         (lambda ()
+           (or (hash-get __module-registry ctx)
+               (begin
+                 (hash-put! __module-registry ctx pre)
+                 pre)))))))
+
+(def (in-flight-cycle? owner self)
+  ;; Caller holds __module-registry-mutex.
+  (let loop ((cur owner))
+    (cond
+     ((not cur) #f)
+     ((eq? cur self) #t)
+     ((hash-get __module-waiting-on cur)
+      => (lambda (wpath)
+           (loop (hash-get __module-in-flight wpath))))
+     (else #f))))
 
 (def (core-import-module rpath (reload? #f))
   (def (import-source path)
@@ -174,8 +207,10 @@ namespace: gx
             (delay-atomic (eval-syntax* body)))
           (set! (&module-context-code ctx)
             body)
-          (hash-put! __module-registry path ctx)
-          (hash-put! __module-registry id ctx)
+          (with-module-registry-lock
+           (lambda ()
+             (hash-put! __module-registry path ctx)
+             (hash-put! __module-registry id ctx)))
           ctx))))
 
   (def (import-submodule rpath)
@@ -193,20 +228,120 @@ namespace: gx
                  (error "cannot import submodule; not bound as a module" rpath id bind))))
             (else ctx))))))
 
+  (def (release-in-flight! npath self claimed)
+    (__runtime-mx-call-uninterruptible!
+     __module-registry-mutex
+     (lambda ()
+       (when (##vector-ref claimed 0)
+         (##vector-set! claimed 0 #f)
+         (when (eq? (hash-get __module-in-flight npath) self)
+           (hash-remove! __module-in-flight npath))
+         (__runtime-cv-broadcast! __module-in-flight-cv)))))
+
+  (def (claim-or-wait! npath self claimed)
+    (let loop ()
+      (let ((state (##vector 0))
+            (inner-eh (##current-exception-handler)))
+        (let ((decision
+               (##with-exception-handler
+                (lambda (e)
+                  (declare (not interrupts-enabled))
+                  (let ((st (##vector-ref state 0)))
+                    (cond
+                     ((fx= st 2)
+                      (##with-exception-handler
+                       (lambda (e2)
+                         (declare (not interrupts-enabled))
+                         (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                         (inner-eh e2))
+                       (lambda ()
+                         (hash-remove! __module-waiting-on self)))
+                      (__runtime-mx-unlock-if-held! __module-registry-mutex self state))
+                     (else
+                      (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                      (__runtime-mx-call-uninterruptible!
+                       __module-registry-mutex
+                       (lambda ()
+                         (hash-remove! __module-waiting-on self))))))
+                  (inner-eh e))
+                (lambda ()
+                  (__runtime-mx-lock-into! __module-registry-mutex self state)
+                  (cond
+                   ((and (not reload?) (hash-get __module-registry npath))
+                    => (lambda (ctx)
+                         (hash-remove! __module-waiting-on self)
+                         (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                         (cons 'found ctx)))
+                   ((hash-get __module-in-flight npath)
+                    => (lambda (owner)
+                         (cond
+                          ((eq? owner self)
+                           (hash-remove! __module-waiting-on self)
+                           (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                           (cons 'owned #f))
+                          ((in-flight-cycle? owner self)
+                           (hash-remove! __module-waiting-on self)
+                           (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                           (cons 'cycle #f))
+                          (else
+                           (hash-put! __module-waiting-on self npath)
+                           (let ()
+                             (declare (not interrupts-enabled))
+                             (##vector-set! state 0 3)
+                             (__runtime-cv-wait! __module-registry-mutex __module-in-flight-cv))
+                           '(retry)))))
+                   (else
+                    (hash-remove! __module-waiting-on self)
+                    (let ()
+                      (declare (not interrupts-enabled))
+                      (##vector-set! claimed 0 #t))
+                    (hash-put! __module-in-flight npath self)
+                    (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                    (cons 'claimed #f)))))))
+          (if (eq? (car decision) 'retry)
+            (loop)
+            decision)))))
+
   (cond
-   ((and (not reload?) (hash-get __module-registry rpath)))
+   ((and (not reload?)
+         (with-module-registry-lock
+          (lambda () (hash-get __module-registry rpath)))))
    ((list? rpath)
     (import-submodule rpath))
    ((core-library-module-path? rpath)
     (let (ctx (core-import-module (core-resolve-library-module-path rpath)
                                   reload?))
-      (hash-put! __module-registry rpath ctx)
+      (with-module-registry-lock
+       (lambda () (hash-put! __module-registry rpath ctx)))
       ctx))
    (else
     (let (npath (path-normalize rpath))
-      (cond
-       ((and (not reload?) (hash-get __module-registry npath)))
-       (else (import-source npath)))))))
+      (when (member npath (current-expander-path))
+        (raise-syntax-error #f "Cyclic expansion"
+               (append (member npath (reverse (current-expander-path))) [npath])))
+      ;; Install the outer single-flight handler BEFORE claiming npath so async
+      ;; interrupts cannot strand peer waiters on __module-in-flight-cv.
+      (let ((self (##current-thread))
+            (claimed (##vector #f))
+            (eh (##current-exception-handler)))
+        (##with-exception-handler
+         (lambda (exn)
+           (declare (not interrupts-enabled))
+           (when (##vector-ref claimed 0)
+             (release-in-flight! npath self claimed))
+           (eh exn))
+         (lambda ()
+           (match (claim-or-wait! npath self claimed)
+             (['found . ctx] ctx)
+             (['cycle . _]
+              (raise-syntax-error #f "Cyclic expansion"
+                     (append (reverse (current-expander-path)) [npath])))
+             (['owned . _]
+              (import-source npath))
+             (['claimed . _]
+              (let (ctx (import-source npath))
+                (release-in-flight! npath self claimed)
+                ctx))))))))))
 
 ;; Resolve a source file's module id without expanding its body when it uses
 ;; standard S-expression headers; custom # readers fall back to core-import-module.
@@ -413,7 +548,7 @@ namespace: gx
                           (and (not (null? pkg-path))
                                (string-join pkg-path "/"))))
                    (ns (let (ns (or ns (pgetq namespace: plist)))
-                         (and ns (string-e ns))))
+                         (and ns (not (void? ns)) (string-e ns))))
                    (pre (or pre (pgetq prelude: plist))))
               (values pre ns pkg)))
            (else
@@ -441,7 +576,7 @@ namespace: gx
 
 ;; for each path in load-path look for subpath with .ssi
 ;; (compiled module interface) or .ss (source)
-(def (core-resolve-library-module-path libpath)
+(def (core-resolve-library-module-path/load-path libpath lpath)
   (let* ((spath (symbol->string (stx-e libpath)))
          (spath (substring spath 1 (string-length spath)))
          (ext (path-extension spath))
@@ -452,7 +587,7 @@ namespace: gx
                  (map (lambda (ext) (string-append spath ext))
                       '(".ss" ".sld" ".scm"))
                  [spath])))
-    (let lp ((rest (load-path)))
+    (let lp ((rest lpath))
       (match rest
         ([dir . rest]
          (def (resolve ssi srcs)
@@ -480,6 +615,9 @@ namespace: gx
           (else
            (resolve ssi srcs))))
         ([] (raise-syntax-error #f "cannot find library module" libpath))))))
+
+(def (core-resolve-library-module-path libpath)
+  (core-resolve-library-module-path/load-path libpath (load-path)))
 
 (def (core-resolve-library-relative-module-path modpath)
   (def (resolve path base)
@@ -518,26 +656,33 @@ namespace: gx
   (cond
    ((pgetq package: (core-library-package-plist dir))
     => (lambda (pkg)
-         (string-append (symbol->string pkg) "/")))
+         (cond
+          ((string? pkg) (string-append pkg "/"))
+          ((symbol? pkg) (string-append (symbol->string pkg) "/"))
+          (else
+           (raise-syntax-error #f "Malformed package info; expected symbol or string" pkg)))))
    (else #f)))
 
 (def (core-library-package-plist dir (exists? #f))
-  (cond
-   ((hash-get __module-pkg-cache dir))
-   (else
-    (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
-           (plist
-            (if (or exists? (file-exists? gerbil.pkg))
-              (let (e (call-with-input-source-file gerbil.pkg read))
-                (cond
-                 ((eof-object? e) [])
-                 ((list? e) e)
-                 (else
-                  (raise-syntax-error #f "Malformed package info; unexpected datum"
-                                      gerbil.pkg e))))
-              [])))
-      (hash-put! __module-pkg-cache dir plist)
-      plist))))
+  (or (with-module-registry-lock
+       (lambda () (hash-get __module-pkg-cache dir)))
+      (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
+             (plist
+              (if (or exists? (file-exists? gerbil.pkg))
+                (let (e (call-with-input-source-file gerbil.pkg read))
+                  (cond
+                   ((eof-object? e) [])
+                   ((list? e) e)
+                   (else
+                    (raise-syntax-error #f "Malformed package info; unexpected datum"
+                                        gerbil.pkg e))))
+                [])))
+        (with-module-registry-lock
+         (lambda ()
+           (or (hash-get __module-pkg-cache dir)
+               (begin
+                 (hash-put! __module-pkg-cache dir plist)
+                 plist)))))))
 
 (def (core-library-module-path? stx)
   (core-special-module-path? stx #\:))
@@ -586,8 +731,10 @@ namespace: gx
   (def (subst key)
     (match key
       ([id . mark]
-       (with ((expander-mark subst) mark)
-         (or (and subst (hash-get subst id))
+       (let (subst (__atomic-struct-ref mark __expander-mark-slot-subst 1))
+         (or (and subst
+                  (with-lock __expander-mark-subst-mutex
+                    (lambda () (hash-get subst id))))
              (raise-syntax-error #f "Illegal key; missing substitution" key))))
       (else key)))
 
@@ -639,7 +786,7 @@ namespace: gx
     ((_ id . body)
      (and (identifier? id)
           (stx-list? body))
-     (if (valid-module-id? (stx-e #'id))
+     (if (valid-module-id? (stx-e id))
        (let* ((ctx (make-context id))
               (body
                (core-expand-module-begin body ctx))
@@ -658,7 +805,7 @@ namespace: gx
                      body)
           (stx-source stx)))
        (raise-syntax-error #f "invalid module id; allowed characters are A-Z,a-z,0-9,_,-"
-                           stx #'id)))))
+                           stx id)))))
 
 (def (core-expand-module-begin body ctx)
   (parameterize ((current-expander-context ctx)

@@ -3,6 +3,7 @@
 ;;; tests for std/time/date
 (import :std/test
         :std/error
+        :std/sync/barrier
         ./date)
 (export date-test)
 
@@ -39,4 +40,59 @@
       (check-exception (string->date "not a date") ContractViolation?)
       (check-exception
        (string->date "2023-11-14 trailing" "%Y-%m-%d")
-       ContractViolation?))))
+       ContractViolation?))
+
+    (test-case "test date->string long format buffer growth and empty format"
+      (def d (seconds->date 1680000000))
+      (check (date->string d "") => "")
+      (let* ((pad (make-string 320 #\x))
+             (fmt (string-append pad "%Y-%m-%d"))
+             (out (date->string d fmt)))
+        (check (string-length out) => 330)
+        (check out => (string-append pad "2023-03-28"))))
+
+    (test-case "test string->date NUL-terminated boundary safety"
+      (let loop ((i 0))
+        (when (fx< i 64)
+          (let ((d (string->date "2026-12-02" "%Y-%m-%d")))
+            (check (Date-year d) => 126)
+            (check (Date-mon d) => 11)
+            (check (Date-mday d) => 2))
+          (loop (fx+ i 1)))))
+
+    (test-case "Date struct size guard, timestamp overflow, and SMP concurrent date->seconds"
+      ;; Undersized raw C struct buffer rejected by def-C-struct constructor
+      (let ((date-t (type-of (seconds->date 0))))
+        (check-exception (make-class-instance date-t #u8()) ContractViolation?)
+        (check-exception (make-class-instance date-t "not-u8vector") ContractViolation?))
+      ;; Out-of-range timestamp must raise ContractViolation instead of returning zeroed struct tm
+      (check-exception (seconds->date (expt 2 62)) ContractViolation?)
+      ;; Concurrent date->seconds + date->string on a shared Date must never race/mutate tm
+      (let* ((d (seconds->date 1700000000))
+             (expected-str (date->string d))
+             (vm-cores (##current-vm-processor-count))
+             (cores (max 4 vm-cores))
+             (nworkers (fx* 2 cores))
+             (bar (make-barrier (fx+ nworkers 1)))
+             (workers
+              (let mk ((i 0) (acc []))
+                (if (fx< i nworkers)
+                  (mk (fx+ i 1)
+                      (cons
+                       (spawn/name `(smp-date ,i)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (let lp ((k 0))
+                             (when (fx< k 128)
+                               (unless (= (date->seconds d) 1700000000)
+                                 (error "corrupted date->seconds"))
+                               (unless (string=? (date->string d) expected-str)
+                                 (error "corrupted date->string"))
+                               (lp (fx+ k 1))))
+                           'ok))
+                       acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 5.0) => 'ok)) workers)))))

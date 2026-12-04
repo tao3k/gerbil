@@ -70,8 +70,9 @@
      #<<END-C
 #ifndef ___GERBIL_FFI_MACROLOGY
 #define ___GERBIL_FFI_MACROLOGY
+#include <stdint.h>
 #define ___U8VECTOR_AS(t, arg) ___CAST(t, ___BODY_AS (arg, ___tSUBTYPED))
-#define ___TRAP_ERRNO(expr) ({int _r = expr; (_r<0) ? (-errno) : _r;})
+#define ___TRAP_ERRNO(expr) ({int64_t _r = (int64_t)(expr); (_r<0) ? (-errno) : _r;})
 
 #define U8_DATA(o) ___U8VECTOR_AS(__uint8_t*, o)
 #define U8_LEN(o)  ___U8VECTORSIZE(o)
@@ -135,7 +136,7 @@ END-C
                       ([code . rest]
                        (let (prev (loop rest))
                          (string-append prev "\n"  (stx-e code))))))))
-     #'(begin-foreign (c-initialize code-string))32)))
+     #'(begin-foreign (c-initialize code-string)))))
 
 (defsyntax-case def-C (=>)
   ((_ (proc (arg ~ type) ...) => return code)
@@ -221,6 +222,12 @@ END-C
    (with-syntax ((c-impl (symbol->string (stx-e #'name))))
      #'(def-C-lambda (name (arg : arg-type) ...) => return-type c-impl))))
 
+(def (%check-c-struct-buf who buf (min-size :- :fixnum))
+  => :u8vector
+  (unless (and (u8vector? buf) (fx>= (u8vector-length buf) min-size))
+    (raise-bad-argument who "u8vector with sufficient byte size for C struct" buf min-size))
+  buf)
+
 (defsyntax-case def-C-struct ()
   ((_ name)
    (identifier? #'name)
@@ -239,7 +246,9 @@ END-C
          (defmethod {:init! name}
            (lambda (self (buf #f))
              (set! (raw-c-struct-body self)
-               (or buf (make-u8vector name::size 0)))))
+               (if buf
+                 (%check-c-struct-buf 'name buf name::size)
+                 (make-u8vector name::size 0)))))
          (def name::size
            (##c-code size-c-code))))))
 
@@ -264,7 +273,9 @@ END-C
          (defmethod {:init! name}
            (lambda (self (buf #f))
              (set! (raw-c-struct-body self)
-               (or buf (make-u8vector name::size 0)))))
+               (if buf
+                 (%check-c-struct-buf 'name buf name::size)
+                 (make-u8vector name::size 0)))))
          (def name::size
            (max mixin-size ...))
          (def (name-as-mixin (u : name)) => mixin
@@ -339,4 +350,10 @@ END-C
 
 (def (string->c-string (str : :string))
   => :u8vector
+  (let ((len (string-length str)))
+    (let loop ((i 0))
+      (when (fx< i len)
+        (when (char=? (string-ref str i) #\nul)
+          (raise-bad-argument string->c-string "string without embedded NUL byte" str))
+        (loop (fx+ i 1)))))
   (##u8vector-append (##string->utf8 str) '#u8(0)))

@@ -668,4 +668,81 @@
             (check (test-file-heavy? n-big) => #f)
             (check (test-file-heavy? n-small) => #f)
             (check (order-parallel-files [n-small h-small n-big h-big])
-                   => [h-big n-big h-small n-small])))))))
+                   => [h-big n-big h-small n-small])))))
+
+    (test-case "gxtest releases expanded module-context-code after evaluating test modules"
+      (call-with-temporary-directory "gxtest-ast-release-"
+        (lambda (directory)
+          (write-fixture directory "ast-release-test.ss"
+            '((import :gerbil/expander :std/source :std/test)
+              (export ast-release-test)
+              (def self-path (this-source-file))
+              (def ast-release-test
+                (test-suite "ast-release"
+                  (test-case "module-context-code is cleared before tests run"
+                    (let (ctx (import-module self-path #f #f))
+                      (check (module-context? ctx) => #t)
+                      (check (module-context-code ctx) => #f)))))))
+          (let-values (((status output) (run-cli directory ["-v" "5" "ast-release-test.ss"])))
+            (check status => 0)
+            (check (and (pregexp-match "CASE-OK module-context-code is cleared before tests run" output) #t) => #t)))))
+
+    (test-case "M25: compiled gxtest --parallel and --isolate return exit 42 on failing module and isolate worker stdin"
+      (call-with-temporary-directory "gxtest-m25-"
+        (lambda (directory)
+          (write-fixture directory "fail-test.ss"
+            '((import :std/test)
+              (export fail-test)
+              (def fail-test
+                (test-suite "fail"
+                  (test-case "boom"
+                    (check 1 => 2))))))
+          (passing-fixture directory "ok-test.ss")
+          (write-fixture directory "stdin-a-test.ss"
+            '((import :std/test)
+              (export stdin-a-test)
+              (def stdin-a-test
+                (test-suite "stdin-a"
+                  (test-case "reads eof from isolated stdin"
+                    (check (read (current-input-port)) => #!eof))))))
+          (write-fixture directory "stdin-b-test.ss"
+            '((import :std/test)
+              (export stdin-b-test)
+              (def stdin-b-test
+                (test-suite "stdin-b"
+                  (test-case "still passes on reused worker"
+                    (check (read (current-input-port)) => #!eof))))))
+          (write-fixture directory "stdin-c-test.ss"
+            '((import :std/test)
+              (export stdin-c-test)
+              (def stdin-c-test
+                (test-suite "stdin-c"
+                  (test-case "forces worker reuse after stdin read"
+                    (check (read (current-input-port)) => #!eof))))))
+          (let ((gxtest (path-expand "~~bin/gxtest")))
+            (when (file-exists? gxtest)
+              (let ((st-par #f)
+                    (st-iso #f)
+                    (st-in #f))
+                (invoke gxtest ["--parallel" "2" "-v" "0" "fail-test.ss" "stdin-a-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-par value)))
+                (check (fxand st-par #xff) => 0)
+                (check (fxarithmetic-shift-right st-par 8) => 42)
+                ;; Use ok-test.ss under --isolate: isolated children inherit fd 0
+                ;; (which is the outer gxtest worker's open protocol pipe here).
+                (invoke gxtest ["--parallel" "2" "--isolate" "-v" "0" "fail-test.ss" "ok-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-iso value)))
+                (check (fxand st-iso #xff) => 0)
+                (check (fxarithmetic-shift-right st-iso 8) => 42)
+                (invoke gxtest ["--parallel" "2" "-v" "0" "stdin-a-test.ss" "stdin-b-test.ss" "stdin-c-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-in value)))
+                (check st-in => 0)))))))))

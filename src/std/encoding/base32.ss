@@ -9,6 +9,21 @@
         base32-decode
         base32-decode-lenient)
 
+(def +base32-upper+ "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+(def +base32-lower+ "abcdefghijklmnopqrstuvwxyz234567")
+
+;; Flat 128-byte ASCII lookup table: 0..31 for valid Base32 chars (case-insensitive), 255 otherwise.
+(def +base32-decode-table+
+  (let ((tbl (make-u8vector 128 255)))
+    (let loop ((i 0))
+      (when (fx< i 32)
+        (let ((cu (string-ref +base32-upper+ i))
+              (cl (string-ref +base32-lower+ i)))
+          (u8vector-set! tbl (char->integer cu) i)
+          (u8vector-set! tbl (char->integer cl) i)
+          (loop (fx+ i 1)))))
+    tbl))
+
 ;; Encode bytes with optional padding and lowercase alphabet; see base32.md.
 (def (base32-encode (bytes : :u8vector)
                     padding: (padding? : :boolean := #t)
@@ -19,75 +34,111 @@
          (size (if padding?
                  (* 8 (quotient (+ len 4) 5))
                  (quotient (+ (* len 8) 4) 5)))
-         (alphabet (if lowercase?
-                     "abcdefghijklmnopqrstuvwxyz234567"
-                     "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")))
+         (alphabet (if lowercase? +base32-lower+ +base32-upper+)))
     (unless (fixnum? size)
       (raise-contract-violation base32-encode "Base32 output length exceeds fixnum range"
                                 length: len output-length: size))
-    (let (out (make-string size #\=))
-      ;; Flush before reading another byte: at most four pending bits plus eight.
-      (let loop ((i 0) (j 0) (bits 0) (acc 0))
-        (cond
-         ((fx>= bits 5)
-          (let (rest (fx- bits 5))
-            (string-set! out j (string-ref alphabet (fxarithmetic-shift-right acc rest)))
-            (loop i (fx1+ j) rest
-                  (fxand acc (fx1- (fxarithmetic-shift-left 1 rest))))))
-         ((fx< i len)
-          (loop (fx1+ i) j (fx+ bits 8)
-                (fxior (fxarithmetic-shift-left acc 8) (u8vector-ref bytes i))))
-         (else
-          (when (fx> bits 0)
-            (string-set! out j
-                         (string-ref alphabet (fxarithmetic-shift-left acc (fx- 5 bits)))))
-          out))))))
+    (let* ((out (make-string (:- size :fixnum) #\=))
+           (full-end (fx- len (fxmodulo len 5))))
+      (let ()
+        (declare (not safe))
+        ;; Unrolled 5-byte -> 8-char fast loop.
+        (let loop ((i 0) (j 0))
+          (if (##fx< i full-end)
+            (let ((b0 (##u8vector-ref bytes i))
+                  (b1 (##u8vector-ref bytes (##fx+ i 1)))
+                  (b2 (##u8vector-ref bytes (##fx+ i 2)))
+                  (b3 (##u8vector-ref bytes (##fx+ i 3)))
+                  (b4 (##u8vector-ref bytes (##fx+ i 4))))
+              (##string-set! out j (##string-ref alphabet (##fxarithmetic-shift-right b0 3)))
+              (##string-set! out (##fx+ j 1)
+                             (##string-ref alphabet
+                                           (##fxior (##fxarithmetic-shift-left (##fxand b0 7) 2)
+                                                    (##fxarithmetic-shift-right b1 6))))
+              (##string-set! out (##fx+ j 2)
+                             (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b1 1) 31)))
+              (##string-set! out (##fx+ j 3)
+                             (##string-ref alphabet
+                                           (##fxior (##fxarithmetic-shift-left (##fxand b1 1) 4)
+                                                    (##fxarithmetic-shift-right b2 4))))
+              (##string-set! out (##fx+ j 4)
+                             (##string-ref alphabet
+                                           (##fxior (##fxarithmetic-shift-left (##fxand b2 15) 1)
+                                                    (##fxarithmetic-shift-right b3 7))))
+              (##string-set! out (##fx+ j 5)
+                             (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b3 2) 31)))
+              (##string-set! out (##fx+ j 6)
+                             (##string-ref alphabet
+                                           (##fxior (##fxarithmetic-shift-left (##fxand b3 3) 3)
+                                                    (##fxarithmetic-shift-right b4 5))))
+              (##string-set! out (##fx+ j 7)
+                             (##string-ref alphabet (##fxand b4 31)))
+              (loop (##fx+ i 5) (##fx+ j 8)))
+            (let ((rem (##fx- len i)))
+              (case rem
+                ((1)
+                 (let ((b0 (##u8vector-ref bytes i)))
+                   (##string-set! out j (##string-ref alphabet (##fxarithmetic-shift-right b0 3)))
+                   (##string-set! out (##fx+ j 1)
+                                  (##string-ref alphabet (##fxarithmetic-shift-left (##fxand b0 7) 2)))))
+                ((2)
+                 (let ((b0 (##u8vector-ref bytes i))
+                       (b1 (##u8vector-ref bytes (##fx+ i 1))))
+                   (##string-set! out j (##string-ref alphabet (##fxarithmetic-shift-right b0 3)))
+                   (##string-set! out (##fx+ j 1)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b0 7) 2)
+                                                         (##fxarithmetic-shift-right b1 6))))
+                   (##string-set! out (##fx+ j 2)
+                                  (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b1 1) 31)))
+                   (##string-set! out (##fx+ j 3)
+                                  (##string-ref alphabet (##fxarithmetic-shift-left (##fxand b1 1) 4)))))
+                ((3)
+                 (let ((b0 (##u8vector-ref bytes i))
+                       (b1 (##u8vector-ref bytes (##fx+ i 1)))
+                       (b2 (##u8vector-ref bytes (##fx+ i 2))))
+                   (##string-set! out j (##string-ref alphabet (##fxarithmetic-shift-right b0 3)))
+                   (##string-set! out (##fx+ j 1)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b0 7) 2)
+                                                         (##fxarithmetic-shift-right b1 6))))
+                   (##string-set! out (##fx+ j 2)
+                                  (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b1 1) 31)))
+                   (##string-set! out (##fx+ j 3)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b1 1) 4)
+                                                         (##fxarithmetic-shift-right b2 4))))
+                   (##string-set! out (##fx+ j 4)
+                                  (##string-ref alphabet (##fxarithmetic-shift-left (##fxand b2 15) 1)))))
+                ((4)
+                 (let ((b0 (##u8vector-ref bytes i))
+                       (b1 (##u8vector-ref bytes (##fx+ i 1)))
+                       (b2 (##u8vector-ref bytes (##fx+ i 2)))
+                       (b3 (##u8vector-ref bytes (##fx+ i 3))))
+                   (##string-set! out j (##string-ref alphabet (##fxarithmetic-shift-right b0 3)))
+                   (##string-set! out (##fx+ j 1)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b0 7) 2)
+                                                         (##fxarithmetic-shift-right b1 6))))
+                   (##string-set! out (##fx+ j 2)
+                                  (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b1 1) 31)))
+                   (##string-set! out (##fx+ j 3)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b1 1) 4)
+                                                         (##fxarithmetic-shift-right b2 4))))
+                   (##string-set! out (##fx+ j 4)
+                                  (##string-ref alphabet
+                                                (##fxior (##fxarithmetic-shift-left (##fxand b2 15) 1)
+                                                         (##fxarithmetic-shift-right b3 7))))
+                   (##string-set! out (##fx+ j 5)
+                                  (##string-ref alphabet (##fxand (##fxarithmetic-shift-right b3 2) 31)))
+                   (##string-set! out (##fx+ j 6)
+                                  (##string-ref alphabet (##fxarithmetic-shift-left (##fxand b3 3) 3))))))))))
+      out)))
 
-;; Map a Base32 character of either case to its 5-bit value, or -1 if outside the alphabet.
-(def (base32-char-value (char : :char))
-  => :fixnum
-  (let (code (char->integer char))
-    (cond
-     ((and (fx>= code 65) (fx<= code 90)) (fx- code 65))
-     ((and (fx>= code 97) (fx<= code 122)) (fx- code 97))
-     ((and (fx>= code 50) (fx<= code 55)) (fx- code 24))
-     (else -1))))
-
-;; Keep the public decoder identifier at the error site. The lenient scan has
-;; already validated every separator before end, just past the last data symbol.
-(defrule (decode-base32-data who input data-count stop remainder separators?)
-  ;; Divide before multiplying so the exact allocation fits a fixnum.
-  (let* ((str input)
-         (count data-count)
-         (end stop)
-         (residue remainder)
-         (out (make-u8vector (fx+ (fx* (fxquotient count 8) 5)
-                                  (fxquotient (fx* residue 5) 8)))))
-    (let loop ((i 0) (j 0) (bits 0) (acc 0))
-      (cond
-       ((fx< i end)
-        (let (value (base32-char-value (string-ref str i)))
-          (cond
-           ((fx< value 0)
-            (if separators?
-              (loop (fx1+ i) j bits acc)
-              (raise-contract-violation who "Invalid Base32 character"
-                                        index: i length: (string-length str) char: (string-ref str i))))
-           (else
-            ;; At most seven pending bits plus five, so emit at most one byte.
-            (let ((bits (fx+ bits 5))
-                  (acc (fxior (fxarithmetic-shift-left acc 5) value)))
-              (if (fx< bits 8)
-                (loop (fx1+ i) j bits acc)
-                (let (rest (fx- bits 8))
-                  (u8vector-set! out j (fxarithmetic-shift-right acc rest))
-                  (loop (fx1+ i) (fx1+ j) rest
-                        (fxand acc (fx1- (fxarithmetic-shift-left 1 rest)))))))))))
-       ((fxzero? acc) out)
-       (else
-        (raise-contract-violation who "Nonzero Base32 unused pad bits"
-                                  index: (fx1- end) length: (string-length str)
-                                  char: (string-ref str (fx1- end))))))))
+(defrule (%b32-val tbl str idx)
+  (let ((ci (##char->integer (##string-ref str idx))))
+    (if (##fx< ci 128) (##u8vector-ref tbl ci) 255)))
 
 ;; Decode either letter case, enforcing canonical lengths, padding and pad bits.
 (def (base32-decode (str : :string)
@@ -98,9 +149,9 @@
                 (if (and (fx> i 0) (char=? (string-ref str (fx1- i)) #\=))
                   (strip (fx1- i))
                   i)))
-         (residue (fxmodulo end 8))
+         (residue (fxand end 7))
          (padding (fx- len end)))
-    (when (memv residue '(1 3 6))
+    (when (or (fx= residue 1) (fx= residue 3) (fx= residue 6))
       (raise-contract-violation base32-decode "Impossible Base32 data length"
                                 length: len data-length: end))
     (unless (if (fxzero? padding)
@@ -108,42 +159,196 @@
               (and (fx> residue 0) (fx= padding (fx- 8 residue))))
       (raise-contract-violation base32-decode "Incorrect Base32 padding"
                                 index: end length: len padding: padding))
-    (decode-base32-data base32-decode str end end residue #f)))
+    (let* ((out-len (fx+ (fx* (fxarithmetic-shift-right end 3) 5)
+                         (fxarithmetic-shift-right (fx* residue 5) 3)))
+           (out (make-u8vector out-len))
+           (full-end (fx- end residue))
+           (tbl +base32-decode-table+))
+      (let ()
+        (declare (not safe))
+        (def (raise-bad-char idx)
+          (raise-contract-violation base32-decode "Invalid Base32 character"
+                                    index: idx length: len char: (##string-ref str idx)))
+        (def (raise-bad-pad)
+          (raise-contract-violation base32-decode "Nonzero Base32 unused pad bits"
+                                    index: (##fx- end 1) length: len
+                                    char: (##string-ref str (##fx- end 1))))
+        ;; Unrolled 8-char -> 5-byte fast loop.
+        (let loop ((i 0) (j 0))
+          (if (##fx< i full-end)
+            (let ((v0 (%b32-val tbl str i))
+                  (v1 (%b32-val tbl str (##fx+ i 1)))
+                  (v2 (%b32-val tbl str (##fx+ i 2)))
+                  (v3 (%b32-val tbl str (##fx+ i 3)))
+                  (v4 (%b32-val tbl str (##fx+ i 4)))
+                  (v5 (%b32-val tbl str (##fx+ i 5)))
+                  (v6 (%b32-val tbl str (##fx+ i 6)))
+                  (v7 (%b32-val tbl str (##fx+ i 7))))
+              (if (##fx< (fxior v0 v1 v2 v3 v4 v5 v6 v7) 32)
+                (begin
+                  (##u8vector-set! out j (##fxior (##fxarithmetic-shift-left v0 3)
+                                                  (##fxarithmetic-shift-right v1 2)))
+                  (##u8vector-set! out (##fx+ j 1)
+                                   (fxior (##fxarithmetic-shift-left (##fxand v1 3) 6)
+                                          (##fxarithmetic-shift-left v2 1)
+                                          (##fxarithmetic-shift-right v3 4)))
+                  (##u8vector-set! out (##fx+ j 2)
+                                   (##fxior (##fxarithmetic-shift-left (##fxand v3 15) 4)
+                                            (##fxarithmetic-shift-right v4 1)))
+                  (##u8vector-set! out (##fx+ j 3)
+                                   (fxior (##fxarithmetic-shift-left (##fxand v4 1) 7)
+                                          (##fxarithmetic-shift-left v5 2)
+                                          (##fxarithmetic-shift-right v6 3)))
+                  (##u8vector-set! out (##fx+ j 4)
+                                   (##fxior (##fxarithmetic-shift-left (##fxand v6 7) 5) v7))
+                  (loop (##fx+ i 8) (##fx+ j 5)))
+                (let find-bad ((k 0))
+                  (if (##fx>= (%b32-val tbl str (##fx+ i k)) 32)
+                    (raise-bad-char (##fx+ i k))
+                    (find-bad (##fx+ k 1))))))
+            (case residue
+              ((0) out)
+              ((2)
+               (let ((v0 (%b32-val tbl str i))
+                     (v1 (%b32-val tbl str (##fx+ i 1))))
+                 (when (##fx>= v0 32) (raise-bad-char i))
+                 (when (##fx>= v1 32) (raise-bad-char (##fx+ i 1)))
+                 (unless (##fx= (##fxand v1 3) 0) (raise-bad-pad))
+                 (##u8vector-set! out j (##fxior (##fxarithmetic-shift-left v0 3)
+                                                 (##fxarithmetic-shift-right v1 2)))
+                 out))
+              ((4)
+               (let ((v0 (%b32-val tbl str i))
+                     (v1 (%b32-val tbl str (##fx+ i 1)))
+                     (v2 (%b32-val tbl str (##fx+ i 2)))
+                     (v3 (%b32-val tbl str (##fx+ i 3))))
+                 (when (##fx>= v0 32) (raise-bad-char i))
+                 (when (##fx>= v1 32) (raise-bad-char (##fx+ i 1)))
+                 (when (##fx>= v2 32) (raise-bad-char (##fx+ i 2)))
+                 (when (##fx>= v3 32) (raise-bad-char (##fx+ i 3)))
+                 (unless (##fx= (##fxand v3 15) 0) (raise-bad-pad))
+                 (##u8vector-set! out j (##fxior (##fxarithmetic-shift-left v0 3)
+                                                 (##fxarithmetic-shift-right v1 2)))
+                 (##u8vector-set! out (##fx+ j 1)
+                                  (fxior (##fxarithmetic-shift-left (##fxand v1 3) 6)
+                                         (##fxarithmetic-shift-left v2 1)
+                                         (##fxarithmetic-shift-right v3 4)))
+                 out))
+              ((5)
+               (let ((v0 (%b32-val tbl str i))
+                     (v1 (%b32-val tbl str (##fx+ i 1)))
+                     (v2 (%b32-val tbl str (##fx+ i 2)))
+                     (v3 (%b32-val tbl str (##fx+ i 3)))
+                     (v4 (%b32-val tbl str (##fx+ i 4))))
+                 (when (##fx>= v0 32) (raise-bad-char i))
+                 (when (##fx>= v1 32) (raise-bad-char (##fx+ i 1)))
+                 (when (##fx>= v2 32) (raise-bad-char (##fx+ i 2)))
+                 (when (##fx>= v3 32) (raise-bad-char (##fx+ i 3)))
+                 (when (##fx>= v4 32) (raise-bad-char (##fx+ i 4)))
+                 (unless (##fx= (##fxand v4 1) 0) (raise-bad-pad))
+                 (##u8vector-set! out j (##fxior (##fxarithmetic-shift-left v0 3)
+                                                 (##fxarithmetic-shift-right v1 2)))
+                 (##u8vector-set! out (##fx+ j 1)
+                                  (fxior (##fxarithmetic-shift-left (##fxand v1 3) 6)
+                                         (##fxarithmetic-shift-left v2 1)
+                                         (##fxarithmetic-shift-right v3 4)))
+                 (##u8vector-set! out (##fx+ j 2)
+                                  (##fxior (##fxarithmetic-shift-left (##fxand v3 15) 4)
+                                           (##fxarithmetic-shift-right v4 1)))
+                 out))
+              ((7)
+               (let ((v0 (%b32-val tbl str i))
+                     (v1 (%b32-val tbl str (##fx+ i 1)))
+                     (v2 (%b32-val tbl str (##fx+ i 2)))
+                     (v3 (%b32-val tbl str (##fx+ i 3)))
+                     (v4 (%b32-val tbl str (##fx+ i 4)))
+                     (v5 (%b32-val tbl str (##fx+ i 5)))
+                     (v6 (%b32-val tbl str (##fx+ i 6))))
+                 (when (##fx>= v0 32) (raise-bad-char i))
+                 (when (##fx>= v1 32) (raise-bad-char (##fx+ i 1)))
+                 (when (##fx>= v2 32) (raise-bad-char (##fx+ i 2)))
+                 (when (##fx>= v3 32) (raise-bad-char (##fx+ i 3)))
+                 (when (##fx>= v4 32) (raise-bad-char (##fx+ i 4)))
+                 (when (##fx>= v5 32) (raise-bad-char (##fx+ i 5)))
+                 (when (##fx>= v6 32) (raise-bad-char (##fx+ i 6)))
+                 (unless (##fx= (##fxand v6 7) 0) (raise-bad-pad))
+                 (##u8vector-set! out j (##fxior (##fxarithmetic-shift-left v0 3)
+                                                 (##fxarithmetic-shift-right v1 2)))
+                 (##u8vector-set! out (##fx+ j 1)
+                                  (fxior (##fxarithmetic-shift-left (##fxand v1 3) 6)
+                                         (##fxarithmetic-shift-left v2 1)
+                                         (##fxarithmetic-shift-right v3 4)))
+                 (##u8vector-set! out (##fx+ j 2)
+                                  (##fxior (##fxarithmetic-shift-left (##fxand v3 15) 4)
+                                           (##fxarithmetic-shift-right v4 1)))
+                 (##u8vector-set! out (##fx+ j 3)
+                                  (fxior (##fxarithmetic-shift-left (##fxand v4 1) 7)
+                                         (##fxarithmetic-shift-left v5 2)
+                                         (##fxarithmetic-shift-right v6 3)))
+                 out)))))))))
 
 ;; Ignore grouping separators and allow omitted padding. Report positions
 ;; in the original string, including for padding and unused-bit errors.
 (def (base32-decode-lenient (str : :string))
   => :u8vector
-  (let (len (string-length str))
+  (let ((len (string-length str))
+        (tbl +base32-decode-table+))
     ;; Validating pre-pass: count data characters and find the end of the last one.
     (let-values (((count end padding first-pad)
-                  (let scan ((i 0) (count 0) (end 0) (padding 0) (first-pad #f))
-                    (if (fx< i len)
-                      (let (char (string-ref str i))
-                        (case char
-                          ((#\space #\tab #\newline #\return #\-)
-                           (scan (fx1+ i) count end padding first-pad))
-                          ((#\=)
-                           (scan (fx1+ i) count end (fx1+ padding) (or first-pad i)))
-                          (else
-                           (cond
-                            ((fx< (base32-char-value char) 0)
-                             (raise-contract-violation base32-decode-lenient
-                                                       "Invalid Base32 character"
-                                                       index: i length: len char: char))
-                            (first-pad
-                             (raise-contract-violation base32-decode-lenient
-                                                       "Base32 data after padding"
-                                                       index: i length: len char: char))
-                            (else
-                             (scan (fx1+ i) (fx1+ count) (fx1+ i) 0 #f))))))
-                      (values count end padding first-pad)))))
-      (let (residue (fxmodulo count 8))
-        (when (memv residue '(1 3 6))
+                  (let ()
+                    (declare (not safe))
+                    (let scan ((i 0) (count 0) (end 0) (padding 0) (first-pad #f))
+                      (if (##fx< i len)
+                        (let* ((char (##string-ref str i))
+                               (ci (##char->integer char)))
+                          (cond
+                           ((or (##fx= ci 32) (##fx= ci 9) (##fx= ci 10) (##fx= ci 13) (##fx= ci 45))
+                            (scan (##fx+ i 1) count end padding first-pad))
+                           ((##fx= ci 61) ; #\=
+                            (scan (##fx+ i 1) count end (##fx+ padding 1) (or first-pad i)))
+                           (else
+                            (let ((v (if (##fx< ci 128) (##u8vector-ref tbl ci) 255)))
+                              (cond
+                               ((##fx>= v 32)
+                                (raise-contract-violation base32-decode-lenient
+                                                          "Invalid Base32 character"
+                                                          index: i length: len char: char))
+                               (first-pad
+                                (raise-contract-violation base32-decode-lenient
+                                                          "Base32 data after padding"
+                                                          index: i length: len char: char))
+                               (else
+                                (scan (##fx+ i 1) (##fx+ count 1) (##fx+ i 1) 0 #f)))))))
+                        (values count end padding first-pad))))))
+      (let ((residue (fxand count 7)))
+        (when (or (fx= residue 1) (fx= residue 3) (fx= residue 6))
           (raise-contract-violation base32-decode-lenient "Impossible Base32 data length"
                                     length: len data-length: count))
         (when (and first-pad
                    (or (fxzero? residue) (not (fx= padding (fx- 8 residue)))))
           (raise-contract-violation base32-decode-lenient "Incorrect Base32 padding"
                                     index: first-pad length: len padding: padding))
-        (decode-base32-data base32-decode-lenient str count end residue #t)))))
+        (let* ((out-len (fx+ (fx* (fxarithmetic-shift-right count 3) 5)
+                             (fxarithmetic-shift-right (fx* residue 5) 3)))
+               (out (make-u8vector out-len)))
+          (let ()
+            (declare (not safe))
+            (let loop ((i 0) (j 0) (bits 0) (acc 0))
+              (cond
+               ((##fx< i end)
+                (let ((v (%b32-val tbl str i)))
+                  (if (##fx>= v 32)
+                    (loop (##fx+ i 1) j bits acc)
+                    (let ((nbits (##fx+ bits 5))
+                          (nacc (##fxior (##fxarithmetic-shift-left acc 5) v)))
+                      (if (##fx< nbits 8)
+                        (loop (##fx+ i 1) j nbits nacc)
+                        (let ((rest (##fx- nbits 8)))
+                          (##u8vector-set! out j (##fxarithmetic-shift-right nacc rest))
+                          (loop (##fx+ i 1) (##fx+ j 1) rest
+                                (##fxand nacc (##fx- (##fxarithmetic-shift-left 1 rest) 1)))))))))
+               ((##fx= acc 0) out)
+               (else
+                (raise-contract-violation base32-decode-lenient "Nonzero Base32 unused pad bits"
+                                          index: (##fx- end 1) length: len
+                                          char: (##string-ref str (##fx- end 1))))))))))))

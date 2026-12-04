@@ -507,14 +507,14 @@ package: gerbil/core
                 (lp #'rest datums dispatch default)
                 (with-syntax ((e e))
                   (lp #'rest
-                      (cons (map stx-e #'(datum ...)) datums)
+                      (cons (map syntax->datum #'(datum ...)) datums)
                       (cons #'(K e) dispatch)
                       default))))
              (((datum ...) body ...)
               (if (null? #'(datum ...))
                 (lp #'rest datums dispatch default)
                 (lp #'rest
-                    (cons (map stx-e #'(datum ...)) datums)
+                    (cons (map syntax->datum #'(datum ...)) datums)
                     (cons #'(begin body ...) dispatch)
                     default)))))
           (()
@@ -1167,12 +1167,14 @@ package: gerbil/core
                   (default))))))))
       (#(r ...)
        (let-values (((top r1) (quasiquote-expand-0 #'(r ...))))
-         (with-syntax (((r1 ...) r1))
-           (case top
-             ((qq-quote qq-literal qq-null) (values 'qq-quote #'#(r1 ...)))
-             ((qq-list) (values 'unquote #'(vector r1 ...)))
-             ((qq-list*) (values 'unquote #'(list->vector (qq-list* r1 ...))))
-             ((qq-append) (values 'unquote #'(list->vector (qq-append r1 ...))))))))
+         (if (eq? top 'unquote)
+           (values 'unquote (with-syntax ((r1 r1)) #'(list->vector r1)))
+           (with-syntax (((r1 ...) r1))
+             (case top
+               ((qq-quote qq-literal qq-null) (values 'qq-quote #'#(r1 ...)))
+               ((qq-list) (values 'unquote #'(vector r1 ...)))
+               ((qq-list*) (values 'unquote #'(list->vector (qq-list* r1 ...))))
+               ((qq-append) (values 'unquote #'(list->vector (qq-append r1 ...)))))))))
       (#&x
        (let-values (((top x1) (quasiquote-expand-0 #'x)))
          (case top

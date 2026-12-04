@@ -35,9 +35,21 @@
     "string/symbol"
 
     "cache"
-    "sync/rwlock"
+    "sync/atomic"
+    (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
+    "sync/concurrent"
+    "control/state"
+    "control/prompt"
+    "control/marks"
+    "control/effect"
+    "control/generator"
+    "control/api"
+    "control"
+    (gxc: "sync/rwlock" ,@(include-gambit-sharp))
     "sync/spinlock"
     "sync/threads"
+    (gxc: "sync/nursery" ,@(include-gambit-sharp))
+    (gxc: "sync/semaphore" ,@(include-gambit-sharp))
 
     "net/address/types"
     "net/address/parser"
@@ -60,8 +72,8 @@
     "os/time"
     "os/sockaddr"
     (gxc: "os/socket" "-cc-options" "-D _GNU_SOURCE")
-    "os/sockopt"
-    "os/hostname"
+    (gxc: "os/sockopt" "-cc-options" "-D _GNU_SOURCE")
+    (gxc: "os/hostname" "-cc-options" "-D _GNU_SOURCE")
     "os/pid"
     (gxc: "os/pty" (extra-inputs: ("os/pty-native.h"))
           "-cc-options" "-D_GNU_SOURCE"
@@ -146,10 +158,10 @@
     (gxc: "time/date" "-cc-options" "-D _GNU_SOURCE")
 
     "sync/atom"
-    "sync/channel"
-    "sync/completion"
-    "sync/barrier"
-    "sync/wg"
+    (gxc: "sync/channel" ,@(include-gambit-sharp))
+    (gxc: "sync/completion" ,@(include-gambit-sharp))
+    (gxc: "sync/barrier" ,@(include-gambit-sharp))
+    (gxc: "sync/wg" ,@(include-gambit-sharp))
 
     "make"
     "build-script"
@@ -329,7 +341,7 @@
     "net/http/server/handlers/closure"
     "net/http/server/mux/static"
     "net/http/server/request"
-    "net/http/server/server"
+    (gxc: "net/http/server/server" ,@(include-gambit-sharp))
     "net/http/server/api"
     "net/http/server"
 
@@ -347,7 +359,7 @@
     "db/db"
     "db/cache"
     "db/schema"
-    "db/connpool"
+    (gxc: "db/connpool" ,@(include-gambit-sharp))
     "db/query"
     "db/postgresql-driver"
     "db/postgresql"
@@ -357,6 +369,7 @@
     "actor/state"
     (gxc: "actor/interaction" ,@(include-gambit-sharp))
     "actor/proto"
+    (gxc: "actor/nursery" ,@(include-gambit-sharp))
     "actor/serde"
     "actor/api"
     "actor"

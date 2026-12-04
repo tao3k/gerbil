@@ -5,13 +5,30 @@
 (import :std/error
         :std/io
         :std/io/bio/buffer
-        :std/string/utf8
-        :std/ffi)
+        :std/io/bio/types
+        :std/string/utf8)
 
 ;; reader/writer extensions automatically exported
-(export marshal-protobuf unmarshal-protobuf)
+(export marshal-protobuf unmarshal-protobuf max-protobuf-bytes max-protobuf-depth
+        check-protobuf-delim-exhausted!)
 
-(declare (not safe))
+(def max-protobuf-bytes (make-parameter (* 64 1024 1024)))
+(def max-protobuf-depth (make-parameter 100))
+(def %protobuf-depth (make-parameter 0))
+
+(def +max-protobuf-field-number+ #x1fffffff)
+
+(def (check-protobuf-delim-size! where len)
+  (let ((limit (max-protobuf-bytes)))
+    (when (or (< len 0) (> len limit))
+      (raise-io-error where "delimited payload exceeds limit" len limit))))
+
+(def (check-protobuf-delim-exhausted! where (buf :- BufferedReader))
+  (let ((raw (&interface-instance-object buf)))
+    (when (delimited-input-buffer? raw)
+      (using (d raw :- delimited-input-buffer)
+        (when (> d.remaining 0)
+          (raise-premature-end-of-input where d.remaining))))))
 
 (def 2^31 (expt 2 31))
 (def 2^32 (expt 2 32))
@@ -20,9 +37,16 @@
 
 ;;; marshalling
 (def (marshal-protobuf obj write-e)
-  (let (buf (open-buffered-writer #f small-buffer-size))
-    (write-e buf obj)
-    (get-memory-output-u8vector buf)))
+  (let ((buf (open-buffered-writer #f small-buffer-size))
+        (done? #f))
+    (unwind-protect
+      (begin
+        (write-e buf obj)
+        (let ((out (get-memory-output-u8vector buf)))
+          (set! done? #t)
+          out))
+      (unless done?
+        (ignore-errors (Closer-close buf))))))
 
 (def (unmarshal-protobuf bytes read-e)
   (let (buf (open-buffered-reader bytes))
@@ -30,9 +54,12 @@
 
 ;; field encoding
 (defreader-ext (read-field buf)
-  (let (field (buf.read-varuint))
+  (let* ((field (buf.read-varuint))
+         (num (arithmetic-shift field -3)))
+    (unless (and (>= num 1) (<= num +max-protobuf-field-number+))
+      (raise-io-error protobuf "Invalid field number" num))
     (values
-      (arithmetic-shift field -3)
+      num
       (byte->tag (bitwise-and field #b111)))))
 
 (defwriter-ext (write-field buf x tag)
@@ -65,67 +92,111 @@
     ((FIXED64)
      (buf.skip 8))
     ((VARLEN)
-     (buf.skip (buf.read-varuint)))
+     (let loop ((rem (buf.read-varuint)))
+       (when (> rem 0)
+         (let ((chunk (if (> rem default-buffer-size)
+                        default-buffer-size
+                        (:- rem :fixnum))))
+           (buf.skip chunk)
+           (loop (- rem chunk))))))
     ((FIXED32)
      (buf.skip 4))
     (else
      (raise-io-error protobuf "Unknown type tag" tag))))
 
 (defreader-ext (skip-varint buf)
-  (let lp ()
+  (let lp ((n 0))
+    (when (fx>= n 10)
+      (raise-io-error BufferedReader-skip-varint "varint exceeds 10 bytes"))
     (let (byte (buf.read-u8))
       (when (eof-object? byte)
         (raise-premature-end-of-input BufferedReader-skip-varint))
+      (when (and (fx= n 9) (fx> byte 1))
+        (raise-io-error BufferedReader-skip-varint "varint exceeds 64 bits" byte))
       (unless (fx= (fxand byte #x80) 0)
-        (lp)))))
+        (lp (fx+ n 1))))))
 
 ;; packed encoding
 (defreader-ext (read-packed buf read-e)
   (let* ((len (buf.read-varuint))
-         (buf (buf.delimit len)))
-    (using (buf :- BufferedReader)
-      (let lp ((r []))
-        (if (eof-object? (buf.peek-u8))
-          (reverse r)
-          (lp (cons (read-e buf) r)))))))
+         (_ (check-protobuf-delim-size! BufferedReader-read-packed len))
+         (delim (buf.delimit len)))
+    (unwind-protect
+      (using (delim :- BufferedReader)
+        (let lp ((r []))
+          (if (eof-object? (delim.peek-u8))
+            (begin
+              (check-protobuf-delim-exhausted! BufferedReader-read-packed delim)
+              (reverse r))
+            (lp (cons (read-e delim) r)))))
+      (ignore-errors (buffer-detach! delim)))))
 
 (defwriter-ext (write-packed buf xs write-e)
-  (let (tmpbuf (open-buffered-writer #f small-buffer-size))
-    (for-each (cut write-e tmpbuf <>) xs)
-    (let* ((bytes (get-memory-output-u8vector tmpbuf))
-           (wr1   (buf.write-varuint (u8vector-length bytes)))
-           (wr2   (buf.write bytes)))
-      (fx+ wr1 wr2))))
+  (let ((tmpbuf (open-buffered-writer #f small-buffer-size))
+        (done? #f))
+    (let ((bytes
+           (unwind-protect
+             (begin
+               (for-each (cut write-e tmpbuf <>) xs)
+               (let ((out (get-memory-output-u8vector tmpbuf)))
+                 (set! done? #t)
+                 out))
+             (unless done?
+               (ignore-errors (Closer-close tmpbuf))))))
+      (let* ((wr1 (buf.write-varuint (u8vector-length bytes)))
+             (wr2 (buf.write bytes)))
+        (fx+ wr1 wr2)))))
 
 ;; map encoding
-(defreader-ext (read-key-value-pair buf read-key-e read-value-e)
+(defreader-ext (read-key-value-pair buf read-key-e read-value-e (ktag #f) (vtag #f))
   (let* ((len (buf.read-varuint))
-         (buf (buf.delimit len)))
-    (using (buf :- BufferedReader)
-      (let lp ((key #f) (value #f))
-        (if (eof-object? (buf.peek-u8))
-          (cons key value)
-          (let ((values field tag) (buf.read-field))
-            (case field
-              ((1)
-               (lp (read-key-e buf) value))
-              ((2)
-               (lp key (read-value-e buf)))
-              (else
-               (buf.skip-unknown tag)
-               (lp key value)))))))))
+         (_ (check-protobuf-delim-size! BufferedReader-read-key-value-pair len))
+         (depth (fx+ (%protobuf-depth) 1))
+         (_ (when (fx> depth (max-protobuf-depth))
+              (raise-io-error BufferedReader-read-key-value-pair "maximum protobuf nesting depth exceeded" depth)))
+         (delim (buf.delimit len)))
+    (parameterize ((%protobuf-depth depth))
+      (unwind-protect
+        (using (delim :- BufferedReader)
+          (let lp ((key #f) (value #f))
+            (if (eof-object? (delim.peek-u8))
+              (begin
+                (check-protobuf-delim-exhausted! BufferedReader-read-key-value-pair delim)
+                (cons key value))
+              (let ((values field tag) (delim.read-field))
+                (case field
+                  ((1)
+                   (when (and ktag (not (eq? tag ktag)))
+                     (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map key" ktag tag))
+                   (lp (read-key-e delim) value))
+                  ((2)
+                   (when (and vtag (not (eq? tag vtag)))
+                     (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map value" vtag tag))
+                   (lp key (read-value-e delim)))
+                  (else
+                   (delim.skip-unknown tag)
+                   (lp key value)))))))
+        (ignore-errors (buffer-detach! delim))))))
 
 (defwriter-ext (write-key-value-pair buf k v ktag write-key-e vtag write-value-e)
   (let* ((tmpbuf (open-buffered-writer #f small-buffer-size))
+         (done? #f)
          (tmpbuf-write
           (using (tmpbuf :- BufferedWriter)
             (lambda (field tag val write-e)
               (tmpbuf.write-field field tag)
-              (write-e tmpbuf val)))))
-    (tmpbuf-write 1 ktag k write-key-e)
-    (tmpbuf-write 2 vtag v write-value-e)
-    (let* ((data (get-memory-output-u8vector tmpbuf))
-           (wr1 (buf.write-varuint (u8vector-length data)))
+              (write-e tmpbuf val))))
+         (data
+          (unwind-protect
+            (begin
+              (tmpbuf-write 1 ktag k write-key-e)
+              (tmpbuf-write 2 vtag v write-value-e)
+              (let ((out (get-memory-output-u8vector tmpbuf)))
+                (set! done? #t)
+                out))
+            (unless done?
+              (ignore-errors (Closer-close tmpbuf))))))
+    (let* ((wr1 (buf.write-varuint (u8vector-length data)))
            (wr2 (buf.write data)))
       (fx+ wr1 wr2))))
 
@@ -147,55 +218,88 @@
 
 (defreader-ext (read-delimited-u8vector buf)
   (let* ((len (buf.read-varuint))
-         (bytes (make-u8vector len)))
-    (buf.read bytes 0 len len)
-    bytes))
+         (limit (max-protobuf-bytes)))
+    (when (or (not (fixnum? len)) (fx< len 0) (> len limit))
+      (raise-io-error BufferedReader-read-delimited-u8vector "delimited payload exceeds limit" len limit))
+    (cond
+     ((fx= len 0) '#u8())
+     ((fx<= len 65536)
+      (let ((bytes (make-u8vector len)))
+        (buf.read bytes 0 len len)
+        bytes))
+     (else
+      ;; Read large payloads in bounded chunks so a forged varint length on a
+      ;; truncated stream raises PrematureEndOfInput without pre-allocating up to limit.
+      (let loop ((rem len) (chunks []))
+        (if (fx= rem 0)
+          (let ((out (make-u8vector len)))
+            (let copy ((cs (reverse! chunks)) (off 0))
+              (if (null? cs)
+                out
+                (let* ((c (car cs))
+                       (clen (u8vector-length c)))
+                  (subu8vector-move! c 0 clen out off)
+                  (copy (cdr cs) (fx+ off clen))))))
+          (let* ((step (fxmin rem 65536))
+                 (chunk (make-u8vector step)))
+            (buf.read chunk 0 step step)
+            (loop (fx- rem step) (cons chunk chunks)))))))))
 
 (defwriter-ext (write-delimited buf obj (write-e : :procedure))
-  (let (tmp (open-buffered-writer #f small-buffer-size))
-    (write-e tmp obj)
-    (let* ((bytes (get-memory-output-u8vector tmp))
-           (wr1   (buf.write-varuint (u8vector-length bytes)))
-           (wr2   (buf.write bytes)))
-      (fx+ wr1 wr2))))
+  (let ((tmp (open-buffered-writer #f small-buffer-size))
+        (done? #f))
+    (let ((bytes
+           (unwind-protect
+             (begin
+               (write-e tmp obj)
+               (let ((out (get-memory-output-u8vector tmp)))
+                 (set! done? #t)
+                 out))
+             (unless done?
+               (ignore-errors (Closer-close tmp))))))
+      (let* ((wr1 (buf.write-varuint (u8vector-length bytes)))
+             (wr2 (buf.write bytes)))
+        (fx+ wr1 wr2)))))
 
 (defreader-ext (read-delimited buf (read-e : :procedure))
   (let* ((size  (buf.read-varuint))
-         (delim (buf.delimit size))
-         (obj   (read-e delim)))
-    (buffer-detach! delim)
-    obj))
+         (_ (check-protobuf-delim-size! BufferedReader-read-delimited size))
+         (depth (fx+ (%protobuf-depth) 1))
+         (_ (when (fx> depth (max-protobuf-depth))
+              (raise-io-error BufferedReader-read-delimited "maximum protobuf nesting depth exceeded" depth)))
+         (delim (buf.delimit size)))
+    (parameterize ((%protobuf-depth depth))
+      (unwind-protect
+        (begin0 (read-e delim)
+          (check-protobuf-delim-exhausted! BufferedReader-read-delimited delim))
+        (ignore-errors (buffer-detach! delim))))))
 
 ;; booleans
 (defreader-ext (read-boolean buf)
-  (not (zero? (buf.read-u8))))
+  (not (zero? (buf.read-varuint 64))))
 
 (defwriter-ext (write-boolean buf x)
   (buf.write-u8 (if x 1 0)))
 
 ;; numbers
-;; protobuf varints are not the same as standard varints; go figure.
-(defreader-ext (read-varint* buf)
-  (def (complement r)
-    (if (< r 2^63)
-      r
-      (- r 2^64)))
-
+;; protobuf varints are 64-bit little-endian base-128 (up to 10 bytes).
+(defreader-ext (read-varuint64 buf)
   (let lp ((shift 0) (r 0))
+    (when (fx>= shift 70)
+      (raise-io-error BufferedReader-read-varuint64 "varint exceeds 64 bits"))
     (let* ((bits (buf.read-u8!))
-           (limb (fxand bits #x7f))
-           (r (bitwise-ior (arithmetic-shift limb shift) r)))
-      (if (fxzero? (fxand bits #x80))
-        (complement r)
-        (lp (fx+ shift 7) r)))))
+           (limb (fxand bits #x7f)))
+      (when (and (fx= shift 63) (fx> limb 1))
+        (raise-io-error BufferedReader-read-varuint64 "varint exceeds 64 bits" bits))
+      (let ((r (bitwise-ior (arithmetic-shift limb shift) r)))
+        (if (fxzero? (fxand bits #x80))
+          r
+          (lp (fx+ shift 7) r))))))
 
-(defwriter-ext (write-varint* buf x)
-  (def (complement r)
-    (if (< r 0)
-      (+ 2^64 r)
-      r))
-
-  (let loop ((bits (complement x)) (wr 0 :- :fixnum))
+(defwriter-ext (write-varuint64 buf x)
+  (when (or (< x 0) (>= x 2^64))
+    (raise-bad-argument BufferedWriter-write-varuint64 "uint64 out of range" x))
+  (let loop ((bits x) (wr 0 :- :fixnum))
     => :fixnum
     (if (< bits 128)
       (fx+ (buf.write-u8 bits) wr)
@@ -204,8 +308,22 @@
         (buf.write-u8 obits)
         (loop (arithmetic-shift bits -7) (fx+ wr 1))))))
 
+(defreader-ext (read-varint* buf)
+  (let ((r (buf.read-varuint64)))
+    (if (< r 2^63)
+      r
+      (- r 2^64))))
+
+(defwriter-ext (write-varint* buf x)
+  (when (or (< x (- 2^63)) (>= x 2^63))
+    (raise-bad-argument BufferedWriter-write-varint* "int64 out of range" x))
+  (let ((bits (if (< x 0)
+                (+ 2^64 x)
+                x)))
+    (buf.write-varuint64 bits)))
+
 (defreader-ext (read-varint-zigzag* buf)
-  (let (y (buf.read-varint*))
+  (let (y (buf.read-varuint64))
     (if (even? y)
       (quotient y 2)
       (- (quotient (1+ y) 2)))))
@@ -214,7 +332,7 @@
   (let (y (if (negative? x)
             (- (+ (* x 2) 1))
             (* x 2)))
-    (buf.write-varint* y)))
+    (buf.write-varuint64 y)))
 
 (def (bio-read-fixed-uint buf n)
   (using (buf :- BufferedReader)
@@ -273,59 +391,15 @@
             x))
     (bio-write-fixed-uint buf y 8)))
 
+;; Delegate float/double directly to zero-UB BIO primitives (exact need + zero alloc).
 (defreader-ext (read-float buf)
-  (bio-read-float-bytes buf 4 bytes->float))
+  (buf.read-f32))
 
 (defwriter-ext (write-float buf x)
-  (bio-write-float-bytes buf x 4 float->bytes!))
+  (buf.write-f32 x))
 
 (defreader-ext (read-double buf)
-  (bio-read-float-bytes buf 8 bytes->double))
+  (buf.read-f64))
 
 (defwriter-ext (write-double buf x)
-  (bio-write-float-bytes buf x 8 double->bytes!))
-
-(def (bio-read-float-bytes buf n bytes->flonum)
-  (using (buf :- BufferedReader)
-    (let (bytes (make-u8vector n))
-      (buf.read bytes)
-      (bytes->flonum bytes))))
-
-(def (bio-write-float-bytes buf x n flonum->bytes!)
-  (using (buf :- BufferedWriter)
-    (let (bytes (make-u8vector n))
-      (flonum->bytes! x bytes)
-      (buf.write bytes))))
-
-(C-ffi-macrology)
-(C-declare #<<END-C
-static float ffi_pbio_read_float_bytes (___SCMOBJ bytes)
-{
- return *(float*)(U8_DATA (bytes));
-}
-
-static void ffi_pbio_write_float_bytes (float val, ___SCMOBJ bytes)
-{
- *(float*)(U8_DATA (bytes)) = val;
-}
-
-static double ffi_pbio_read_double_bytes (___SCMOBJ bytes)
-{
- return *(double*)(U8_DATA (bytes));
-}
-
-static void ffi_pbio_write_double_bytes (double val, ___SCMOBJ bytes)
-{
- *(double*)(U8_DATA (bytes)) = val;
-}
-END-C
-)
-
-(def-C-lambda bytes->float (scheme-object) float
-    "ffi_pbio_read_float_bytes")
-(def-C-lambda float->bytes! (float scheme-object) void
-  "ffi_pbio_write_float_bytes")
-(def-C-lambda bytes->double (scheme-object) double
-  "ffi_pbio_read_double_bytes")
-(def-C-lambda double->bytes! (double scheme-object) void
-  "ffi_pbio_write_double_bytes")
+  (buf.write-f64 x))

@@ -40,9 +40,11 @@
 (def (call-with-console-server opt proc)
   (parameterize ((ensemble-domain (get-ensemble-domain opt)))
     (let (srv (start-actor-server-with-options! opt))
-      (maybe-authorize! (or (hash-get opt 'supervisor) (ensemble-domain-supervisor)))
-      (with-catch display-exception (cut proc srv))
-      (stop-actor-server! srv))))
+      (unwind-protect
+        (begin
+          (maybe-authorize! (or (hash-get opt 'supervisor) (ensemble-domain-supervisor)))
+          (with-catch display-exception (cut proc srv)))
+        (stop-actor-server! srv)))))
 
 (def (start-actor-server-with-options! opt)
   (parameterize ((ensemble-domain (get-ensemble-domain opt))

@@ -96,62 +96,64 @@ namespace: #f
 
       (or (from-irritants) (from-context)))
 
-    (parameterize ((current-output-port port))
-      (newline)
-      (display        "*** ERROR IN ")
-      (cond
-       ((location)
-        => (lambda (loc)
-             (##display-locat loc #t port)))
-       (else (display "?")))
-      (newline)
-      (displayln        "--- Syntax Error: " self.message)
-      (cond
-       (self.where
-        => (lambda (where)
-             (displayln "--- Context: ")
-             (let lp ((rest where))
-               (match rest
-                 ([hd . rest]
-                  (match hd
-                    (['@ ctx]
-                     (cond
-                      ((__AST-source ctx)
-                       => (lambda (loc)
-                            (display " at ")
-                            (##display-locat loc #t port)
-                            (newline)
-                            (lp rest)))
-                      ((AST? ctx)
-                       (display " at ")
-                       (__pp-syntax ctx)
-                       (lp rest))
-                      (else (lp rest))))
-                    (else
-                     (displayln " at " hd)
-                     (lp rest))))
-                 (else (void)))))))
-      (match self.irritants
-        ([stx . rest]
-         (display     "... form:   ")
-         (__pp-syntax stx)
-         (for-each
-           (lambda (detail)
-             (display "... detail: ")
-             (write (__AST->datum detail))
-             (cond
-              ((__AST-source detail)
-               => (lambda (loc)
-                    (display " at ")
-                    (##display-locat loc #t port))))
-             (newline))
-           rest))
-        (else (void)))
-      (when __DEBUG
-        (alet (cont self.continuation)
-          (display "--- continuation backtrace:")
-          (newline)
-          (display-continuation-backtrace cont))))))
+    (let (out (open-output-string))
+      (parameterize ((current-output-port out))
+        (newline)
+        (display        "*** ERROR IN ")
+        (cond
+         ((location)
+          => (lambda (loc)
+               (##display-locat loc #t out)))
+         (else (display "?")))
+        (newline)
+        (displayln        "--- Syntax Error: " self.message)
+        (cond
+         (self.where
+          => (lambda (where)
+               (displayln "--- Context: ")
+               (let lp ((rest where))
+                 (match rest
+                   ([hd . rest]
+                    (match hd
+                      (['@ ctx]
+                       (cond
+                        ((__AST-source ctx)
+                         => (lambda (loc)
+                              (display " at ")
+                              (##display-locat loc #t out)
+                              (newline)
+                              (lp rest)))
+                        ((AST? ctx)
+                         (display " at ")
+                         (__pp-syntax ctx)
+                         (lp rest))
+                        (else (lp rest))))
+                      (else
+                       (displayln " at " hd)
+                       (lp rest))))
+                   (else (void)))))))
+        (match self.irritants
+          ([stx . rest]
+           (display     "... form:   ")
+           (__pp-syntax stx)
+           (for-each
+             (lambda (detail)
+               (display "... detail: ")
+               (write (__AST->datum detail))
+               (cond
+                ((__AST-source detail)
+                 => (lambda (loc)
+                      (display " at ")
+                      (##display-locat loc #t out))))
+               (newline))
+             rest))
+          (else (void)))
+        (when __DEBUG
+          (alet (cont self.continuation)
+            (display "--- continuation backtrace:")
+            (newline)
+            (display-continuation-backtrace cont))))
+      (write-string (get-output-string out) port))))
 
 (seal-class! SyntaxError::t)
 

@@ -124,67 +124,100 @@
 ;;   new    non-empty
 ;;   count  non-zero, number of replacements (-1 means no limit)
 (def (subst-helper-empty-old (str : :string) (new : :string) (count : :fixnum)) => :string
-  (declare (fixnum))
-  (def len-str (string-length str))
-  (if (= count 1)
-    (string-append new str)         ; add 'new' and leave procedure
-    (call-with-output-string
-     (lambda (port)
-       (write-string new port) ; 'count' > 1, add 'new' before the first character
-       (let ((stop (1- len-str))
-             (count (if (or (negative? count) (> count len-str))
-		      (1+ len-str)  ; the maximal number of replacements is len + 1
-		      count)))
-	 (let loop ((i 0)
-		    (matches 1))    ; 1 because 'new' was already added once
-	   (cond
-	    ((= matches count)
-	     (write-string new port)
-	     (write-substring str i len-str port))
-	    ((= i stop)
-	     (unless (zero? i) (write-string new port))
-	     (write-char (string-ref str i) port)
-	     (write-string new port))
-	    (else
-	     (unless (zero? i) (write-string new port))
-	     (write-char (string-ref str i) port)
-	     (loop (1+ i) (1+ matches))))))))))
+  (let* ((len-str (string-length str))
+         (len-new (string-length new))
+         (max-rep (fx+ len-str 1))
+         (reps (if (or (fx< count 0) (fx> count max-rep)) max-rep count)))
+    (cond
+     ((fx= len-str 0) new)
+     ((fx= reps 1) (string-append new str))
+     (else
+      (let ((out (make-string (fx+ len-str (fx* reps len-new)))))
+        (let loop ((i 0) (pos 0) (m 0))
+          (cond
+           ((fx= m reps)
+            (when (fx< i len-str)
+              (substring-move! str i len-str out pos))
+            out)
+           (else
+            (substring-move! new 0 len-new out pos)
+            (let ((pos2 (fx+ pos len-new)))
+              (if (fx< i len-str)
+                (begin
+                  (string-set! out pos2 (string-ref str i))
+                  (loop (fx+ i 1) (fx+ pos2 1) (fx+ m 1)))
+                out))))))))))
 
+;; Build KMP prefix-function table for non-empty pattern old (len > 1).
+(def (%kmp-build-lps (old :- :string) (len-old :- :fixnum))
+  (let ((lps (make-vector len-old 0)))
+    (let ()
+      (declare (not safe))
+      (let lp ((i 1) (k 0))
+        (when (##fx< i len-old)
+          (if (##char=? (##string-ref old i) (##string-ref old k))
+            (let ((k1 (##fx+ k 1)))
+              (##vector-set! lps i k1)
+              (lp (##fx+ i 1) k1))
+            (if (##fx> k 0)
+              (lp i (##vector-ref lps (##fx- k 1)))
+              (begin
+                (##vector-set! lps i 0)
+                (lp (##fx+ i 1) 0)))))))
+    lps))
 
-;; string-subst helper which handles the case that the argument 'old' is a non-empty string.
-;;   str    non-empty
-;;   old    non-empty
-;;   new    can be empty
-;;   count  non-zero, number of replacements (-1 means no limit)
+;; Zero-port O(N + M) KMP string-subst helper for non-empty old.
 (def (subst-helper-nonempty-old (str : :string) (old : :string) (new : :string) (count : :fixnum)) => :string
-  (declare (fixnum))
-  (def len-str (string-length str))
-  (def size-old (1- (string-length old)))
-  (def size-str (1- (string-length str)))
-  (call-with-output-string
-   (lambda (port)
-     (let loop ((i 0)       ; position in str
-		(matches 0)
-		(last 0)    ; position after last match in str
-		(j 0))      ; position in old
-       (cond
-	((= matches count)  ; stop, limit reached
-	 (write-substring str i len-str port))
-	((= i size-str)     ; stop, end of str
-	 (if (and (eq? (string-ref str i) (string-ref old j))
-                  (= j size-old))
-	   (write-string new port)
-	   (write-substring str last len-str port)))
-	(else
-	 (if (eq? (string-ref str i) (string-ref old j))
-           (if (= j size-old)                        ; match of old in str
-	     (begin
-	       (write-string new port)
-	       (loop (1+ i) (1+ matches) (1+ i) 0))
-	     (loop (1+ i) matches last (1+ j)))      ; char equal, not yet a match
-	   (begin
-	     (write-substring str last (1+ i) port)  ; no match, continue search
-	     (loop (1+ i) matches (1+ i) 0)))))))))
+  (let* ((len-str (string-length str))
+         (len-old (string-length old))
+         (len-new (string-length new)))
+    (if (fx< len-str len-old)
+      str
+      (let-values (((rev-matches nmatches)
+                    (if (fx= len-old 1)
+                      ;; Single-char fast scan (no KMP table allocation)
+                      (let ((c0 (string-ref old 0)))
+                        (let ()
+                          (declare (not safe))
+                          (let lp ((i 0) (acc '()) (m 0))
+                            (if (and (##fx< i len-str) (or (##fx< count 0) (##fx< m count)))
+                              (if (##char=? (##string-ref str i) c0)
+                                (lp (##fx+ i 1) (cons i acc) (##fx+ m 1))
+                                (lp (##fx+ i 1) acc m))
+                              (values acc m)))))
+                      ;; Multi-char KMP scan (exact overlapping-prefix fallback, non-overlapping matches)
+                      (let ((lps (%kmp-build-lps old len-old)))
+                        (let ()
+                          (declare (not safe))
+                          (let lp ((i 0) (j 0) (acc '()) (m 0))
+                            (if (and (##fx< i len-str) (or (##fx< count 0) (##fx< m count)))
+                              (if (##char=? (##string-ref str i) (##string-ref old j))
+                                (let ((j1 (##fx+ j 1)))
+                                  (if (##fx= j1 len-old)
+                                    (let ((start (##fx- (##fx+ i 1) len-old)))
+                                      (lp (##fx+ i 1) 0 (cons start acc) (##fx+ m 1)))
+                                    (lp (##fx+ i 1) j1 acc m)))
+                                (if (##fx> j 0)
+                                  (lp i (##vector-ref lps (##fx- j 1)) acc m)
+                                  (lp (##fx+ i 1) 0 acc m)))
+                              (values acc m))))))))
+        (if (fx= nmatches 0)
+          str
+          (let* ((out-len (fx+ len-str (fx* nmatches (fx- len-new len-old))))
+                 (out (make-string out-len)))
+            (let emit ((ms (reverse! rev-matches)) (src-pos 0) (dst-pos 0))
+              (match ms
+                ([mpos . rest]
+                 (when (fx> mpos src-pos)
+                   (substring-move! str src-pos mpos out dst-pos))
+                 (let ((dst1 (fx+ dst-pos (fx- mpos src-pos))))
+                   (when (fx> len-new 0)
+                     (substring-move! new 0 len-new out dst1))
+                   (emit rest (fx+ mpos len-old) (fx+ dst1 len-new))))
+                (else
+                 (when (fx< src-pos len-str)
+                   (substring-move! str src-pos len-str out dst-pos))
+                 out)))))))))
 
 
 ;; In str replace the string old with string new.
@@ -222,7 +255,7 @@
   (def s (if in-place? string (string-copy string)))
   (let/cc return
     (cond
-     ((equal? count 0) (return))
+     ((and count (fx<= count 0)) (return))
      (count
       (for (i (if from-end? (in-range (1- end) (1- start) -1) (in-range start end)))
         (when (predicate (string-ref s i))
@@ -361,16 +394,28 @@
                proc< proc>))
          (+ start1 match))))))
 
+(def (%check-string-compare-bounds! where
+                                    (s1 :- :string) (start1 :- :fixnum) (end1 :- :fixnum)
+                                    (s2 :- :string) (start2 :- :fixnum) (end2 :- :fixnum))
+  (let ((len1 (string-length s1))
+        (len2 (string-length s2)))
+    (unless (and (fx<= 0 start1) (fx<= start1 end1) (fx<= end1 len1))
+      (raise-bad-argument where "0 <= start1 <= end1 <= string1 length" start1 end1 len1))
+    (unless (and (fx<= 0 start2) (fx<= start2 end2) (fx<= end2 len2))
+      (raise-bad-argument where "0 <= start2 <= end2 <= string2 length" start2 end2 len2))))
+
 (def (string-compare (s1 : :string) (s2 : :string)
                      (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
                      (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                      (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-compare s1 start1 end1 s2 start2 end2)
   (%string-compare s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
 (def (string-compare-ci (s1 : :string) (s2 : :string)
                         (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
                         (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                         (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-compare-ci s1 start1 end1 s2 start2 end2)
   (%string-compare-ci s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
 ;;; string=          string<>		string-ci=          string-ci<>
@@ -383,122 +428,134 @@
 (def (string= (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string= s1 start1 end1 s2 start2 end2)
   (and (= (- end1 start1) (- end2 start2))     ; Quick filter
        (or (and (eq? s1 s2) (= start1 start2)) ; Fast path
            (%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                             (lambda (i) #f)
-                            values
+                            (lambda (i) #t)
                             (lambda (i) #f)))))
 
 (def (string<> (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string<> s1 start1 end1 s2 start2 end2)
   (or (not (= (- end1 start1) (- end2 start2)))      ; Fast path
       (and (not (and (eq? s1 s2) (= start1 start2))) ; Quick filter
            (%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                            values
+                            (lambda (i) #t)
                             (lambda (i) #f)
-                            values))))
+                            (lambda (i) #t)))))
 
 (def (string< (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string< s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(< end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                     values
+                     (lambda (i) #t)
                      (lambda (i) #f)
                      (lambda (i) #f))))
 
 (def (string> (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string> s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(> end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                      (lambda (i) #f)
                      (lambda (i) #f)
-                     values)))
+                     (lambda (i) #t))))
 
 (def (string<= (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string<= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(<= end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                     values
-                     values
+                     (lambda (i) #t)
+                     (lambda (i) #t)
                      (lambda (i) #f))))
 
 (def (string>= (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string>= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(>= end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                      (lambda (i) #f)
-                     values
-                     values)))
+                     (lambda (i) #t)
+                     (lambda (i) #t))))
 
 (def (string-ci= (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci= s1 start1 end1 s2 start2 end2)
   (and (= (- end1 start1) (- end2 start2))     ; Quick filter
        (or (and (eq? s1 s2) (= start1 start2)) ; Fast path
            (%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                                (lambda (i) #f)
-                               values
+                               (lambda (i) #t)
                                (lambda (i) #f)))))
 
 (def (string-ci<> (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci<> s1 start1 end1 s2 start2 end2)
   (or (not (= (- end1 start1) (- end2 start2)))      ; Fast path
       (and (not (and (eq? s1 s2) (= start1 start2))) ; Quick filter
            (%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                               values
+                               (lambda (i) #t)
                                (lambda (i) #f)
-                               values))))
+                               (lambda (i) #t)))))
 
 (def (string-ci< (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci< s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(< end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                        values
+                        (lambda (i) #t)
                         (lambda (i) #f)
                         (lambda (i) #f))))
 
 (def (string-ci> (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci> s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(> end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                         (lambda (i) #f)
                         (lambda (i) #f)
-                        values)))
+                        (lambda (i) #t))))
 
 (def (string-ci<= (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci<= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(<= end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                        values
-                        values
+                        (lambda (i) #t)
+                        (lambda (i) #t)
                         (lambda (i) #f))))
 
 (def (string-ci>= (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci>= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(>= end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                         (lambda (i) #f)
-                        values
-                        values)))
+                        (lambda (i) #t)
+                        (lambda (i) #t))))
 
 ;;; string-prefix-length[-ci] s1 s2 [start1 end1 start2 end2]
 ;;; string-suffix-length[-ci] s1 s2 [start1 end1 start2 end2]
@@ -564,21 +621,25 @@
 (def (string-prefix-length (s1 : :string) (s2 : :string)
                            (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                            (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-prefix-length s1 start1 end1 s2 start2 end2)
   (%string-prefix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length s1 s2
-                           (start1 0) (end1 (string-length s1))
-                           (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length (s1 : :string) (s2 : :string)
+                           (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                           (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-suffix-length s1 start1 end1 s2 start2 end2)
   (%string-suffix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-prefix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-prefix-length-ci (s1 : :string) (s2 : :string)
+                              (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-prefix-length-ci s1 start1 end1 s2 start2 end2)
   (%string-prefix-length-ci s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length-ci (s1 : :string) (s2 : :string)
+                              (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-suffix-length-ci s1 start1 end1 s2 start2 end2)
   (%string-suffix-length-ci s1 start1 end1 s2 start2 end2))
 
 (def (string-null? (s : :string))
@@ -758,7 +819,7 @@
          (slen (- end start))
 	 (temp (make-string slen))
 	 (ans-len (string-fold (lambda ((c :- :char) (i :- :fixnum))
-                                 (if (criterion c) i
+                                 (if (pred c) i
                                      (begin (string-set! temp i c)
                                             (fx+ i 1))))
                                0 s start end)))
@@ -772,7 +833,7 @@
          (slen (- end start))
 	 (temp (make-string slen))
 	 (ans-len (string-fold (lambda ((c :- :char) (i :- :fixnum))
-                                 (if (criterion c)
+                                 (if (pred c)
                                    (begin (string-set! temp i c)
                                           (fx+ i 1))
                                    i))

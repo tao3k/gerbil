@@ -6,6 +6,7 @@
         :std/os/fcntl
         :std/crypto/random
         :std/encoding/base64
+        ./interface
         ./file)
 (export current-temporary-directory
         make-temporary-file-name
@@ -20,7 +21,7 @@
 (def (call-with-temporary-file-name (prefix : :string)
                                     (proc   : :procedure)
                                     suffix: (suffix : :string := ""))
-  => :string
+  => :t
   (let (tmp (make-temporary-file-name prefix suffix: suffix))
     (unwind-protect
       (proc tmp)
@@ -33,27 +34,34 @@
                                (proc   : :procedure)
                                suffix: (suffix : :string := "")
                                flags:  (flags  : :fixnum := default-temporary-file-flags))
-  => :string
-  (call-with-temporary-file-name
-   prefix
-   (lambda (tmp)
-     (using (io (open-input-output-file-io tmp flags #o600)
-                : InputOutputFileIO)
-       (unwind-protect
-         (proc io)
-         (device-close io.dev DIRECTION-INOUT))))
-   suffix: suffix))
+  => :t
+  (let* ((tmp (make-temporary-file-name prefix suffix: suffix))
+         (existed? (and (fxzero? (fxand flags O_EXCL)) (file-exists? tmp #f)))
+         (created? #f))
+    (unwind-protect
+      (using (io (let ((opened (open-input-output-file-io tmp flags #o600)))
+                   (set! created? #t)
+                   opened)
+                 : InputOutputFileIO)
+        (unwind-protect
+          (proc io)
+          (Closer-close (Closer io))))
+      (when (and created? (not existed?))
+        (clear-temporary-file! tmp)))))
 
 (def (call-with-temporary-directory (prefix : :string)
                                     (proc   : :procedure)
                                     suffix: (suffix : :string := ""))
-  => :string
-  (call-with-temporary-file-name
-   prefix
-   (lambda (tmp)
-     (create-directory tmp)
-     (proc tmp))
-   suffix: suffix))
+  => :t
+  (let ((tmp (make-temporary-file-name prefix suffix: suffix))
+        (created? #f))
+    (unwind-protect
+      (begin
+        (create-directory [path: tmp permissions: #o700])
+        (set! created? #t)
+        (proc tmp))
+      (when created?
+        (clear-temporary-file! tmp)))))
 
 (def (make-temporary-file-name (prefix : :string)
                                suffix: (suffix : :string := ""))
@@ -63,8 +71,11 @@
 
 (def (clear-temporary-file! (name : :string))
   => :void
-  (when (file-exists? name)
-    (delete-file-or-directory name #t)))
+  (when (file-exists? name #f)
+    (with-catch
+     (lambda (_) (void))
+     (lambda () (delete-file-or-directory name #t))))
+  (void))
 
 (def (make-random-name (prefix : :string)
                        suffix: (suffix : :string := ""))

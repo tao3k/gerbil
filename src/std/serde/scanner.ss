@@ -64,8 +64,26 @@
     (scan-object-slots klass self ctx path)))
 
 (defscanner :pair (self ctx path)
-  (scan-object! (car self) ctx path)
-  (scan-object! (cdr self) ctx path))
+  ;; Iteratively traverse cdr chains to avoid O(N) stack depth while keeping
+  ;; every active spine cons cell registered in ctx.active for O(1) cycle checks.
+  (let ((spine []))
+    (with-catch
+     (lambda (e)
+       (for-each (lambda (p) (ctx.active.delete! p)) spine)
+       (raise e))
+     (lambda ()
+       (scan-object! (car self) ctx path)
+       (let loop ((cur (cdr self)))
+         (if (and (pair? cur) (not (ctx.scanned.ref cur #f)))
+           (let ((id ctx.next))
+             (set! ctx.next (fx1+ id))
+             (ctx.scanned.set! cur (if ctx.compress? (cons id 1) id))
+             (ctx.active.set! cur #t)
+             (set! spine (cons cur spine))
+             (scan-object! (car cur) ctx path)
+             (loop (cdr cur)))
+           (scan-object! cur ctx path)))
+       (for-each (lambda (p) (ctx.active.delete! p)) spine)))))
 
 (defrule (do-scan-vector v ctx path len ref)
   (let (size (len v))

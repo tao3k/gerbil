@@ -93,7 +93,7 @@ namespace: gxc
 	  (andmap (lambda (rand)
 		    (ast-case rand (%#ref)
 		      ((%#ref id)
-		       (not (mutable-binding? #'id)))
+		       (stable-binding? #'id))
 		      (_ #t)))
 		  #'(rand ...)))
      (let loop ((rest-arg #'(arg ...))
@@ -158,6 +158,11 @@ namespace: gxc
             (descriptor-type (optimizer-resolve-type descriptor-id))
             (object-type (apply-basic-expression-type #'object)))
        (cond
+        ((or (not descriptor-type)
+             (!nullable-type? descriptor-type)
+             (and (!class? descriptor-type)
+                  (memq (!type-id descriptor-type) '(t::t t interface-descriptor::t))))
+         (xform-call% self stx))
         ((not (!interface? descriptor-type))
          (raise-compile-error "illegal cast; not an interface type" stx descriptor-type))
          ((and object-type
@@ -183,8 +188,9 @@ namespace: gxc
      (raise-compile-error "illegal cast; arity mismatch" stx))))
 
 (def special-procedure-optimizers
-  (hash-eq
-   (cast optimize-special-cast)))
+  (let ((ht (make-hash-table-symbolic)))
+    (hash-put! ht 'cast optimize-special-cast)
+    ht))
 
 (defmethod {optimize-call !procedure}
   (lambda (self ctx stx args)
@@ -219,9 +225,13 @@ namespace: gxc
                            result)))
                ([] (raise-compile-error "signature arity mismatch" stx argument-types))
                (tail-type
-                (and (andmap (cut check-expression-type! stx <> tail-type) rest-args)
+                (and (check-expression-type! stx arg tail-type)
+                     (andmap (cut check-expression-type! stx <> tail-type) rest-args)
                      result))))
-            (else result)))))))
+            (else
+             (if (pair? rest-types)
+               (raise-compile-error "signature arity mismatch" stx argument-types)
+               result))))))))
 
 (defmethod {optimize-call !primitive-predicate}
   (lambda (self ctx stx args)
@@ -236,15 +246,21 @@ namespace: gxc
          (cond
 	  (instance?
            (xform-wrap-source
-            (if (or (expression-no-side-effects? object)
-                    (expression-no-side-effects? #'expr))
+            (if (expression-no-side-effects? object)
               ['%#quote #t]
               ['%#begin object '(%#quote #t)])
             stx))
 	  (incompatible?
-	   (xform-wrap-source ['%#begin object '(%#quote #f)] stx))
+	   (xform-wrap-source
+            (if (expression-no-side-effects? object)
+              ['%#quote #f]
+              ['%#begin object '(%#quote #f)])
+            stx))
 	  (else
-           (xform-call% ctx stx))))))))
+           ;; Reuse already-optimized `object` to avoid O(2^N) nested re-traversal.
+           (ast-case stx ()
+             ((_ rator _)
+              (xform-wrap-source ['%#call #'rator object] stx))))))))))
 
 (defmethod {optimize-call !predicate}
   (lambda (self ctx stx args)
@@ -260,13 +276,16 @@ namespace: gxc
            (cond
             (instance?
              (xform-wrap-source
-              (if (or (expression-no-side-effects? object)
-                      (expression-no-side-effects? #'expr))
+              (if (expression-no-side-effects? object)
                 ['%#quote #t]
                 ['%#begin object '(%#quote #t)])
               stx))
 	    (incompatible?
-	     (xform-wrap-source ['%#begin object '(%#quote #f)] stx))
+	     (xform-wrap-source
+              (if (expression-no-side-effects? object)
+                ['%#quote #f]
+                ['%#begin object '(%#quote #f)])
+              stx))
             (klass.final?
              (xform-wrap-source
               ['%#struct-direct-instance? ['%#quote klass.id] object]
@@ -281,17 +300,45 @@ namespace: gxc
               stx)))))))))
 
 (def (expression-no-side-effects? stx)
-  ;; TODO this should be a compile method for more accuracy
-  (ast-case stx (%#quote %#ref %#call %#set!)
+  ;; Only return #t when evaluation is provably total (cannot raise) AND side-effect-free.
+  ;; Partial pure ops (fxquotient, fx+, car, checked accessors) and constructors with
+  ;; custom :init!/metaclass/dynamic keywords MUST NOT be discarded.
+  (ast-case stx (%#quote %#quote-syntax %#ref %#lambda %#case-lambda %#call
+                 %#struct-instance? %#struct-direct-instance?)
     ((%#quote _) #t)
+    ((%#quote-syntax _) #t)
     ((%#ref _) #t)
+    ((%#lambda . _) #t)
+    ((%#case-lambda . _) #t)
+    ((%#struct-instance? _ obj) (expression-no-side-effects? #'obj))
+    ((%#struct-direct-instance? _ obj) (expression-no-side-effects? #'obj))
     ((%#call (%#ref rator) rand ...)
-     (alet* ((rator-type (optimizer-resolve-type (identifier-symbol #'rator)))
-             (rator-signature (and (!procedure? rator-type) (&!procedure-signature rator-type)))
-             (rator-effect (and rator-signature (!signature-effect rator-signature))))
-       (and (or (equal? '(pure) rator-effect)
-                (equal? '(alloc) rator-effect))
-            (andmap expression-no-side-effects? #'(rand ...)))))
+     (let* ((sym (identifier-symbol #'rator))
+            (rator-type (optimizer-resolve-type sym))
+            (args #'(rand ...)))
+       (and (andmap expression-no-side-effects? args)
+            (cond
+             ((or (!predicate? rator-type) (!primitive-predicate? rator-type))
+              (fx= (length args) 1))
+             ((!constructor? rator-type)
+              (alet (klass (optimizer-lookup-class (!type-id rator-type)))
+                (and (!class-struct? klass)
+                     (not (!class-constructor klass))
+                     (not (!class-metaclass klass))
+                     (fx= (length args) (length (!class-fields klass))))))
+             ((memq sym '(cons ##cons list vector ##vector box ##box values ##values
+                          not ##not eq? ##eq? eqv? ##eqv?
+                          pair? ##pair? null? ##null? boolean? ##boolean?
+                          symbol? ##symbol? keyword? ##keyword? char? ##char?
+                          string? ##string? fixnum? ##fixnum? flonum? ##flonum?
+                          number? ##number? vector? ##vector? u8vector? ##u8vector?
+                          box? ##box? procedure? ##procedure? eof-object? ##eof-object?
+                          void? false? true? object? class-type?))
+              (case sym
+                ((cons ##cons eq? ##eq? eqv? ##eqv?) (fx= (length args) 2))
+                ((list vector ##vector values ##values) #t)
+                (else (fx= (length args) 1))))
+             (else #f)))))
     (_ #f)))
 
 (def (expression-type? stx klass)
@@ -413,7 +460,7 @@ namespace: gxc
                                      stx ctx)
                                     (let ($ctor (make-symbol (gensym '__constructor)))
                                       ['%#let-values [[[$ctor]
-                                                       ['%#call ['%#ref 'direct-method-ref] ['%#ref self.id] ['%#ref $obj] ['%#quote ctor]]]]
+                                                       ['%#call ['%#ref 'find-method] ['%#ref self.id] ['%#ref $obj] ['%#quote ctor]]]]
                                                      ['%#if ['%#ref $ctor]
                                                             ['%#call ['%#ref $ctor] ['%#ref $obj] args ...]
                                                             ['%#call ['%#ref 'error] ['%#quote "missing constructor method implementation"] ['%#quote 'class:] ['%#ref self.id] ['%#quote 'method:] ['%#quote ctor]]]]))
@@ -518,14 +565,26 @@ namespace: gxc
                  object]
                 stx))
               ((!class-slot-find-struct klass self.slot)
-               => (lambda (klass)
+               => (lambda (struct-klass)
                     (xform-wrap-source
-                     [(if (or arguments-ok? (not self.checked?))
-                        '%#struct-unchecked-ref
-                        '%#struct-ref)
-                      ['%#ref self.id]
-                      ['%#quote field]
-                      object]
+                     (if (or arguments-ok? (not self.checked?))
+                       ['%#struct-unchecked-ref
+                        ['%#ref self.id]
+                        ['%#quote field]
+                        object]
+                       (let ($obj (make-symbol (gensym '__obj)))
+                         ['%#let-values [[[$obj] object]]
+                                        ['%#if ['%#call ['%#ref 'class-instance?]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]]
+                                               ['%#struct-unchecked-ref
+                                                ['%#ref self.id]
+                                                ['%#quote field]
+                                                ['%#ref $obj]]
+                                               ['%#call ['%#ref 'class-slot-ref]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]
+                                                        ['%#quote self.slot]]]]))
                      stx)))
               (self.checked?
                (xform-wrap-source
@@ -554,6 +613,12 @@ namespace: gxc
                          object
                          ['%#quote self.slot]]
                 stx))))))))))
+
+(defmethod {check-arguments !mutator}
+  (lambda (self ctx stx args)
+    (if self.checked?
+      (!procedure::check-arguments self ctx stx args)
+      #t)))
 
 (defmethod {optimize-call !mutator}
   (lambda (self ctx stx args)
@@ -587,20 +652,39 @@ namespace: gxc
                  value]
                 stx))
               ((!class-slot-find-struct klass self.slot)
-               => (lambda (klass)
+               => (lambda (struct-klass)
                     (xform-wrap-source
-                     [(if (or arguments-ok? (not self.slot))
-                        '%#struct-unchecked-set!
-                        '%#struct-set!)
-                      ['%#ref self.id]
-                      ['%#quote field]
-                      object
-                      value]
+                     (if (or arguments-ok? (not self.checked?))
+                       ['%#struct-unchecked-set!
+                        ['%#ref self.id]
+                        ['%#quote field]
+                        object
+                        value]
+                       (let (($obj (make-symbol (gensym '__obj)))
+                             ($val (make-symbol (gensym '__val))))
+                         ['%#let-values [[[$obj] object]
+                                         [[$val] value]]
+                                        ['%#if ['%#call ['%#ref 'class-instance?]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]]
+                                               ['%#struct-unchecked-set!
+                                                ['%#ref self.id]
+                                                ['%#quote field]
+                                                ['%#ref $obj]
+                                                ['%#ref $val]]
+                                               ['%#call ['%#ref 'class-slot-set!]
+                                                        ['%#ref self.id]
+                                                        ['%#ref $obj]
+                                                        ['%#quote self.slot]
+                                                        ['%#ref $val]]]]))
                      stx)))
               (self.checked?
                (xform-wrap-source
-                (let ($obj (make-symbol (gensym '__obj)))
-                  ['%#let-values [[[$obj] object]]
+                ;; Bind `value` once to avoid O(2^N) AST duplication across branches.
+                (let (($obj (make-symbol (gensym '__obj)))
+                      ($val (make-symbol (gensym '__val))))
+                  ['%#let-values [[[$obj] object]
+                                  [[$val] value]]
                                  ['%#if ['%#struct-direct-instance?
                                          ['%#quote klass.id]
                                          ['%#ref $obj]]
@@ -608,18 +692,18 @@ namespace: gxc
                                          ['%#ref self.id]
                                          ['%#quote field]
                                          ['%#ref $obj]
-                                         value]
+                                         ['%#ref $val]]
                                         (if arguments-ok?
                                           ['%#call ['%#ref 'unchecked-slot-set!]
                                                    ['%#ref $obj]
                                                    ['%#quote self.slot]
-                                                   value]
+                                                   ['%#ref $val]]
                                           ['%#call
                                            ['%#ref 'class-slot-set!]
                                            ['%#ref self.id]
                                            ['%#ref $obj]
                                            ['%#quote self.slot]
-                                           value])]])
+                                           ['%#ref $val]])]])
                 stx))
               (else
                (xform-wrap-source
@@ -712,7 +796,7 @@ namespace: gxc
                                                   (xform-wrap-source
                                                    ['%#call '(%#ref make-symbolic-table)
                                                             ['%#quote (length kwargs)]
-                                                            '(%#quote (length kwvars))]
+                                                            '(%#quote 0)]
                                                    stx)]]
                                                 ['%#begin
                                                  kwset ...
@@ -730,6 +814,8 @@ namespace: gxc
     (ast-case rest (%#quote)
       (((%#quote #!key) key . rest)
        (lp #'rest (cons #'key pargs) kwargs))
+      (((%#quote #!key))
+       (raise-compile-error "Illegal keyword lambda application; missing #!key argument" stx))
       (((%#quote #!rest) . rest)
        (values (foldl cons #'rest pargs) (reverse kwargs)))
       (((%#quote kw) val . rest)
@@ -738,6 +824,9 @@ namespace: gxc
          (if (assq kw kwargs)
            (raise-compile-error "Illegal keyword lambda application; duplicate keyword" stx kw)
            (lp #'rest pargs (cons (cons kw #'val) kwargs)))))
+      (((%#quote kw))
+       (stx-keyword? #'kw)
+       (raise-compile-error "Illegal keyword lambda application; missing keyword value" stx (stx-e #'kw)))
       ((val . rest)
        (lp #'rest (cons #'val pargs) kwargs))
       (_

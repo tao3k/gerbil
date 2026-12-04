@@ -75,6 +75,7 @@
            `(module ,(stx-e #'name)
               (import :gerbil/base
                       :std/error
+                      :std/sync/mutex-guard
                       :std/time/time
                       :std/ensemble/network/auth
                       :std/ensemble/network/connection

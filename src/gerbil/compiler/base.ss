@@ -6,7 +6,18 @@ package: gerbil/compiler
 namespace: gxc
 
 (import "../core/expander"
-        "../expander")
+        "../expander"
+        (only-in "../runtime/gambit"
+                 macro-lock-mutex!
+                 macro-unlock-mutex!
+                 macro-lock-thread!
+                 macro-unlock-thread!
+                 macro-btq-owner
+                 macro-btq-link!
+                 macro-mutex-state-not-abandoned
+                 macro-mutex-lock!
+                 macro-mutex-unlock!
+                 ##thread-abandoned-mutex-action!))
 (export #t)
 
 (def __DEBUG-COMPILE
@@ -220,15 +231,13 @@ namespace: gxc
     (match key
       ([eid . mark]
        (cond
-        ((expander-mark-subst mark)
-         => (lambda (ht)
-              (cond
-               ((hash-get ht eid)
-                => (lambda (id)
-                     (if (interned-symbol? id) id
-                         (generate-runtime-gensym-reference id))))
-               (else
-                (generate-runtime-identifier-key eid)))))
+        ((with-lock __expander-mark-subst-mutex
+           (lambda ()
+             (let (ht (expander-mark-subst mark))
+               (and ht (hash-get ht eid)))))
+         => (lambda (id)
+              (if (interned-symbol? id) id
+                  (generate-runtime-gensym-reference id))))
         (else
          (generate-runtime-identifier-key eid))))))))
 
@@ -272,17 +281,18 @@ namespace: gxc
          (cond
           ((binding-properties bind)
            => (lambda (props)
-                (foldl (lambda (prop props)
-                         (with ([key . value] prop)
+                (let loop ((rest props) (acc runtime-props))
+                  (match rest
+                    ([key value . tail]
+                     (loop tail
                            (cond
                             ((method-ref value ':repr)
                              => (lambda (method)
                                   (let (repr (method value))
-                                    [key repr :: props])))
+                                    [key repr :: acc])))
                             (else
-                             [key ['quote value] :: props]))))
-                       runtime-props
-                       props)))
+                             [key ['quote value] :: acc]))))
+                    (else acc)))))
           (else runtime-props))))
 
 ;; Parallel build support: a fixed worker pool starts when the first job is
@@ -310,6 +320,9 @@ namespace: gxc
       (set! __compile-executor-cleanups
             (cons thunk __compile-executor-cleanups)))))
 
+;; Shared single-source owned-mutex & condvar helpers (stage0-bootstrap-safe in gxc namespace).
+(include "../runtime/smp-sync-impl.ss")
+
 (def (open-compile-executor)
   (def mx (make-mutex 'compile-worker-pool))
   (def cv (make-condition-variable 'compile-worker-pool))
@@ -320,12 +333,25 @@ namespace: gxc
   (def first-error? #f)
   (def first-error #f)
 
+  (def (broadcast!)
+    (__runtime-cv-broadcast! cv))
+
   (def (submit! thunk name dependencies)
     (unless (and (list? dependencies) (andmap compile-job-handle? dependencies))
       (error "Invalid compiler task dependencies" name))
     (set! dependencies
-          (foldr (lambda (dep result) (if (memq dep result) result (cons dep result)))
-                 [] dependencies))
+          (if (or (null? dependencies) (null? (cdr dependencies)))
+            dependencies
+            (let ((seen (make-hash-table-eq)))
+              (let loop ((rest dependencies) (acc []))
+                (match rest
+                  ([dep . tl]
+                   (if (hash-get seen dep)
+                     (loop tl acc)
+                     (begin
+                       (hash-put! seen dep #t)
+                       (loop tl (cons dep acc)))))
+                  (else (reverse! acc)))))))
     (match (make-compile-job thunk name)
       ([body job-name]
        (let* ((handle (make-compile-job-handle mx #f #f []))
@@ -353,82 +379,148 @@ namespace: gxc
                   (set! (compile-job-handle-dependents (car entry)) (cdr entry)))
                 links)
                (set! back queue)
-               (condition-variable-broadcast! cv))))
+               (broadcast!))))
          handle))))
 
-  (def (next-job)
-    (mutex-lock! mx)
-    (let wait ()
-      (cond
-       ((pair? front)
-        (let (job (car front))
-          (set! front (cdr front))
-          (set! active (fx1+ active))
-          (mutex-unlock! mx)
-          job))
-       ((pair? back)
-        (set! front (reverse! back))
-        (set! back [])
-        (wait))
-       ((and closing? (fxzero? active))
-        (mutex-unlock! mx)
-        #f)
-       (else
-        (mutex-unlock! mx cv)
-        (mutex-lock! mx)
-        (wait)))))
+  ;; Async-interrupt-safe dequeue recording the claimed job into `job-box`
+  ;; atomically alongside `active += 1` so the caller's `unwind-protect` never
+  ;; leaks `active` or abandons `mx`.
+  (def (next-job-into! job-box)
+    (let loop ()
+      (let* ((self (##current-thread))
+             (state (##vector 0))
+             (eh (##current-exception-handler))
+             (res
+              (##with-exception-handler
+               (lambda (e)
+                 (declare (not interrupts-enabled))
+                 (__runtime-mx-unlock-if-held! mx self state)
+                 (eh e))
+               (lambda ()
+                 (__runtime-mx-lock-into! mx self state)
+                 (let wait ()
+                   (cond
+                    ((pair? front)
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (let* ((job (car front))
+                              (pre-failed? (compile-job-record-failed? job)))
+                         (set! front (cdr front))
+                         (set! active (fx1+ active))
+                         (##vector-set! job-box 0 job)
+                         (__runtime-mx-unlock-if-held! mx self state)
+                         (cons job pre-failed?))))
+                    ((pair? back)
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (set! front (reverse! back))
+                       (set! back []))
+                     (wait))
+                    ((and closing? (fxzero? active))
+                     (__runtime-mx-unlock-if-held! mx self state)
+                     #f)
+                    (else
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (##vector-set! state 0 3)
+                       (__runtime-cv-wait! mx cv))
+                     'retry)))))))
+        (if (eq? res 'retry)
+          (loop)
+          res))))
 
-  (def (complete! job success? value)
-    (with-lock mx
-      (lambda ()
-        (let* ((handle (compile-job-record-handle job))
-               (dependents (compile-job-handle-dependents handle))
-               (ready (filter (lambda (dep) (fx= (compile-job-record-remaining dep) 1))
-                              dependents))
-               (queue (append ready back)))
-          (when (and (not success?) (not first-error?))
-            (set! first-error? #t)
-            (set! first-error value))
-          (set! (compile-job-handle-completed? handle) #t)
-          (set! (compile-job-handle-failed? handle) (not success?))
-          (for-each
-           (lambda (dep)
-             (unless success? (set! (compile-job-record-failed? dep) #t))
-             (set! (compile-job-record-remaining dep)
-                   (fx1- (compile-job-record-remaining dep))))
-           dependents)
-          (set! (compile-job-handle-dependents handle) [])
-          (set! back queue))
-        (set! active (fx1- active))
-        (condition-variable-broadcast! cv))))
+  ;; Uninterruptible exactly-once job completion keyed on `done-box`.
+  ;; Call (broadcast!) inside the uninterruptible lock section (Model 55) so a
+  ;; deferred interrupt exiting __runtime-mx-call-uninterruptible! cannot lose wakeup.
+  (def (complete-once! job done-box success? value)
+    (__runtime-mx-call-uninterruptible!
+     mx
+     (lambda ()
+       (unless (##vector-ref done-box 0)
+         (##vector-set! done-box 0 #t)
+         (let* ((handle (compile-job-record-handle job))
+                (dependents (compile-job-handle-dependents handle))
+                (ready (filter (lambda (dep) (fx= (compile-job-record-remaining dep) 1))
+                               dependents))
+                (queue (append ready back)))
+           (when (and (not success?) (not first-error?))
+             (set! first-error? #t)
+             (set! first-error value))
+           (set! (compile-job-handle-completed? handle) #t)
+           (set! (compile-job-handle-failed? handle) (not success?))
+           (for-each
+            (lambda (dep)
+              (unless success? (set! (compile-job-record-failed? dep) #t))
+              (set! (compile-job-record-remaining dep)
+                    (fx1- (compile-job-record-remaining dep))))
+            dependents)
+           (set! (compile-job-handle-dependents handle) [])
+           (set! back queue))
+         (set! active (fx1- active))
+         (broadcast!)))))
 
   (def (worker)
     (let loop ()
-      (alet (job (next-job))
-        (with-catch
-         (lambda (exn) (complete! job #f exn))
-         (lambda ()
-           (if (compile-job-record-failed? job)
-             (complete! job #f #f)
-             (begin
-               (with-verbose-mutex
-                (displayln "... execute compile job " (compile-job-record-name job)))
-               ((compile-job-record-body job))
-               (complete! job #t #f)))))
-        (loop))))
+      (let ((job-box (##vector #f))
+            (done-box (##vector #f))
+            (has-err-box (##vector #f))
+            (err-box (##vector #f)))
+        (let ((continue?
+               (unwind-protect
+                 (let ((entry (next-job-into! job-box)))
+                   (if entry
+                     (let ((job (car entry))
+                           (pre-failed? (cdr entry)))
+                       (with-catch
+                        (lambda (err)
+                          (##vector-set! has-err-box 0 #t)
+                          (##vector-set! err-box 0 err))
+                        (lambda ()
+                          (unless pre-failed?
+                            (with-verbose-mutex
+                             (displayln "... execute compile job " (compile-job-record-name job)))
+                            ((compile-job-record-body job)))))
+                       (complete-once! job done-box
+                                       (and (not pre-failed?) (not (##vector-ref has-err-box 0)))
+                                       (##vector-ref err-box 0))
+                       #t)
+                     #f))
+                 (let ((job (##vector-ref job-box 0)))
+                   (when job
+                     (complete-once! job done-box #f
+                                     (if (##vector-ref has-err-box 0)
+                                       (##vector-ref err-box 0)
+                                       'compile-worker-aborted)))))))
+          (when continue?
+            (loop))))))
 
   (def workers
     (map (lambda (index) (make-thread worker `(compile-worker ,index)))
-         (iota (max 1 __available-cores))))
+         (iota (max 1 (available-build-cores)))))
   (for-each thread-start! workers)
 
   (def (close!)
-    (with-lock mx
-      (lambda ()
-        (set! closing? #t)
-        (condition-variable-broadcast! cv)))
-    (for-each join! workers)
-    (when first-error? (raise first-error)))
+    (__runtime-mx-call-uninterruptible!
+     mx
+     (lambda ()
+       (set! closing? #t)
+       (broadcast!)))
+    (let ((join-has-err? #f)
+          (join-err #f))
+      (for-each
+       (lambda (w)
+         (with-catch
+          (lambda (e)
+            (unless join-has-err?
+              (set! join-has-err? #t)
+              (set! join-err e)))
+          (cut join! w)))
+       workers)
+      (let-values (((err? err)
+                    (with-lock mx (lambda () (values first-error? first-error)))))
+        (cond
+         (err? (raise err))
+         (join-has-err? (raise join-err))))))
 
   (make-compile-executor submit! close!))
 
@@ -460,6 +552,8 @@ namespace: gxc
   ;; Capture compiler parameters at submission time so pooled workers observe
   ;; the same dynamic environment as per-job threads did.
   (let ((dir (current-directory))
+        (out-port (current-output-port))
+        (err-port (current-error-port))
         (target (current-compilation-target))
         (output-dir (current-compile-output-dir))
         (invoke-gsc (current-compile-invoke-gsc))
@@ -477,6 +571,8 @@ namespace: gxc
         (bundle-libdir (current-compile-bundle-libdir)))
     [(lambda ()
        (parameterize ((current-directory dir)
+                      (current-output-port out-port)
+                      (current-error-port err-port)
                       (current-compilation-target target)
                       (current-compile-output-dir output-dir)
                       (current-compile-invoke-gsc invoke-gsc)

@@ -25,7 +25,7 @@ package: gerbil/core
   (def (expand-set! stx)
     (syntax-case stx ()
       ((_ (setf-id . _) expr)
-       (syntax-local-setf-macro? #'setfid)
+       (syntax-local-setf-macro? #'setf-id)
        (core-apply-expander (syntax-local-e #'setf-id) stx))
       ((_ (getf arg ...) expr)
        (identifier? #'getf)

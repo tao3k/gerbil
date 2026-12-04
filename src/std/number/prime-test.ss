@@ -134,4 +134,25 @@
       (defrule (checks n ...)
         (begin (check (prime? n) => #f) ...))
       (checks 341531 1050535501 350269456337 55245642489451 7999252175582851 585226005592931977
-              (expt 2 64) 318665857834031151167461 3317044064679887385961981))))
+              (expt 2 64) 318665857834031151167461 3317044064679887385961981))
+
+    (test-case "M21: small-n miller-rabin edges and SMP concurrent sieve/prime?/pi stress"
+      (check (prime?/miller-rabin 0) => #f)
+      (check (prime?/miller-rabin 1) => #f)
+      (check (prime?/miller-rabin 2) => #t)
+      (check (prime?/miller-rabin 3) => #t)
+      (check (prime?/miller-rabin 4) => #f)
+      (check (prime?/miller-rabin 97) => #t)
+      (check (pi-function 100) => 25)
+      (let ((workers
+             (for/collect (w (in-range 6))
+               (spawn (lambda ()
+                        (erathostenes-sieve (fx+ 200 (fx* w 50)))
+                        (check (nth-prime 25) => 97)
+                        (check (pi-function 100) => 25)
+                        (check (prime? 100000000000000000039) => #t)
+                        (check (prime? 100000000000000000041) => #f)
+                        'ok)))))
+        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
+      ;; M24: next-prime-above handles n < 7 accurately
+      (check (map next-prime-above '(1 2 3 4 5 6 7)) => '(2 3 5 5 7 7 11)))))

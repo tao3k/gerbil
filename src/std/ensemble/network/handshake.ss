@@ -94,11 +94,13 @@
 ;; outside candidate locks. Failure closes before retirement; success transfers
 ;; ownership through complete!. Any exception is terminal for this candidate.
 (def (run-handshake! (self    : Handshake)
-                     (monitor : HandshakeMonitor))
+                     (monitor : HandshakeMonitor)
+                     (entered :? :box := #f))
   => :boolean
   (let (complete? #f)
     (unwind-protect
       (begin
+        (when entered (set-box! entered #t))
         (monitor.connected! self)
         (when self.identity-proven? (monitor.identified! self))
         (and (handshake-identify! self)
@@ -124,9 +126,14 @@
                (monitor.complete! self)
                (set! complete? #t)
                #t)))
-      (unless complete?
-        (ignore-errors (handshake-close! self))
-        (monitor.closed! self)))))
+      (begin
+        (when entered
+          (let ()
+            (declare (not interrupts-enabled))
+            (set-box! entered #t)))
+        (unless complete?
+          (ignore-errors (handshake-close! self))
+          (monitor.closed! self))))))
 
 ;; Consume an already connected transport, upgraded to mutual TLS for TCP. The
 ;; caller captures start/deadline at reservation, before dialing/TLS; neither is
@@ -192,7 +199,7 @@
     (set! self.phase 'closed))
   (self.socket.close))
 
-(def (handshake-check-live! (self : Handshake))
+(def (handshake-check-live-locked! (self : Handshake))
   => :void
   (when (eq? self.phase 'closed)
     (raise-io-closed handshake-check-live! "Candidate closed"))
@@ -203,18 +210,23 @@
               (and (> self.expire 0) (>= now self.expire)))
       (raise-io-closed handshake-check-live! "Candidate authorization expired"))))
 
+(def (handshake-check-live! (self : Handshake))
+  => :void
+  (do-with-lock self.mutex
+    (handshake-check-live-locked! self)))
+
 ;; No exception classification: failure aborts the candidate and propagates.
 (defrule (with-handshake-step self before after body ...)
   (using (candidate self :- Handshake)
     (try
      (do-with-lock candidate.mutex
-       (handshake-check-live! candidate)
+       (handshake-check-live-locked! candidate)
        (unless (eq? candidate.phase before)
          (raise-context-error handshake "Invalid local handshake phase" candidate.phase before)))
      (let (success? (begin body ...))
        (when success?
          (do-with-lock candidate.mutex
-           (handshake-check-live! candidate)
+           (handshake-check-live-locked! candidate)
            (set! candidate.phase after)))
        success?)
      (catch (e)
@@ -232,7 +244,7 @@
                 limits: self.output-limits))
     (when commit?
       (do-with-lock self.mutex
-        (handshake-check-live! self)
+        (handshake-check-live-locked! self)
         (set! self.committed? #t)))
     (self.writer.write header)
     (unless (fxzero? (u8vector-length payload))
@@ -277,13 +289,19 @@
              (catch (e)
                (self.socket.close)
                (raise e))))))
-    (try
-      (handshake-read! self type)
-      (catch (e)
-        (self.socket.close)
-        (raise e))
-      (finally
-        (network-thread-join! worker)))))
+    (let ((result #f)
+          (read-ok? #f))
+      (try
+        (set! result (handshake-read! self type))
+        (set! read-ok? #t)
+        (catch (e)
+          (self.socket.close)
+          (raise e))
+        (finally
+          (let (wres (thread-join! worker))
+            (when (and read-ok? result (NetworkThreadError? wres))
+              (raise (NetworkThreadError-exception wres))))))
+      result)))
 
 ;; Explicit local refusal, called by the driver for credential/admission/election
 ;; rejection. Output is best-effort in the sense that failure still closes; its
@@ -417,10 +435,19 @@
     (if self.smaller?
       (let (payload (handshake-read! self frame-accept))
         (and payload (begin (handshake-accept! self payload) #t)))
-      (begin
+      (try
         (handshake-write! self frame-accept
                           (encode-frame-payload frame-accept [self.selection.index] limits: self.output-limits))
-        #t))))
+        #t
+        (catch (e)
+          ;; Under true multicore SMP, the smaller-DID peer may refuse admission,
+          ;; send frame-reject, and close the Unix socket before our write runs (EPIPE).
+          ;; Drain any pending peer rejection before surfacing the write error.
+          (if (try
+                (not (handshake-read! self frame-accept))
+                (catch (_) #f))
+            #f
+            (raise e)))))))
 
 ;; The smaller DID's owner elects the candidate and finishes its open callback
 ;; BEFORE this call. The larger DID receives commitment here and then performs

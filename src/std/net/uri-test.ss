@@ -1,5 +1,6 @@
 (import :std/test
         :std/error
+        :std/sync/barrier
         ./uri)
 
 (export uri-test)
@@ -34,4 +35,57 @@
       (check-exception (uri-decode "bad%") ContractViolation?)
       (check-exception (uri-decode "bad%ZZ") ContractViolation?)
       (check-exception (uri-decode "bad%1G") ContractViolation?)
-      (check-exception (form-url-decode "key=val%ZZ") ContractViolation?))))
+      (check-exception (form-url-decode "key=val%ZZ") ContractViolation?)
+      (check-exception (uri-encode "abc" (make-vector 10 #f)) ContractViolation?)
+      (check-exception (uri-decode "abc" (make-vector 10 #f)) ContractViolation?))
+
+    (test-case "ASCII fast-path, UTF-8 form-url-encode, and fresh string copy"
+      (check (uri-encode "") => "")
+      (check (uri-encode "abcXYZ019-._~") => "abcXYZ019-._~")
+      (check (form-url-encode '()) => "")
+      (check (form-url-encode '(("flag" . #f) ("caf\x00e9;" . "100% pure")))
+             => "flag&caf%C3%A9=100%25+pure")
+      (check (form-url-encode '(("flag" . #f) ("caf\x00e9;" . "100% pure")) #f)
+             => "flag&caf%C3%A9=100%25%20pure")
+      ;; ASCII passthrough uri-decode must return a fresh string independent of input
+      (let* ((orig (string-copy "plain-unencoded"))
+             (dec  (uri-decode orig)))
+        (check dec => "plain-unencoded")
+        (string-set! dec 0 #\X)
+        (check orig => "plain-unencoded")))
+
+    (test-case "SMP concurrent uri-decode / form-url-decode percent-hex stress"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (w (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (bar (make-barrier (+ w 1)))
+             (workers
+              (let lp ((i 0) (acc '()))
+                (if (fx< i w)
+                  (lp (fx+ i 1)
+                      (cons (spawn
+                             (lambda ()
+                               (barrier-post! bar)
+                               (barrier-wait! bar)
+                               (let iter ((k 0))
+                                 (when (fx< k 500)
+                                   (unless (string=? (uri-decode "100%25%20Caf%c3%a9%20%26%20%3D%2B%2F")
+                                                     "100% Café & =+/")
+                                     (error "uri-decode mismatch"))
+                                   (unless (equal? (form-url-decode "a=1+%2B+2&b=Caf%C3%A9")
+                                                   '(("a" . "1 + 2") ("b" . "Café")))
+                                     (error "form-url-decode mismatch"))
+                                   (when (fx= (fxand k 63) 0)
+                                     (check-exception (uri-decode "bad%ZZ") ContractViolation?))
+                                   (iter (fx+ k 1))))
+                               'ok))
+                            acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) workers)))
+    (test-case "M27: reject invalid URI encoding table inputs"
+      (check-exception (make-uri-encoding-table '((256 . #\a))) true)
+      (check-exception (uri-decode "abc" (make-vector 10 #f)) true))))

@@ -421,4 +421,23 @@
                   (SMTP-QUIT smtp)
                   (await)
                   (finally (ignore-errors (SMTP-close smtp))))))))
-          '(#t maybe))))))
+          '(#t maybe))))
+
+    (test-case "M23: SMTP NUL rejection and socket-first close with residual unread bytes"
+      (with-peer
+       (lambda (r w sock)
+         (hello r w)
+         ;; Send unsolicited trailing bytes before peer closes so client closes with residual data.
+         (reply w "250 residual\r\n"))
+       (lambda (addr await)
+         (with-client addr
+           (lambda (smtp)
+             (expect-error
+              (lambda () (SMTP-send-command smtp (string->utf8 "NOOP \x0;bad\r\n")))
+              contract-violation-error?)
+             (expect-error
+              (lambda () (send-mail smtp "<sender>" "<one>"
+                                    (list (cons "X-Null" "val\x0;ue")) "body"))
+              contract-violation-error?)
+             (SMTP-close smtp))
+           #f))))))

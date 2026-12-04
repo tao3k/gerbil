@@ -88,7 +88,7 @@ TODO:
       build-release: (build-release #f)
       build-optimized: (build-optimized #f))
 
-    (def gerbil-path_ (delay (gerbil-path)))
+    (def gerbil-path_ (delay-atomic (gerbil-path)))
     (def srcdir (or srcdir_ (error "srcdir must be specified")))
     (def libdir (or libdir_ (path-expand "lib" (force gerbil-path_))))
     (def bindir (or bindir_ (path-expand "bin" (force gerbil-path_))))
@@ -155,7 +155,7 @@ TODO:
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:)  modf . opts]
      (source-path modf ".ss" settings))
     ([static-include: file]
-     (static-file-path file settings))
+     (source-path file #f settings))
     ([copy: file]
      file)
     (else
@@ -193,7 +193,8 @@ TODO:
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:) modf . opts]
      [(binary-path modf opts settings)
       (static-path modf settings)])
-    ([static-include: file] [(static-file-path file settings)])
+    ([static-include: file] [(library-path file #f settings)
+                             (static-file-path file settings)])
     ([copy: file] [(library-path file #f settings)])
     (else (error "unknwon buildspec" spec))))
 
@@ -288,7 +289,8 @@ TODO:
 ;; phase products.
 (def (gxc-native-outputs-ready? mod settings
                                 (pkg-bundle-dir #f)
-                                (on-bundle-stale! #f))
+                                (on-bundle-stale! #f)
+                                (dir-files-fn directory-files))
   (if (eq? (settings-target settings) 'C)
     (let* ((ssi (library-path mod ".ssi" settings))
            (dir (path-directory ssi))
@@ -378,17 +380,18 @@ TODO:
                        (string-suffix? ".scm" name))
                 (phase-ready? (path-expand name dir))
                 #t))
-            (directory-files dir))))
+            (dir-files-fn dir))))
     #t))
 
 (def (spec-outputs-complete? spec settings
                              (pkg-bundle-dir #f)
-                             (on-bundle-stale! #f))
+                             (on-bundle-stale! #f)
+                             (dir-files-fn directory-files))
   (match spec
     ((? string? modf)
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale! dir-files-fn))
     ([gxc: modf . _]
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale! dir-files-fn))
     (else #t)))
 
 (def (make-build buildspec-in settings)
@@ -414,10 +417,8 @@ TODO:
                              (hash->list file-counts)))
         (unless (null? dups)
           (error "Duplicate files in buildspec" dups))))
-    ;; mutex for imports
+    ;; mutex serializing module imports, source-identities cache, and load-path reads/mutations
     (def import-mx (make-mutex 'import))
-    ;; mute for dependency timestamps (mauling of load-path)
-    (def dependency-mx (make-mutex 'dependency))
     ;; table of module id -> completion, indicating completion of a build
     (def completions (make-hash-table-eq))
     ;; the build coordinator barrier
@@ -452,10 +453,18 @@ TODO:
     (def pkg-bundle-path
       (and pkg-bundle-dir (path-expand "libgerbil-bundle.o1" pkg-bundle-dir)))
     (def (mark-bundle-stale!)
-      (set! bundle-stale? #t))
+      (with-lock import-mx (lambda () (set! bundle-stale? #t))))
+    (def dir-files-cache (make-hash-table))
+    (def (cached-directory-files dir)
+      (with-lock import-mx
+        (lambda ()
+          (or (hash-get dir-files-cache dir)
+              (let (entries (directory-files dir))
+                (hash-put! dir-files-cache dir entries)
+                entries)))))
     (def (build? spec)
       (or (settings-force settings)
-          (not (spec-outputs-complete? spec settings pkg-bundle-dir mark-bundle-stale!))
+          (not (spec-outputs-complete? spec settings pkg-bundle-dir mark-bundle-stale! cached-directory-files))
           (let ((inputs (spec-inputs spec settings))
                 (outputs (spec-outputs spec settings)))
             (or (ormap (lambda (f) (not (and f (file-exists? f))))
@@ -482,15 +491,18 @@ TODO:
          ((module-import? in)   (newer? (module-import-source in)))
          ((module-export? in)   (newer? (module-export-context in)))
          ((import-set? in)      (newer? (import-set-source in)))
-         (error "unexpected import" in)))
-      (ormap newer? (module-context-import mod)))
+         (else (error "unexpected import" in))))
+      (or (let ((p (core-context-prelude mod)))
+            (and p (newer? p)))
+          (ormap newer? (module-context-import mod))))
 
     ;; per-build memoization of library timestamps, invalidated before posting
     ;; completion whenever a spec is rebuilt so dependents never read stale data
     (def dep-timestamps (make-hash-table-eq))
     (def (invalidate-dependency-timestamp! mod-id)
-      (with-lock dependency-mx
+      (with-lock import-mx
         (lambda ()
+          (set! dir-files-cache (make-hash-table))
           (hash-remove! dep-timestamps mod-id)
           (for-each
             (lambda (k)
@@ -498,30 +510,26 @@ TODO:
                 (hash-remove! dep-timestamps k)))
             (hash-keys dep-timestamps)))))
     (def (dependency-timestamp id)
-      (with-lock dependency-mx
+      (with-lock import-mx
         (lambda ()
           (let (cached (hash-get dep-timestamps id))
             (if cached
               (if (eq? cached 'missing)
                 (error "cannot find library module" id)
                 cached)
-              ;; drop the srcdir from the load path and then get the library timestamp
-              (let (current-load-path (load-path))
-                (let (ts (with-catch
+              ;; resolve without mutating process-global load-path
+              (let* ((search-path
+                      (cons (settings-libdir settings)
+                            (filter (lambda (p) (not (equal? p (settings-srcdir settings))))
+                                    (load-path))))
+                     (ts (with-catch
                           (lambda (exn)
                             (hash-put! dep-timestamps id 'missing)
                             (raise exn))
                           (lambda ()
-                            (dynamic-wind
-                                (lambda ()
-                                  (set-load-path!
-                                   (cons (settings-libdir settings)
-                                         (filter (lambda (p) (not (equal? p (settings-srcdir settings))))
-                                                 current-load-path))))
-                                (lambda () (library-timestamp id))
-                                (lambda () (set-load-path! current-load-path))))))
-                  (hash-put! dep-timestamps id ts)
-                  ts)))))))
+                            (library-timestamp id search-path)))))
+                (hash-put! dep-timestamps id ts)
+                ts))))))
 
     ;; the build worker itself
     (def rebuilt-any? #f)
@@ -529,33 +537,44 @@ TODO:
       (with-barrier-error build-barrier
         (for (spec workch)
           (let (id (module-id spec))
-            (set! rebuilt-any? #t)
-            (build spec settings)
-            (invalidate-dependency-timestamp! id)
-            (completion-post! (hash-ref completions id) 'done)))))
+            (with-catch
+             (lambda (e)
+               (completion-try-error! (hash-ref completions id) e)
+               (raise e))
+             (lambda ()
+               (with-lock import-mx (lambda () (set! rebuilt-any? #t)))
+               (build spec settings)
+               (invalidate-dependency-timestamp! id)
+               (completion-post! (hash-ref completions id) 'done)))))))
 
     ;; the build coordinator
     (def (build-coordinator spec)
-      (with-barrier-error build-barrier
-        (let* ((file (spec-file spec settings))
-               (mod (import/mx file))
-               (id (expander-context-id mod)))
-          (when (hash-key? source-identities file)
-            (unless (eq? (module-id spec) id)
-              (error "module identity changed between header read and expansion" file)))
-          ;; Wait for custom preludes built in the same buildspec before compiling.
-          (alet (prelude (core-context-prelude mod))
-            (consider prelude id))
-          (for (in (module-context-import mod))
-            (consider in id))
-          (if (or (build? spec)
-                  (build-dependent? spec mod))
-            ;; it needs to be built, put it to the work channel
-            (channel-put workch spec)
-            ;; no need to build, unblock dependents
-            (completion-post! (hash-ref completions (module-id spec)) 'done))
-          ;; clear the barrier
-          (barrier-post! build-barrier))))
+      (let ((id (module-id spec)))
+        (with-barrier-error build-barrier
+          (with-catch
+           (lambda (e)
+             (completion-try-error! (hash-ref completions id) e)
+             (raise e))
+           (lambda ()
+             (let* ((file (spec-file spec settings))
+                    (mod (import/mx file))
+                    (expanded-id (expander-context-id mod)))
+               (when (with-lock import-mx (lambda () (hash-key? source-identities file)))
+                 (unless (eq? id expanded-id)
+                   (error "module identity changed between header read and expansion" file)))
+               ;; Wait for custom preludes built in the same buildspec before compiling.
+               (alet (prelude (core-context-prelude mod))
+                 (consider prelude expanded-id))
+               (for (in (module-context-import mod))
+                 (consider in expanded-id))
+               (if (or (build? spec)
+                       (build-dependent? spec mod))
+                 ;; it needs to be built, put it to the work channel
+                 (channel-put workch spec)
+                 ;; no need to build, unblock dependents
+                 (completion-post! (hash-ref completions id) 'done))
+               ;; clear the barrier
+               (barrier-post! build-barrier)))))))
 
     (def (consider in self)
       (cond
@@ -567,6 +586,7 @@ TODO:
        (else
         (error "unexpected import" in))))
 
+    (def wait-for-edges (make-hash-table-eq))
     (def (wait-for ctx self)
       (alet* ((id (expander-context-id ctx)) ; :<root> prelude has no id
               ;; Nested modules are built with their enclosing file.
@@ -574,7 +594,24 @@ TODO:
         ;; A module may import its own nested modules; never wait on itself.
         (unless (eq? id self)
           (alet (completion (hash-get completions id))
-            (completion-wait! completion)))))
+            (let ((registered? #f))
+              (unwind-protect
+                (begin
+                  (with-lock import-mx
+                    (lambda ()
+                      (let cycle-check ((cur id) (seen []))
+                        (cond
+                         ((eq? cur self)
+                          (error "Circular module dependency in buildspec" self id))
+                         ((memq cur seen) (void))
+                         ((hash-get wait-for-edges cur)
+                          => (lambda (nxt) (cycle-check nxt (cons cur seen))))))
+                      (hash-put! wait-for-edges self id)
+                      (set! registered? #t)))
+                  (completion-wait! completion))
+                (when registered?
+                  (with-lock import-mx
+                    (lambda () (hash-remove! wait-for-edges self))))))))))
 
     ;; prepare the build
     (create-directory* (settings-bindir settings))
@@ -584,37 +621,65 @@ TODO:
     ;; prepare the completion table
     (for (spec buildspec)
       (let (id (module-id spec))
+        (when (hash-key? completions id)
+          (error "Duplicate module-id in buildspec" id (spec-file spec settings)))
         (hash-put! completions id (make-completion `(build ,id)))))
 
     ;; Order specs by dependency fanout before starting workers and coordinators.
     (let* ((ordered-specs
             (dependency-build-order buildspec module-id (cut spec-file <> settings)))
            (workers (map (lambda (i) (spawn/name `(worker ,i) build-worker))
-                         (iota build-worker-count))))
-      (for (spec ordered-specs)
-        (spawn/name `(build ,(spec-file spec settings)) build-coordinator spec))
-      ;; wait for the coordinators to complete
-      (barrier-wait! build-barrier)
-      ;; close the channel (no more work)
-      (channel-close workch)
-      ;; and wait for the workers to complete
-      (for-each thread-join! workers)
-      ;; Drain parallel gsc compile jobs before linking the shared package bundle
-      ;; so all staged .c/.o/.ldd objects exist on disk.
+                         (iota build-worker-count)))
+           (coordinators
+            (map (lambda (spec)
+                   (spawn/name `(build ,(spec-file spec settings)) build-coordinator spec))
+                 ordered-specs))
+           (worker-has-err? #f)
+           (worker-err #f))
       (unwind-protect
         (begin
+          (unwind-protect
+            (begin
+              ;; wait for the coordinators to complete
+              (barrier-wait! build-barrier)
+              ;; close the channel (no more work)
+              (channel-close workch)
+              ;; and wait for the workers to complete
+              (for-each
+               (lambda (w)
+                 (with-catch
+                  (lambda (e)
+                    (unless worker-has-err?
+                      (set! worker-has-err? #t)
+                      (set! worker-err (if (uncaught-exception? e) (uncaught-exception-reason e) e))))
+                  (cut thread-join! w)))
+               workers)
+              (when worker-has-err?
+                (raise worker-err)))
+            (begin
+              (with-catch void (lambda () (channel-close workch)))
+              (hash-for-each
+               (lambda (_ c)
+                 (completion-try-error! c 'build-aborted))
+               completions)
+              (for-each (lambda (w) (with-catch void (lambda () (thread-join! w)))) workers)
+              (for-each (lambda (c) (with-catch void (lambda () (thread-join! c)))) coordinators)))
+          ;; Drain parallel gsc compile jobs before linking the shared package bundle
+          ;; so all staged .c/.o/.ldd objects exist on disk.
           (when (> (settings-parallelize settings) 1)
             (execute-pending-compile-jobs!))
           ;; Link the shared package bundle when any spec was rebuilt, any
           ;; staged object / pure loader is newer than the existing bundle, or
           ;; the bundle does not exist yet.
           (when (and pkg-bundle-dir
-                     (or rebuilt-any?
-                         bundle-stale?
+                     (or (with-lock import-mx (lambda () (or rebuilt-any? bundle-stale?)))
                          (not (file-exists? pkg-bundle-path))))
             (build-directory-bundle! pkg-bundle-dir)))
-        (when pkg-bundle-dir
-          (gsc-worker-pool-shutdown!)))))))
+        (begin
+          (when (> (settings-parallelize settings) 1)
+            (with-catch void execute-pending-compile-jobs!))
+          (when pkg-bundle-dir
+            (gsc-worker-pool-shutdown!))))))))
 
 (def (bundle-find-executable name)
   (let loop ((dirs (string-split (getenv "PATH" "") #\:)))
@@ -629,15 +694,18 @@ TODO:
       (else #f))))
 
 (def (bundle-invoke program args (capture? #f))
-  (let* ((proc (open-process [path: program arguments: args
-                                    stdout-redirection: capture?
-                                    stderr-redirection: #f]))
-         (output (and capture? (read-line proc #f)))
-         (status (process-status proc)))
-    (close-port proc)
-    (unless (zero? status)
-      (error "process exited abnormally" program status))
-    (if (eof-object? output) "" output)))
+  (let (proc (open-process [path: program arguments: args
+                                  stdout-redirection: capture?
+                                  stderr-redirection: #f]))
+    (let-values (((output status)
+                  (unwind-protect
+                    (let* ((output (and capture? (read-line proc #f)))
+                           (status (process-status proc)))
+                      (values output status))
+                    (with-catch void (lambda () (close-port proc))))))
+      (unless (zero? status)
+        (error "process exited abnormally" program status))
+      (if (eof-object? output) "" output))))
 
 (def (bundle-file-digests files)
   (def (cmd)
@@ -695,23 +763,24 @@ TODO:
                 (for-each (lambda (n) (walk (path-expand n path)))
                           (list-sort string<? (directory-files path))))
                ((string-suffix? ".scm" base)
-                (let* ((norm (path-normalize path))
-                       (rel-scm (substring norm (string-length libdir) (string-length norm)))
-                       (rel (path-strip-extension rel-scm))
-                       (disk-o (latest-compiled-object (path-strip-extension norm)))
-                       (stage-c (path-expand (string-append rel ".c") stage-dir))
-                       (stage-o (path-expand (string-append rel ".o") stage-dir))
-                       (ldd-file (path-expand (string-append rel ".ldd") stage-dir))
-                       (pure-deps (and (not disk-o) (extract-pure-loader-deps norm))))
-                  (cond
-                   (pure-deps
-                    (set! entries (cons (vector rel #f pure-deps) entries)))
-                   ((and (file-exists? stage-c) (file-exists? stage-o))
-                    (set! entries (cons (vector rel disk-o #f) entries))
-                    (when (file-exists? ldd-file)
-                      (let (flags (call-with-input-file ldd-file read))
-                        (when (list? flags)
-                          (set! ld-opts (append (reverse flags) ld-opts))))))))))))))
+                (let ((norm (path-normalize path)))
+                  (when (string-prefix? libdir norm)
+                    (let* ((rel-scm (substring norm (string-length libdir) (string-length norm)))
+                           (rel (path-strip-extension rel-scm))
+                           (disk-o (latest-compiled-object (path-strip-extension norm)))
+                           (stage-c (path-expand (string-append rel ".c") stage-dir))
+                           (stage-o (path-expand (string-append rel ".o") stage-dir))
+                           (ldd-file (path-expand (string-append rel ".ldd") stage-dir))
+                           (pure-deps (and (not disk-o) (extract-pure-loader-deps norm))))
+                      (cond
+                       (pure-deps
+                        (set! entries (cons (vector rel #f pure-deps) entries)))
+                       ((and (file-exists? stage-c) (file-exists? stage-o))
+                        (set! entries (cons (vector rel disk-o #f) entries))
+                        (when (file-exists? ldd-file)
+                          (let (flags (call-with-input-file ldd-file read))
+                            (when (list? flags)
+                              (set! ld-opts (append (reverse flags) ld-opts))))))))))))))))
       (walk libdir)
       (let* ((entries (reverse entries))
              (compiled-entries (filter (lambda (e) (not (vector-ref e 2))) entries))
@@ -809,7 +878,20 @@ TODO:
                                       ["-cc-options" dyn-cc-opts])
                   (call-with-output-file rsp-file
                     (lambda (port)
-                      (for-each (lambda (o) (display o port) (newline port)) rel-os)))
+                      (for-each
+                        (lambda (o)
+                          (let ((len (string-length o)))
+                            (write-char #\" port)
+                            (let lp ((i 0))
+                              (when (fx< i len)
+                                (let ((c (string-ref o i)))
+                                  (when (or (eqv? c #\\) (eqv? c #\"))
+                                    (write-char #\\ port))
+                                  (write-char c port)
+                                  (lp (fx+ i 1)))))
+                            (write-char #\" port)
+                            (newline port)))
+                        rel-os)))
                   (bundle-invoke gcc
                                  [(cond-expand (darwin ["-bundle" "-Wl,-S"])
                                                (linux ["-shared" "-Wl,--strip-debug"])
@@ -831,9 +913,9 @@ TODO:
   => :flonum
   (time->seconds (file-info-last-modification-time (file-info file))))
 
-(def (library-timestamp (id : :symbol))
+(def (library-timestamp (id : :symbol) (lpath (load-path)))
   => :flonum
-  (file-timestamp (core-resolve-library-module-path (library-symbol id))))
+  (file-timestamp (core-resolve-library-module-path/load-path (library-symbol id) lpath)))
 
 (def (module-strip-nesting id)
   (let (name (symbol->string id))
@@ -877,7 +959,7 @@ TODO:
                        (c
                         (match spec
                           ([gxc: name (? pair? plist) . args]
-                           [gxc: name (psetq plist submodules: (append (pgetq plist submodules:) s))])
+                           [gxc: name (psetq plist submodules: (append (pgetq submodules: plist []) s)) . args])
                           ([gxc: name . args]
                            [gxc: name [submodules: s] . args])
                           ((? string? spec)
@@ -889,11 +971,17 @@ TODO:
     (no-submodules #!eof)))
 
 (def (shell-config cmd . args)
-  (let* ((proc (open-input-process [path: cmd arguments: args]))
-         (status (process-status proc)))
-    (unless (zero? status)
-      (error "Error executing config script" cmd args status))
-    (read-line proc)))
+  (let (proc (open-input-process [path: cmd arguments: args]))
+    (let-values (((line status)
+                  (unwind-protect
+                    (let* ((line (read-line proc))
+                           (_ (read-line proc #f))
+                           (status (process-status proc)))
+                      (values line status))
+                    (with-catch void (lambda () (close-port proc))))))
+      (unless (zero? status)
+        (error "Error executing config script" cmd args status))
+      line)))
 
 (def (env-ldflags)
   (cond
@@ -920,7 +1008,7 @@ TODO:
           (path-expand "lib/_gambit#.scm"
                        (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
          (include-gambit-sharp
-          (string-append "(include \"" gambit-sharp "\")")))
+          (string-append "(include " (object->string gambit-sharp) ")")))
     (cond
      ((gerbil-runtime-smp?)
       `("-e" "(define-cond-expand-feature|enable-smp|)"
@@ -932,8 +1020,8 @@ TODO:
   (match spec
     ((? string? modf)
      (gxc-compile modf #f settings #t))
-    ([gxc: modf [submodules: submodules . _] . opts]
-     (for-each (cut build <> settings) submodules)
+    ([gxc: modf (? list? plist) . opts]
+     (for-each (cut build <> settings) (pgetq submodules: plist []))
      (gxc-compile modf opts settings #t))
     ([gxc: modf . opts]
      (gxc-compile modf opts settings #t))
@@ -1017,8 +1105,9 @@ TODO:
   (let* ((proc (open-process [path: (gerbil-gsc)
                                     arguments: ["-o" libpath gsc-opts ... srcpath]
                                     stdout-redirection: #f]))
-         (status (process-status proc)))
-    (close-port proc)
+         (status (unwind-protect
+                   (process-status proc)
+                   (with-catch void (lambda () (close-port proc))))))
     (unless (zero? status)
       (error "Compilation error; gsc exited with nonzero status" status)))
   ;; just copy to libdir/static/ with properly mangled module name

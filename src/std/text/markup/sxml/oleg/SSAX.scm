@@ -860,7 +860,8 @@
 
   		; we have read "<![" that must begin a CDATA section
   (define (read-cdata port)
-    (assert (string=? "CDATA[" (read-string 6 port)))
+    (if (not (equal? "CDATA[" (read-string 6 port)))
+      (parser-error port "XML [18], expected CDATA["))
     (make-xml-token 'CDSECT #f))
 
   (lambda (port)
@@ -893,15 +894,15 @@
 
 (define (ssax:read-pi-body-as-string port)
   (ssax:skip-S port)		; skip WS after the PI target name
-  (string-concatenate/shared
-    (let loop ()
+  (string-concatenate-reverse/shared
+    (let loop ((chunks '()))
       (let ((pi-fragment
 	     (next-token '() '(#\?) "reading PI content" port)))
 	(if (eqv? #\> (peek-next-char port))
 	    (begin
 	      (read-char port)
-	      (cons pi-fragment '()))
-	    (cons* pi-fragment "?" (loop)))))))
+	      (cons pi-fragment chunks))
+	    (loop (cons* "?" pi-fragment chunks)))))))
 
 (run-test
  (assert (equal? "p1 content "
@@ -1046,14 +1047,37 @@
 ; encoding of the input stream.
 
 (define (ssax:read-char-ref port)
-  (let* ((base
-           (cond ((eqv? (peek-char port) #\x) (read-char port) 16)
-                 (else 10)))
+  (let* ((hex?
+           (cond ((eqv? (peek-char port) #\x) (read-char port) #t)
+                 (else #f)))
          (name (next-token '() '(#\;) "XML [66]" port))
-         (char-code (string->number name base)))
+         (len (string-length name)))
     (read-char port)	; read the terminating #\; char
-    (if (integer? char-code) (ucscode->char char-code)
-      (parser-error port "[wf-Legalchar] broken for '" name "'"))))
+    (let ((char-code
+           (and (> len 0)
+                (let loop ((i 0) (acc 0))
+                  (if (= i len)
+                      acc
+                      (let* ((code (char->integer (string-ref name i)))
+                             (digit
+                              (cond
+                               ((and (>= code 48) (<= code 57)) (- code 48))
+                               ((and hex? (>= code 65) (<= code 70)) (- code 55))
+                               ((and hex? (>= code 97) (<= code 102)) (- code 87))
+                               (else #f))))
+                        (and digit
+                             (let ((next (+ (* acc (if hex? 16 10)) digit)))
+                               (and (<= next #x10FFFF)
+                                    (loop (+ i 1) next))))))))))
+      (if (and char-code
+               (or (= char-code #x9)
+                   (= char-code #xA)
+                   (= char-code #xD)
+                   (and (>= char-code #x20) (<= char-code #xD7FF))
+                   (and (>= char-code #xE000) (<= char-code #xFFFD))
+                   (and (>= char-code #x10000) (<= char-code #x10FFFF))))
+          (ucscode->char char-code)
+          (parser-error port "[wf-Legalchar] broken for '" name "'")))))
 
 
 ; procedure+:	ssax:handle-parsed-entity PORT NAME ENTITIES
@@ -1117,12 +1141,50 @@
 ; Return #f if a pair with the same name already exists in the attlist
 
 (define (attlist-add attlist name-value)
-  (if (null? attlist) (cons name-value attlist)
-      (case (name-compare (car name-value) (caar attlist))
-	((=) #f)
-	((<) (cons name-value attlist))
-	(else (cons (car attlist) (attlist-add (cdr attlist) name-value)))
-	)))
+  (let ((key (car name-value)))
+    (let loop ((rest attlist) (prefix '()))
+      (if (null? rest)
+	  (let rev ((p prefix) (acc (cons name-value '())))
+	    (if (null? p) acc (rev (cdr p) (cons (car p) acc))))
+	  (case (name-compare key (caar rest))
+	    ((=) #f)
+	    ((<)
+	     (let rev ((p prefix) (acc (cons name-value rest)))
+	       (if (null? p) acc (rev (cdr p) (cons (car p) acc)))))
+	    (else (loop (cdr rest) (cons (car rest) prefix))))))))
+
+(define (ssax:attlist-merge left right)
+  (let loop ((l left) (r right) (acc '()))
+    (cond
+     ((null? l) (let rev ((a acc) (res r))
+		  (if (null? a) res (rev (cdr a) (cons (car a) res)))))
+     ((null? r) (let rev ((a acc) (res l))
+		  (if (null? a) res (rev (cdr a) (cons (car a) res)))))
+     ((eq? (name-compare (caar l) (caar r)) '<)
+      (loop (cdr l) r (cons (car l) acc)))
+     (else
+      (loop l (cdr r) (cons (car r) acc))))))
+
+(define (ssax:attlist-sort lst)
+  (define (sort-n lst n)
+    (cond
+     ((<= n 0) (values '() lst))
+     ((= n 1) (values (list (car lst)) (cdr lst)))
+     (else
+      (let ((half (quotient n 2)))
+	(call-with-values
+	 (lambda () (sort-n lst half))
+	 (lambda (left rest1)
+	   (call-with-values
+	    (lambda () (sort-n rest1 (- n half)))
+	    (lambda (right rest2)
+	      (values (ssax:attlist-merge left right) rest2)))))))))
+  (let ((n (length lst)))
+    (if (<= n 1)
+	lst
+	(call-with-values
+	 (lambda () (sort-n lst n))
+	 (lambda (sorted _) sorted)))))
 
 (define attlist-null? null?)
 
@@ -1220,21 +1282,41 @@
 	fragments)))
 
   (lambda (port entities)
-    (let loop ((attr-list (make-empty-attlist)))
-      (if (not (ssax:ncname-starting-char? (ssax:skip-S port))) attr-list
+    (let loop ((attr-list (make-empty-attlist)) (count 0) (seen #f))
+      (if (not (ssax:ncname-starting-char? (ssax:skip-S port)))
+	  (if seen (ssax:attlist-sort attr-list) attr-list)
 	  (let ((name (ssax:read-QName port)))
 	    (ssax:skip-S port)
 	    (assert-curr-char '(#\=) "XML [25]" port)
 	    (ssax:skip-S port)
-	    (let ((delimiter
-		   (assert-curr-char '(#\' #\" ) "XML [10]" port)))
-	      (loop
-	       (or (attlist-add attr-list
-		     (cons name
-			   (string-concatenate-reverse/shared
-			     (read-attrib-value delimiter port entities
-						      '()))))
-		   (parser-error port "[uniqattspec] broken for " name))))))))
+	    (let* ((delimiter
+		    (assert-curr-char '(#\' #\" ) "XML [10]" port))
+		   (pair
+		    (cons name
+			  (string-concatenate-reverse/shared
+			   (read-attrib-value delimiter port entities
+					      '())))))
+	      (cond
+	       (seen
+		(if (hash-key? seen name)
+		    (parser-error port "[uniqattspec] broken for " name)
+		    (begin
+		      (hash-put! seen name #t)
+		      (loop (cons pair attr-list) (+ count 1) seen))))
+	       ((>= count 16)
+		(let ((ht (make-hash-table)))
+		  (for-each (lambda (p) (hash-put! ht (car p) #t)) attr-list)
+		  (if (hash-key? ht name)
+		      (parser-error port "[uniqattspec] broken for " name)
+		      (begin
+			(hash-put! ht name #t)
+			(loop (cons pair attr-list) (+ count 1) ht)))))
+	       (else
+		(loop
+		 (or (attlist-add attr-list pair)
+		     (parser-error port "[uniqattspec] broken for " name))
+		 (+ count 1)
+		 #f))))))))
 ))
 
 ; a few lines of validation code
@@ -1533,16 +1615,36 @@
    ; build the return value
    (values
     (ssax:resolve-name port tag-head namespaces #t)
-    (fold-right
-     (lambda (name-value attlist)
-       (or
-	(attlist-add attlist
-	   (cons (ssax:resolve-name port (car name-value) namespaces #f)
-		 (cdr name-value)))
-	(parser-error port "[uniqattspec] after NS expansion broken for "
-	       name-value)))
-     (make-empty-attlist)
-     proper-attrs)
+    (let loop ((rest proper-attrs) (attlist (make-empty-attlist)) (count 0) (seen #f))
+      (if (null? rest)
+	  (if seen (ssax:attlist-sort attlist) attlist)
+	  (let* ((name-value (car rest))
+		 (resolved (ssax:resolve-name port (car name-value) namespaces #f))
+		 (pair (cons resolved (cdr name-value))))
+	    (cond
+	     (seen
+	      (if (hash-key? seen resolved)
+		  (parser-error port "[uniqattspec] after NS expansion broken for "
+				name-value)
+		  (begin
+		    (hash-put! seen resolved #t)
+		    (loop (cdr rest) (cons pair attlist) (+ count 1) seen))))
+	     ((>= count 16)
+	      (let ((ht (make-hash-table)))
+		(for-each (lambda (p) (hash-put! ht (car p) #t)) attlist)
+		(if (hash-key? ht resolved)
+		    (parser-error port "[uniqattspec] after NS expansion broken for "
+				  name-value)
+		    (begin
+		      (hash-put! ht resolved #t)
+		      (loop (cdr rest) (cons pair attlist) (+ count 1) ht)))))
+	     (else
+	      (loop (cdr rest)
+		    (or (attlist-add attlist pair)
+			(parser-error port "[uniqattspec] after NS expansion broken for "
+				      name-value))
+		    (+ count 1)
+		    #f))))))
     namespaces
     elem-content)))))
 

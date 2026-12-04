@@ -18,6 +18,18 @@ namespace: gxc
   (let (sym (identifier-symbol id))
     (hash-get (current-compile-mutators) sym)))
 
+;; Only immutable local bindings are immune to cross-module setters / SMP writes.
+(def (local-binding-id? id sym)
+  (if (syntax-quote? id)
+    (let (bind (resolve-identifier id))
+      (and bind (local-binding? bind)))
+    (and (memq sym (current-compile-local-env)) #t)))
+
+(def (stable-binding? id)
+  (let (sym (identifier-symbol id))
+    (and (local-binding-id? id sym)
+         (not (hash-get (current-compile-mutators) sym)))))
+
 ;; method to collect top level type information; types for top level bindings
 (defcompile-method (apply-collect-top-level-type-info)
   (::collect-top-level-type-info ::void)
@@ -103,7 +115,7 @@ namespace: gxc
   (%#letrec*-values   refine-type-letrec-values%)
   (%#call             apply-operands)
   (%#if               apply-path-type-if%)
-  (%#set!             apply-body-setq%))
+  (%#set!             collect-type-setq%))
 
 ;; methods to find the type of an expression
 (defcompile-method (apply-raw-expression-type) (::raw-expression-type ::false)
@@ -112,9 +124,9 @@ namespace: gxc
   (%#begin-annotation basic-expression-type-begin-annotation%)
   (%#lambda                raw-expression-type-lambda%)
   (%#case-lambda           basic-expression-type-case-lambda%)
-  (%#let-values       apply-body-last-let-values%)
-  (%#letrec-values    apply-body-last-let-values%)
-  (%#letrec*-values   apply-body-last-let-values%)
+  (%#let-values       basic-expression-type-let-values%)
+  (%#letrec-values    basic-expression-type-let-values%)
+  (%#letrec*-values   basic-expression-type-let-values%)
   (%#call             basic-expression-type-call%)
   (%#ref              basic-expression-type-ref%)
   (%#if               basic-expression-type-if%)
@@ -139,9 +151,9 @@ namespace: gxc
   final:
   (%#begin            apply-last-begin%)
   (%#begin-annotation extract-lambda-signature-begin-annotation%)
-  (%#let-values       apply-body-last-let-values%)
-  (%#letrec-values    apply-body-last-let-values%)
-  (%#letrec*-values   apply-body-last-let-values%))
+  (%#let-values       basic-expression-type-let-values%)
+  (%#letrec-values    basic-expression-type-let-values%)
+  (%#letrec*-values   basic-expression-type-let-values%))
 
 ;;; apply-collect-top-level-type-infp
 (def (collect-top-level-type-define-values% self stx)
@@ -166,10 +178,12 @@ namespace: gxc
 (def (collect-top-level-decl-begin-annotation% self stx)
   (ast-case stx (@inline %#quote)
     ((_ (@inline proc) (%#quote rules))
-     (let (type (optimizer-lookup-type (identifier-symbol #'proc)))
+     (let* ((sym (identifier-symbol #'proc))
+            (type (optimizer-lookup-type sym)))
        (if (!lambda? type)
-         (set! (!lambda-inline type)
-           (eval-in-ssxi-context #'rules))
+         (optimizer-declare-type!
+          sym
+          (clone-!lambda-with-inline type (eval-in-ssxi-context #'rules)))
          (raise-compile-error "inline rule for non lambda procedure" stx #'proc))))
     ((_ ann body) (void))))
 
@@ -264,17 +278,19 @@ namespace: gxc
          (compile-e self #'body))))))
 
 (def (collect-type-letrec-values% self stx (expression-type apply-basic-expression-type))
-  (def (collect-e hd expr)
+  (def (collect-e hd expr (skip-mutated? #f))
     (ast-case hd ()
       ((id)
        (identifier? #'id)
-       (let (sym (identifier-symbol #'id))
-         (alet (type (expression-type expr))
-           (if (!class-meta? type)
-             (begin
-               (optimizer-declare-class! sym (!class-meta-class type))
-               (optimizer-declare-type! sym (optimizer-resolve-class stx 'class::t) #t))
-             (optimizer-declare-type! sym type #t)))))
+       (let ((sym (identifier-symbol #'id))
+             (muts (and skip-mutated? (current-compile-mutators))))
+         (unless (and muts (hash-get muts sym))
+           (alet (type (expression-type expr))
+             (if (!class-meta? type)
+               (begin
+                 (optimizer-declare-class! sym (!class-meta-class type))
+                 (optimizer-declare-type! sym (optimizer-resolve-class stx 'class::t) #t))
+               (optimizer-declare-type! sym type #t))))))
       (_ (void))))
 
   (ast-case stx ()
@@ -284,10 +300,13 @@ namespace: gxc
      ;; 2. to apply the inference in the bindings and body,
      ;;    given the recursive return types
      (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
-       (for-each collect-e #'(hd ...) #'(expr ...))
+       ;; Single recursive descent avoids O(2^D) blowup on nested letrec;
+       ;; skip mutated bindings on the second collect-e so sibling set!
+       ;; widenings recorded during compile-e are never overwritten back to
+       ;; their narrow initializer type.
+       (for-each (lambda (h e) (collect-e h e #f)) #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
-       (for-each collect-e #'(hd ...) #'(expr ...))
-       (for-each (cut compile-e self <>) #'(expr ...))
+       (for-each (lambda (h e) (collect-e h e #t)) #'(hd ...) #'(expr ...))
        (compile-e self #'body)))))
 
 (def (collect-top-level-type-let-values% self stx)
@@ -305,7 +324,7 @@ namespace: gxc
                                 (identifier-symbol #'impl)
                                 (stx-e #'rebind?)))
     ((_ (%#ref -bind-method!) (%#ref type-t) (%#quote method) (%#ref impl))
-     (runtime-identifier=? #'-bind-method 'bind-method!)
+     (runtime-identifier=? #'-bind-method! 'bind-method!)
      (optimizer-declare-method! (identifier-symbol #'type-t)
                                 (stx-e #'method)
                                 (identifier-symbol #'impl)
@@ -320,7 +339,8 @@ namespace: gxc
      (let* ((sym (identifier-symbol #'id))
             (bind-type (optimizer-resolve-type sym))
             (expr-type (apply-basic-expression-type #'expr))
-            (reduced-type (greatest-common-type stx bind-type expr-type)))
+            (reduced-type (or (greatest-common-type stx bind-type expr-type)
+                              (optimizer-resolve-class stx 't::t))))
        (when reduced-type
          (optimizer-declare-type! sym reduced-type
                                   (memq sym (current-compile-local-env))))
@@ -345,7 +365,7 @@ namespace: gxc
      (let-values (((true-path false-path) (expression-path-types #'expr)))
        (values false-path true-path)))
     ((%#ref obj)
-     (not (mutable-binding? #'obj))
+     (stable-binding? #'obj)
      (let (type (optimizer-resolve-type (identifier-symbol #'obj)))
        (if (!nullable-type? type)
          (values (cons (cons (identifier-symbol #'obj) (!nullable-type-base type)) path)
@@ -353,7 +373,7 @@ namespace: gxc
                              (optimizer-resolve-class test 'false::t)) path))
          (values path path))))
     ((%#call (%#ref pred) (%#ref obj))
-     (not (mutable-binding? #'obj))
+     (stable-binding? #'obj)
      (let (type (optimizer-resolve-type (identifier-symbol #'pred)))
        (if (or (!predicate? type) (!primitive-predicate? type))
          (values (cons (cons (identifier-symbol #'obj)
@@ -431,8 +451,8 @@ namespace: gxc
                       (compile-e self #'body)))))
                #'((hd body) ...)))))
 
-;;; apply-basic-expression-type
-(def basic-expression-type-annotations (make-hash-table-eq))
+;;; apply-basic-expression-type (pure read-only symbolic table for parallel SMP workers)
+(def basic-expression-type-annotations (make-hash-table-symbolic))
 (defrules defbasic-expression-type-annotations ()
   ((_ (id type-e) ...)
    (begin
@@ -614,7 +634,7 @@ namespace: gxc
                          (alet (return-type (optimizer-type-expression return))
                           (make-!signature return: return-type))))))))
 
-(def basic-expression-type-special (make-hash-table-eq))
+(def basic-expression-type-special (make-hash-table-symbolic))
 (defrules defbasic-expression-type-special ()
   ((_ (id type-e) ...)
    (begin
@@ -646,12 +666,18 @@ namespace: gxc
 (defmethod {apply-return-type !procedure}
   !procedure::return-type)
 
+(def current-return-type-visited
+  (make-parameter []))
+
 (defmethod {return-type !lambda}
   (lambda (self ctx stx args)
     (if self.dispatch
-      (alet (dispatch-type (optimizer-lookup-type self.dispatch))
-        (and (!procedure? dispatch-type)
-             {dispatch-type.return-type ctx stx args}))
+      (let (visited (current-return-type-visited))
+        (and (not (memq self visited))
+             (parameterize ((current-return-type-visited (cons self visited)))
+               (alet (dispatch-type (optimizer-lookup-type self.dispatch))
+                 (and (!procedure? dispatch-type)
+                      {dispatch-type.return-type ctx stx args})))))
       (!procedure::return-type self ctx stx args))))
 
 (defmethod {apply-return-type !lambda}
@@ -689,7 +715,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 (defmethod {apply-return-type !kw-lambda}
   (lambda (self ctx stx args)
@@ -698,7 +725,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.apply-return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.apply-return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.apply-return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 (def (extract-keyword-args args)
   (let loop ((rest args) (result []))
@@ -729,9 +757,21 @@ namespace: gxc
   (ast-case stx (%#ref)
     ((_ _ (%#ref interface-id) expr)
      (alet (interface-type (optimizer-resolve-type (identifier-symbol #'interface-id)))
-       (if (!interface? interface-type)
-         (optimizer-resolve-class stx (!type-id interface-type))
-         (raise-compile-error "cast to non interface" stx #'interface-id interface-type))))))
+       (cond
+        ((or (!nullable-type? interface-type)
+             (and (!class? interface-type)
+                  (memq (!type-id interface-type) '(t::t t interface-descriptor::t))))
+         #f)
+        ((!interface? interface-type)
+         (optimizer-resolve-class stx (!type-id interface-type)))
+        (else
+         (raise-compile-error "cast to non interface" stx #'interface-id interface-type)))))))
+
+(def (basic-expression-type-let-values% self stx)
+  (ast-case stx ()
+    ((_ ((hd _) ...) . _)
+     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       (apply-body-last-let-values% self stx)))))
 
 (def (basic-expression-type-special-apply ctx stx)
   (def (type-e rator rator-type args)
@@ -1364,7 +1404,7 @@ namespace: gxc
          (xform-wrap-source
           [#'form hd body]
           stx))))
-    (_ (xform-let-values% self stx))))
+    (_ (xform-letrec-values% self stx))))
 
 (def (lift-top-lambda-binding? bind)
   (ast-case bind ()

@@ -46,9 +46,19 @@
     ;; lisp-style starts at -1 so first-level indent = (-1 + indent) = typically 1 space
     (set! self.ind  (if (eq? opt.pretty 'lisp) -1 0))))
 
+(def default-json-write-context
+  (JSONWriteContext default-json-write-options))
+
 (def (json-write-context (x (current-json-write-options)))
   => JSONWriteContext
   (cond
-   ((JSONWriteContext? x) x)
+   ((eq? x default-json-write-options) default-json-write-context)
+   ((JSONWriteContext? x)
+    (using (c x :- JSONWriteContext)
+      ;; Pretty-printing mutates `ind` and scanning mutates `scan`; clone so
+      ;; sharing a JSONWriteContext across SMP threads or retries cannot race.
+      (if (or c.opt.pretty c.scan)
+        (JSONWriteContext c.opt)
+        c)))
    ((JSONWriteOptions? x) (JSONWriteContext x))
    (else (raise-bad-argument json-write-context "invalid argument" x))))

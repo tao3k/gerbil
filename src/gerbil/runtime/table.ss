@@ -63,9 +63,15 @@ namespace: #f
 ;; generic raw tables
 (def (raw-table-size-hint->size size-hint)
   (if (and (fixnum? size-hint) (fx> size-hint 0))
-    ;; make it a power of 2 so that quadratic probing produces
-    ;; a full table probe; we multiply by 4 to avoid rehashing.
-    (fx* (fxmax 2 (expt 2 (integer-length size-hint))) 4)
+    ;; Make it a power of 2 so quadratic probing covers the table; multiply by 4
+    ;; to avoid rehashing. Compute with bounded fixnum shifts (never bignum expt!).
+    (let ((bits (integer-length size-hint))
+          (max-bits (fx- (##fxlength (##greatest-fixnum)) 3)))
+      (when (fx> bits max-bits)
+        (error "hash table size hint exceeds fixnum range" size-hint))
+      (fxarithmetic-shift-left
+       (if (fx< bits 1) 2 (fxarithmetic-shift-left 1 bits))
+       2))
     16))
 
 ;; Coerce a lock argument to an actual lock object:
@@ -202,33 +208,47 @@ namespace: #f
         (seed (&raw-table-seed tab))
         (hash (&raw-table-hash tab))
         (test (&raw-table-test tab)))
-    (__table-update! table seed hash test key update default
+    (__table-update! tab table seed hash test key update default
                   (lambda () ; insert
                     (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                     (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
                   (lambda () ; ressurect
-                    (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
+                    (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
+                  raw-table-set!)))
 
 (def (__raw-table-rehash! tab)
   (let* ((old-table (&raw-table-table tab))
          (old-size (vector-length old-table))
          (new-size
           (if (fx< (&raw-table-count tab) (fxquotient old-size 4))
-            (vector-length old-table)
-            (fx* 2 (vector-length old-table))))
+            old-size
+            (fx* 2 old-size)))
          (new-table
-          (make-vector new-size (macro-unused-obj))))
-    (set! (&raw-table-table tab) new-table)
-    (set! (&raw-table-count tab) 0)
-    (set! (&raw-table-free tab) (fxquotient new-size 2))
+          (make-vector new-size (macro-unused-obj)))
+         (seed (&raw-table-seed tab))
+         (hash (&raw-table-hash tab))
+         (test (&raw-table-test tab))
+         (new-count 0)
+         (new-free (fxquotient new-size 2)))
+    ;; Populate new-table completely before swapping into tab so exceptions
+    ;; in a custom hash/test preserve tab intact and no observer can see an
+    ;; empty or half-rehashed backing vector.
     (let lp ((i 0))
       (when (fx< i old-size)
         (let (key (vector-ref old-table i))
           (when (and (not (eq? key (macro-unused-obj)))
                      (not (eq? key (macro-deleted-obj))))
             (let (value (vector-ref old-table (fx+ i 1)))
-              (__raw-table-set! tab key value))))
-        (lp (fx+ i 2))))))
+              (__table-set! new-table seed hash test key value
+                            (lambda ()
+                              (set! new-free (fx- new-free 1))
+                              (set! new-count (fx+ new-count 1)))
+                            (lambda ()
+                              (set! new-count (fx+ new-count 1)))))))
+        (lp (fx+ i 2))))
+    (set! (&raw-table-table tab) new-table)
+    (set! (&raw-table-count tab) new-count)
+    (set! (&raw-table-free tab) new-free)))
 
 ;;; specialized tables
 (def (eq-hash obj)
@@ -342,12 +362,13 @@ namespace: #f
            (def (__update tab key update default)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-update! table seed hash eq key update default
+               (__table-update! tab table seed hash eq key update default
                                 (lambda ()   ; insert
                                   (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                                   (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
                                 (lambda ()   ; ressurect
-                                  (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
+                                  (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
+                                set)))
            (def (update tab key update default)
              (when (fx< (&raw-table-free tab)
                         (fxquotient (vector-length (&raw-table-table tab)) 4))
@@ -437,29 +458,46 @@ namespace: #f
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 
 (defrules __table-update! ()
-  ((_ table seed hash test key update default inserted ressurected)
+  ((_ tab table seed hash test key update default inserted ressurected fallback-set!)
    (let* ((h       (fxxor (hash key) seed))
           (size    (vector-length table))
           (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1)))
+          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1))
+          (saved-count (&raw-table-count tab))
+          (saved-free  (&raw-table-free tab)))
      (let loop ((probe start) (i 1) (deleted #f))
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
-           (if deleted
-             (begin
+           (let (val (update default))
+             (cond
+              ((not (and (eq? table (&raw-table-table tab))
+                         (fx= saved-count (&raw-table-count tab))
+                         (fx= saved-free (&raw-table-free tab))
+                         (eq? (vector-ref table probe) (macro-unused-obj))
+                         (or (not deleted)
+                             (eq? (vector-ref table deleted) (macro-deleted-obj)))))
+               (fallback-set! tab key val))
+              (deleted
                (vector-set! table deleted key)
-               (vector-set! table (fx+ deleted 1) (update default))
+               (vector-set! table (fx+ deleted 1) val)
                (ressurected))
-             (begin
+              (else
                (vector-set! table probe key)
-               (vector-set! table (fx+ probe 1) (update default))
-               (inserted))))
+               (vector-set! table (fx+ probe 1) val)
+               (inserted)))))
           ((eq? k (macro-deleted-obj))
            (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
           ((test key k)
-           (vector-set! table probe key)
-           (vector-set! table (fx+ probe 1) (update (vector-ref table (fx+ probe 1)))))
+           (let (val (update (vector-ref table (fx+ probe 1))))
+             (if (and (eq? table (&raw-table-table tab))
+                      (fx= saved-count (&raw-table-count tab))
+                      (fx= saved-free (&raw-table-free tab))
+                      (eq? (vector-ref table probe) k))
+               (begin
+                 (vector-set! table probe key)
+                 (vector-set! table (fx+ probe 1) val))
+               (fallback-set! tab key val))))
           (else
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 
@@ -514,7 +552,7 @@ namespace: #f
 
 (def (make-gc-table size-hint (klass __gc-table::t) (flags 0) (lock #f))
   (let (gcht (__gc-table-new (if (fixnum? size-hint) size-hint 16) flags))
-    (##structure klass gcht #f lock)))
+    (##structure klass gcht #f (ensure-lock lock))))
 
 (def (make-gc-table/lock size-hint (klass __gc-table::t) (flags 0))
   (make-gc-table size-hint klass flags (__make-inline-lock)))
@@ -522,13 +560,28 @@ namespace: #f
 (defrule (do-gc-table-lock tab expr)
   (__do-inline-lock! (&gc-table-lock tab) expr))
 
+(defrule (+gc-table-slot-gcht+) 1)
+(defrule (+gc-table-slot-immediate+) 2)
+
+;; Verify named slot macros against __gc-table::t's runtime field descriptor vector.
+(let ((fields (##type-fields __gc-table::t)))
+  (unless (and (eq? (vector-ref fields (fx* (fx- (+gc-table-slot-gcht+) 1) 3)) 'gcht)
+               (eq? (vector-ref fields (fx* (fx- (+gc-table-slot-immediate+) 1) 3)) 'immediate))
+    (error "gc-table slot offset mismatch" fields)))
+
+(def (__gc-table-gcht-acquire tab)
+  (__atomic-struct-ref tab (+gc-table-slot-gcht+) (__memory-order-code acquire)))
+
+(def (__gc-table-immediate-acquire tab)
+  (__atomic-struct-ref tab (+gc-table-slot-immediate+) (__memory-order-code acquire)))
+
 (def (__gc-table-immediate tab)
-  (cond
-   ((&gc-table-immediate tab))
-   (else
-    (let (immediate (make-immediate-table #f 0))
-      (set! (&gc-table-immediate tab) immediate)
-      immediate))))
+  (let ((cur (__gc-table-immediate-acquire tab)))
+    (if cur
+      cur
+      (let* ((cand (make-immediate-table #f 0))
+             (prev (__atomic-struct-cas! tab (+gc-table-slot-immediate+) #f cand (__memory-order-code acquire-release))))
+        (if prev prev cand)))))
 
 (def (__gc-table-new size flags)
   (let* ((flags
@@ -541,21 +594,22 @@ namespace: #f
 
 (def (__gc-table-e tab)
   (declare (not interrupts-enabled))
-  (let (gcht (&gc-table-gcht tab))
-    (if (fx= 0
-             (fxand
-              (macro-gc-hash-table-flags gcht)
-              (macro-gc-hash-table-flag-need-rehash)))
-      gcht
-      (begin
-        (__gc-table-rehash! tab)
-        (&gc-table-gcht tab)))))
+  (let loop ()
+    (let ((gcht (__gc-table-gcht-acquire tab)))
+      (if (fx= 0
+               (fxand
+                (macro-gc-hash-table-flags gcht)
+                (macro-gc-hash-table-flag-need-rehash)))
+        gcht
+        (begin
+          (__gc-table-rehash! tab gcht)
+          (loop))))))
 
-(def (__gc-table-rehash! tab)
-  (let* ((old-table (&gc-table-gcht tab))
-         (new-table (##gc-hash-table-resize! old-table __gc-table-loads))
+(def (__gc-table-rehash! tab (old-table (__gc-table-gcht-acquire tab)))
+  (let* ((new-table (##gc-hash-table-resize! old-table __gc-table-loads))
          (gcht (##gc-hash-table-rehash! old-table new-table)))
-    (set! (&gc-table-gcht tab) gcht)))
+    (__atomic-struct-cas! tab (+gc-table-slot-gcht+) old-table gcht (__memory-order-code acquire-release))
+    (__gc-table-gcht-acquire tab)))
 
 (def (gc-table-ref tab key default)
   (declare (not interrupts-enabled))
@@ -566,7 +620,7 @@ namespace: #f
         (if (eq? value (macro-unused-obj))
           default
           value))))
-   ((&gc-table-immediate tab)
+   ((__gc-table-immediate-acquire tab)
     => (lambda (immediate)
          (immediate-table-ref immediate key default)))
    (else default)))
@@ -606,7 +660,7 @@ namespace: #f
       (when (##gc-hash-table-set! gcht key (macro-absent-obj))
         (__gc-table-rehash! tab)
         (gc-table-delete! tab key))))
-   ((&gc-table-immediate tab)
+   ((__gc-table-immediate-acquire tab)
     => (lambda (immediate)
          (immediate-table-delete! immediate key)))))
 
@@ -621,7 +675,7 @@ namespace: #f
     (##gc-hash-table-for-each proc gcht))
   ;; immediates next
   (cond
-   ((&gc-table-immediate tab) =>
+   ((__gc-table-immediate-acquire tab) =>
     (lambda (immediate)
       (raw-table-for-each immediate proc)))))
 
@@ -648,7 +702,7 @@ namespace: #f
                    (macro-gc-hash-table-count (__gc-table-e tab))
                    size-hint)
                  (##structure-type tab)
-                 (macro-gc-hash-table-flags (&gc-table-gcht tab))
+                 (macro-gc-hash-table-flags (__gc-table-gcht-acquire tab))
                  (and (&gc-table-lock tab) #t)))
 
 (def (gc-table-copy tab)
@@ -664,8 +718,8 @@ namespace: #f
   (let* ((gcht (__gc-table-e tab))
          (new-table
           (__gc-table-new 16 (macro-gc-hash-table-flags gcht))))
-    (set! (&gc-table-gcht tab) new-table)
-    (set! (&gc-table-immediate tab) #f)))
+    (__atomic-struct-set! tab (+gc-table-slot-gcht+) new-table (__memory-order-code release))
+    (__atomic-struct-set! tab (+gc-table-slot-immediate+) #f (__memory-order-code release))))
 
 (def (gc-table-clear!/lock tab)
   (do-gc-table-lock tab
@@ -675,7 +729,7 @@ namespace: #f
   (let (gcht (__gc-table-e tab))
     (fx+ (macro-gc-hash-table-count gcht)
          (cond
-          ((&gc-table-immediate tab) => &raw-table-count)
+          ((__gc-table-immediate-acquire tab) => &raw-table-count)
           (else 0)))))
 
 (def (gc-table-length/lock tab)
@@ -688,16 +742,57 @@ namespace: #f
 (def __object-eq-hash
   (make-gc-table 1024 __gc-table::t (macro-gc-hash-table-flag-weak-keys)))
 
-(def (__object->eq-hash obj)
+(def (__object->eq-hash/global obj)
   (declare (not interrupts-enabled))
-  (let (val (gc-table-ref __object-eq-hash obj #f))
-    (if val
-      val
-      (__do-inline-lock! __object-eq-hash-lock
-        (let (val (gc-table-ref __object-eq-hash obj #f))
-          (if val
-            val
-            (let (h (fxand __object-eq-hash  (macro-max-fixnum32)))
-              (set! __object-eq-hash-next (or (##fx+? __object-eq-hash-next 1) 0))
-              (gc-table-set! __object-eq-hash obj h)
-              h)))))))
+  ;; Serialize both lookup and insert under __object-eq-hash-lock: gc-table-ref
+  ;; may trigger __gc-table-rehash! after GC, which is unsafe without the lock.
+  (__do-inline-lock! __object-eq-hash-lock
+    (let (val (gc-table-ref __object-eq-hash obj #f))
+      (if val
+        val
+        (let (h (fxand __object-eq-hash-next (macro-max-fixnum32)))
+          (set! __object-eq-hash-next (or (##fx+? __object-eq-hash-next 1) 0))
+          (gc-table-set! __object-eq-hash obj h)
+          h)))))
+
+(cond-expand
+ (gerbil-smp
+  (extern ##current-processor-id)
+  (def __object-eq-hash-shards 64)
+  (def __object-eq-hash-caches
+    (make-vector __object-eq-hash-shards #f))
+  ;; Pad each per-processor inline lock to 256 bytes (32 words on 64-bit,
+  ;; >1.6x Apple Silicon 128B L2 cache line) to eliminate inter-core false sharing.
+  (def __object-eq-hash-cache-locks
+    (let (v (make-vector __object-eq-hash-shards #f))
+      (let lp ((i 0))
+        (when (fx< i __object-eq-hash-shards)
+          (vector-set! v i (make-vector 32 #f))
+          (lp (fx+ i 1))))
+      v))
+
+  (def (__object->eq-hash obj)
+    (declare (not interrupts-enabled))
+    (let* ((pid (fxand (##current-processor-id) 63))
+           (lk (vector-ref __object-eq-hash-cache-locks pid))
+           (hit
+            (__do-inline-lock! lk
+              (let (cache (__atomic-slot-load __object-eq-hash-caches pid (__memory-order-code acquire)))
+                (if cache
+                  (gc-table-ref cache obj #f)
+                  #f)))))
+      (if hit
+        hit
+        (let (h (__object->eq-hash/global obj))
+          (__do-inline-lock! lk
+            (let (cache
+                  (or (__atomic-slot-load __object-eq-hash-caches pid (__memory-order-code acquire))
+                      (let (c (make-gc-table 256 __gc-table::t
+                                             (macro-gc-hash-table-flag-weak-keys)))
+                        (__atomic-slot-exchange! __object-eq-hash-caches pid c (__memory-order-code release))
+                        c)))
+              (gc-table-set! cache obj h)))
+          h)))))
+ (else
+  (def (__object->eq-hash obj)
+    (__object->eq-hash/global obj))))

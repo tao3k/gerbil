@@ -218,4 +218,24 @@
            ("  foo  , "
             ("foo,\r\n" (("foo" "")))
             ("\"  foo  \",\" \"\r\n" (("  foo  " " ")) (skip-whitespace? #f))
-           ))))))
+           ))))
+    (test-case "M20 tiny-buffer cross-chunk CRLF, escaped quotes, and UTF-8 parity"
+      (let* ((rows '(("alpha" "hello, \"world\"" "café \u4e2d\u6587 😀" "trailing   ")
+                     ("multi\nline" "a\"\"b" "" "end")
+                     ("  padded  " "123" "456" "")))
+             (wire (write-csv 'string rows rfc4180-csv-options))
+             (wire-crlf (write-csv 'string rows creativyst-csv-options)))
+        (for-each
+         (lambda (bsize)
+           (let ((rd1 (open-buffered-reader (open-buffered-reader (string->utf8 wire)) bsize))
+                 (rd2 (open-buffered-reader (open-buffered-reader (string->utf8 wire-crlf)) bsize)))
+             (check-equal? (read-csv rd1 rfc4180-csv-options) rows)
+             (check-equal? (read-csv rd2 creativyst-csv-options) rows)))
+         '(2 3 4 5 7 13 64 4096))))
+    (test-case "M25: slow-path non-ASCII CSV preserves trailing empty fields"
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "a§,\n")) rfc4180-csv-options)
+                    '(("a§" "")))
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "a,\n")) rfc4180-csv-options)
+                    '(("a" "")))
+      (check-equal? (read-csv (open-buffered-reader (string->utf8 "é,,\r\n")) creativyst-csv-options)
+                    '(("é" "" ""))))))

@@ -18,7 +18,7 @@
 
 (defrule (token-type? o)
   (and (fixnum? o)
-       (one-of ,DELEGATE ,INVOKE ,BROADCAST ,REVOKE)))
+       (fx<= DELEGATE o REVOKE)))
 
 ;; UCAN Capability tokens
 ;; see https://github.com/ucan-wg/spec for background
@@ -46,6 +46,27 @@
   final: #t)
 
 (defobject-untaint Token)
+
+;; Floyd cycle detection over Token.chain (O(depth), zero allocation) so
+;; structural hashing/equality never diverges on a cyclic in-process token.
+(def (token-chain-acyclic? (token : Token))
+  => :boolean
+  (let loop ((slow token)
+             (fast token.chain))
+    (cond
+     ((not fast) #t)
+     ((not (Token? fast)) #f)
+     ((eq? slow fast) #f)
+     (else
+      (let ((fast2 (Token-chain fast)))
+        (cond
+         ((not fast2) #t)
+         ((not (Token? fast2)) #f)
+         ((eq? slow fast2) #f)
+         (else
+          (let ((next-slow (Token-chain slow)))
+            (and (Token? next-slow)
+                 (loop next-slow (Token-chain fast2)))))))))))
 
 ;; UCAN capability management interface
 (interface (CapabilityContext Closer)

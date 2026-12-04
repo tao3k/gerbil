@@ -5,10 +5,11 @@
         :std/format/ioutil
         (only-in :std/io/util with-buffered-reader with-buffered-writer)
         :std/io/bio/api
-        :std/iter
+        :std/io/bio/types
+        :std/serde/scan
+        :std/serde/scanner
         :std/list/alist
         :std/list/list
-        :std/list/list-builder
         :std/list/plist
         :std/list/walist
         (only-in :std/misc/ports read-all-as-string)
@@ -23,7 +24,7 @@
 (def* read-json
   ((reader options)
    (with-buffered-reader reader
-     (parse-json (open-buffered-reader reader) options)))
+     (parse-json reader options)))
   ((reader)
    (read-json reader (current-json-read-options)))
   ((reader . args)
@@ -31,8 +32,12 @@
 
 (def* write-json
   ((writer obj ctx)
-   (with-buffered-writer writer
-     (write-json-object writer obj (json-write-context ctx))))
+   (let ((wctx (json-write-context ctx)))
+     (using (wctx :- JSONWriteContext)
+       (when wctx.scan
+         (scan-object! obj wctx.scan)))
+     (with-buffered-writer writer
+       (write-json-object writer obj wctx))))
   ((writer obj)
    (write-json writer obj (json-write-context)))
   ((writer obj . args)
@@ -44,30 +49,41 @@
                    (opt : JSONReadOptions := (current-json-read-options)))
   (u8vector->json (string->utf8 str) opt))
 
-(def (json->string obj . args)
-  (apply write-json #f obj args))
+(def* json->string
+  ((obj)
+   (write-json #f obj (json-write-context)))
+  ((obj ctx)
+   (write-json #f obj ctx))
+  ((obj . args)
+   (write-json #f obj (apply make-JSONWriteOptions args))))
 
 (def (u8vector->json (bytes : :u8vector)
                      (opt : JSONReadOptions := (current-json-read-options)))
-  (with-buffered-reader (reader bytes)
-    (begin0
-      (reader.parse-json opt)
-      ;; verify trailing content is whitespace-only
-      (let lp ()
-        (let (char (reader.peek-char-utf8))
-          (cond
-           ((eof-object? char) (void))
-           ((char-whitespace? char)
-            (reader.read-char-utf8)
-            (lp))
-           (else
-            (raise-io-error u8vector->json
-                            "Unexpected trailing content after JSON value"
-                            bytes char))))))))
+  (let* ((reader (open-memory-buffered-reader bytes #f))
+         (val (parse-json reader opt)))
+    (when (eof-object? val)
+      (raise-premature-end-of-input u8vector->json "Empty JSON input" bytes))
+    ;; Verify trailing bytes are strictly RFC 8259 JSON whitespace (#x20, #x09, #x0a, #x0d).
+    (using (bio (&interface-instance-object reader) :- basic-input-buffer)
+      (let ((buf bio.buf)
+            (rhi bio.rhi))
+        (let lp ((i bio.rlo))
+          (when (fx< i rhi)
+            (let ((b (##u8vector-ref buf i)))
+              (if (or (fx= b #x20) (fx= b #x09) (fx= b #x0a) (fx= b #x0d))
+                (lp (fx+ i 1))
+                (raise-io-error u8vector->json
+                                "Unexpected trailing content after JSON value"
+                                bytes (integer->char b))))))))
+    val))
 
-(def (json->u8vector obj (ctx (json-write-context)))
-  => :u8vector
-  (: (write-json 'u8vector obj (json-write-context ctx)) :u8vector))
+(def* json->u8vector
+  ((obj)
+   => :u8vector
+   (: (write-json 'u8vector obj (json-write-context)) :u8vector))
+  ((obj ctx)
+   => :u8vector
+   (: (write-json 'u8vector obj ctx) :u8vector)))
 
 ;;; Pretty-print variants
 
@@ -77,9 +93,12 @@
                   style: (style 'standard)
                   sort-keys: (sort-keys #f))
   ;; standard style is the RFC 8259 / jq style; lisp style is compact Lisp-friendly indentation
-  (with-buffered-writer writer
-    (let (ctx (json-write-context
-               (JSONWriteOptions scan: scan sort-keys: sort-keys pretty: style indent: indent)))
+  (let ((ctx (JSONWriteContext
+              (JSONWriteOptions scan: scan sort-keys: sort-keys pretty: style indent: indent))))
+    (using (ctx :- JSONWriteContext)
+      (when ctx.scan
+        (scan-object! obj ctx.scan)))
+    (with-buffered-writer writer
       (write-json-object writer obj ctx)
       (writer.write-newline))))
 
@@ -98,7 +117,6 @@
                  (class-type-printable-slots type)))))
 
 (def (trivial-json->object strukt json (defaults_ #f))
-  (def defaults (or defaults_ (hash)))
   (def offsets (HashTable (class-type-slot-table strukt)))
   (def slots (class-type-slot-vector strukt))
   (def n (vector-length slots))
@@ -108,7 +126,7 @@
        ((symbol? key) key)
        ((string? key) (##find-interned-symbol key))
        (else #f)))
-    (or (hash-get offsets slot)
+    (or (and slot (hash-get offsets slot))
         (raise-bad-argument trivial-json->object "json key for struct" [key strukt json])))
   (def object (new-instance strukt))
   (def bound? (make-vector n #f))
@@ -120,20 +138,23 @@
       (vector-set! bound? p #t)
       (##structure-set! object v p strukt 'trivial-json-object->struct)))
   (cond
-   ((hash-table? json) (for (((values k v) (in-hash json))) (handle-slot k v)))
-   ((AList? json) (for (((cons k v) (walist->list json))) (handle-slot k v)))
+   ((hash-table? json) (hash-for-each handle-slot json))
+   ((AList? json) (for-each (lambda (kv) (handle-slot (car kv) (cdr kv))) (walist->list json)))
    (else (raise-bad-argument trivial-json->object "json object" json)))
-  (def unbounds
-    (with-list-builder (c)
-     (for ((p (in-range 1 n)))
-       (let ((b? (vector-ref bound? p))
-             (slot (vector-ref slots p)))
-         (cond
-          (b? (void))
-          ((hash-key? defaults slot) (##structure-set! object (hash-ref defaults slot) p strukt 'trivial-json-object->struct))
-          (else (c slot)))))))
-  (unless (null? unbounds)
-    (raise-bad-argument trivial-json->object "unbound fields" [unbounds strukt json (hash->list defaults)]))
+  (let loop ((p 1) (unbounds '()))
+    (if (fx< p n)
+      (if (vector-ref bound? p)
+        (loop (fx+ p 1) unbounds)
+        (let ((slot (vector-ref slots p)))
+          (if (and defaults_ (hash-key? defaults_ slot))
+            (begin
+              (##structure-set! object (hash-ref defaults_ slot) p strukt 'trivial-json-object->struct)
+              (loop (fx+ p 1) unbounds))
+            (loop (fx+ p 1) (cons slot unbounds)))))
+      (unless (null? unbounds)
+        (raise-bad-argument trivial-json->object "unbound fields"
+                            [(reverse unbounds) strukt json
+                             (if defaults_ (hash->list defaults_) '())]))))
   object)
 
 (defmethod {:json :object}

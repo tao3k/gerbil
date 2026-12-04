@@ -30,6 +30,8 @@
     (and other (capability-includes? group other))
     (not other)))
 
+(def +max-delegation-depth+ 64)
+
 ;; Verify signatures, expiration, and delegation narrowing, not root or input
 ;; anchor trust. CapabilityContext.verify combines this with its trust policy.
 ;; Reject expired tokens before signature work. Signature verification uses
@@ -47,30 +49,34 @@
                        (issuer   (ctx.normalize-did token.issuer) :- :string)
                        (protocol token.protocol :- :string)
                        (group    token.group    :? :string)
-                       (expire   token.expire   :- :integer))
+                       (expire   token.expire   :- :integer)
+                       (depth    1              :- :fixnum))
               => VerificationResult
-              (if (<= next.expire now)
-                !TokenExpiredVerificationError
-                (let (result (verify-token-signature next ctx))
-                  (if (!VerificationOK? result)
-                    (if (not (fx= next.type DELEGATE))
-                      !DelegationVerificationError
-                      (if (not (or (equal? next.audience "*")
-                                   (equal? (ctx.normalize-did next.audience) issuer)))
-                        !IssuerVerificationError
-                        (if (< next.expire expire)
-                          !ExpirationVerificationError
-                          (if (not (and (capability-includes? next.protocol protocol)
-                                        (group-capability-includes? next.group group)))
-                            !CapabilityVerificationError
-                            (if next.chain
-                              (loop next.chain
-                                    (ctx.normalize-did next.issuer)
-                                    next.protocol
-                                    next.group
-                                    next.expire)
-                              !VerificationOK)))))
-                    result))))
+              (if (fx> depth +max-delegation-depth+)
+                !DelegationVerificationError
+                (if (<= next.expire now)
+                  !TokenExpiredVerificationError
+                  (let (result (verify-token-signature next ctx))
+                    (if (!VerificationOK? result)
+                      (if (not (fx= next.type DELEGATE))
+                        !DelegationVerificationError
+                        (if (not (or (equal? next.audience "*")
+                                     (equal? (ctx.normalize-did next.audience) issuer)))
+                          !IssuerVerificationError
+                          (if (< next.expire expire)
+                            !ExpirationVerificationError
+                            (if (not (and (capability-includes? next.protocol protocol)
+                                          (group-capability-includes? next.group group)))
+                              !CapabilityVerificationError
+                              (if next.chain
+                                (loop next.chain
+                                      (ctx.normalize-did next.issuer)
+                                      next.protocol
+                                      next.group
+                                      next.expire
+                                      (fx+ depth 1))
+                                !VerificationOK)))))
+                      result)))))
             !VerificationOK)
           result)))))
 

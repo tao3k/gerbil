@@ -48,7 +48,11 @@
 (import
   :std/error
   :std/assert
+  :std/interface
   :std/io
+  :std/io/bio/types
+  :std/io/bio/input
+  :std/io/bio/macros
   :std/list/list
   :std/list/list-builder
   :std/string/misc)
@@ -165,6 +169,333 @@
   (and (or (eqv? c #\space) (eqv? c #\tab))
        (not (eqv? c {separator})) (not (eqv? c {quote}))))
 
+;; Fast direct-buffer CSV parser for basic-input-buffer with ASCII separator & quote.
+;; Eliminates per-line open-output-string ports, per-char UTF-8 interface dispatch,
+;; and per-char whitespace list builders while preserving exact csv-options semantics.
+(defstruct csv-scratch
+  ((buf        :- :u8vector)
+   (len        :- :fixnum)
+   (non-ws-len :- :fixnum)
+   (ascii?     :- :boolean))
+  final: #t)
+
+(def (make-csv-scratch*)
+  (make-csv-scratch (make-u8vector 256) 0 0 #t))
+
+(defrule (%csv-scratch-reset! sc)
+  (begin
+    (set! (csv-scratch-len sc) 0)
+    (set! (csv-scratch-non-ws-len sc) 0)
+    (set! (csv-scratch-ascii? sc) #t)))
+
+(def (%csv-scratch-grow! (sc :- csv-scratch) (need :- :fixnum))
+  (let* ((old sc.buf)
+         (cap (u8vector-length old))
+         (new-cap (let lp ((c (fxmax 256 (fx* cap 2))))
+                    (if (fx>= c need) c (lp (fx* c 2)))))
+         (nbuf (make-u8vector new-cap)))
+    (when (fx> sc.len 0)
+      (subu8vector-move! old 0 sc.len nbuf 0))
+    (set! sc.buf nbuf)
+    nbuf))
+
+(def (%csv-scratch-push-byte! (sc :- csv-scratch) (b :- :fixnum) (ws? :- :boolean))
+  (let* ((len sc.len)
+         (need (fx+ len 1))
+         (buf (if (fx<= need (u8vector-length sc.buf))
+                sc.buf
+                (%csv-scratch-grow! sc need))))
+    (u8vector-set! buf len b)
+    (set! sc.len need)
+    (unless ws?
+      (set! sc.non-ws-len need))
+    (when (fx>= b 128)
+      (set! sc.ascii? #f))))
+
+(def (%csv-scratch-push-slice! (sc :- csv-scratch)
+                               (src :- :u8vector)
+                               (lo :- :fixnum)
+                               (hi :- :fixnum)
+                               (ascii? :- :boolean)
+                               (last-non-ws :- :fixnum))
+  (let ((n (fx- hi lo)))
+    (when (fx> n 0)
+      (let* ((len sc.len)
+             (need (fx+ len n))
+             (buf (if (fx<= need (u8vector-length sc.buf))
+                    sc.buf
+                    (%csv-scratch-grow! sc need))))
+        (subu8vector-move! src lo hi buf len)
+        (set! sc.len need)
+        (when (fx> last-non-ws lo)
+          (set! sc.non-ws-len (fx+ len (fx- last-non-ws lo))))
+        (unless ascii?
+          (set! sc.ascii? #f))))))
+
+(def (%csv-bytes->string (buf :- :u8vector) (lo :- :fixnum) (hi :- :fixnum) (ascii? :- :boolean))
+  => :string
+  (let ((n (fx- hi lo)))
+    (cond
+     ((fx<= n 0) "")
+     (ascii?
+      (let ((out (make-string n)))
+        (let ()
+          (declare (not safe))
+          (let lp ((i 0))
+            (when (##fx< i n)
+              (##string-set! out i (##integer->char (##u8vector-ref buf (##fx+ lo i))))
+              (lp (##fx+ i 1)))))
+        out))
+     (else
+      (utf8->string buf lo hi)))))
+
+(def (%csv-fast-eligible? reader opts)
+  (and (is-input-buffer-instance? reader)
+       (fx< (char->integer (csv-options-separator opts)) 128)
+       (fx< (char->integer (csv-options-quote opts)) 128)))
+
+(def (read-csv-record-fast (reader :- BufferedReader)
+                           (bio :- basic-input-buffer)
+                           (sc  :- csv-scratch)
+                           (opts :- csv-options))
+  (let* ((sep-b        (char->integer (csv-options-separator opts)))
+         (quote-b      (char->integer (csv-options-quote opts)))
+         (uqq?         (csv-options-unquoted-quotequote? opts))
+         (loose-q?     (csv-options-loose-quote? opts))
+         (allow-bin?   (csv-options-allow-binary? opts))
+         (accept-lf?   (csv-options-accept-lf? opts))
+         (accept-cr?   (csv-options-accept-cr? opts))
+         (accept-crlf? (csv-options-accept-crlf? opts))
+         (skip-ws?     (csv-options-skip-whitespace? opts))
+         (fields       '()))
+
+    (defrule (%ws-byte? b)
+      (and (or (fx= b 32) (fx= b 9))
+           (not (fx= b sep-b))
+           (not (fx= b quote-b))))
+
+    (defrule (%ascii-text-byte? b)
+      (or (and (fx>= b #x20) (fx<= b #x7e))
+          (fx= b 10)
+          (fx= b 13)))
+
+    (def (ensure-byte!)
+      (if (fx< bio.rlo bio.rhi)
+        #t
+        (not (eof-object? (BufferedReader-peek-u8 reader)))))
+
+    (def (peek-byte)
+      (if (ensure-byte!)
+        (u8vector-ref bio.buf bio.rlo)
+        -1))
+
+    (def (advance-one!)
+      (__bio-input-advance! bio (fx+ bio.rlo 1) bio.rhi))
+
+    (def (skip-spaces!)
+      (let lp ()
+        (when (ensure-byte!)
+          (let ((buf bio.buf)
+                (rhi bio.rhi))
+            (let inner ((i bio.rlo))
+              (if (fx< i rhi)
+                (if (%ws-byte? (u8vector-ref buf i))
+                  (inner (fx+ i 1))
+                  (__bio-input-advance! bio i rhi))
+                (begin
+                  (__bio-input-advance! bio rhi rhi)
+                  (lp))))))))
+
+    ;; Returns #t if an EOL was consumed, #f if current byte is not an EOL.
+    (def (try-eol!)
+      (let ((b (peek-byte)))
+        (cond
+         ((fx= b 10)
+          (cond
+           (accept-lf?
+            (advance-one!)
+            #t)
+           ((and accept-crlf? (not accept-cr?))
+            (raise-io-error accept-eol "Linefeed without Carriage-Return!"))
+           (else #f)))
+         ((and (fx= b 13) (or accept-cr? accept-crlf?))
+          (advance-one!)
+          (let ((b2 (peek-byte)))
+            (cond
+             ((and accept-crlf? (fx= b2 10))
+              (advance-one!)
+              #t)
+             (accept-cr? #t)
+             (else
+              (raise-io-error accept-eol "Carriage-Return without Linefeed!")))))
+         (else #f))))
+
+    (def (finish-unquoted!)
+      (let ((end (if skip-ws? sc.non-ws-len sc.len)))
+        (set! fields (cons (%csv-bytes->string sc.buf 0 end sc.ascii?) fields))))
+
+    (def (accept-fields)
+      (when skip-ws? (skip-spaces!))
+      (if (and (null? fields)
+               (or (try-eol!) (not (ensure-byte!))))
+        (reverse! fields)
+        (accept-field-start)))
+
+    (def (accept-field-start)
+      (let ((b (peek-byte)))
+        (cond
+         ((fx= b sep-b)
+          (advance-one!)
+          (set! fields (cons "" fields))
+          (accept-fields))
+         ((fx= b quote-b)
+          (advance-one!)
+          (%csv-scratch-reset! sc)
+          (if (and uqq? (fx= (peek-byte) quote-b))
+            (begin
+              (advance-one!)
+              (unless (or allow-bin? (%ascii-text-byte? quote-b))
+                (raise-io-error read-csv-line "binary data not allowed" (integer->char quote-b)))
+              (%csv-scratch-push-byte! sc quote-b #f)
+              (accept-field-unquoted))
+            (accept-field-quoted)))
+         (else
+          (%csv-scratch-reset! sc)
+          (accept-field-unquoted)))))
+
+    (def (accept-field-quoted)
+      (if (not (ensure-byte!))
+        (raise-io-error read-csv-line "unexpected eof in quotes")
+        (let* ((buf bio.buf)
+               (lo  bio.rlo)
+               (rhi bio.rhi))
+          (let scan ((i lo) (hi-bits 0))
+            (if (fx< i rhi)
+              (let ((b (u8vector-ref buf i)))
+                (cond
+                 ((fx= b quote-b)
+                  (let ((next-i (fx+ i 1)))
+                    ;; Fast zero-scratch path: closing quote and following byte are both in buf
+                    (if (and (fx= sc.len 0)
+                             (not loose-q?)
+                             (fx< next-i rhi)
+                             (not (fx= (u8vector-ref buf next-i) quote-b)))
+                      (let ((field (%csv-bytes->string buf lo i (fx< hi-bits 128))))
+                        (__bio-input-advance! bio next-i rhi)
+                        (set! fields (cons field fields))
+                        (end-of-field))
+                      (begin
+                        (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) i)
+                        (__bio-input-advance! bio next-i rhi)
+                        (cond
+                         ((fx= (peek-byte) quote-b)
+                          (advance-one!)
+                          (unless (or allow-bin? (%ascii-text-byte? quote-b))
+                            (raise-io-error read-csv-line "binary data not allowed" (integer->char quote-b)))
+                          (%csv-scratch-push-byte! sc quote-b #f)
+                          (accept-field-quoted))
+                         (loose-q?
+                          (set! sc.non-ws-len sc.len)
+                          (accept-field-unquoted))
+                         (else
+                          (set! fields (cons (%csv-bytes->string sc.buf 0 sc.len sc.ascii?) fields))
+                          (end-of-field)))))))
+                 ((and (not allow-bin?) (not (%ascii-text-byte? b)))
+                  (raise-io-error read-csv-line "binary data not allowed" (integer->char b)))
+                 (else
+                  (scan (fx+ i 1) (fxior hi-bits b)))))
+              ;; Reached end of current buffer chunk inside quoted field
+              (begin
+                (%csv-scratch-push-slice! sc buf lo rhi (fx< hi-bits 128) rhi)
+                (__bio-input-advance! bio rhi rhi)
+                (accept-field-quoted)))))))
+
+    (def (accept-field-unquoted)
+      (if (not (ensure-byte!))
+        (begin
+          (finish-unquoted!)
+          (reverse! fields))
+        (let* ((buf bio.buf)
+               (lo  bio.rlo)
+               (rhi bio.rhi))
+          ;; Tight inner scan over contiguous bytes in bio.buf
+          (let scan ((i lo) (hi-bits 0) (non-ws lo))
+            (if (fx< i rhi)
+              (let ((b (u8vector-ref buf i)))
+                (cond
+                 ((fx= b sep-b)
+                  (__bio-input-advance! bio (fx+ i 1) rhi)
+                  (if (fx= sc.len 0)
+                    (let ((fend (if skip-ws? non-ws i)))
+                      (set! fields (cons (%csv-bytes->string buf lo fend (fx< hi-bits 128)) fields)))
+                    (begin
+                      (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) non-ws)
+                      (finish-unquoted!)))
+                  (accept-fields))
+                 ((or (fx= b 10) (fx= b 13))
+                  ;; If CR sits at the final byte of buf, try-eol! may refill buf to peek LF;
+                  ;; spill [lo..i) to scratch BEFORE advancing so buf cannot be overwritten.
+                  (when (and (fx= b 13) (fx= (fx+ i 1) rhi) (fx> i lo))
+                    (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) non-ws))
+                  (let ((was-empty? (fx= sc.len 0)))
+                    (__bio-input-advance! bio i rhi)
+                    (if (try-eol!)
+                      (begin
+                        (if was-empty?
+                          (let ((fend (if skip-ws? non-ws i)))
+                            (set! fields (cons (%csv-bytes->string buf lo fend (fx< hi-bits 128)) fields)))
+                          (begin
+                            (when (not (and (fx= b 13) (fx= (fx+ i 1) rhi)))
+                              (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) non-ws))
+                            (finish-unquoted!)))
+                        (reverse! fields))
+                      ;; CR or LF is NOT an EOL in this dialect; include it as field content
+                      (begin
+                        (when (not (and (fx= b 13) (fx= (fx+ i 1) rhi)))
+                          (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) non-ws))
+                        (advance-one!)
+                        (%csv-scratch-push-byte! sc b #f)
+                        (accept-field-unquoted)))))
+                 ((fx= b quote-b)
+                  (%csv-scratch-push-slice! sc buf lo i (fx< hi-bits 128) non-ws)
+                  (__bio-input-advance! bio (fx+ i 1) rhi)
+                  (cond
+                   ((and uqq? (fx= (peek-byte) quote-b))
+                    (advance-one!)
+                    (unless (or allow-bin? (%ascii-text-byte? quote-b))
+                      (raise-io-error read-csv-line "binary data not allowed" (integer->char quote-b)))
+                    (%csv-scratch-push-byte! sc quote-b #f)
+                    (accept-field-unquoted))
+                   (loose-q?
+                    (accept-field-quoted))
+                   (else
+                    (raise-io-error read-csv-line "unexpected quote in middle of field"))))
+                 ((and (not allow-bin?) (not (%ascii-text-byte? b)))
+                  (raise-io-error read-csv-line "binary data not allowed" (integer->char b)))
+                 (else
+                  (let ((next-i (fx+ i 1)))
+                    (scan next-i
+                          (fxior hi-bits b)
+                          (if (and skip-ws? (%ws-byte? b)) non-ws next-i))))))
+              ;; Reached end of buffer chunk: spill to scratch and continue
+              (begin
+                (%csv-scratch-push-slice! sc buf lo rhi (fx< hi-bits 128) non-ws)
+                (__bio-input-advance! bio rhi rhi)
+                (accept-field-unquoted)))))))
+
+    (def (end-of-field)
+      (when skip-ws? (skip-spaces!))
+      (cond
+       ((or (try-eol!) (not (ensure-byte!)))
+        (reverse! fields))
+       ((fx= (peek-byte) sep-b)
+        (advance-one!)
+        (accept-fields))
+       (else
+        (raise-io-error read-csv-line "end of field expected"))))
+
+    (accept-fields)))
+
 ;; Read one line from SOURCE in CSV format, using the current syntax parameters.
 ;; SOURCE is anything with-buffered-reader accepts.
 ;; Return a list of strings, one for each field in the line.
@@ -172,7 +503,13 @@
 ;; it is up to you to interpret the strings as whatever you want.
 (def/opt (read-csv-line source)
   (w/opt validate-csv-options)
-  (w/opt read-csv-record source))
+  (with-buffered-reader (reader source)
+    (if (%csv-fast-eligible? reader csv-options)
+      (read-csv-record-fast reader
+                            (&interface-instance-object reader)
+                            (make-csv-scratch*)
+                            csv-options)
+      (w/opt read-csv-record reader))))
 
 (def/opt (read-csv-record source)
   (with-buffered-reader (reader source)
@@ -291,10 +628,18 @@
 (def/opt (read-csv source)
   (w/opt validate-csv-options)
   (with-buffered-reader (reader source)
-    (call-with-list-builder
-      (lambda (c _)
-        (until (accept-eof reader)
-          (c (w/opt read-csv-record reader)))))))
+    (if (%csv-fast-eligible? reader csv-options)
+      (using (bio (&interface-instance-object reader) :- basic-input-buffer)
+        (let ((sc (make-csv-scratch*)))
+          (let lp ((acc '()))
+            (if (or (fx< bio.rlo bio.rhi)
+                    (not (eof-object? (BufferedReader-peek-u8 reader))))
+              (lp (cons (read-csv-record-fast reader bio sc csv-options) acc))
+              (reverse! acc)))))
+      (call-with-list-builder
+        (lambda (c _)
+          (until (accept-eof reader)
+            (c (w/opt read-csv-record reader))))))))
 
 ; -----------------------------------------------------------------------------
 ;;; The writer
@@ -345,36 +690,70 @@
       ((? string?) field)
       ((? symbol?) (symbol->string field))
       (else (error "invalid CSV field" field))))
-  (unless (or {allow-binary?} (string-every char-ascii-text? text))
-    (raise-io-error write-csv-line "binary data not allowed" text))
-  (cond
-   ((string-null? text)
-    (when singleton?
-      (when {unquoted-quotequote?}
-        (raise-io-error write-csv-line "singleton empty field has no spelling in this CSV syntax"))
-      (w/opt write-quoted-string writer text)))
-   ((and {unquoted-quotequote?} (char=? (string-ref text 0) {quote}))
-    ;; The reader consumes initial quote pairs before it can enter a quoted field.
-    (if (and {loose-quote?} (not (string-every {quote} text)))
-      (w/opt write-quoted-string writer text)
-      (begin
-        (when (or (string-any {separator} text)
-                  (and {skip-whitespace?}
-                       (w/opt char-csv-space? (string-ref text (1- (string-length text)))))
-                  (and (string-any #\return text) (or {accept-cr?} {accept-crlf?}))
-                  (and (string-any #\newline text)
-                       (or {accept-lf?} (and {accept-crlf?} (not {accept-cr?})))))
-          (raise-io-error write-csv-line "field has no spelling in this CSV syntax" text))
-        (w/opt write-escaped-string writer text))))
-   ((w/opt string-needs-quoting? text) (w/opt write-quoted-string writer text))
-   (else (writer.write-string-utf8 text))))
+  (let* ((len (string-length text))
+         (sep {separator})
+         (quo {quote})
+         (allow-bin? {allow-binary?}))
+    (if (fx= len 0)
+      (when singleton?
+        (when {unquoted-quotequote?}
+          (raise-io-error write-csv-line "singleton empty field has no spelling in this CSV syntax"))
+        (w/opt write-quoted-string writer text))
+      ;; Single-pass scan validating binary constraint and checking quote requirement.
+      (let* ((first-c (string-ref text 0))
+             (last-c  (string-ref text (fx- len 1)))
+             (edge-ws? (or (and (or (eqv? first-c #\space) (eqv? first-c #\tab))
+                                (not (eqv? first-c sep)) (not (eqv? first-c quo)))
+                           (and (or (eqv? last-c #\space) (eqv? last-c #\tab))
+                                (not (eqv? last-c sep)) (not (eqv? last-c quo))))))
+        (let scan ((i 0) (needs-q? edge-ws?))
+          (if (fx< i len)
+            (let* ((c (string-ref text i))
+                   (ci (char->integer c))
+                   (ascii-ok? (or (and (fx>= ci #x20) (fx<= ci #x7e))
+                                  (fx= ci 10) (fx= ci 13))))
+              (unless (or allow-bin? ascii-ok?)
+                (raise-io-error write-csv-line "binary data not allowed" text))
+              (scan (fx+ i 1)
+                    (or needs-q?
+                        (eqv? c quo)
+                        (eqv? c sep)
+                        (eqv? c #\newline)
+                        (eqv? c #\return)
+                        (not ascii-ok?))))
+            (cond
+             ((and {unquoted-quotequote?} (char=? first-c quo))
+              ;; The reader consumes initial quote pairs before it can enter a quoted field.
+              (if (and {loose-quote?} (not (string-every quo text)))
+                (w/opt write-quoted-string writer text)
+                (begin
+                  (when (or (string-any sep text)
+                            (and {skip-whitespace?}
+                                 (w/opt char-csv-space? last-c))
+                            (and (string-any #\return text) (or {accept-cr?} {accept-crlf?}))
+                            (and (string-any #\newline text)
+                                 (or {accept-lf?} (and {accept-crlf?} (not {accept-cr?})))))
+                    (raise-io-error write-csv-line "field has no spelling in this CSV syntax" text))
+                  (w/opt write-escaped-string writer text))))
+             (needs-q? (w/opt write-quoted-string writer text))
+             (else (writer.write-string-utf8 text)))))))))
 
-(def/opt (write-escaped-string (writer :- BufferedWriter) string)
-  (string-for-each
-   (lambda (c)
-     (when (char=? c {quote}) (writer.write-char-utf8 c))
-     (writer.write-char-utf8 c))
-   string))
+(def/opt (write-escaped-string (writer :- BufferedWriter) (str : :string))
+  (let ((len (string-length str))
+        (quo {quote}))
+    (let loop ((run-start 0) (i 0))
+      (if (fx< i len)
+        (if (char=? (string-ref str i) quo)
+          (begin
+            (when (fx> i run-start)
+              (writer.write-string-utf8 str run-start i))
+            (writer.write-char-utf8 quo)
+            (writer.write-char-utf8 quo)
+            (let ((next (fx+ i 1)))
+              (loop next next)))
+          (loop run-start (fx+ i 1)))
+        (when (fx> len run-start)
+          (writer.write-string-utf8 str run-start len))))))
 
 (def/opt (write-quoted-string (writer :- BufferedWriter) string)
   (writer.write-char-utf8 {quote})

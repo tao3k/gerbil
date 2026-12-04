@@ -114,4 +114,13 @@
       ;; stops at shortest
       (check (vector-count/index (lambda (i x y) #t) #(a b c) #(1 2)) => 2)
       ;; empty
-      (check (vector-count/index (lambda (i x) #t) #()) => 0))))
+      (check (vector-count/index (lambda (i x) #t) #()) => 0))
+    (test-case "M22: 2-vector fast-path parity and subvector->list"
+      (let ((v1 (list->vector (iota 200)))
+            (v2 (list->vector (map (lambda (i) (* i 2)) (iota 200)))))
+        (check (vector-fold/index (lambda (i acc x y) (+ acc i x y)) 0 v1 v2)
+               => (let lp ((i 0) (s 0)) (if (< i 200) (lp (+ i 1) (+ s i i (* i 2))) s)))
+        (check (vector-fold-right/index (lambda (i acc x y) (+ acc (* i (- y x)))) 0 v1 v2)
+               => (let lp ((i 0) (s 0)) (if (< i 200) (lp (+ i 1) (+ s (* i i))) s)))
+        (check (vector-count/index (lambda (i x y) (= y (* 2 x))) v1 v2) => 200)
+        (check (subvector->list v1 start: 10 end: 15) => '(10 11 12 13 14))))))

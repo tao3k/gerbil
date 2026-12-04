@@ -2,9 +2,12 @@
 ;;; (C) vyzo at hackzen.org
 ;;; http unit test
 (import :std/test
+        :std/error
         :std/io
         :std/log
         ./server
+        ./common/ioutil
+        :std/net/url
         (prefix-in ./client client.))
 (export http-test test-setup! test-cleanup!)
 
@@ -118,4 +121,28 @@
                                     body: data)))
         (check (client.Request-status req) => 200)
         (check (client.Request-content req) => data)
-        (client.Request-close req)))))
+        (client.Request-close req)))
+
+    (test-case "origin-form URL with :// in query, status bounds, and wire header safety"
+      ;; Origin-form target with "://" in query string must not be misclassified as absolute-form URL.
+      (let (req (client.http-get (string-append server-url "/simple?next=https://example.com/cb")))
+        (try
+         (check (client.Request-status req) => 200)
+         (check (client.Request-content req) => (string->utf8 greeting))
+         (finally (client.Request-close req))))
+      ;; status-code->status bounds validation
+      (check-exception (status-code->status -1) ContractViolation?)
+      (check-exception (status-code->status 600) ContractViolation?)
+      ;; write-header! rejects CR/LF and >U+00FF truncation
+      (let ((wr (open-buffered-writer #f)))
+        (check-exception (write-header! wr "X-Bad" "a\r\nb") ContractViolation?)
+        (check-exception (write-header! wr "X-Bad" (string (integer->char #x010a))) ContractViolation?)
+        ;; M23: write-request-line! rejects CTL/space/CRLF injection in method, path, query, proto
+        (let ((ok-url (URL-from-components "http" "example.com" "/ok")))
+          (check-exception (write-request-line! wr "GET\r\nEvil: 1" ok-url "HTTP/1.1") ContractViolation?)
+          (check-exception (write-request-line! wr "GET" ok-url "HTTP/1.1\r\nEvil: 1") ContractViolation?))
+        (let ((bad-path (URL-from-components "http" "example.com" "/a b\r\nX: 1"))
+              (bad-query (URL-from-components "http" "example.com" "/ok?a=1\r\nX: 1")))
+          (check-exception (write-request-line! wr "GET" bad-path "HTTP/1.1") ContractViolation?)
+          (check-exception (write-request-line! wr "GET" bad-query "HTTP/1.1") ContractViolation?))
+        (Closer-close wr)))))

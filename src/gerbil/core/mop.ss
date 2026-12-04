@@ -396,7 +396,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax !class-type-slot-types)]
       ['slot-defaults :: (quote-syntax !class-type-slot-defaults)]
       ['slot-contracts :: (quote-syntax !class-type-slot-contracts)]
-      ['slot-offset :: (quote-syntax !class-type-slot-offset)]
+      ['slot-offsets :: (quote-syntax !class-type-slot-offsets)]
       ['methods :: (quote-syntax !class-type-methods)]]
      mutators:
      [['id :: (quote-syntax !class-type-id-set!)]
@@ -420,7 +420,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax !class-type-slot-types-set!)]
       ['slot-defaults :: (quote-syntax !class-type-slot-defaults-set!)]
       ['slot-contracts :: (quote-syntax !class-type-slot-contracts-set!)]
-      ['slot-offset :: (quote-syntax !class-type-slot-offset-set!)]
+      ['slot-offsets :: (quote-syntax !class-type-slot-offsets-set!)]
       ['methods :: (quote-syntax !class-type-methods-set!)]]
      unchecked-accessors:
      [['id :: (quote-syntax &!class-type-id)]
@@ -432,7 +432,7 @@ package: gerbil/core
       ['struct? :: (quote-syntax &!class-type-struct?)]
       ['final? :: (quote-syntax &!class-type-final?)]
       ['system? :: (quote-syntax &!class-type-system?)]
-      ['metaclass :: (quote-syntax !class-type-metaclass)]
+      ['metaclass :: (quote-syntax &!class-type-metaclass)]
       ['constructor-method :: (quote-syntax &!class-type-constructor-method)]
       ['type-descriptor :: (quote-syntax &!class-type-descriptor)]
       ['constructor :: (quote-syntax &!class-type-constructor)]
@@ -444,7 +444,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax &!class-type-slot-types)]
       ['slot-defaults :: (quote-syntax &!class-type-slot-defaults)]
       ['slot-contracts :: (quote-syntax &!class-type-slot-contracts)]
-      ['slot-offset :: (quote-syntax &!class-type-slot-offset)]
+      ['slot-offsets :: (quote-syntax &!class-type-slot-offsets)]
       ['methods :: (quote-syntax &!class-type-methods)]]
      unchecked-mutators:
      [['id :: (quote-syntax &!class-type-id-set!)]
@@ -468,7 +468,7 @@ package: gerbil/core
       ['slot-types :: (quote-syntax &!class-type-slot-types-set!)]
       ['slot-defaults :: (quote-syntax &!class-type-slot-defaults-set!)]
       ['slot-contracts :: (quote-syntax &!class-type-slot-contracts-set!)]
-      ['slot-offset :: (quote-syntax &!class-type-slot-offset-set!)]
+      ['slot-offsets :: (quote-syntax &!class-type-slot-offsets-set!)]
       ['methods :: (quote-syntax &!class-type-methods-set!)]])))
 
 (module MOP-4
@@ -511,11 +511,17 @@ package: gerbil/core
          (else
           (dedup (concatenate (map get-mixin-slots-r super))))))
 
-      (def (get-mixin-slots-r type-id)
+      (def (get-mixin-slots-r type-id (visited (make-hash-table-eq)))
         (let (info (syntax-local-value type-id))
-          (append
-           (!class-type-slots info)
-           (concatenate (map get-mixin-slots-r (!class-type-super info))))))
+          (if (hash-get visited info)
+            []
+            (begin
+              (hash-put! visited info #t)
+              (append
+               (!class-type-slots info)
+               (concatenate
+                (map (lambda (sup) (get-mixin-slots-r sup visited))
+                     (!class-type-super info))))))))
 
       (check-duplicate-identifiers slots stx)
 
@@ -768,7 +774,7 @@ package: gerbil/core
          (stx-identifier id (cadr split))]))
 
     (syntax-case stx ()
-      ((_ id arg ... last)
+      ((_ id arg ...)
        (and (dotted-identifier? #'id)
             (stx-ormap ellipsis? #'(arg ...)))
        (with-syntax (((object method) (split-dotted #'id)))
@@ -943,8 +949,8 @@ package: gerbil/core
 
   (defsystem-class-info :special special::t (:immediate) special-object?)
   (defsystem-class-info :atom atom::t (:special) atom?)
-  (defsystem-class-info :char char::t (:immediate) char?)
-  (defsystem-class-info :boolean boolean::t (:immediate) boolean?)
+  (defsystem-class-info :char char::t (:special) char?)
+  (defsystem-class-info :boolean boolean::t (:special) boolean?)
   (defsystem-class-info :true true::t (:boolean :atom) true?)
   (defsystem-class-info :false false::t (:boolean :atom) not)
   (defsystem-class-info :eof eof::t (:atom) eof-object?)
@@ -964,7 +970,7 @@ package: gerbil/core
   (defsystem-class-info :integer integer::t (:real) exact-integer?)
   (defsystem-class-info :fixnum fixnum::t (:integer :immediate) fixnum?)
   (defsystem-class-info :bignum bignum::t (:integer :subtyped) ##bignum?)
-  (defsystem-class-info :ratnum ratnum::t (:real :subgtyped) ##ratnum?)
+  (defsystem-class-info :ratnum ratnum::t (:real :subtyped) ##ratnum?)
   (defsystem-class-info :flonum flonum::t (:real) flonum?)
   (defsystem-class-info :stflonum stflonum::t (:flonum :immediate) stflonum?)
   (defsystem-class-info :haflonum haflonum::t (:flonum :subtyped) haflonum?)
@@ -993,7 +999,7 @@ package: gerbil/core
   (defsystem-class-info :f32vector f32vector::t (:hvector) f32vector?)
   (defsystem-class-info :f64vector f64vector::t (:hvector) f64vector?)
   (defsystem-class-info :values values::t (:sequence) ##values?)
-  (defsystem-class-info :box box::t (:values) box?)
+  (defsystem-class-info :box box::t (:subtyped) box?)
 
   (defsystem-class-info :frame frame::t (:subtyped) ##frame?)
   (defsystem-class-info :continuation continuation::t (:subtyped) continuation?)
@@ -1006,10 +1012,10 @@ package: gerbil/core
 
   (defsystem-class-info :time time::t (:structure) time?)
   (defsystem-class-info :thread thread::t (:structure) thread?)
-  (defsystem-class-info :thread-group thread-group::t (:subtyped) thread-group?)
-  (defsystem-class-info :mutex mutex::t (:subtyped) mutex?)
-  (defsystem-class-info :condvar condvar::t (:subtyped) condition-variable?)
-  (defsystem-class-info :port port::t (:subtyped) port?)
+  (defsystem-class-info :thread-group thread-group::t (:structure) thread-group?)
+  (defsystem-class-info :mutex mutex::t (:structure) mutex?)
+  (defsystem-class-info :condvar condvar::t (:structure) condition-variable?)
+  (defsystem-class-info :port port::t (:structure) port?)
   (defsystem-class-info :object-port object-port::t (:port) object-port?)
   (defsystem-class-info :character-port character-port::t (:object-port) character-port?)
   (defsystem-class-info :byte-port byte-port::t (:character-port) byte-port?)
@@ -1022,15 +1028,15 @@ package: gerbil/core
   (defsystem-class-info :udp-port udp-port::t (:object-port) udp-port?)
   (defsystem-class-info :directory-port directory-port::t (:object-port) directory-port?)
   (defsystem-class-info :event-queue-port event-queue-port::t (:object-port) event-queue-port?)
-  (defsystem-class-info :table table::t (:subtyped) table?)
-  (defsystem-class-info :readenv readenv::t (:subtyped) readenv?)
-  (defsystem-class-info :writeenv writeenv::t (:subtyped) writeenv?)
-  (defsystem-class-info :readtable readtable::t (:subtyped) readtable?)
-  (defsystem-class-info :processor processor::t (:subtyped) processor?)
-  (defsystem-class-info :vm vm::t (:subtyped) vm?)
-  (defsystem-class-info :file-info file-info::t (:subtyped) file-info?)
-  (defsystem-class-info :socket-info socket-info::t (:subtyped) socket-info?)
-  (defsystem-class-info :address-info address-info::t (:subtyped) address-info?))
+  (defsystem-class-info :table table::t (:structure) table?)
+  (defsystem-class-info :readenv readenv::t (:structure) readenv?)
+  (defsystem-class-info :writeenv writeenv::t (:structure) writeenv?)
+  (defsystem-class-info :readtable readtable::t (:structure) readtable?)
+  (defsystem-class-info :processor processor::t (:structure) processor?)
+  (defsystem-class-info :vm vm::t (:structure) vm?)
+  (defsystem-class-info :file-info file-info::t (:structure) file-info?)
+  (defsystem-class-info :socket-info socket-info::t (:structure) socket-info?)
+  (defsystem-class-info :address-info address-info::t (:structure) address-info?))
 
 (import MOP-1 MOP-4
         MOP-system-classes

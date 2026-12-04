@@ -129,125 +129,72 @@
     (__bio-put-back-one bio previous-input)
     (__bio-put-back-many bio previous-input)))
 
-(def (bio-put-back-one (bio : basic-input-buffer) (u8 : :fixnum))
-  (let ((rlo bio.rlo)
-        (rhi bio.rhi)
-        (buf bio.buf))
-    (cond
-     ((fx> rlo 0)
-      ;; enough space
-      (let (new-rlo (fx- rlo 1))
-        (u8vector-set! buf new-rlo u8)
+(def (%bio-grow-cap (buflen :- :fixnum) (total :- :fixnum))
+  => :fixnum
+  (let ((doubled (##fx+? buflen buflen)))
+    (fxmax 4096 (if doubled (fxmax (:- doubled :fixnum) total) total))))
+
+;; Ensure at least `need` bytes of headroom before `bio.rlo`. When shifting or
+;; growing, right-align active bytes at the end of the buffer so repeated
+;; `put-back` calls achieve amortized O(1) instead of O(n^2) memmoves.
+(def (%bio-ensure-put-back! (bio :- basic-input-buffer) (need :- :fixnum))
+  => :fixnum
+  (let* ((rlo bio.rlo)
+         (rhi bio.rhi)
+         (buf bio.buf))
+    (if (fx>= rlo need)
+      (let ((new-rlo (fx- rlo need)))
         (set! bio.rlo new-rlo)
-        (void)))
-     ;; rlo=0
-     ((fx> rhi 0)
-      ;; we need to move the buffer contents to the right
-      (let ((rhi+1 (fx+ rhi 1))
-            (buflen (u8vector-length buf)))
-        (if (fx> rhi+1 buflen)
-          ;; uh oh, we need to grow the buffer; do it by a page
-          (let (new-buf (make-u8vector (fx+ buflen 4096)))
-            (subu8vector-move! buf 0 rhi new-buf 1)
-            (u8vector-set! new-buf 0 u8)
+        new-rlo)
+      (let* ((active (fx- rhi rlo))
+             (total (fx+ active need))
+             (buflen (u8vector-length buf)))
+        (if (fx<= total buflen)
+          (let ((dst (fx- buflen active)))
+            (when (fx> active 0)
+              (subu8vector-move! buf rlo rhi buf dst))
+            (let ((new-rlo (fx- dst need)))
+              (set! bio.rlo new-rlo)
+              (set! bio.rhi buflen)
+              new-rlo))
+          (let* ((new-buflen (%bio-grow-cap buflen total))
+                 (new-buf (make-u8vector new-buflen))
+                 (was-cached? bio.cached?)
+                 (dst (fx- new-buflen active))
+                 (new-rlo (fx- dst need)))
+            (when (fx> active 0)
+              (subu8vector-move! buf rlo rhi new-buf dst))
             (set! bio.buf new-buf)
-            (set! bio.rhi rhi+1)
-            (void))
-          (begin
-            (subu8vector-move! buf 0 rhi buf 1)
-            (u8vector-set! buf 0 u8)
-            (set! bio.rhi rhi+1)
-            (void)))))
-     (else
-      ;; empty buffer
-      (u8vector-set! buf 0 u8)
-      (set! bio.rlo 0)
-      (set! bio.rhi 1)
-      (void)))))
+            (set! bio.cached? #f)
+            (set! bio.rlo new-rlo)
+            (set! bio.rhi new-buflen)
+            (when was-cached?
+              (buffer-cache.put! buf))
+            new-rlo))))))
+
+(def (bio-put-back-one (bio : basic-input-buffer) (u8 : :fixnum))
+  (let ((rlo bio.rlo))
+    (if (fx> rlo 0)
+      (let ((new-rlo (fx- rlo 1)))
+        (u8vector-set! bio.buf new-rlo u8)
+        (set! bio.rlo new-rlo)
+        (void))
+      (let ((new-rlo (%bio-ensure-put-back! bio 1)))
+        (u8vector-set! bio.buf new-rlo u8)
+        (void)))))
 
 (def (bio-put-back-many (bio : basic-input-buffer) (previous-input : :list))
   => :void
-  (def (put-back! buf rlo previous-input)
-    (let loop ((rest previous-input) (i rlo))
-      (match rest
-        ([u8 . rest]
-         (u8vector-set! buf i u8)
-         (loop rest (fx+ i 1)))
-        (else (void)))))
-
-  (let ((rlo bio.rlo)
-        (rhi bio.rhi)
-        (buf bio.buf)
-        (prevlen (length previous-input)))
-    (cond
-     ((fx>= rlo prevlen)
-      (let (new-rlo (fx- rlo prevlen))
-        (put-back! buf new-rlo previous-input)
-        (set! bio.rlo new-rlo)
-        (void)))
-     ((fx> rlo 0)
-      ;; we need to move the buffer contents to the right
-      (let* ((shift (fx- prevlen rlo))
-             (rhi+shift (fx+ rhi shift))
-             (buflen (u8vector-length buf)))
-        (if (fx> rhi+shift buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen rhi+shift)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (subu8vector-move! buf rlo rhi new-buf prevlen)
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi rhi+shift)
-              (void)))
-          (begin
-            (subu8vector-move! buf rlo rhi buf prevlen)
-            (put-back! buf 0 previous-input)
-            (set! bio.rlo 0)
-            (set! bio.rhi rhi+shift)
-            (void)))))
-     ;; rlo=0
-     ((fx> rhi 0)
-      ;; we need to move the buffer contents to the right
-      (let ((rhi+shift (fx+ rhi prevlen))
-            (buflen (u8vector-length buf)))
-        (if (fx> rhi+shift buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen rhi+shift)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (subu8vector-move! buf 0 rhi new-buf prevlen)
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi rhi+shift)
-              (void)))
-          (begin
-            (subu8vector-move! buf 0 rhi buf prevlen)
-            (put-back! buf 0 previous-input)
-            (set! bio.rhi rhi+shift)
-            (void)))))
-     ;; rlo=rhi=0
-     (else
-      (let (buflen (u8vector-length buf))
-        (if (fx> prevlen buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen prevlen)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi prevlen)
-              (void)))
-          (begin
-            (put-back! buf 0 previous-input)
-            (set! bio.rhi prevlen)
-            (void))))))))
+  (let ((prevlen (length previous-input)))
+    (when (fx> prevlen 0)
+      (let ((new-rlo (%bio-ensure-put-back! bio prevlen))
+            (buf bio.buf))
+        (let loop ((rest previous-input) (i new-rlo))
+          (match rest
+            ([u8 . rest]
+             (u8vector-set! buf i u8)
+             (loop rest (fx+ i 1)))
+            (else (void))))))))
 
 (defrules __bio-skip-input ()
   ((_ input-buffer count __read)
@@ -268,6 +215,20 @@
                (let loop ((skip (fx- count have)))
                  (cond
                   ((fx= skip 0) (void))
+                  ((fx= buflen 0)
+                   (let ((tmp (buffer-cache.get (fxmin skip default-buffer-size))))
+                     (unwind-protect
+                       (let ((tmplen (u8vector-length tmp)))
+                         (let lp2 ((rem skip))
+                           (cond
+                            ((fx= rem 0) (void))
+                            ((fx<= rem tmplen)
+                             (__read bio tmp 0 rem rem)
+                             (void))
+                            (else
+                             (__read bio tmp 0 tmplen tmplen)
+                             (lp2 (fx- rem tmplen))))))
+                       (buffer-cache.put! tmp))))
                   ((fx<= skip buflen)
                    (__read bio buf 0 skip skip)
                    (void))
@@ -280,12 +241,12 @@
 (defrules __bio-close-input ()
   ((_ input-buffer __close)
    (using (bio input-buffer :- basic-input-buffer)
-     (unless bio.closed?
-       (set! bio.closed? #t)
-       (when bio.cached?
-         (buffer-cache.put! bio.buf))
-       (set! bio.buf #f)
-       (__close bio))))
+     (when (%bio-try-claim-close! basic-buffer bio)
+       (let ((buf (%bio-take-field! basic-buffer bio buf)))
+         (unwind-protect
+           (when (and buf bio.cached?)
+             (buffer-cache.put! buf))
+           (__close bio))))))
   ((_ input-buffer)
    (__bio-close-input input-buffer __bio-input-buffer-close)))
 

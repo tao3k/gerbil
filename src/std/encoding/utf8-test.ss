@@ -111,4 +111,15 @@
         (let (out (make-u8vector 4 0))
           (check (&put-utf8! out 0 #x1f600) => 4)
           (check out => #u8(#xf0 #x9f #x98 #x80))
-          (check (&put-utf8! out 1 #xe9) => 3))))))
+          (check (&put-utf8! out 1 #xe9) => 3))))
+
+    (test-case "M22: non-ASCII CJK/emoji bulk fast path and ASCII/non-ASCII ping-pong"
+      (let* ((mb-unit (list->string (map integer->char '(#x4e2d #x6587 #x6d4b #x8bd5 #x3053 #x3093 #x306b #x3061 #x306f #x1f680))))
+             (cjk (apply string-append (make-list 128 mb-unit)))
+             (pingpong (apply string-append (make-list 128 "aébc€d😀e")))
+             (cjk-u8 (utf8-encode cjk))
+             (pp-u8 (utf8-encode pingpong)))
+        (check cjk-u8 => (string->utf8 cjk))
+        (check (utf8-decode cjk-u8) => cjk)
+        (check pp-u8 => (string->utf8 pingpong))
+        (check (utf8-decode pp-u8) => pingpong)))))

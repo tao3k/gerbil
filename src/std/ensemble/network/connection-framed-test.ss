@@ -77,6 +77,7 @@
                          :std/iter
                          :std/number/misc
                          :std/struct/queue
+                         :std/sync/mutex-guard
                          :std/time/time
                          :std/ensemble/network/config
                          :std/ensemble/network/wire

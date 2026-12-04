@@ -60,7 +60,14 @@
          "abc"   "b"  "_" count: 2  => "a_c"
          "abbcb" "b"  "_" count: 2  => "a__cb"
          "abbcb" "b"  "_" count: 3  => "a__c_"
-         "abbcb" "bb" "_" count: #f => "a_cb"))
+         "abbcb" "bb" "_" count: #f => "a_cb"
+         ;; M20 KMP overlapping prefix & empty/empty edge cases
+         "aab"     "ab"   "X" count: #f => "aX"
+         "aaab"    "aab"  "X" count: #f => "aX"
+         "abababc" "ababc" "Y" count: #f => "abY"
+         "aaaa"    "aa"   "X" count: #f => "XX"
+         ""        ""     "X" count: #f => "X"
+         ""        ""     "X" count: 5  => "X"))
     (test-case "string-whitespace?"
       (check-function string-whitespace?
          "" => #t
@@ -85,7 +92,9 @@
               ((end: 5) "bonona")
               ((start: 1 end: 5) "bonona")
               ((count: 2) "bonona")
-              ((count: 2 from-end: #t) "banono"))
+              ((count: 2 from-end: #t) "banono")
+              ((count: 0) "banana")
+              ((count: -5) "banana"))
       (defrule (checks2 ((args ...) pred result) ...)
         (begin (begin (check (string-substitute-char "banana" #\o args ...)
                              => result)
@@ -348,16 +357,16 @@
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello")     => 5)
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello" 1 3) => 2))
 
-    ;; Note: string-filter and string-delete compute pred via char-predicate but
-    ;; then use criterion directly in the inner lambda — char criteria don't work.
     (test-case "string-filter"
       (check-function string-filter
         char-alphabetic? "a1b2c3" => "abc"
-        char-alphabetic? ""       => "")
+        char-alphabetic? ""       => ""
+        #\a              "banana" => "aaa")
       (check (string-filter char-alphabetic? "1ab2" 1 3) => "ab"))
 
     (test-case "string-delete"
       (check-function string-delete
         char-alphabetic? "a1b2c3" => "123"
-        char-alphabetic? ""       => "")
+        char-alphabetic? ""       => ""
+        #\a              "banana" => "bnn")
       (check (string-delete char-alphabetic? "a1b2" 0 3) => "1"))))

@@ -7,6 +7,7 @@
         :std/net/address
         :std/net/ssl
         :std/number/misc
+        :std/sync/mutex-guard
         :std/sync/threads
         :std/time/time
         :std/time/timeout
@@ -104,21 +105,32 @@
 
 (def (network-prune! (self : NetworkOwner))
   => :void
-  (let (empty [])
+  ;; Single-pass index over pending reservations: O(|pending| + |peers|) instead of O(|peers|*|pending|).
+  (let ((min-unknown #f)
+        (peer-min-gen (make-hash-table-string))
+        (empty []))
+    (for-each
+     (lambda ((candidate :- NetworkReservation))
+       (let ((g candidate.generation)
+             (p candidate.peer))
+         (if p
+           (let ((prev (hash-get peer-min-gen p)))
+             (when (or (not prev) (< g prev))
+               (hash-put! peer-min-gen p g)))
+           (when (or (not min-unknown) (< g min-unknown))
+             (set! min-unknown g)))))
+     self.pending)
     (self.peers.for-each
      (lambda ((peer :- :string) (entry :- NetworkPeer))
-       (when (and entry.commit-cutoff
-                  (not entry.work)
-                  (not (ormap (lambda ((candidate :- NetworkReservation))
-                                (and (<= candidate.generation entry.commit-cutoff)
-                                     (or (not candidate.peer) (equal? candidate.peer peer))))
-                              self.pending)))
-         (set! entry.commit-cutoff #f)
-         (set! self.commits (fx- self.commits 1)))
-       (unless (or entry.work entry.commit-cutoff
-                   (ormap (lambda ((candidate :- NetworkReservation))
-                            (equal? candidate.peer peer)) self.pending))
-         (set! empty (cons peer empty)))))
+       (let ((pmin (hash-get peer-min-gen peer)))
+         (when (and entry.commit-cutoff
+                    (not entry.work)
+                    (not (and min-unknown (<= min-unknown entry.commit-cutoff)))
+                    (not (and pmin (<= pmin entry.commit-cutoff))))
+           (set! entry.commit-cutoff #f)
+           (set! self.commits (fx- self.commits 1)))
+         (unless (or entry.work entry.commit-cutoff pmin)
+           (set! empty (cons peer empty))))))
     (for-each (lambda ((peer :- :string)) (self.peers.delete! peer)) empty)))
 
 ;; Called under the owner lock at first local/observed commitment. Never extend
@@ -132,6 +144,13 @@
       (raise-io-error network-record-commit! "Pending election history capacity exhausted"))
     (set! entry.commit-cutoff self.generation)
     (set! self.commits (fx+ self.commits 1))))
+
+(def (network-owner-work? (self : NetworkOwner)
+                          (peer : :string))
+  => :boolean
+  (do-with-lock self.mutex
+    (using (entry (self.peers.ref peer #f) :? NetworkPeer)
+      (and entry entry.work #t))))
 
 ;; Return the existing logical work unchanged to join it. Opening/committed work
 ;; cannot be displaced by a newly requested outgoing attempt; #f means join the
@@ -405,21 +424,16 @@
    (terminal?   : :boolean := #f))
   final: #t)
 
-;; A CV wait temporarily releases the mutex. In particular, cancellation must not
-;; unlock a mutex another thread acquired while this caller was asleep.
+;; Owned-mutex guard with dynamic unwinding (`with-unwind-protect`), safe under
+;; async cancellation and CV wait release/relock.
 (defrule (with-network-wait-lock value body ...)
   (using (network value :- EnsembleNetwork)
-    (let (mx network.mutex)
-      (unwind-protect
-        (begin (mutex-lock! mx) body ...)
-        (when (eq? (mutex-state mx) (current-thread))
-          (mutex-unlock! mx))))))
+    (with-owned-mutex-wait network.mutex body ...)))
 
 (def (network-wait! (self     : EnsembleNetwork)
                     (deadline : :t := #f))
   => :void
-  (mutex-unlock! self.mutex self.cv deadline)
-  (mutex-lock! self.mutex)
+  (%cv-wait-relock! self.mutex self.cv deadline)
   (void))
 
 ;; Borrow the context, its cached principal and the supplied monitor. Only the
@@ -455,7 +469,7 @@
          (proc)
          (do-with-lock self.mutex
            (set! job.done? #t)
-           (condition-variable-broadcast! self.cv))))))
+           (%cv-broadcast! self.cv))))))
   (set! self.jobs (cons job self.jobs)))
 
 (def (network-host (self : EnsembleNetwork))
@@ -515,6 +529,8 @@
   => Connection
   (when (and lease (or ttl expire))
     (raise-io-error network-connect! "Lease policy cannot be combined with ttl or expire"))
+  (when (and auth (not (token-chain-acyclic? auth)))
+    (raise-bad-argument network-connect! "acyclic authorization token chain" auth))
   (let* ((start (current-time-seconds))
          (peer (normalize-did peer))
          (required (and (or ttl expire)
@@ -534,8 +550,11 @@
                                 (raise-io-error network-connect! "Self connection" peer))
                               (using (old (self.sessions.ref peer #f) :? NetworkSession)
                                 (cond
-                                 ((and old (not (and (eq? old.state 'ready)
-                                                     (not (network-connection-live? old.connection)))))
+                                 ((and old
+                                       (or (and (eq? old.state 'ready)
+                                                (network-connection-live? old.connection))
+                                           (and (eq? old.state 'pending)
+                                                (< (current-time-seconds) old.deadline))))
                                   old)
                                  ((null? addrs)
                                   (raise-io-error network-connect! "No live connection or pending establishment" peer))
@@ -545,9 +564,11 @@
                                   (let* ((target (if lease 0
                                                      (or required
                                                          (resolve-auth-expiration start self.config.connection-ttl))))
-                                         ;; Do not duplicate a still-finishing driver
-                                         ;; after its published connection has closed.
+                                         ;; Check owner.peers[peer].work directly so an incoming
+                                         ;; session displacing an aborting outgoing session cannot
+                                         ;; spawn a second concurrent driver on the same NetworkOutgoing.
                                          (work (and (not (and old old.work (not old.work.finished?)))
+                                                    (not (network-owner-work? self.owner peer))
                                                     (network-outgoing! self.owner peer deadline target))))
                                     (if (not work)
                                       (begin
@@ -612,7 +633,6 @@
                     (operation-deadline (current-time-seconds) self.config.renewal-timeout
                                         deadline: wait-deadline)
                     (operation-deadline start self.config.renewal-timeout)))
-              (connection-protect-renewal! conn)
               (connection-request-renewal! conn required request-deadline auth)))
           conn.this)))))
 
@@ -644,7 +664,7 @@
             (set! job.listener listener)
             (network-check-open! self)
             (set! job.status 'ready)
-            (condition-variable-broadcast! self.cv))
+            (%cv-broadcast! self.cv))
           (network-thread-join! listener.worker))
         (begin
           (listener-close! listener)
@@ -655,7 +675,7 @@
               (let (published? (eq? job.status 'ready))
                 (set! job.error e)
                 (set! job.status 'failed)
-                (condition-variable-broadcast! self.cv)
+                (%cv-broadcast! self.cv)
                 published?)))
         ;; Construction failure belongs to listen!'s caller. A later listener
         ;; cleanup failure must also reach the supervisor's blocking close result.
@@ -688,7 +708,7 @@
                                (listener : Listener))
   => :void
   (do-with-lock self.mutex
-    (condition-variable-broadcast! self.cv)))
+    (%cv-broadcast! self.cv)))
 
 (def (network-setup-connecting! (setup   : NetworkSetup)
                                 (address : Address)
@@ -723,7 +743,7 @@
       (network-identify! self.owner setup.reservation candidate.peer)
       ;; Resolving this identity can release another peer's committed history.
       ;; Wake that peer before any later credential work or callback can stall.
-      (condition-variable-broadcast! self.cv)
+      (%cv-broadcast! self.cv)
       (unless setup.session
         (using (old (self.sessions.ref candidate.peer #f) :? NetworkSession)
           (when (and old
@@ -775,10 +795,9 @@
                   (begin
                     ;; A preference expiry is a wakeup, not this candidate's
                     ;; operation timeout. Raw CV timeout returns normally.
-                    (mutex-unlock! self.mutex self.cv
-                                   (seconds->time
-                                    (network-opening-deadline self.owner setup.reservation)))
-                    (mutex-lock! self.mutex)
+                    (%cv-wait-relock! self.mutex self.cv
+                                      (seconds->time
+                                       (network-opening-deadline self.owner setup.reservation)))
                     (loop))
                   decision)))))
       (when (eq? decision 'duplicate)
@@ -820,7 +839,7 @@
           (when setup.terminal?
             (set! setup.session.failed? #t)
             (set! setup.session.error e))
-          (condition-variable-broadcast! self.cv))
+          (%cv-broadcast! self.cv))
         (raise e)))))
 
 ;; The caller holds the public mutex. A blocked preferred credential worker need
@@ -906,7 +925,7 @@
               (set! setup.session.connection conn)
               (set! setup.session.state 'ready)
               (set! setup.published? #t)))
-          (condition-variable-broadcast! self.cv)
+          (%cv-broadcast! self.cv)
           (catch (e)
             ;; Keep the reservation through cleanup, and seal before unlocking
             ;; so a new identity cannot attach to these old waiters.
@@ -914,7 +933,7 @@
             (when setup.terminal?
               (set! setup.session.failed? #t)
               (set! setup.session.error e))
-            (condition-variable-broadcast! self.cv)
+            (%cv-broadcast! self.cv)
             (raise e)))))))
 
 ;; Both failed setup and lifetime reaping close before joining. The connection
@@ -946,7 +965,7 @@
         (when setup.reservation
           (network-retire! self.owner setup.reservation)
           (set! setup.reservation #f))
-        (condition-variable-broadcast! self.cv)))))
+        (%cv-broadcast! self.cv)))))
 
 (def (network-setup-closed! (setup     : NetworkSetup)
                             (candidate : Handshake))
@@ -961,7 +980,7 @@
                               (and entry entry.commit-cutoff
                                    (eq? entry.opening setup.reservation)))))))
         (network-seal-session! setup)
-        (condition-variable-broadcast! self.cv))))
+        (%cv-broadcast! self.cv))))
   (network-setup-cleanup! setup))
 
 (def (network-setup-failed! (setup   : NetworkSetup)
@@ -1003,7 +1022,7 @@
           (when (and (fxzero? session.active)
                      (eq? (self.sessions.ref session.peer #f) session))
             (self.sessions.delete! session.peer))))
-      (condition-variable-broadcast! self.cv))))
+      (%cv-broadcast! self.cv))))
 
 (def (network-outgoing-thread (setup  : NetworkSetup)
                               (addrs  : :list)
@@ -1027,7 +1046,7 @@
             (connector-close-credentials! setup.session.credentials)
             (do-with-lock self.mutex
               (network-finish-outgoing! self.owner setup.session.work)
-              (condition-variable-broadcast! self.cv))))
+              (%cv-broadcast! self.cv))))
         (network-connection-thread setup)
         (catch (e) (set! failed? #t) (set! failure e))
         (finally
@@ -1061,7 +1080,7 @@
         (catch (e) (set! failed? #t) (set! failure e))
         (finally
           (unwind-protect
-            (unless handed? (socket.close))
+            (unless handed? (ignore-errors (socket.close)))
             (unwind-protect
               (network-setup-cleanup! setup)
               (network-session-finished! setup failed? failure)))))
@@ -1132,7 +1151,7 @@
       host: self.owner.host worker: (current-thread)))
   (do-with-lock self.mutex
     (set! self.closed? #t)
-    (condition-variable-broadcast! self.cv))
+    (%cv-broadcast! self.cv))
   (network-thread-join! self.worker)
   (void))
 

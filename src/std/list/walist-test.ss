@@ -12,7 +12,7 @@
       (check-equal? (wakey? (a1b2) 'c) #f)
       (check-equal? (waget (a1b2) 'a) 1)
       (check-equal? (waget (a1b2) 'b) 2)
-      (check-exception (waget (a1b2) 'c) true)
+      (check-equal? (waget (a1b2) 'c) #f)
       (check-equal? (wassoc (a1b2) 'a) '(a . 1))
       (check-equal? (wassoc (a1b2) 'b) '(b . 2))
       (check-equal? (wassoc (a1b2) 'c) #f)
@@ -79,4 +79,14 @@
         ;; type-of
         (check (class-of w) => std/list/walist#WAList::t)
         (check (class-of wq!) => std/list/walist#MutWAListq::t)
-        (check (eq? (class-of w) (class-of wq!)) => #f)))))
+        (check (eq? (class-of w) (class-of wq!)) => #f)))
+
+    (test-case "M21: wacollect! / wacollectq! / wacollectv! return mutable WALists"
+      (let ((m (wacollect! 'a 1 'b 2))
+            (mq (wacollectq! 'a 1))
+            (mv (wacollectv! 1 'x)))
+        (check (MutAList? m) => #t)
+        (check (MutAList? mq) => #t)
+        (check (MutAList? mv) => #t)
+        (waput! m 'c 3)
+        (check (waget m 'c) => 3)))))

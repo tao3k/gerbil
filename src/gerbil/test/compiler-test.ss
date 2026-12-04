@@ -4,6 +4,7 @@
 (import :std/test
         :std/source
         :std/io/tempfile
+        :std/sync/barrier
         :gerbil/compiler
         :gerbil/expander
         :gerbil/runtime/syntax
@@ -14,7 +15,8 @@
         compiler-safety-test
         compiler-typed-test
         compiler-syntax-test
-        compiler-builtins-test)
+        compiler-builtins-test
+        compiler-smp-executor-test)
 
 (def (must-compile-and-execute path (dependencies []) (inspect-source #f))
   (let ((output-dir (make-temporary-file-name "compiler.out"))
@@ -1002,3 +1004,366 @@
       ;; TODO: add plenty of bad cases at for lots of builtins --
       ;; at least for each general shape of builtin type, an example of bad use.
       (must-not-compile "compiler-test-support/with-output-bad.ss"))))
+
+(def compiler-smp-executor-test
+  (test-suite "compiler SMP executor pool invariants"
+    (test-case "DAG fanout, failure propagation, and worker async-abort drain"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (njobs (fx* 2 cores)))
+        ;; A. Clean DAG: root completes before all 2*cores dependents
+        (let ((mx (make-mutex 'compiler-dag-test))
+              (root-done? #f)
+              (dep-ok 0))
+          (let ((root (gxc#add-compile-job!
+                       (lambda ()
+                         (thread-sleep! 0.01)
+                         (with-lock mx (lambda () (set! root-done? #t))))
+                       'smp-dag-root)))
+            (let lp ((i 0))
+              (when (fx< i njobs)
+                (gxc#add-compile-job!
+                 (lambda ()
+                   (with-lock mx
+                     (lambda ()
+                       (unless root-done?
+                         (error "dependent ran before root completed"))
+                       (set! dep-ok (fx+ dep-ok 1)))))
+                 `(smp-dag-dep ,i)
+                 [root])
+                (lp (fx+ i 1)))))
+          (gxc#execute-pending-compile-jobs!)
+          (check root-done? => #t)
+          (check dep-ok => njobs))
+        ;; B. Root failure propagates: dependents never execute body & close! raises root error
+        (let ((dep-ran (box 0))
+              (sentinel (gensym 'compile-root-fail)))
+          (let ((root (gxc#add-compile-job!
+                       (lambda () (raise sentinel))
+                       'smp-fail-root)))
+            (let lp ((i 0))
+              (when (fx< i njobs)
+                (gxc#add-compile-job!
+                 (lambda () (set-box! dep-ran (fx+ (unbox dep-ran) 1)))
+                 `(smp-fail-dep ,i)
+                 [root])
+                (lp (fx+ i 1)))))
+          (check-exception (gxc#execute-pending-compile-jobs!) (cut eq? <> sentinel))
+          (check (unbox dep-ran) => 0))
+        ;; C. Async abort on an active compile worker must NOT leak `active` or hang close!
+        (let ((started (make-barrier 2))
+              (victim-box (box #f))
+              (abort-tag (gensym 'compile-worker-abort))
+              (dep-ran (box 0)))
+          (let ((root (gxc#add-compile-job!
+                       (lambda ()
+                         (set-box! victim-box (current-thread))
+                         (barrier-post! started)
+                         (thread-sleep! 5.0))
+                       'smp-abort-root)))
+            (gxc#add-compile-job!
+             (lambda () (set-box! dep-ran 1))
+             'smp-abort-dep
+             [root])
+            (barrier-post! started)
+            (barrier-wait! started)
+            (let ((victim (unbox victim-box)))
+              (with-catch void
+                (lambda ()
+                  (##thread-intr! victim #t (lambda () (raise abort-tag))))))
+            (let ((t0 (##current-time-point)))
+              (check-exception (gxc#execute-pending-compile-jobs!)
+                               (lambda (e) (or (eq? e abort-tag)
+                                               (eq? e 'compile-worker-aborted))))
+              (check (< (- (##current-time-point) t0) 2.5) => #t))
+            (check (unbox dep-ran) => 0))))
+
+    (test-case "M22: rest-arg kw-lambda method specializer and 12-VP atomic specializer invocation"
+      (let* ((tmp (create-temporary-directory))
+             (libdir (path-expand "lib" tmp))
+             (src (path-expand "m22spec.ss" tmp))
+             (saved-lp (load-path)))
+        (create-directory* libdir)
+        (add-load-path! libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file src
+              (lambda (p)
+                (display #<<END
+package: m22-spec-test
+(import :std/sync/barrier)
+(export run-m22-spec-test)
+(defclass M22Box (base) final: #t)
+(defmethod {compute M22Box}
+  (lambda (self x scale: (scale 1) . rest)
+    (+ (* (+ (M22Box-base self) x) scale) (apply + rest))))
+(def (invoke-box (b : M22Box) x)
+  {compute b x scale: 3 1 2 3})
+(def (run-m22-spec-test)
+  (let* ((b (make-M22Box 10))
+         (n 12)
+         (bar (make-barrier (+ n 1)))
+         (ws (map (lambda (i)
+                    (spawn (lambda ()
+                             (barrier-post! bar)
+                             (barrier-wait! bar)
+                             (let lp ((k 0) (s 0))
+                               (if (< k 200)
+                                 (lp (+ k 1) (+ s (invoke-box b 5)))
+                                 s)))))
+                  (iota n))))
+    (barrier-post! bar)
+    (barrier-wait! bar)
+    (apply + (map (lambda (th) (thread-join! th 10.0 0)) ws))))
+END
+                         p)))
+            (compile-module src [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (execute-pending-compile-jobs!)
+            (let ((res (eval '(begin (import :m22-spec-test/m22spec) (run-m22-spec-test)))))
+              ;; (10 + 5) * 3 + (1 + 2 + 3) = 51; 12 * 200 * 51 = 122400
+              (check res => 122400)))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+
+    (test-case "M23: setf-macro, :ratnum/contract/kw-default fixes, import-set-template phase & 80-arm optimize-match"
+      (let* ((tmp (create-temporary-directory))
+             (libdir (path-expand "lib" tmp))
+             (mod-c (path-expand "m23-c.ss" tmp))
+             (mod-b (path-expand "m23-b.ss" tmp))
+             (mod-a (path-expand "m23-a.ss" tmp))
+             (mod-m (path-expand "m23-m.ss" tmp))
+             (mod-bad (path-expand "m23-bad.ss" tmp))
+             (saved-lp (load-path)))
+        (create-directory* libdir)
+        (add-load-path! libdir)
+        (unwind-protect
+          (begin
+            ;; Modules C (runtime target via for-template), B (phase-0 only of A), A (macro exporter)
+            (call-with-output-file mod-c
+              (lambda (p)
+                (display "package: m23-phase\n(export c-rt)\n(def (c-rt x) (+ x 100))\n" p)))
+            (call-with-output-file mod-b
+              (lambda (p)
+                (display "package: m23-phase\n(export b-only)\n(def (b-only x) (+ x 1))\n" p)))
+            (call-with-output-file mod-a
+              (lambda (p)
+                (display #<<END
+package: m23-phase
+(import (only-in :m23-phase/m23-b b-only)
+        (for-template (only-in :m23-phase/m23-c c-rt)))
+(export emit-c-rt)
+(def (emit-c-rt x)
+  (b-only 0)
+  (with-syntax ((x x))
+    #'(c-rt x)))
+END
+                         p)))
+            (call-with-output-file mod-m
+              (lambda (p)
+                (display #<<END
+package: m23-phase
+(import (for-syntax :m23-phase/m23-a))
+(export run-m23-compiler-test)
+(defsyntax (use-c stx)
+  (syntax-case stx ()
+    ((_ x) (emit-c-rt #'x))))
+;; setf-macro test (fixed #'setf-id typo in more-sugar.ss)
+(defsyntax my-box-val
+  (make-setf-macro
+   (lambda (stx)
+     (syntax-case stx ()
+       ((_ (_ b) v) #'(set-box! b v))))))
+;; def/c keyword default with contract (fixed signature-arguments-out / check-signature-spec!)
+(def/c (kw-typed-fn (a : :fixnum) k: (k 10 : :fixnum)) => :fixnum
+  (+ a k))
+;; :ratnum system class contract (fixed :subgtyped -> :subtyped in mop.ss)
+(def/c (rat-id (r : :ratnum)) => :ratnum r)
+;; 80-clause match exercising incremental optimize-match-fold-basic-blocks + ast-repr-equal?
+(def (big-match x)
+  (match x
+    ((vector 'k0 v) (+ v 0)) ((vector 'k1 v) (+ v 1)) ((vector 'k2 v) (+ v 2)) ((vector 'k3 v) (+ v 3))
+    ((vector 'k4 v) (+ v 4)) ((vector 'k5 v) (+ v 5)) ((vector 'k6 v) (+ v 6)) ((vector 'k7 v) (+ v 7))
+    ((vector 'k8 v) (+ v 8)) ((vector 'k9 v) (+ v 9)) ((vector 'k10 v) (+ v 10)) ((vector 'k11 v) (+ v 11))
+    ((vector 'k12 v) (+ v 12)) ((vector 'k13 v) (+ v 13)) ((vector 'k14 v) (+ v 14)) ((vector 'k15 v) (+ v 15))
+    ((vector 'k16 v) (+ v 16)) ((vector 'k17 v) (+ v 17)) ((vector 'k18 v) (+ v 18)) ((vector 'k19 v) (+ v 19))
+    ((vector 'k20 v) (+ v 20)) ((vector 'k21 v) (+ v 21)) ((vector 'k22 v) (+ v 22)) ((vector 'k23 v) (+ v 23))
+    ((vector 'k24 v) (+ v 24)) ((vector 'k25 v) (+ v 25)) ((vector 'k26 v) (+ v 26)) ((vector 'k27 v) (+ v 27))
+    ((vector 'k28 v) (+ v 28)) ((vector 'k29 v) (+ v 29)) ((vector 'k30 v) (+ v 30)) ((vector 'k31 v) (+ v 31))
+    ((vector 'k32 v) (+ v 32)) ((vector 'k33 v) (+ v 33)) ((vector 'k34 v) (+ v 34)) ((vector 'k35 v) (+ v 35))
+    ((vector 'k36 v) (+ v 36)) ((vector 'k37 v) (+ v 37)) ((vector 'k38 v) (+ v 38)) ((vector 'k39 v) (+ v 39))
+    (_ -1)))
+(def (run-m23-compiler-test)
+  (let ((b (box 1)))
+    (set! (my-box-val b) 77)
+    (list (use-c 5)
+          (unbox b)
+          (kw-typed-fn 3)
+          (kw-typed-fn 3 k: 20)
+          (rat-id 1/3)
+          (big-match #(k39 100))
+          (big-match #(miss 0)))))
+END
+                         p)))
+            ;; Invalid case-lambda/c arg-2 type must fail compilation (fixed check-signature-spec!)
+            (call-with-output-file mod-bad
+              (lambda (p)
+                (display "package: m23-phase\n(def bad (case-lambda/c (((x : :fixnum) (y : NoSuchM23Type)) (+ x y))))\n" p)))
+            (compile-module mod-c [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-b [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-a [output-dir: libdir invoke-gsc: #t optimize: #t])
+            (compile-module mod-m [output-dir: libdir invoke-gsc: #t optimize: #t keep-scm: #t])
+            (execute-pending-compile-jobs!)
+            ;; Verify generated loader loads m23-c (for-template) and NOT m23-b (A's phase-0 only)
+            (let* ((rt-scm (path-expand "m23-phase/m23-m__rt.scm" libdir))
+                   (rt-text (call-with-input-file rt-scm (cut read-line <> #f))))
+              (check (string-contains rt-text "m23-phase/m23-c") ? number?)
+              (check (string-contains rt-text "m23-phase/m23-b") => #f))
+            (check (eval '(begin (import :m23-phase/m23-m) (run-m23-compiler-test)))
+                   => (list 105 77 13 23 1/3 139 -1))
+            (check-exception
+             (compile-module mod-bad [output-dir: libdir invoke-gsc: #f optimize: #f])
+             syntax-error?))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+    (test-case "M24: valid-module-id?, case compound datums, nested letrec O(D), optimizer soundness"
+      ;; valid-module-id? rejects path traversal characters in inline submodule id
+      (check-exception
+       (core-expand '(module |../escape| (export #t) (def x 1)))
+       syntax-error?)
+      ;; case with >= 12 compound datums must match by datum equality (not AST wrapper)
+      (let ((match-compound
+             (lambda (x)
+               (case x
+                 (((a 1)) 1) (((a 2)) 2) (((a 3)) 3) (((a 4)) 4)
+                 (((a 5)) 5) (((a 6)) 6) (((a 7)) 7) (((a 8)) 8)
+                 (((a 9)) 9) (((a 10)) 10) (((a 11)) 11) (((a 12)) 12)
+                 (((a 13)) 13) (else 0)))))
+        (check (match-compound '(a 1)) => 1)
+        (check (match-compound '(a 12)) => 12)
+        (check (match-compound '(a 13)) => 13)
+        (check (match-compound '(a 99)) => 0))
+      ;; Compile with -O: nested letrec depth 24 (would hang under O(2^D)),
+      ;; inherited :init!, struct-in-class checked accessor, mutable receiver specializer,
+      ;; guarded specializer slot on unreached branch, and variadic ## type-check safety.
+      (let* ((tmp (make-temporary-file-name "gxc-m24"))
+             (libdir (path-expand "lib" tmp))
+             (mod-ss (path-expand "m24-opt.ss" tmp))
+             (saved-lp (load-path))
+             (deep-letrec
+              (let lp ((d 24) (body 'x))
+                (if (fx= d 0)
+                  body
+                  (let ((fn (string->symbol (string-append "f" (number->string d)))))
+                    `(letrec ((,fn (lambda (x) ,(lp (fx- d 1) '(fx+ x 1)))))
+                       (,fn x)))))))
+        (create-directory* libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file mod-ss
+              (lambda (p)
+                (displayln "prelude: :gerbil/core" p)
+                (displayln "package: m24-opt" p)
+                (displayln "(export #t)" p)
+                (write `(def (deep-rec x) ,deep-letrec) p) (newline p)
+                (write '(defclass Base (v) constructor: :init!) p) (newline p)
+                (write '(defmethod {:init! Base} (lambda (self v) (set! self.v (fx* v 2)))) p) (newline p)
+                (write '(defclass (Child Base) ()) p) (newline p)
+                (write '(defstruct SPart (a)) p) (newline p)
+                (write '(defclass (CPart SPart) (b)) p) (newline p)
+                (write '(def (read-a o) (SPart-a o)) p) (newline p)
+                (write '(defclass MutA (tag)) p) (newline p)
+                (write '(defclass MutB (extra tag)) p) (newline p)
+                (write '(defmethod {swap-tag MutA} (lambda (self other) (set! self other) (slot-ref self 'tag))) p) (newline p)
+                (write '(defclass OptBase (x)) p) (newline p)
+                (write '(defmethod {maybe-y OptBase} (lambda (self flag?) (if flag? (slot-ref self 'y) (slot-ref self 'x)))) p) (newline p)
+                (write '(def (bad-varadd a b) (fx+ a b)) p) (newline p)
+                (write '(def (run-m24)
+                          (list (deep-rec 0)
+                                (slot-ref (Child 21) 'v)
+                                (read-a (CPart a: 11 b: 22))
+                                (call-method (MutA tag: 'a) 'swap-tag (MutB extra: 0 tag: 'b))
+                                (call-method (OptBase x: 77) 'maybe-y #f)))
+                       p)
+                (newline p)))
+            (add-load-path! libdir)
+            (compile-module mod-ss [output-dir: libdir invoke-gsc: #f optimize: #t])
+            (check (eval '(begin (import :m24-opt/m24-opt) (run-m24)))
+                   => '(24 42 11 b 77))
+            (check-exception (eval '(m24-opt/m24-opt#read-a 999)) true)
+            (check-exception (eval '(m24-opt/m24-opt#bad-varadd "nope" 1)) true))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t))))))
+
+    (test-case "M25: mutated letrec* widening, shadowed values, coalesce-boolean, MI slots & := #f"
+      (let* ((tmp (make-temporary-file-name "gxc-m25"))
+             (srcdir (path-expand "src" tmp))
+             (libdir (path-expand "lib" tmp))
+             (mod-ss (path-expand "m25-opt.ss" srcdir))
+             (saved-lp (load-path)))
+        (create-directory* srcdir)
+        (create-directory* libdir)
+        (unwind-protect
+          (begin
+            (call-with-output-file mod-ss
+              (lambda (p)
+                (write '(package: m25-opt) p) (newline p)
+                (write '(export run-m25) p) (newline p)
+                ;; T3-C1: sibling-mutated letrec* binding initialized to [] must NOT fold (null? xs) -> #t
+                (write '(def (mut-letrec-null? flag?)
+                          (def xs [])
+                          (def (add! v) (set! xs (cons v xs)))
+                          (when flag? (add! 'fail))
+                          (if (null? xs) 0 42))
+                       p) (newline p)
+                ;; T1-C2: shadowed `values` must not be miscounted as primitive multi-value return
+                (write '(def (shadow-values)
+                          (let ((values (lambda (a b) (+ a b))))
+                            (values 19 23)))
+                       p) (newline p)
+                ;; T1-H6: coalesce-boolean must not eliminate binding referenced inside RHS
+                (write '(def (coalesce-self)
+                          (let ((x 7))
+                            (if x (cons x 'ok) #f)))
+                       p) (newline p)
+                ;; T1-H11: defclass := #f default preserved
+                (write '(defclass FlagBox ((flag := #f))) p) (newline p)
+                ;; T1-H17 & T1-M28: match (values x) checks arity 1 and ? evaluates target once
+                (write '(def (match-q-once)
+                          (let ((calls 0))
+                            (def (get-x) (set! calls (fx+ calls 1)) 10)
+                            (let ((ok? (match (get-x) ((? (and fixnum? even?)) #t) (else #f))))
+                              (cons ok? calls))))
+                       p) (newline p)
+                (write '(def (match-values-arity)
+                          (match (values 1 2)
+                            ((values x) 'wrong-one)
+                            ((values a b) (+ a b))))
+                       p) (newline p)
+                (write '(def (run-m25)
+                          (list (mut-letrec-null? #t)
+                                (mut-letrec-null? #f)
+                                (shadow-values)
+                                (coalesce-self)
+                                (FlagBox-flag (FlagBox))
+                                (match-q-once)
+                                (match-values-arity)))
+                       p) (newline p)))
+            (add-load-path! libdir)
+            (compile-module mod-ss [output-dir: libdir invoke-gsc: #f optimize: #t])
+            (check (eval '(begin (import :m25-opt/m25-opt) (run-m25)))
+                   => '(42 0 42 (7 . ok) #f (#t . 1) 3))
+            ;; T1-C3: keyword-dispatch with empty keyword table #() must raise error, not SIGSEGV/SIGFPE
+            (check-exception (keyword-dispatch '#() list 'a: 1) true))
+          (begin
+            (set-load-path! saved-lp)
+            (when (file-exists? tmp)
+              (delete-file-or-directory tmp #t)))))))))

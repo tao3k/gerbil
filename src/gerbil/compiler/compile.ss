@@ -86,6 +86,7 @@ namespace: gxc
   (%#define-values           true-method)
   (%#define-syntax           false-method)
   (%#define-alias            false-method)
+  (%#define-runtime          false-method)
   (%#declare                 false-method)
   (%#lambda                       true-method)
   (%#case-lambda                  true-method)
@@ -93,6 +94,7 @@ namespace: gxc
   (%#letrec-values           true-method)
   (%#letrec*-values          true-method)
   (%#quote                   true-method)
+  (%#quote-syntax            true-method)
   (%#call                    true-method)
   (%#call-unchecked          true-method)
   (%#if                      true-method)
@@ -155,6 +157,7 @@ namespace: gxc
   (%#letrec-values           generate-runtime-empty)
   (%#letrec*-values          generate-runtime-empty)
   (%#quote                   generate-runtime-empty)
+  (%#quote-syntax            generate-runtime-empty)
   (%#call                    generate-runtime-empty)
   (%#call-unchecked          generate-runtime-empty)
   (%#if                      generate-runtime-empty)
@@ -366,24 +369,28 @@ namespace: gxc
 
 (def (generate-runtime-begin% self stx)
   (def (simplify body)
-    (let lp ((rest body) (r []))
+    (let lp ((rest body) (stack []) (r []))
       (match rest
-        ([hd . rest]
+        ([hd . rest*]
          (match hd
            (['begin . exprs]
-            (lp (append exprs rest) r))
+            (if (null? rest*)
+              (lp exprs stack r)
+              (lp exprs (cons rest* stack) r)))
            (['quote _]
-            (if (null? rest)
-              (lp rest (cons hd r))
-              (lp rest r)))
+            (if (and (null? rest*) (null? stack))
+              (lp rest* stack (cons hd r))
+              (lp rest* stack r)))
            ((? symbol?)
-            (if (null? rest)
-              (lp rest (cons hd r))
-              (lp rest r)))
+            (if (and (null? rest*) (null? stack))
+              (lp rest* stack (cons hd r))
+              (lp rest* stack r)))
            (else
-            (lp rest (cons hd r)))))
+            (lp rest* stack (cons hd r)))))
         (else
-         (reverse r)))))
+         (if (null? stack)
+           (reverse r)
+           (lp (car stack) (cdr stack) r))))))
 
   (ast-case stx ()
     ((_ . body)
@@ -466,7 +473,7 @@ namespace: gxc
     => (lambda (count)
          (let ((len (stx-length hd))
                (cmp (if (stx-list? hd) fx= fx>=)))
-           (if (or (fx= len 0) (cmp count len))
+           (if (cmp count len)
              #!void
              (raise-compile-error "Value count mismatch" expr hd)))))
    (else
@@ -635,15 +642,26 @@ namespace: gxc
      (simplify-let
       (generate-runtime-simple-let self 'let hd body compiled-body?))))
 
+  (def (symbol-in-sexpr? sym expr)
+    (cond
+     ((eq? expr sym) #t)
+     ((pair? expr)
+      (and (not (eq? (car expr) 'quote))
+           (or (symbol-in-sexpr? sym (car expr))
+               (symbol-in-sexpr? sym (cdr expr)))))
+     (else #f)))
+
   (def (coalesce-boolean code)
     (if (current-compile-boolean-context)
       (match code
         (['let [[id expr1]] ['if (eq? id) (eq? id) expr2]]
-         (match expr2
-           (['or . exprs]
-            ['or expr1 . exprs])
-           (else
-            ['or expr1 expr2])))
+         (if (symbol-in-sexpr? id expr2)
+           code
+           (match expr2
+             (['or . exprs]
+              ['or expr1 . exprs])
+             (else
+              ['or expr1 expr2]))))
         (else code))
       code))
 
@@ -1081,34 +1099,42 @@ namespace: gxc
 
 ;;; loader
 (def (generate-runtime-loader-import% self stx)
+  (def visited (make-hash-table-eq))
+
   (def (import-set-template in phi)
-    (let ((iphi (fx+ phi (import-set-phi in)))
-          (imports (module-context-import (import-set-source in))))
-      (let lp ((rest imports) (r []))
-        (match rest
-          ([in . rest]
-           (cond
-            ((module-context? in)
-             (if (fxzero? iphi)
-               (lp rest (cons in r))
-               (lp rest r)))
-            ((module-import? in)
-             (let (iphi (fx+ phi (module-import-phi in)))
-               (if (fxzero? iphi)
-                 (lp rest (cons (module-export-context (module-import-source in)) r))
-                 (lp rest r))))
-            ((import-set? in)
-             (let (xphi (fx+ iphi (import-set-phi in)))
-               (cond
-                ((fxzero? xphi)
-                 (lp rest (cons (import-set-source in) r)))
-                ((fxpositive? xphi)
-                 (lp rest (foldl cons r (import-set-template in iphi))))
-                (else
-                 (lp rest r)))))
-            (else
-             (lp rest r))))
-          (else r)))))
+    (let* ((src (import-set-source in))
+           (iphi (fx+ phi (import-set-phi in)))
+           (seen (hash-ref visited src [])))
+      (if (memv iphi seen)
+        []
+        (begin
+          (hash-put! visited src (cons iphi seen))
+          (let ((imports (module-context-import src)))
+            (let lp ((rest imports) (r []))
+              (match rest
+                ([in . rest]
+                 (cond
+                  ((module-context? in)
+                   (if (fxzero? iphi)
+                     (lp rest (cons in r))
+                     (lp rest r)))
+                  ((module-import? in)
+                   (let (xphi (fx+ iphi (module-import-phi in)))
+                     (if (fxzero? xphi)
+                       (lp rest (cons (module-export-context (module-import-source in)) r))
+                       (lp rest r))))
+                  ((import-set? in)
+                   (let (xphi (fx+ iphi (import-set-phi in)))
+                     (cond
+                      ((fxzero? xphi)
+                       (lp rest (cons (import-set-source in) r)))
+                      ((fxpositive? xphi)
+                       (lp rest (foldl cons r (import-set-template in iphi))))
+                      (else
+                       (lp rest r)))))
+                  (else
+                   (lp rest r))))
+                (else r))))))))
 
   (ast-case stx ()
     ((_ . imports)
@@ -1342,11 +1368,14 @@ namespace: gxc
       (if (interned-symbol? sym) sym
           (generate-runtime-gensym-reference sym)))
 
-    (with ((expander-mark subst ctx phi trace) mark)
-      (let (subs (if subst (hash->list subst) []))
-        (cons phi
-              (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
-                   subs)))))
+    (let ((phi (&expander-mark-phi mark))
+          (subs (with-lock __expander-mark-subst-mutex
+                  (lambda ()
+                    (let (subst (&expander-mark-subst mark))
+                      (if subst (hash->list subst) []))))))
+      (cons phi
+            (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
+                 subs))))
 
   (def (context-ref ctx)
     (if (module-context? (phi-context-super ctx))
@@ -1727,7 +1756,7 @@ namespace: gxc
 (def (count-values-call% self stx)
   (ast-case stx (%#ref)
     ((_ (%#ref -values) rand ...)
-     (free-identifier=? #'-values 'values)
+     (runtime-identifier=? #'-values 'values)
      (length #'(rand ...)))
     (_ #f)))
 

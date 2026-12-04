@@ -4,6 +4,7 @@
 (import :std/encoding/json
         :std/io
         :std/iter
+        :std/list/walist
         :std/log
         :std/log/level
         :std/net/http/server
@@ -107,4 +108,37 @@
       (check-exception (decode-json-rpc-response 1+ 42 response-json-3) MalformedResponse?)
       (def response-json-4
         (string->json "{\"jsonrpc\": \"2.0\", \"error\":  { \"code\": -1, \"message\": \"foo\" }, \"id\": 41 }"))
-      (check-exception (decode-json-rpc-response 1+ 42 response-json-4) MalformedResponse?))))
+      (check-exception (decode-json-rpc-response 1+ 42 response-json-4) MalformedResponse?))
+    (test-case "M20 hardening: non-object JSON, notifications (204), internal error redaction, GET missing method"
+      ;; Non-object JSON must return -32600 (not HTTP 500)
+      (for-each
+       (lambda (payload)
+         (let ((req (http-post url headers: '(("Content-Type" . "application/json"))
+                               body: (string->utf8 payload))))
+           (unwind-protect
+             (let ((json (u8vector->json (Request-content req))))
+               (check (Request-status req) => 200)
+               (check (waref (waref json "error" #f) "code" #f) => -32600))
+             (Request-close req))))
+       '("[]" "null" "42" "\"hello\""))
+      ;; Notification (no id) must return 204 No Content
+      (let ((req (http-post url headers: '(("Content-Type" . "application/json"))
+                            body: (string->utf8 "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"params\":[1]}"))))
+        (unwind-protect
+          (begin
+            (check (Request-status req) => 204)
+            (check (Request-content req) => '#u8()))
+          (Request-close req)))
+      ;; Unhandled processor error must NOT leak raw internal error message in data
+      (let ((res (serve-json-rpc (lambda (_m _p) (error "super-secret-db-password"))
+                                 (string->json "{\"jsonrpc\":\"2.0\",\"method\":\"boom\",\"params\":[],\"id\":7}"))))
+        (let ((err (waref res "error" #f)))
+          (check (JSON-RPCError-code err) => -32603)
+          (check (void? (JSON-RPCError-data err)) => #t)))
+      ;; GET without method returns -32700 parse error with id: null
+      (let ((req (http-get (string-append url "?params=W10="))))
+        (unwind-protect
+          (let ((json (u8vector->json (Request-content req))))
+            (check (waref (waref json "error" #f) "code" #f) => -32700)
+            (check (void? (waref json "id" #f)) => #t))
+          (Request-close req))))))

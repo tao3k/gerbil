@@ -33,18 +33,26 @@
   (def visited-table (hash))
   (def visiting-table (hash))
   (def visiting-list [])
+  (def unvisited (cons 'dag-unvisited '()))
   (def (visit node)
-    (when (hash-key? visiting-table node)
-      (error "Circularity in expected DAG for" node visiting-list))
-    (hash-put! visiting-table node #t)
-    (push! node visiting-list)
-    (try
-     (hash-ensure-ref visited-table node
-       (cut let (arrs (arrows node))
-            (synthetic-attribute node arrs
-                                 (map (lambda (arrow)
-                                        (register-arrow node arrow)
-                                        (visit (arrow-target arrow))) arrs))))
-     (finally (pop! visiting-list)
-              (hash-remove! visiting-table node))))
+    (let ((cached (hash-ref visited-table node unvisited)))
+      (cond
+       ((not (eq? cached unvisited)) cached)
+       ((hash-key? visiting-table node)
+        (error "Circularity in expected DAG for" node visiting-list))
+       (else
+        (hash-put! visiting-table node #t)
+        (push! node visiting-list)
+        (try
+         (let* ((arrs (arrows node))
+                (val (synthetic-attribute
+                      node arrs
+                      (map (lambda (arrow)
+                             (register-arrow node arrow)
+                             (visit (arrow-target arrow)))
+                           arrs))))
+           (hash-put! visited-table node val)
+           val)
+         (finally (pop! visiting-list)
+                  (hash-remove! visiting-table node)))))))
   (walk visit))

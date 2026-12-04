@@ -8,7 +8,7 @@
 ;;; Nodes are immutable (../xml/types): slots are trusted at their declared
 ;;; types.
 (import :std/error
-        (only-in :std/encoding/utf8 &put-utf8!)
+        (only-in :std/encoding/utf8 &put-utf8! utf8->string)
         (only-in :std/text/parser/char-set codepoint-surrogate?)
         ../xml/node
         (only-in ../scan-input ascii vector-grow)
@@ -46,7 +46,8 @@
    (ended?     :- :boolean)  ; a plaintext element was written: nothing may follow
    (ignored    :- :fixnum)   ; ignored-*: where the tree builder ignores start tags
    (html-read? :- :boolean)  ; foreign elements here are read as HTML in an HTML context
-   (attributes :- :vector))  ; the start tag's attributes (collect-attributes!)
+   (attributes :- :vector)   ; the start tag's attributes (collect-attributes!)
+   (verified   :- :t))       ; lazy #f or 16-slot vector of verified [vstart, vend) spans per foreign tag
   final: #t)
 
 ;;; Where the tree builder ignores most start tags, so that the text of a raw
@@ -60,7 +61,7 @@
 ;;; An emitter at the top level, writing to out.
 (def (make-html-emitter (out        :- basic-output-buffer)
                         (scripting? :- :boolean)) => HTMLEmitter
-  (make-HTMLEmitter out scripting? 0 #f ignored-none #f (vector)))
+  (make-HTMLEmitter out scripting? 0 #f ignored-none #f (vector) #f))
 
 ;;; escaping
 
@@ -506,6 +507,59 @@
       (emit-node! h (##car rest) context)
       (loop (##cdr rest)))))
 
+;;; Slot index (0..7) for the 8 non-script HTML raw-text/RCDATA/noscript tag
+;;; names checked in emit-foreign-children!, or -1 for script/other.
+(def (foreign-raw-tag-slot (local :- :string)) => :fixnum
+  (cond
+   ((string-same? local "style") 0)
+   ((string-same? local "xmp") 1)
+   ((string-same? local "iframe") 2)
+   ((string-same? local "noembed") 3)
+   ((string-same? local "noframes") 4)
+   ((string-same? local "title") 5)
+   ((string-same? local "textarea") 6)
+   ((string-same? local "noscript") 7)
+   (else -1)))
+
+;;; Verify buf[start..end) has no closing </local tag, skipping any inner
+;;; verified sub-interval [vstart, vend) for the same tag so deeply nested
+;;; foreign raw-text elements stay strictly O(N) instead of O(D^2 + D*M).
+(def (verify-foreign-span! (h       :- HTMLEmitter)
+                           (local   :- :string)
+                           (script? :- :boolean)
+                           (buf     :- :u8vector)
+                           (start   :- :fixnum)
+                           (end     :- :fixnum)) => :void
+  (let ((ok?
+         (if script?
+           (script-text-ends-u8? buf start end)
+           (let* ((needle (string-append "</" local))
+                  (m (##string-length needle))
+                  (slot (foreign-raw-tag-slot local))
+                  (ver h.verified))
+             (if (and ver (fx>= slot 0))
+               (let* ((si (fx* slot 2))
+                      (vs (##vector-ref ver si))
+                      (ve (##vector-ref ver (fx+ si 1))))
+                 (if (and (fx>= vs start) (fx<= ve end) (fx> (fx- ve vs) (fx* 2 m)))
+                   (and (not (contains-ci-u8? buf start (fxmin end (fx+ vs m)) needle #t))
+                        (not (contains-ci-u8? buf (fxmax start (fx- ve m)) end needle #t)))
+                   (not (contains-ci-u8? buf start end needle #t))))
+               (not (contains-ci-u8? buf start end needle #t)))))))
+    (unless ok?
+      (raise-bad-argument write-html "foreign element content that does not end it when read as HTML"
+                          local (utf8->string buf start end)))
+    (unless script?
+      (let ((slot (foreign-raw-tag-slot local)))
+        (when (fx>= slot 0)
+          (let ((ver (or h.verified
+                         (let ((v (make-vector 16 -1)))
+                           (set! h.verified v)
+                           v))))
+            (let ((si (fx* slot 2)))
+              (##vector-set! ver si start)
+              (##vector-set! ver (fx+ si 1) end))))))))
+
 ;;; Writes the children of a foreign element at the top level, or below one
 ;;; outside a nested svg or math element: parsed in an HTML context (a
 ;;; fragment inserted into a body), these elements are HTML elements, so an
@@ -521,17 +575,24 @@
     (if (or (class-has? class class-raw)
             (class-has? class class-rcdata)
             (and (fx= class class-noscript) h.scripting?))
-      (using ((sub (make-memory-output) :- memory-output-buffer)
-              (h2 (make-HTMLEmitter sub h.scripting? h.noscript h.ended? h.ignored h.html-read?
-                                    (vector))
-                  :- HTMLEmitter))
-        (emit-children! h2 kids inner)
-        (set! h.ended? h2.ended?)
-        (let (data (memory-output-string sub))
-          (unless (raw-text-ends? local (class-has? class class-script) data)
-            (raise-bad-argument write-html "foreign element content that does not end it when read as HTML"
-                                local data))
-          (emit-html-string! h.out data verbatim-escapes)))
+      (let ((script? (class-has? class class-script)))
+        (if (memory-output-buffer? h.out)
+          ;; Emit directly into the existing memory output buffer (zero extra buffer
+          ;; allocation, zero UTF-8 decode/re-encode round-trip).
+          (using (out h.out :- memory-output-buffer)
+            (let ((start out.whi))
+              (emit-children! h kids inner)
+              (verify-foreign-span! h local script? out.buf start out.whi)))
+          ;; Streaming sink: buffer once at the outermost foreign raw element,
+          ;; then append validated raw UTF-8 bytes directly.
+          (using ((sub (make-memory-output) :- memory-output-buffer)
+                  (h2 (make-HTMLEmitter sub h.scripting? h.noscript h.ended? h.ignored h.html-read?
+                                        (vector) #f)
+                      :- HTMLEmitter))
+            (emit-children! h2 kids inner)
+            (set! h.ended? h2.ended?)
+            (verify-foreign-span! h2 local script? sub.buf 0 sub.whi)
+            (output-append! h.out sub.buf 0 sub.whi))))
       (emit-children! h kids inner))
     (set! h.html-read? outer)))
 

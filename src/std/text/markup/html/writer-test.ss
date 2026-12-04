@@ -290,4 +290,20 @@
     (test-case "html-escape"
       (check (html-escape "a<b>&\"'c\xe9;") => "a&lt;b&gt;&amp;&quot;&#39;c\xe9;")
       (check (html-escape "") => "")
-      (check (html-escape "plain") => "plain"))))
+      (check (html-escape "plain") => "plain"))
+
+    (test-case "M23: deep nested foreign raw-text linear emission and boundary-split end-tag rejection"
+      (let* ((deep
+              (let loop ((n 400) (acc (make-xml-text "body{color:red}")))
+                (if (fx> n 0)
+                  (loop (fx- n 1) (svg "g" acc))
+                  (svg "style" acc))))
+             (t0 (##current-time-point))
+             (out (html->string deep)))
+        (check (< (- (##current-time-point) t0) 0.5) => #t)
+        (check (string-prefix? "<style><g>" out) => #t)
+        (check (string-suffix? "</g></style>" out) => #t))
+      ;; Nested foreign <style> whose inner verified span ends with </style> at the boundary
+      ;; must still be rejected by verify-foreign-span!, as must raw </style> in comments.
+      (check (rejects? (svg "style" (svg "style" (make-xml-text "ok")))) => #t)
+      (check (rejects? (svg "style" (svg "g" (make-xml-comment "a")) (make-xml-comment "</style><img src=x>"))) => #t))))

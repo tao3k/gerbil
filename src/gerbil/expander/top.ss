@@ -687,17 +687,33 @@ namespace: gx
        (core-identifier=? stx '...)))
 
 (def (check-duplicate-identifiers stx (where stx))
-  (let lp ((rest (syntax->list stx)))
-    (match rest
-      ([hd . rest]
-       (cond
-        ((not (identifier? hd))
-         (raise-syntax-error #f "Bad identifier" where hd))
-        ((find (cut bound-identifier=? <> hd) rest)
-         (raise-syntax-error #f "Duplicate identifier" where hd))
-        (else
-         (lp rest))))
-      (else #t))))
+  (let (ids (syntax->list stx))
+    (if (fx<= (length ids) 16)
+      (let lp ((rest ids))
+        (match rest
+          ([hd . rest]
+           (cond
+            ((not (identifier? hd))
+             (raise-syntax-error #f "Bad identifier" where hd))
+            ((find (cut bound-identifier=? <> hd) rest)
+             (raise-syntax-error #f "Duplicate identifier" where hd))
+            (else
+             (lp rest))))
+          (else #t)))
+      (let (seen (make-hash-table-eq))
+        (let lp ((rest ids))
+          (match rest
+            ([hd . rest]
+             (if (not (identifier? hd))
+               (raise-syntax-error #f "Bad identifier" where hd)
+               (let* ((sym (stx-e hd))
+                      (bucket (hash-get seen sym)))
+                 (if (and bucket (find (cut bound-identifier=? <> hd) bucket))
+                   (raise-syntax-error #f "Duplicate identifier" where hd)
+                   (begin
+                     (hash-put! seen sym (if bucket (cons hd bucket) [hd]))
+                     (lp rest))))))
+            (else #t)))))))
 
 ;;; etc
 (def (core-bind-values? stx)

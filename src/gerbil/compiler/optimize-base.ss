@@ -14,6 +14,10 @@ namespace: gxc
 
 (def current-compile-optimizer-info
   (make-parameter #f))
+(def current-compile-class-methods-overlay
+  (make-parameter #f))
+(def current-compile-optimizer-delta
+  (make-parameter #f))
 (def current-compile-mutators
   (make-parameter #f))
 (def current-compile-local-type
@@ -207,6 +211,7 @@ namespace: gxc
        (set! self.constructor ctor-method)
        (set! self.struct? struct?)
        (set! self.final? final?)
+       (set! self.system? system?)
        (set! self.metaclass metaclass)))
 
     ;; ssxi loader
@@ -219,6 +224,7 @@ namespace: gxc
      (set! self.constructor constructor)
      (set! self.struct? struct?)
      (set! self.final? final?)
+     (set! self.system? system?)
      (set! self.metaclass metaclass)
      (when methods
        (set! self.methods (list->hash-table-eq methods))))))
@@ -332,17 +338,52 @@ namespace: gxc
                   effect: '(pure)
                   arguments: '(t::t)))))
 
+(def (clone-!class-with-methods klass new-methods)
+  (##structure !class::t
+               (!type-id klass)
+               (!class-super klass)
+               (!class-precedence-list klass)
+               (!class-slots klass)
+               (!class-fields klass)
+               (!class-constructor klass)
+               (!class-struct? klass)
+               (!class-final? klass)
+               (!class-system? klass)
+               (!class-metaclass klass)
+               new-methods))
+
+(def (clone-!lambda-with-inline type rules)
+  (##structure (##structure-type type)
+               (!type-id type)
+               (!procedure-signature type)
+               (!lambda-arity type)
+               (!lambda-dispatch type)
+               rules
+               (!lambda-inline-typedecl type)))
+
 (def (!class-method-table klass)
-  (cond
-   ((!class-methods klass))
-   (else
-    (let (tab (make-hash-table-eq))
-      (set! (!class-methods klass) tab)
-      tab))))
+  (let (ov (current-compile-class-methods-overlay))
+    (if ov
+      (or (hash-get ov klass)
+          (let* ((base (!class-methods klass))
+                 (tab (if base (hash-copy base) (make-hash-table-eq))))
+            (hash-put! ov klass tab)
+            tab))
+      (cond
+       ((!class-methods klass))
+       (else
+        (let (tab (make-hash-table-eq))
+          (set! (!class-methods klass) tab)
+          tab))))))
 
 (def (!class-lookup-method klass method)
-  (alet (tab (!class-methods klass))
-    (hash-get tab method)))
+  (let (ov (current-compile-class-methods-overlay))
+    (cond
+     ((and ov (hash-get ov klass))
+      => (lambda (tab) (hash-get tab method)))
+     ((!class-methods klass)
+      => (lambda (tab) (hash-get tab method)))
+     (else #f))))
 
 (def (!type-subtype? type-a type-b)
   (and type-a type-b
@@ -437,6 +478,10 @@ namespace: gxc
          proc.signature.origin)))
 
 ;; utilities
+(def (optimizer-record-delta! entry)
+  (alet (delta (current-compile-optimizer-delta))
+    (set-box! delta (cons entry (unbox delta)))))
+
 (def (optimizer-declare-type! sym type (local? #f))
   (unless (!type? type)
     (error "bad declaration: expected !type" sym type))
@@ -451,7 +496,9 @@ namespace: gxc
                   (not (equal? (optimizer-type-key prev)
                                (optimizer-type-key type))))
           (set-box! changed? #t))))
-    (hash-put! table sym type)))
+    (hash-put! table sym type)
+    (unless local?
+      (optimizer-record-delta! ['type sym type]))))
 
 (def (optimizer-declare-class! sym type)
   (unless (!class? type)
@@ -459,7 +506,8 @@ namespace: gxc
   (let (table (optimizer-info-classes (current-compile-optimizer-info)))
     (verbose "declare-class " sym " " (struct->list type))
     (hash-put! table sym type)
-    (hash-put! table type sym)))
+    (hash-put! table type sym)
+    (optimizer-record-delta! ['class sym type])))
 
 (def (optimizer-declare-builtin-class! sym type)
   (unless (!class? type)
@@ -468,12 +516,14 @@ namespace: gxc
     (unless (hash-get table sym)
       (verbose "declare-builtin-class " sym " " (struct->list type))
       (hash-put! table sym type)
-      (hash-put! table type sym))))
+      (hash-put! table type sym)
+      (optimizer-record-delta! ['builtin-class sym type]))))
 
 (def (optimizer-clear-type! sym)
   (verbose "clear-type " sym)
   (hash-remove! (current-compile-local-type) sym)
-  (hash-remove! (optimizer-info-type (current-compile-optimizer-info)) sym))
+  (hash-remove! (optimizer-info-type (current-compile-optimizer-info)) sym)
+  (optimizer-record-delta! ['clear-type sym]))
 
 (def (optimizer-declare-method! type-t method sym (rebind? #f))
   (hash-put! (optimizer-info-methods (current-compile-optimizer-info)) sym #t)
@@ -486,17 +536,21 @@ namespace: gxc
             (cond
              (rebind?
               (verbose "declare-method: rebind existing method" type-t " " method)
-              (hash-put! vtab method sym))
+              (hash-put! vtab method sym)
+              (optimizer-record-delta! ['method type-t method sym rebind?]))
              ((eq? existing sym)
-              (void))
+              (optimizer-record-delta! ['method-flag sym]))
              (else
               (raise-compile-error
                "declare-method: duplicate method declaration"
                `(bind-method! ,type-t ,method ,sym) method)))))
          (else
           (verbose "declare-method " type-t " " method " => " sym)
-          (hash-put! vtab method sym))))
-      (verbose "declare-method: unknown class"  type-t))))
+          (hash-put! vtab method sym)
+          (optimizer-record-delta! ['method type-t method sym rebind?]))))
+      (begin
+        (optimizer-record-delta! ['method-flag sym])
+        (verbose "declare-method: unknown class"  type-t)))))
 
 (def (optimizer-lookup-type sym)
   (or (agetq sym (current-compile-path-type))
@@ -506,10 +560,13 @@ namespace: gxc
                 sym)))
 
 (def (optimizer-resolve-type sym)
-  (alet (type (optimizer-lookup-type sym))
-    (if (!alias? type)
-      (optimizer-resolve-type (!type-id type))
-      type)))
+  (let lp ((cur sym) (seen '()))
+    (if (memq cur seen)
+      #f
+      (alet (type (optimizer-lookup-type cur))
+        (if (!alias? type)
+          (lp (!type-id type) (cons cur seen))
+          type)))))
 
 (def (optimizer-lookup-class sym)
   (let (table (optimizer-info-classes (current-compile-optimizer-info)))
@@ -566,29 +623,31 @@ namespace: gxc
   (hash-get (optimizer-info-methods (current-compile-optimizer-info)) sym))
 
 (def (optimizer-type-key t)
-  (cond
-   ((symbol? t)
-    (optimizer-type-key (optimizer-lookup-type t)))
-   ((!lambda? t)
-    (using (t :- !lambda)
-      (if t.dispatch
-        (optimizer-type-key t.dispatch)
-        (cons 'procedure (and t.signature t.signature.return)))))
-   ((!kw-lambda? t)
-    (using (t :- !kw-lambda)
-      (optimizer-type-key t.dispatch)))
-   ((!kw-lambda-primary? t)
-    (using (t :- !kw-lambda-primary)
-      (optimizer-type-key t.main)))
-   ((!procedure? t)
-    (cons 'procedure
-          (using (t :- !procedure)
-            (and t.signature t.signature.return))))
-   ((!nullable-type? t)
-    (optimizer-type-expression t))
-   ((!type? t)
-    (!type-id t))
-   (else #f)))
+  (let loop ((t t) (seen []))
+    (cond
+     ((and t (memq t seen)) #f)
+     ((symbol? t)
+      (loop (optimizer-lookup-type t) (cons t seen)))
+     ((!lambda? t)
+      (using (t :- !lambda)
+        (if t.dispatch
+          (loop t.dispatch (cons t seen))
+          (cons 'procedure (and t.signature t.signature.return)))))
+     ((!kw-lambda? t)
+      (using (t :- !kw-lambda)
+        (loop t.dispatch (cons t seen))))
+     ((!kw-lambda-primary? t)
+      (using (t :- !kw-lambda-primary)
+        (loop t.main (cons t seen))))
+     ((!procedure? t)
+      (cons 'procedure
+            (using (t :- !procedure)
+              (and t.signature t.signature.return))))
+     ((!nullable-type? t)
+      (optimizer-type-expression t))
+     ((!type? t)
+      (!type-id t))
+     (else #f))))
 
 (def (optimizer-current-types)
   (let* ((ht1 (optimizer-info-type (current-compile-optimizer-info)))

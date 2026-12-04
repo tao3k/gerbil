@@ -147,21 +147,21 @@
                                (sigset     : sigset_t*)
                                (old-sigset : sigset_t*))
   => int
-  "___return (___TRAP_ERRNO(sigprocmask(___arg1, ___arg2, ___arg3)));")
+  "int _r = pthread_sigmask(___arg1, ___arg2, ___arg3); ___return (_r == 0 ? 0 : -_r);")
 
 (def-C-lambda ffi-make-sigset () sigset_t*
-  "___return ((sigset_t*)malloc(sizeof(sigset_t)));")
+  "___return ((sigset_t*)calloc(1, sizeof(sigset_t)));")
 
 (def-C-lambda ffi-sigemptyset (sigset_t*) int
-  "___return (___TRAP_ERRNO(sigemptyset(___arg1)));")
+  "if (!___arg1) ___return (-EINVAL); ___return (___TRAP_ERRNO(sigemptyset(___arg1)));")
 (def-C-lambda ffi-sigfillset (sigset_t*) int
-  "___return (___TRAP_ERRNO(sigfillset(___arg1)));")
+  "if (!___arg1) ___return (-EINVAL); ___return (___TRAP_ERRNO(sigfillset(___arg1)));")
 (def-C-lambda ffi-sigaddset (sigset_t* int) int
-  "___return (___TRAP_ERRNO(sigaddset(___arg1, ___arg2)));")
+  "if (!___arg1) ___return (-EINVAL); ___return (___TRAP_ERRNO(sigaddset(___arg1, ___arg2)));")
 (def-C-lambda ffi-sigdelset (sigset_t* int) int
-  "___return (___TRAP_ERRNO(sigdelset(___arg1, ___arg2)));")
+  "if (!___arg1) ___return (-EINVAL); ___return (___TRAP_ERRNO(sigdelset(___arg1, ___arg2)));")
 (def-C-lambda ffi-sigismember (sigset_t* int) int
-  "___return (___TRAP_ERRNO(sigismember(___arg1, ___arg2)));")
+  "if (!___arg1) ___return (-EINVAL); ___return (___TRAP_ERRNO(sigismember(___arg1, ___arg2)));")
 
 (def SIGMAX
   (cond-expand
