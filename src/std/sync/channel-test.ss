@@ -645,4 +645,7 @@
           (check (channel-get ch) => 'after-eof-1)
           (check (channel-get ch) => 'after-eof-2)
           (channel-close ch)
-          (check (eof-object? (channel-get ch)) => #t)))))))
+          (check (eof-object? (channel-get ch)) => #t)))))
+    (test-case "M27: make-channel rejects non-positive limit"
+      (check-exception (make-channel 0) true)
+      (check-exception (make-channel -5) true))))

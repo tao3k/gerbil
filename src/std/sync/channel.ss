@@ -107,6 +107,8 @@
 
 (defmethod {:init! Channel}
   (lambda (self (limit :? :fixnum := #f))
+    (when (and limit (fx<= limit 0))
+      (raise-bad-argument make-channel "positive fixnum channel limit or #f" limit))
     (let* ((compiled? (not (##interp-procedure? %ch-grow!)))
            (use-lf-bounded?
             (cond-expand
@@ -637,18 +639,20 @@
           r))))
 
   ;; Seal all remaining segments on unbounded channel-close (lock-free, idempotent).
+  ;; Freeze reachable segments BEFORE setting meta closed bit so a consumer observing
+  ;; closed=1 sees every preceding segment already sealed (Model 60).
   (def (%ch-u-close-lf! (pack :- :vector))
     (declare (not interrupts-enabled))
     (let ((cells (##vector-ref pack 0))
           (meta (##vector-ref pack 1)))
-      (__atomic-fx-fetch-ior! meta 0 1 (__memory-order-code sequentially-consistent))
       (let freeze ((seg (__atomic-slot-load cells 16 (__memory-order-code acquire))))
         (let ((smeta (##vector-ref seg 2)))
           (__atomic-fx-fetch-ior! smeta 16 1 (__memory-order-code sequentially-consistent))
           (let ((prev (__atomic-slot-cas! smeta 32 #f %ch-useg-sealed (__memory-order-code sequentially-consistent))))
             (unless (or (##not prev) (##eq? prev %ch-useg-sealed))
               (__atomic-slot-cas! cells 16 seg prev (__memory-order-code release))
-              (freeze prev)))))))
+              (freeze prev)))))
+      (__atomic-fx-fetch-ior! meta 0 1 (__memory-order-code sequentially-consistent))))
 
   (defrule (%ch-spin-budget timeo)
     (let ((__t timeo))

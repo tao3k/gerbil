@@ -5,7 +5,8 @@
         :std/string/utf8
         :std/serde/interface
         :std/serde/deserialize
-        ./types)
+        ./types
+        ./parser)
 
 (defmethod {untaint! NullAddress}
   (lambda (self seen)
@@ -64,7 +65,7 @@
     (using (self :- DNSAddress)
       (unless (eq? self.domain 'dns)
         (raise-bad-argument untaint! "invalid DNSAddress domain" self.domain))
-      (unless (and (string? self.host) (not (string-empty? self.host)))
+      (unless (and (string? self.host) (dns-host-string? self.host))
         (raise-bad-argument untaint! "invalid DNSAddress host" self.host))
       (unless (inet-port? self.port)
         (raise-bad-argument untaint! "invalid DNSAddress port" self.port))

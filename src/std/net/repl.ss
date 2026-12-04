@@ -137,7 +137,15 @@
                          'timeout)
                 (let ((esc (struct-atomic-ref repl-state state exit-repl acquire)))
                   (when esc
-                    (ignore-errors (thread-interrupt! thr (lambda () (esc (void)))))))
+                    ;; Re-check live phase and active escape token INSIDE the target
+                    ;; thread interrupt thunk so stale escapes never re-enter teardown (Model 62).
+                    (ignore-errors
+                     (thread-interrupt!
+                      thr
+                      (lambda ()
+                        (when (and (fx= (struct-atomic-ref repl-state state phase acquire) 1)
+                                   (eq? (struct-atomic-ref repl-state state exit-repl acquire) esc))
+                          (esc (void))))))))
                 (ignore-errors (thread-join! thr 5.0 'timeout)))
               (repl-state-close-ports! state)))
           (when (and thr (not (eq? thr self)))
@@ -308,17 +316,36 @@
           ((#\xff)                       ; IAC
            (case c
              ((#\xf4)                    ; INTERRUPT (C-c)
-              ;; Gate user-interrupt delivery on phase == 1 (active REPL) and not-eof so
-              ;; repl-client is never interrupted during finally teardown.
+              ;; Re-verify phase == 1 and not-eof INSIDE the interrupt thunk on
+              ;; repl-thread so teardown in finally is never interrupted (Model 62).
               (when (and (not (struct-atomic-ref repl-state state eof acquire))
                          (fx= (struct-atomic-ref repl-state state phase acquire) 1))
                 (ignore-errors
-                 (thread-interrupt! repl-thread ##user-interrupt!)))
+                 (thread-interrupt!
+                  repl-thread
+                  (lambda ()
+                    (when (and (not (struct-atomic-ref repl-state state eof acquire))
+                               (fx= (struct-atomic-ref repl-state state phase acquire) 1))
+                      (##user-interrupt!))))))
               (loop 'input))
+             ((#\xfa)                    ; SB (subnegotiation begin)
+              (loop 'subneg))
              ((#\xfb #\xfc #\xfd #\xfe) ; WILL/WONT/DO/DONT
               (loop c))
              (else
               (loop 'input))))
+          ((subneg)
+           (if (char=? c #\xff)
+             (loop 'subneg-iac)
+             (loop 'subneg)))
+          ((subneg-iac)
+           (cond
+            ((char=? c #\xf0)            ; SE (subnegotiation end)
+             (loop 'input))
+            ((char=? c #\xff)
+             (loop 'subneg-iac))
+            (else
+             (loop 'subneg))))
           (else
            (loop 'input))))))
 

@@ -125,7 +125,8 @@
     (let ((has-err? #f)
           (err-val #f)
           (done? #f)
-          (acquired? #f))
+          (acquired? #f)
+          (already-owned? (%mx-owned-by? mx self)))
       (let loop ()
         (##continuation-capture
          (lambda (cont)
@@ -139,7 +140,8 @@
                     (set! done? #t))
                   (##continuation-return cont #f))
                 (begin
-                  (%mx-unlock-if-owned! mx self)
+                  (unless already-owned?
+                    (%mx-unlock-if-owned! mx self))
                   (set! has-err? #t)
                   (set! err-val e)
                   (##continuation-return cont #f))))
@@ -240,6 +242,7 @@
     (let ((has-err? #f)
           (err-val #f)
           (done? #f)
+          (already-owned? (%mx-owned-by? mx self))
           (res #!void))
       (let loop ()
         (##continuation-capture
@@ -250,7 +253,8 @@
               (if (%abandoned-mutex-exc? e)
                 (##continuation-return cont #f)
                 (begin
-                  (%mx-unlock-if-owned! mx self)
+                  (unless already-owned?
+                    (%mx-unlock-if-owned! mx self))
                   (set! has-err? #t)
                   (set! err-val e)
                   (##continuation-return cont #f))))
@@ -325,7 +329,8 @@
   ;; normally with caller interrupts enabled.
   (def (%call-with-owned-mutex-wait mx thunk)
     (declare (not interrupts-enabled))
-    (let ((self (##current-thread)))
+    (let* ((self (##current-thread))
+           (already-owned? (%mx-owned-by? mx self)))
       (with-unwind-protect
         (lambda ()
           (declare (not interrupts-enabled))
@@ -333,11 +338,13 @@
           (thunk))
         (lambda ()
           (declare (not interrupts-enabled))
-          (%mx-unlock-if-owned! mx self)))))
+          (unless already-owned?
+            (%mx-unlock-if-owned! mx self))))))
 
   (def (%call-with-owned-mutex-timed mx deadline thunk)
     (declare (not interrupts-enabled))
-    (let ((self (##current-thread)))
+    (let* ((self (##current-thread))
+           (already-owned? (%mx-owned-by? mx self)))
       (with-unwind-protect
         (lambda ()
           (declare (not interrupts-enabled))
@@ -345,7 +352,8 @@
                (thunk)))
         (lambda ()
           (declare (not interrupts-enabled))
-          (%mx-unlock-if-owned! mx self)))))
+          (unless already-owned?
+            (%mx-unlock-if-owned! mx self))))))
 
   ;; Execute `body ...` under owned mutex `mx` with full dynamic exception
   ;; unwinding (`with-unwind-protect`), supporting `%cv-wait-relock!` and nested

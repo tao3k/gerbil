@@ -192,6 +192,8 @@
                  sockopts: self.cfg.sockopts)))
 
   (def (add-ssl-listener! addr ssl-ctx)
+    (unless (SSL_CTX? ssl-ctx)
+      (raise-bad-argument server-start! "valid SSL_CTX for ssl listener" addr))
     (syslog.info "adding ssl listener" address: addr)
     ;; Accept raw TCP on the listener thread and perform TLS handshake inside
     ;; each per-connection handler thread so a slow peer never stalls accept().
@@ -214,8 +216,12 @@
         ([ssl: (? InetAddress? inaddr) (? SSL_CTX? ssl-ctx)]
          (add-ssl-listener! inaddr ssl-ctx))
         ([ssl: (? string? str) (? string? cert-path) (? string? key-path)]
-         (add-ssl-listener! (string->address str)
-                            (make-server-ssl-context cert-path key-path)))
+         (let ((ctx (make-server-ssl-context cert-path key-path)))
+           (unless (SSL_CTX? ctx)
+             (raise-io-error server-start! "failed to initialize server SSL context"
+                             cert-path key-path))
+           (with-error (ignore-errors (foreign-release! ctx))
+             (add-ssl-listener! (string->address str) ctx))))
         (else
          (raise-bad-argument server-start! "server address" addr)))
       (catch (e)
@@ -487,7 +493,8 @@
                                             headers))
                                    (using (handler (cfg.mux.request-handler request)
                                                    : RequestHandler)
-                                     (handler.handle-request! request response)))))))
+                                     (handler.handle-request! request response)))
+                                 method))))
                          (set! response-box response)
                          (using ((handler  : RequestHandler)
                                  (response : ResponseHandler))

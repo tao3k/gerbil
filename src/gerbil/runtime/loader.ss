@@ -242,7 +242,7 @@ namespace: #f
                             (declare (not interrupts-enabled))
                             (when (##vector-ref waiting? 0)
                               (##vector-set! waiting? 0 #f)
-                              (if (##fx= (##vector-ref state 0) 1)
+                              (if (##fx= (##vector-ref state 0) 2)
                                 (hash-remove! __load-wait-for self)
                                 (__runtime-mx-call-uninterruptible!
                                  __load-mx
@@ -265,18 +265,19 @@ namespace: #f
                                            (__runtime-mx-unlock-if-held! __load-mx self state)
                                            '(cycle))
                                          (begin
-                                           (when owner
-                                             (hash-put! __load-wait-for self owner))
                                            (let ()
                                              (declare (not interrupts-enabled))
-                                             (##vector-set! waiting? 0 #t)
+                                             (when owner
+                                               (##vector-set! waiting? 0 #t)
+                                               (hash-put! __load-wait-for self owner))
                                              (##vector-set! state 0 3)
                                              (__runtime-cv-wait! __load-mx __load-cv))
-                                           (__runtime-mx-call-uninterruptible!
-                                            __load-mx
-                                            (lambda ()
-                                              (hash-remove! __load-wait-for self)
-                                              (##vector-set! waiting? 0 #f)))
+                                           (when (##vector-ref waiting? 0)
+                                             (__runtime-mx-call-uninterruptible!
+                                              __load-mx
+                                              (lambda ()
+                                                (hash-remove! __load-wait-for self)
+                                                (##vector-set! waiting? 0 #f))))
                                            '(retry)))))
                                     ((and (pair? st) (eq? (car st) 'error))
                                      (__runtime-mx-unlock-if-held! __load-mx self state)
@@ -341,10 +342,18 @@ namespace: #f
     (let ((action
            (let ((self (##current-thread))
                  (state (##vector 0))
+                 (waiting? (##vector #f))
                  (eh (##current-exception-handler)))
              (##with-exception-handler
               (lambda (e)
                 (declare (not interrupts-enabled))
+                (when (##vector-ref waiting? 0)
+                  (##vector-set! waiting? 0 #f)
+                  (if (##fx= (##vector-ref state 0) 2)
+                    (hash-remove! __load-wait-for self)
+                    (__runtime-mx-call-uninterruptible!
+                     __load-mx
+                     (lambda () (hash-remove! __load-wait-for self)))))
                 (__runtime-mx-unlock-if-held! __load-mx self state)
                 (eh e))
               (lambda ()
@@ -365,8 +374,17 @@ namespace: #f
                              (begin
                                (let ()
                                  (declare (not interrupts-enabled))
+                                 (when owner
+                                   (##vector-set! waiting? 0 #t)
+                                   (hash-put! __load-wait-for self owner))
                                  (##vector-set! state 0 3)
                                  (__runtime-cv-wait! __load-mx __load-cv))
+                               (when (##vector-ref waiting? 0)
+                                 (__runtime-mx-call-uninterruptible!
+                                  __load-mx
+                                  (lambda ()
+                                    (hash-remove! __load-wait-for self)
+                                    (##vector-set! waiting? 0 #f))))
                                '(retry)))))
                         ((string? st)
                          (__runtime-mx-unlock-if-held! __load-mx self state)

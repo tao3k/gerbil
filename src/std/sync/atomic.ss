@@ -227,9 +227,21 @@
 
 (defalias atomic-pair? AtomicPair?)
 
+;; Enforce minimum release/acquire ordering for freshly allocated cons pairs so
+;; ARM64/weak-memory readers never dereference uninitialized car/cdr fields (Model 59).
+(def (%pair-load-order (code :- :fixnum)) => :fixnum
+  (if (or (fx= code 0) (fx= code 2)) 1 code))
+
+(def (%pair-store-order (code :- :fixnum)) => :fixnum
+  (if (or (fx= code 0) (fx= code 1)) 2 code))
+
+(def (%pair-rmw-order (code :- :fixnum)) => :fixnum
+  (if (fx= code 4) 4 3))
+
 (def (atomic-pair-ref (apair : AtomicPair)
                       (order : :t := 'sequentially-consistent))
-  (let ((p (__atomic-slot-load apair.cell 0 (order->code order atomic-pair-ref))))
+  (let* ((code (%pair-load-order (order->code order atomic-pair-ref)))
+         (p (__atomic-slot-load apair.cell 0 code)))
     (values (##car p) (##cdr p))))
 
 (def (atomic-pair-set! (apair : AtomicPair)
@@ -237,16 +249,16 @@
                        cdr-val
                        (order : :t := 'sequentially-consistent))
   => :void
-  (__atomic-slot-exchange! apair.cell 0 (cons car-val cdr-val)
-                           (order->code order atomic-pair-set!))
+  (let ((code (%pair-store-order (order->code order atomic-pair-set!))))
+    (__atomic-slot-exchange! apair.cell 0 (cons car-val cdr-val) code))
   (void))
 
 (def (atomic-pair-swap! (apair : AtomicPair)
                         car-val
                         cdr-val
                         (order : :t := 'sequentially-consistent))
-  (let ((old (__atomic-slot-exchange! apair.cell 0 (cons car-val cdr-val)
-                                      (order->code order atomic-pair-swap!))))
+  (let* ((code (%pair-rmw-order (order->code order atomic-pair-swap!)))
+         (old (__atomic-slot-exchange! apair.cell 0 (cons car-val cdr-val) code)))
     (values (##car old) (##cdr old))))
 
 (def (atomic-pair-compare-and-swap! (apair : AtomicPair)
@@ -255,10 +267,11 @@
                                     des-car
                                     des-cdr
                                     (order : :t := 'sequentially-consistent))
-  (let ((cell apair.cell)
-        (code (order->code order atomic-pair-compare-and-swap!))
-        (load-code (if (fx= (order->code order atomic-pair-compare-and-swap!) 4) 4 1))
-        (desired (cons des-car des-cdr)))
+  (let* ((raw-code (order->code order atomic-pair-compare-and-swap!))
+         (cell apair.cell)
+         (code (%pair-rmw-order raw-code))
+         (load-code (if (fx= raw-code 4) 4 1))
+         (desired (cons des-car des-cdr)))
     (let loop ((cur (__atomic-slot-load cell 0 load-code)))
       (let ((c-car (##car cur))
             (c-cdr (##cdr cur)))

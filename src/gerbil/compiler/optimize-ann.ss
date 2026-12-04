@@ -513,19 +513,24 @@ namespace: gxc
       (_ (apply-generate-runtime-repr expr))))
 
   (def (do-assert assert K)
+    ;; Process assertions oldest-first; clear accumulated facts at any impure test
+    ;; so impure match predicates never persist stale assertions across basic blocks.
     (if (pair? assert)
-      (let lp ((rest assert) (trail []))
-        (match rest
-          ([assert . rest]
-           (with ([expr . val] assert)
-             (let* ((sexpr (fast-expr-key expr))
-                    (trail (push-assert-sexpr! sexpr val trail))
-                    (trail (fold-assert-type! expr val trail)))
-               (lp rest trail))))
-          (else
-           (let ((val (K)))
-             (undo-all! trail)
-             val))))
+      (let ((ordered (reverse assert)))
+        (let lp ((rest ordered) (trail []))
+          (match rest
+            ([a . rest]
+             (with ([expr . val] a)
+               (if (match-expr-pure? expr)
+                 (let* ((sexpr (fast-expr-key expr))
+                        (trail (push-assert-sexpr! sexpr val trail))
+                        (trail (fold-assert-type! expr val trail)))
+                   (lp rest trail))
+                 (with-impure-barrier (lambda () (lp rest []))))))
+            (else
+             (let ((val (K)))
+               (undo-all! trail)
+               val)))))
       (K)))
 
   (def (pure-match-op? id)
@@ -592,6 +597,52 @@ namespace: gxc
       ((%#call-unchecked (%#ref op) arg ...)
        (and (pure-match-op? #'op)
             (andmap match-expr-pure? #'(arg ...))))
+      (_ #f)))
+
+  ;; Subset of pure ops guaranteed not to raise type/bounds errors on arbitrary values.
+  ;; Required before folding `(if test K K)` -> `K`.
+  (def (total-match-op? id)
+    (let ((sym (identifier-symbol id)))
+      (or (memq sym '(pair? ##pair? null? ##null? list? vector? ##vector?
+                      box? ##box? u8vector? ##u8vector?
+                      boolean? ##boolean? char? ##char? symbol? ##symbol?
+                      keyword? ##keyword? string? ##string?
+                      fixnum? ##fixnum? number? ##number? procedure? ##procedure?
+                      false? true? eof-object? ##eof-object? void?
+                      ##values? ##eq? eq? ##eqv? eqv? ##equal? equal?
+                      not ##not
+                      gx#identifier? gx#syntax-quote?
+                      gx#stx-pair? gx#stx-pair/null? gx#stx-null? gx#stx-list?
+                      gx#stx-vector? gx#stx-box? gx#stx-datum?
+                      gx#stx-boolean? gx#stx-keyword? gx#stx-char?
+                      gx#stx-number? gx#stx-fixnum? gx#stx-string?
+                      gx#stx-symbol? gx#stx-false?
+                      gx#stx-eq? gx#stx-eqv? gx#stx-equal?
+                      struct-instance? class-instance? direct-instance?
+                      direct-struct-instance? direct-class-instance?
+                      ##structure-instance-of? ##structure-direct-instance-of?))
+          (and (predicate-type id) #t))))
+
+  (def (match-expr-total? expr)
+    (ast-case expr (%#ref %#quote %#quote-syntax %#lambda %#case-lambda
+                    %#call %#call-unchecked
+                    %#struct-instance? %#struct-direct-instance?)
+      ((%#ref _) #t)
+      ((%#quote _) #t)
+      ((%#quote-syntax _) #t)
+      ((%#lambda _ _) #t)
+      ((%#case-lambda . _) #t)
+      ((%#struct-instance? _ obj) (match-expr-total? #'obj))
+      ((%#struct-direct-instance? _ obj) (match-expr-total? #'obj))
+      ((%#call (%#lambda (_) body) arg)
+       (and (match-expr-total? #'arg)
+            (match-expr-total? #'body)))
+      ((%#call (%#ref op) arg ...)
+       (and (total-match-op? #'op)
+            (andmap match-expr-total? #'(arg ...))))
+      ((%#call-unchecked (%#ref op) arg ...)
+       (and (total-match-op? #'op)
+            (andmap match-expr-total? #'(arg ...))))
       (_ #f)))
 
   (def (with-impure-barrier K)
@@ -736,12 +787,14 @@ namespace: gxc
 
   (def (do-bind bind K)
     (if (pair? bind)
-      (let lp ((rest bind) (trail []))
+      (let lp ((rest (reverse bind)) (trail []))
         (match rest
           ([b . rest]
            (with ([id . expr] b)
-             (let ((sexpr (fast-expr-key expr)))
-               (lp rest (push-bind-entry! sexpr id trail)))))
+             (if (match-expr-pure? expr)
+               (let ((sexpr (fast-expr-key expr)))
+                 (lp rest (push-bind-entry! sexpr id trail)))
+               (with-impure-barrier (lambda () (lp rest []))))))
           (else
            (let ((val (K)))
              (undo-all! trail)
@@ -766,10 +819,10 @@ namespace: gxc
            ((#f)
             (optimize-e #'E))
            (else
-            (let ((pure? (match-expr-pure? #'test))
+            (let ((total? (match-expr-total? #'test))
                   (K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-e #'K)))
                   (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
-              (if (and pure? (ast-repr-equal? K E))
+              (if (and total? (ast-repr-equal? K E))
                 K
                 ['%#if #'test K E]))))))
 
@@ -838,10 +891,10 @@ namespace: gxc
              ((#f)
               (optimize-f #'E))
              (else
-              (let ((pure? (match-expr-pure? #'test))
+              (let ((total? (match-expr-total? #'test))
                     (K (do-assert-with-sexpr #'test test-sexpr #t (cut optimize-f #'K)))
                     (E (do-assert-with-sexpr #'test test-sexpr #f (cut optimize-f #'E))))
-                (if (and pure? (ast-repr-equal? K E))
+                (if (and total? (ast-repr-equal? K E))
                   K
                   ['%#if #'test K E]))))))
 
@@ -1110,8 +1163,21 @@ namespace: gxc
        (and (free-identifier=? #'rator name)
             assert))
 
+      ((%#let-values (((_) expr) ...) body)
+       (assert-restart #'body
+                       (if (andmap (lambda (e)
+                                     (ast-case e (%#ref %#quote %#quote-syntax %#lambda)
+                                       ((%#ref _) #t)
+                                       ((%#quote _) #t)
+                                       ((%#quote-syntax _) #t)
+                                       ((%#lambda _ _) #t)
+                                       (_ #f)))
+                                   #'(expr ...))
+                         assert
+                         [])))
+
       ((%#let-values _ body)
-       (assert-restart #'body assert))
+       (assert-restart #'body []))
 
       ((%#letrec-values (((K) (%#lambda (id ...) expr)) bind ...) body)
        (assert-restart #'expr assert))

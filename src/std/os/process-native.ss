@@ -15,10 +15,19 @@
 (def (native-spawn-monitor! (fds    : process_fds)
                             (helper : :string)
                             (argv   : :list))
-  => :void
+  => :fixnum
   (let (result (ffi-spawn-monitor (raw-c-struct-body fds) helper argv))
     (when (fxnegative? result)
-      (raise-os-error start-process! result helper: helper)))
+      (raise-os-error start-process! result helper: helper))
+    result))
+
+(def (native-reap-monitor! (pid : :fixnum))
+  => :void
+  (when (fx> pid 0)
+    (let ((r (ffi-reap-pid pid)))
+      (when (fxnegative? r)
+        (let ((errno (fx- r)))
+          (raise-os-error native-reap-monitor! errno pid: pid)))))
   (void))
 
 ;; Probe Gambit process-device primitives dynamically so Gerbil stays compatible
@@ -54,10 +63,10 @@
   => (Maybe FileDevice)
   (let (fd (native-process-take-fd! fds index))
     (and (fx>= fd 0)
-         (FileDevice
-          (with-error (__close-fd fd)
-            (__open-raw-device 'process fd direction))
-          fd direction "process"))))
+         (:- (__make-os-device-from-fd
+              'process fd direction
+              (lambda (raw fd dir) (FileDevice raw fd dir "process")))
+             FileDevice))))
 
 (def (native-process-discard! (fds : process_fds))
   => :void
@@ -116,10 +125,16 @@
 (def-C-lambda (ffi-spawn-monitor (fds    : scheme-object)
                                 (helper : nonnull-UTF-8-string)
                                 (argv   : nonnull-UTF-8-string-list))
-  => int
+  => int64
   "___SCMOBJ ___temp;
    if (!___U8VECTORP(___ARG1) || (size_t)___U8VECTORSIZE(___ARG1) < sizeof(struct process_fds)) {
      ___result = -EINVAL;
    } else {
-     ___result = gerbil_spawn_monitor(___U8VECTOR_AS(struct process_fds*, ___ARG1), ___arg2, ___arg3);
+     pid_t mpid = -1;
+     int rc = gerbil_spawn_monitor(___U8VECTOR_AS(struct process_fds*, ___ARG1), ___arg2, ___arg3, &mpid);
+     ___result = (rc < 0) ? (int64_t)rc : (int64_t)mpid;
    }")
+
+(def-C-lambda (ffi-reap-pid (pid : int64))
+  => int
+  "___result = gerbil_reap_pid((pid_t)___arg1);")

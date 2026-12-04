@@ -157,11 +157,13 @@
            ;; writer wakes with EPIPE/closed-port and exits cooperatively.
            (unless reader-ok?
              (ignore-errors (close-output-port process)))
-           (unless (thread-state-uninitialized? (thread-state wt))
-             (set! wt-res
-               (with-catch
-                (lambda (e) (cons 'err e))
-                (cut thread-join! wt))))
+           (let ((wst (thread-state wt)))
+             (unless (or (thread-state-uninitialized? wst)
+                         (thread-state-initialized? wst))
+               (set! wt-res
+                 (with-catch
+                  (lambda (e) (cons 'err e))
+                  (cut thread-join! wt)))))
            (ignore-errors (close-port process))
            (when (and reader-ok? (pair? wt-res) (eq? (car wt-res) 'err))
              (raise (cdr wt-res)))))))))

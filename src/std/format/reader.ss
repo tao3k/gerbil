@@ -53,6 +53,12 @@
          ;; symbolic escape
          ((eq? next #\|)
           (loop (cons (reader.read-char-utf8) sk) #t))
+         ((eq? next #\\)
+          (let ((bs (reader.read-char-utf8))
+                (escaped (reader.read-char-utf8)))
+            (if (eof-object? escaped)
+              (raise-premature-end-of-input parse)
+              (loop (cons escaped (cons bs sk)) #f))))
          ;; sharp
          ((eq? next #\#)
           (parse-sharp reader env anchor))
@@ -97,6 +103,15 @@
           (loop (cons (reader.read-char-utf8) sk) #f))
          (else
           (loop (cons (reader.read-char-utf8) sk) #t))))
+       ;; mid-symbol escape
+       ((eq? next #\|)
+        (loop (cons (reader.read-char-utf8) sk) #t))
+       ((eq? next #\\)
+        (let ((bs (reader.read-char-utf8))
+              (escaped (reader.read-char-utf8)))
+          (if (eof-object? escaped)
+            (raise-premature-end-of-input parse)
+            (loop (cons escaped (cons bs sk)) #f))))
        ;; delimiter
        ((char-symbolic-delimiter? next)
         (parse-symbolic sk env anchor))
@@ -471,8 +486,11 @@
                          (reader : BufferedReader)
                          (env    : ReaderEnv)
                          (anchor : Anchor))
-  (let (ranchor (env.ctx.methods.anchor! index env.ctx))
-    (anchor.set! (parse reader env ranchor))))
+  (let* ((ranchor (env.ctx.methods.anchor! index env.ctx))
+         (val (parse reader env ranchor)))
+    (when (eof-object? val)
+      (raise-premature-end-of-input parse-sharp-anchor))
+    (anchor.set! val)))
 
 (def (sharp-index->fixnum (sk : :list))
   => :fixnum

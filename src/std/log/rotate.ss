@@ -50,7 +50,7 @@
     level: opt.level
     opt: opt
     mx: (make-mutex 'log-rotate)
-    thread-box: (vector #f)
+    thread-box: (vector #f #f)
     size: 0
     backlog: 0
     backlogq: (make-Queue))))
@@ -67,9 +67,11 @@
         (let ((th (make-thread (lambda () {self.__background})
                                'system/log/rotate)))
           (__atomic-slot-exchange! self.thread-box 0 th (__memory-order-code sequentially-consistent))
+          (__atomic-slot-exchange! self.thread-box 1 #t (__memory-order-code sequentially-consistent))
           (try
            (thread-start! th)
            (catch (e)
+             (__atomic-slot-exchange! self.thread-box 1 #f (__memory-order-code sequentially-consistent))
              (__atomic-slot-cas! self.thread-box 0 th #f (__memory-order-code sequentially-consistent))
              {self.__close}
              (raise e)))))))
@@ -77,22 +79,29 @@
 
 (defmethod {stop! LogRotateSink}
   (lambda (self)
-    ;; Keep stop!/start! serialized across !STOP! + thread-join! so a concurrent
-    ;; start! cannot overwrite self.buffer/self.file while the old worker is closing.
+    ;; Keep stop!/start! serialized across !STOP! + thread-join! and keep
+    ;; thread-box[0] populated until thread-join! confirms exit so an interrupted
+    ;; stop! cannot let a subsequent start! spawn a duplicate worker (Model 61).
     (do-with-lock self.mx
       (let ((th (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))))
         (when th
           (when (eq? (current-thread) th)
             (raise-context-error LogRotateSink-stop! "Cannot stop LogRotateSink from its background thread"))
-          (__atomic-slot-exchange! self.thread-box 0 #f (__memory-order-code sequentially-consistent))
+          (__atomic-slot-exchange! self.thread-box 1 #f (__memory-order-code sequentially-consistent))
           (ignore-errors (thread-send th !STOP!))
-          (ignore-errors (thread-join! th))))))
+          (ignore-errors (thread-join! th))
+          (let ((st (thread-state th)))
+            (when (or (thread-state-normally-terminated? st)
+                      (thread-state-abnormally-terminated? st))
+              (__atomic-slot-cas! self.thread-box 0 th #f (__memory-order-code sequentially-consistent))))))))
   interface: LogSink)
 
 (defmethod {log LogRotateSink}
   (lambda (self record)
     (let ((th (__atomic-slot-load self.thread-box 0 (__memory-order-code acquire))))
-      (when (and th (self.opt.accept record))
+      (when (and th
+                 (__atomic-slot-load self.thread-box 1 (__memory-order-code acquire))
+                 (self.opt.accept record))
         (ignore-errors (thread-send th record)))))
   interface: Logger)
 

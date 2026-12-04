@@ -35,14 +35,14 @@
 (def (socket-device-setsockopt (dev : SocketDevice)
                                (opt : SockOpt)
                                value)
-  (do-check-device-open getsockopt dev
+  (do-check-device-open setsockopt dev
     (cond
      (opt.setf
-      (let (buf (make-u8vector opt.size))
+      (let (buf (make-u8vector opt.size 0))
         (opt.setf buf value)
         (do-syscall (__setsockopt dev.fd opt.level opt.name buf))))
      (else
-      (raise-contract-violation getsockopt "settable sockopt" opt
+      (raise-contract-violation setsockopt "settable sockopt" opt
                                 device: dev)))))
 
 (C-ffi-macrology)
@@ -227,7 +227,21 @@
 
 (def-C-lambda (sockopt::int::get (val : scheme-object))
   => int
-  "___SCMOBJ ___temp; int out = 0; if (___U8VECTORP(___ARG1)) { size_t sz = (size_t)___U8VECTORSIZE(___ARG1); if (sz >= sizeof(out)) memcpy(&out, U8_DATA(___ARG1), sizeof(out)); } ___result = out;")
+  "___SCMOBJ ___temp; int out = 0;
+   if (___U8VECTORP(___ARG1)) {
+     size_t sz = (size_t)___U8VECTORSIZE(___ARG1);
+     const unsigned char *p = U8_DATA(___ARG1);
+     if (sz >= sizeof(out)) {
+       memcpy(&out, p, sizeof(out));
+     } else if (sz == 1) {
+       out = (int)p[0];
+     } else if (sz == 2) {
+       unsigned short u16 = 0;
+       memcpy(&u16, p, 2);
+       out = (int)u16;
+     }
+   }
+   ___result = out;")
 
 (def-C-lambda (sockopt::int::set (val : scheme-object) (arg : int))
   => void

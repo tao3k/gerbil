@@ -49,8 +49,10 @@
   => :void)
 
 (defclass native-process
-  ((pid        :  :fixnum := 0)
-   (terminal?  :  :boolean := #f)
+  ((pid             :  :fixnum := 0)
+   (monitor-pid     :  :fixnum := 0)
+   (monitor-reaped? :  :boolean := #f)
+   (terminal?       :  :boolean := #f)
    (control    :? Writer := #f)
    (events     :? Reader := #f)
    (input      :? Writer := #f)
@@ -142,8 +144,24 @@
           (process-exit (native-process-exit-value status))
           (begin (##wait-for-io! event #t) (loop)))))))
 
-(def (monitor-process-exit-thread (events : Reader)
-                          (buffer : :u8vector))
+;; Reap the gxexec monitor PID at most once across exit, startup failure, and close (Model 61).
+(def (native-process-reap-monitor! (self : native-process))
+  => :void
+  (let ((mpid
+         (do-with-lock self.mutex
+           (if (and (fx> self.monitor-pid 0) (not self.monitor-reaped?))
+             (let ((p self.monitor-pid))
+               (set! self.monitor-reaped? #t)
+               (set! self.monitor-pid 0)
+               p)
+             0))))
+    (when (fx> mpid 0)
+      (ignore-errors (native-reap-monitor! mpid))))
+  (void))
+
+(def (monitor-process-exit-thread (self   : native-process)
+                                  (events : Reader)
+                                  (buffer : :u8vector))
   => ProcessExit
   (unwind-protect!
     (let-values (((kind value) (process-event events buffer)))
@@ -151,7 +169,9 @@
         ((2) (process-exit value))
         ((3) (raise-os-error Process.wait value))
         (else (raise-io-error Process.wait "invalid native monitor event" kind))))
-    (events.close)))
+    (unwind-protect!
+      (ignore-errors (events.close))
+      (native-process-reap-monitor! self))))
 
 ;; Start an executable with argv including argv[0], like std/os/exec.
 ;; Use gxexec for managed jobs: its monitor survives owner death, sends TERM/CONT
@@ -214,13 +234,14 @@
                  (executable (path-expand path cwd)))
             (if monitored?
               (let (monitor (path-expand monitor-helper))
-                (native-spawn-monitor! fds monitor
-                  (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
-                                   (number->string (inexact->exact (floor (* grace 1000))))
-                                   cwd]
-                          (if cgroup [(path-expand cgroup)] [])
-                          [executable]
-                          argv)))
+                (set! self.monitor-pid
+                  (native-spawn-monitor! fds monitor
+                    (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
+                                     (number->string (inexact->exact (floor (* grace 1000))))
+                                     cwd]
+                            (if cgroup [(path-expand cgroup)] [])
+                            [executable]
+                            argv))))
               (set! self.child (native-raw-spawn! fds executable argv environment cwd terminal?))))
           (native-process-close-child-fds! fds)
           (if self.child
@@ -236,7 +257,7 @@
                   ((1) (set! self.pid value))
                   ((3) (raise-os-error start-process! value path: path))
                   (else (raise-io-error start-process! "invalid native monitor startup event" kind))))
-              (set! self.observer (spawn-thread (cut monitor-process-exit-thread self.events buffer)
+              (set! self.observer (spawn-thread (cut monitor-process-exit-thread self self.events buffer)
                               'process-exit process-thread-group))))
           (begin0 (Process self) (set! owned? #t)))
         (native-process-discard! fds)
@@ -312,13 +333,16 @@
             (ignore-errors (thread-join!/error self.observer))
             (when self.events (ignore-errors (self.events.close))))
           ;; Release the child foreign pointer ONLY after both stopper and observer
-          ;; have actually terminated so neither thread can UAF self.child (Model 56).
-          (do-with-lock self.mutex
-            (when (and self.child
-                       (%thread-terminated? self.stopper)
-                       (%thread-terminated? self.observer))
-              (foreign-release! self.child)
-              (set! self.child #f)))))))
+          ;; have actually terminated so neither thread can UAF self.child (Model 56),
+          ;; and reap any gxexec monitor PID if startup failed before observer ran (Model 61).
+          (unwind-protect!
+            (do-with-lock self.mutex
+              (when (and self.child
+                         (%thread-terminated? self.stopper)
+                         (%thread-terminated? self.observer))
+                (foreign-release! self.child)
+                (set! self.child #f)))
+            (native-process-reap-monitor! self))))))
   (void))
 
 (implement Closer native-process

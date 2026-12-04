@@ -26,20 +26,30 @@
 (def (open-pty rows: (rows :~ terminal-dimension? :- :fixnum := 24)
                columns: (columns :~ terminal-dimension? :- :fixnum := 80))
   => :values
-  (let ((fds (make-pty_fds)) (master #f) (slave #f) (owned? #f))
+  (let ((fds (make-pty_fds)) (mfd -1) (sfd -1) (mraw #f) (sraw #f) (master #f) (slave #f) (owned? #f))
     (do-syscall (__open-pty-fds fds rows columns))
+    (set! mfd (__pty-master fds))
+    (set! sfd (__pty-slave fds))
     (unwind-protect!
       (begin
-        (fcntl-setfl! (__pty-master fds) O_NONBLOCK)
-        (set! master (FileDevice (__open-raw-device 'pty (__pty-master fds) DIRECTION-INOUT)
-                                 (__pty-master fds) DIRECTION-INOUT "pty-master"))
-        (set! slave (FileDevice (__open-raw-device 'pty (__pty-slave fds) DIRECTION-INOUT)
-                                (__pty-slave fds) DIRECTION-INOUT "pty-slave"))
+        (fcntl-setfl! mfd O_NONBLOCK)
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! mraw (__open-raw-device 'pty mfd DIRECTION-INOUT)))
+        (set! master (FileDevice mraw mfd DIRECTION-INOUT "pty-master"))
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! sraw (__open-raw-device 'pty sfd DIRECTION-INOUT)))
+        (set! slave (FileDevice sraw sfd DIRECTION-INOUT "pty-slave"))
         (set! owned? #t)
         (values master slave))
       (unless owned?
-        (ignore-errors (if master (device-close master) (__close-fd (__pty-master fds))))
-        (ignore-errors (if slave (device-close slave) (__close-fd (__pty-slave fds))))))))
+        (ignore-errors (cond (master (device-close master))
+                             (mraw (close-port mraw))
+                             ((fx>= mfd 0) (__close-fd mfd))))
+        (ignore-errors (cond (slave (device-close slave))
+                             (sraw (close-port sraw))
+                             ((fx>= sfd 0) (__close-fd sfd))))))))
 
 (def (terminal-size (fd : :fixnum))
   => :values

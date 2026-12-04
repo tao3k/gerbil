@@ -441,19 +441,23 @@
            (error "Unexpected specifier" specifier field))))))
 
   (def (make-bio-write id fields)
-    (with-syntax ((bio-write (stx-identifier id "write-" id))
-                  ((write-field ...)
-                   (map (cut make-bio-write-field id <>)
-                        fields))
-                  (id? (stx-identifier id id "?"))
-                  (error-message
-                   (string-append "Expected instance of " (symbol->string (stx-e id)))))
-      #'(defwriter-ext* (bio-write buf obj)
-          (unless (id? obj)
-            (error error-message obj))
-          write-field ...)))
+    (let ((wr-id (genident 'wr)))
+      (with-syntax ((bio-write (stx-identifier id "write-" id))
+                    (wr wr-id)
+                    ((write-field ...)
+                     (map (cut make-bio-write-field id wr-id <>)
+                          fields))
+                    (id? (stx-identifier id id "?"))
+                    (error-message
+                     (string-append "Expected instance of " (symbol->string (stx-e id)))))
+        #'(defwriter-ext* (bio-write buf obj)
+            (unless (id? obj)
+              (error error-message obj))
+            (let ((wr 0))
+              write-field ...
+              (:- wr :fixnum))))))
 
-  (def (make-bio-write-field id field)
+  (def (make-bio-write-field id wr-id field)
     (def (make-write-e type bio-write-e)
       (with-syntax ((bio-write-e bio-write-e))
         (if (or (scalar-type? type)
@@ -462,7 +466,8 @@
           #'(%%app-dotted buf.write-delimited val bio-write-e))))
 
     (with ([specifier field-id . rest] field)
-      (with-syntax ((getf (stx-identifier id "&" id "-" field-id)))
+      (with-syntax ((getf (stx-identifier id "&" id "-" field-id))
+                    (wr wr-id))
         (case specifier
           ((required:)
            (with ([key type] rest)
@@ -471,8 +476,8 @@
                             ((_ bio-write-e) (type-unchecked-io-methods type))
                             (do-write (make-write-e type #'bio-write-e)))
                #'(let (val (getf obj))
-                   (%%app-dotted buf.write-field key (quote tag))
-                   do-write))))
+                   (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote tag))))
+                   (set! wr (fx+ wr do-write))))))
           ((optional:)
            (with ([key type] rest)
              (with-syntax* ((key key)
@@ -482,8 +487,8 @@
                #'(cond
                   ((getf obj)
                    => (lambda (val)
-                        (%%app-dotted buf.write-field key (quote tag))
-                        do-write))))))
+                        (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote tag))))
+                        (set! wr (fx+ wr do-write))))))))
           ((repeated:)
            (with ([key type] rest)
              (with-syntax* ((key key)
@@ -493,16 +498,16 @@
                #'(let (vals (getf obj))
                    (for-each
                      (lambda (val)
-                       (%%app-dotted buf.write-field key (quote tag))
-                       do-write)
+                       (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote tag))))
+                       (set! wr (fx+ wr do-write)))
                      vals)))))
           ((packed:)
            (with ([key type] rest)
              (with-syntax ((key key)
                            ((_ bio-write-e) (type-unchecked-io-methods type)))
                #'(let (vals (getf obj))
-                   (%%app-dotted buf.write-field key (quote VARLEN))
-                   (%%app-dotted buf.write-packed vals bio-write-e)))))
+                   (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote VARLEN))))
+                   (set! wr (fx+ wr (%%app-dotted buf.write-packed vals bio-write-e)))))))
           ((map:)
            (with ([key key-type value-type] rest)
              (with-syntax* ((key key)
@@ -520,12 +525,12 @@
                         (for-each
                           (lambda (kv)
                             (with ([k . v] kv)
-                              (%%app-dotted buf.write-field key (quote VARLEN))
-                              (%%app-dotted buf.write-key-value-pair k v
-                                                        (quote key-tag)
-                                                        bio-write-key-e
-                                                        (quote value-tag)
-                                                        write-value-e)))
+                              (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote VARLEN))))
+                              (set! wr (fx+ wr (%%app-dotted buf.write-key-value-pair k v
+                                                            (quote key-tag)
+                                                            bio-write-key-e
+                                                            (quote value-tag)
+                                                            write-value-e)))))
                           (hash->list hash))))))))
           ((oneof:)
            (with-syntax (((cases ...)
@@ -538,8 +543,8 @@
                                                  (do-write
                                                   (make-write-e type #'bio-write-e)))
                                     #'((kw)
-                                       (%%app-dotted buf.write-field key (quote tag))
-                                       do-write))))
+                                       (set! wr (fx+ wr (%%app-dotted buf.write-field key (quote tag))))
+                                       (set! wr (fx+ wr do-write))))))
                                rest)))
              #'(cond
                 ((getf obj)

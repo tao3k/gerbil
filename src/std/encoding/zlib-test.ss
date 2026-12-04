@@ -181,4 +181,10 @@
                 (let lp ()
                   (let ((n (Reader-read zr out 0 256 0)))
                     (when (fx> n 0) (lp)))))
-              PrematureEndOfInput?))))))))
+              PrematureEndOfInput?))
+           ;; M27: ZLibError always has string message; buffer-size must be positive
+           (check (with-catch (lambda (e) (and (error? e) (string? (error-message e))))
+                              (lambda () (compress #u8(1 2 3) compression: 99) #f))
+                  => #t)
+           (check-exception (open-deflate-writer (open-buffered-writer #f) 0) true)
+           (check-exception (open-inflate-reader (open-buffered-reader #u8()) -1) true)))))))

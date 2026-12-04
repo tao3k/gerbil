@@ -162,12 +162,18 @@
        #'(let (ctx `(CONTEXT ,test))
            (parameterize ((param test))
              (notice CONTEXT ctx)
+             (struct-atomic-set! TestObject test results [] release)
              (try
-              (test.init!)
-              (begin body rest ...)
-              (test.finish!)
-              (notice OK ctx)
-              (test-summarize-results ctx (struct-atomic-ref TestObject test results acquire))
+              (unwind-protect
+                (begin
+                  (test.init!)
+                  body rest ...)
+                (test.finish!))
+              (let (summary
+                    (test-summarize-results ctx (struct-atomic-ref TestObject test results acquire)))
+                (unless (test-result-error? summary)
+                  (notice OK ctx))
+                summary)
               (catch (e)
                 (notice ERROR ctx e)
                 (test-result-error ctx e)))))))))
@@ -212,8 +218,9 @@
   (do-subtest! mod MODULE current-test-module test-suite! TestSuite))
 
 (def (test-suite! (suite : TestSuite)) => TestResult
+  (struct-atomic-set! TestObject suite subtests [] release)
   (do-test! suite SUITE current-test-suite
-            (let ((subtests (reverse! (struct-atomic-ref TestObject suite subtests acquire))))
+            (let ((subtests (reverse (struct-atomic-ref TestObject suite subtests acquire))))
               (struct-atomic-set! TestObject suite subtests subtests release)
               (for (subtest (in-list subtests) : TestCase)
                 (let (result

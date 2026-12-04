@@ -207,66 +207,80 @@
   (:- (do-with-lock self.recv-mx
         (when (struct-atomic-ref websocket self closed? acquire)
           (raise-io-closed recv "websocket has been closed" self))
-        (let lp ((frames []) (type #f) (count 0))
-          (let* (((values data raw-typ fin)
-                  (read-frame self.reader self.max-frame-size self.server?))
-                 (partial? (fx= fin 0))
-                 (control? (fx>= raw-typ #x8)))
-            (cond
-             (control?
+        (let ((max-frags (fxmax 1024 (fx+ (fxquotient max-message-size 64) 64))))
+          (let lp ((frames []) (type #f) (count 0) (nfrags 0))
+            (let* (((values data raw-typ fin)
+                    (read-frame self.reader self.max-frame-size self.server?))
+                   (partial? (fx= fin 0))
+                   (control? (fx>= raw-typ #x8)))
               (cond
-               ((not type)
-                (if (fx= raw-typ +message-close+)
-                  (CloseMessage (%decode-close-payload data) #f)
-                  (message raw-typ data #f)))
-               ((fx= raw-typ +message-close+)
-                (CloseMessage (%decode-close-payload data) #f))
-               ((fx= raw-typ +message-ping+)
-                (do-with-lock self.send-mx
-                  (unless (struct-atomic-ref websocket self closed? acquire)
-                    (%websocket-send-slice-unlocked! self data 0 (u8vector-length data)
-                                                     +message-pong+ #f)))
-                (lp frames type count))
+               (control?
+                (cond
+                 ((not type)
+                  (if (fx= raw-typ +message-close+)
+                    (CloseMessage (%decode-close-payload data) #f)
+                    (message raw-typ data #f)))
+                 ((fx= raw-typ +message-close+)
+                  (set! self.recv-frag-type #f)
+                  (set! self.recv-utf8-tail #f)
+                  (CloseMessage (%decode-close-payload data) #f))
+                 ((fx= raw-typ +message-ping+)
+                  (do-with-lock self.send-mx
+                    (unless (struct-atomic-ref websocket self closed? acquire)
+                      (%websocket-send-slice-unlocked! self data 0 (u8vector-length data)
+                                                       +message-pong+ #f)))
+                  (lp frames type count nfrags))
+                 (else
+                  ;; Pong interleaved inside a fragmented message: ignore and continue.
+                  (lp frames type count nfrags))))
                (else
-                ;; Pong interleaved inside a fragmented message: ignore and continue.
-                (lp frames type count))))
-             (else
-              (let ((typ
-                     (cond
-                      ((fx= raw-typ 0)
-                       (let ((ft self.recv-frag-type))
-                         (unless ft
-                           (raise-io-error websocket-recv "unexpected continuation frame"))
-                         (unless partial?
-                           (set! self.recv-frag-type #f))
-                         (:- ft :fixnum)))
-                      ((or (fx= raw-typ +message-text+) (fx= raw-typ +message-binary+))
-                       (when self.recv-frag-type
-                         (raise-io-error websocket-recv "unexpected data frame during fragmented message"
-                                         self.recv-frag-type raw-typ))
-                       (when partial?
-                         (set! self.recv-frag-type raw-typ))
-                       raw-typ)
-                      (else
-                       (raise-io-error websocket-recv "bad frame type" raw-typ)))))
-                (when (and type (not (fx= (:- type :fixnum) typ)))
-                  (raise-io-error websocket-recv "message type mismatch" type typ))
-                (let* ((chunk (if (and (fx= typ +message-text+) self.recv-utf8-tail)
-                                (let ((tail (:- self.recv-utf8-tail :u8vector)))
-                                  (set! self.recv-utf8-tail #f)
-                                  (u8vector-append tail data))
-                                data))
-                       (clen (u8vector-length chunk)))
-                  (when (fx> clen (fx- max-message-size count))
-                    (raise-io-error websocket-recv "oversize message"
-                                    typ (+ count clen) max-message-size))
-                  (let ((new-count (fx+ count clen)))
-                    (if partial?
-                      (lp (cons chunk frames) typ new-count)
-                      (let ((combined (if (null? frames)
-                                        chunk
-                                        (u8vector-concatenate (reverse! (cons chunk frames))))))
-                        (message typ combined #f)))))))))))
+                (let ((typ
+                       (cond
+                        ((fx= raw-typ 0)
+                         (let ((ft self.recv-frag-type))
+                           (unless ft
+                             (raise-io-error websocket-recv "unexpected continuation frame"))
+                           (unless partial?
+                             (set! self.recv-frag-type #f))
+                           (:- ft :fixnum)))
+                        ((or (fx= raw-typ +message-text+) (fx= raw-typ +message-binary+))
+                         (when self.recv-frag-type
+                           (raise-io-error websocket-recv "unexpected data frame during fragmented message"
+                                           self.recv-frag-type raw-typ))
+                         (when partial?
+                           (set! self.recv-frag-type raw-typ))
+                         raw-typ)
+                        (else
+                         (raise-io-error websocket-recv "bad frame type" raw-typ)))))
+                  (when (and type (not (fx= (:- type :fixnum) typ)))
+                    (set! self.recv-frag-type #f)
+                    (set! self.recv-utf8-tail #f)
+                    (raise-io-error websocket-recv "message type mismatch" type typ))
+                  (let* ((chunk (if (and (fx= typ +message-text+) self.recv-utf8-tail)
+                                  (let ((tail (:- self.recv-utf8-tail :u8vector)))
+                                    (set! self.recv-utf8-tail #f)
+                                    (u8vector-append tail data))
+                                  data))
+                         (clen (u8vector-length chunk))
+                         (next-frags (fx+ nfrags 1)))
+                    (when (fx> next-frags max-frags)
+                      (set! self.recv-frag-type #f)
+                      (set! self.recv-utf8-tail #f)
+                      (raise-io-error websocket-recv "too many message fragments"
+                                      typ next-frags max-frags))
+                    (when (fx> clen (fx- max-message-size count))
+                      (set! self.recv-frag-type #f)
+                      (set! self.recv-utf8-tail #f)
+                      (raise-io-error websocket-recv "oversize message"
+                                      typ (+ count clen) max-message-size))
+                    (let ((new-count (fx+ count clen)))
+                      (if partial?
+                        (lp (if (fx> clen 0) (cons chunk frames) frames) typ new-count next-frags)
+                        (let ((combined (cond
+                                         ((null? frames) chunk)
+                                         ((fx= clen 0) (u8vector-concatenate (reverse! frames)))
+                                         (else (u8vector-concatenate (reverse! (cons chunk frames)))))))
+                          (message typ combined #f))))))))))))
       Message))
 
 ;; Direction-serialized full-duplex send/recv paired with two-phase close:

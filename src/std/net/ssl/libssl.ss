@@ -411,10 +411,10 @@ static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path
  }
 
 
- r = SSL_CTX_use_certificate_file(ctx, cert_path, SSL_FILETYPE_PEM);
+ r = SSL_CTX_use_certificate_chain_file(ctx, cert_path);
  if (r <= 0) {
-  SSL_CTX_free(ctx);
   ERR_print_errors_fp(stderr);
+  SSL_CTX_free(ctx);
   return NULL;
   }
 
@@ -465,8 +465,9 @@ static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
  }
  X509_VERIFY_PARAM *orig_param = X509_STORE_CTX_get0_param(ctx);
  X509_VERIFY_PARAM *sub_param = X509_STORE_CTX_get0_param(sub);
- if (orig_param && sub_param) {
-  (void)X509_VERIFY_PARAM_set1(sub_param, orig_param);
+ if (orig_param && (!sub_param || X509_VERIFY_PARAM_set1(sub_param, orig_param) != 1)) {
+  X509_STORE_CTX_free(sub);
+  return 0;
  }
  X509_STORE_CTX_set0_trusted_stack(sub, catrust);
  int ok = (X509_verify_cert(sub) == 1);

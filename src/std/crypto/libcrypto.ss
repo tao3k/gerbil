@@ -408,6 +408,10 @@ static int ffi_EVP_EncryptUpdate (EVP_CIPHER_CTX *ctx,
   out_cap = (size_t)U8_LEN (out) - (size_t)out_start;
   need = in_len + (size_t)(bsize - 1);
   if (need < in_len || out_cap < need) return -1;
+  if (in_len > 0 && U8_DATA (out) == U8_DATA (in) && out_start != start &&
+      (size_t)out_start < (size_t)end && (size_t)start < (size_t)out_start + need) {
+    return -1;
+  }
   r = EVP_EncryptUpdate (ctx, U8_DATA (out) + out_start, &olen,
                          U8_DATA (in) + start, (int)in_len);
   if (r) {
@@ -466,6 +470,10 @@ static int ffi_EVP_DecryptUpdate (EVP_CIPHER_CTX *ctx,
   out_cap = (size_t)U8_LEN (out) - (size_t)out_start;
   need = in_len + (size_t)(bsize > 1 ? bsize : 0);
   if (need < in_len || out_cap < need) return -1;
+  if (in_len > 0 && U8_DATA (out) == U8_DATA (in) && out_start != start &&
+      (size_t)out_start < (size_t)end && (size_t)start < (size_t)out_start + need) {
+    return -1;
+  }
   r = EVP_DecryptUpdate (ctx, U8_DATA (out) + out_start, &olen,
                          U8_DATA (in) + start, (int)in_len);
   if (r) {
@@ -906,6 +914,22 @@ static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
   return -1;
 }
 
+static int ffi_PKCS5_PBKDF2_HMAC(___SCMOBJ pass, ___SCMOBJ salt, int iter,
+                                 const EVP_MD *digest, ___SCMOBJ output)
+{
+  ___SCMOBJ ___temp;
+  size_t plen, slen, olen;
+  if (!digest || !___U8VECTORP (pass) || !___U8VECTORP (salt) || !___U8VECTORP (output)) return 0;
+  if (iter < 1) return 0;
+  plen = (size_t)U8_LEN(pass);
+  slen = (size_t)U8_LEN(salt);
+  olen = (size_t)U8_LEN(output);
+  if (plen > (size_t)INT_MAX || slen > (size_t)INT_MAX || olen > (size_t)INT_MAX) return 0;
+  return PKCS5_PBKDF2_HMAC(plen > 0 ? (const char *)U8_DATA(pass) : "", (int)plen,
+                           slen > 0 ? U8_DATA(salt) : (const unsigned char *)"", (int)slen,
+                           iter, digest, (int)olen, U8_DATA(output));
+}
+
 static void ffi_EVP_MD_CTX_set_pkey_ctx(EVP_MD_CTX *ctx, EVP_PKEY_CTX *pctx)
 {
   if (!ctx) return;
@@ -1168,6 +1192,7 @@ END-C
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_p")
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int "ffi_EVP_PKEY_CTX_set_scrypt_maxmem_bytes")
 (def-C-lambda EVP_PKEY_derive (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_derive")
+(def-C-lambda PKCS5_PBKDF2_HMAC (scheme-object scheme-object int EVP_MD* scheme-object) int "ffi_PKCS5_PBKDF2_HMAC")
 
 (def-C-lambda EVP_MD_CTX_set_pkey_ctx (EVP_MD_CTX* EVP_PKEY_CTX*) void "ffi_EVP_MD_CTX_set_pkey_ctx")
 

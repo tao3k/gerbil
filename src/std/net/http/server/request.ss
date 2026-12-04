@@ -37,6 +37,23 @@
 
 ;; Headers come from read-headers!, which canonicalizes names and retains
 ;; occurrences. Validate before URL construction, body setup or mux dispatch.
+(def (%valid-host-header-value? (v :- :string))
+  => :boolean
+  (let ((len (string-length v)))
+    ;; Empty Host header is intentionally accepted (e.g. HTTP/1.1 without authority).
+    (let loop ((i 0 :- :fixnum))
+      (if (fx< i len)
+        (let ((c (##char->integer (##string-ref v i))))
+          (if (or (fx<= c 32) (fx>= c 127)
+                  (fx= c 47) ; #\/
+                  (fx= c 92) ; #\\
+                  (fx= c 63) ; #\?
+                  (fx= c 35) ; #\#
+                  (fx= c 64)) ; #\@
+            #f
+            (loop (fx+ i 1))))
+        #t))))
+
 (def (validate-request-host! (proto   : :string)
                              (headers : :list))
   => :void
@@ -47,7 +64,10 @@
         (if (and (string? k) (string=? k "Host"))
           (if seen?
             (raise-malformed-host validate-request-host! "duplicate Host")
-            (loop (cdr rest) #t))
+            (let ((v (cdar rest)))
+              (unless (and (string? v) (%valid-host-header-value? v))
+                (raise-malformed-host validate-request-host! "invalid Host header value" v))
+              (loop (cdr rest) #t)))
           (loop (cdr rest) seen?)))
       (when (and (string=? proto "HTTP/1.1") (not seen?))
         (raise-malformed-host validate-request-host! "missing Host")))))
@@ -185,6 +205,7 @@
   ((ctx              :- RequestContext)
    (acted            :- :symbol)
    (proto            :- :string)
+   (method           :- :string)
    (request-headers  :- :list)
    (response-headers :- :list)
    (redirect         :- :procedure)
@@ -196,10 +217,11 @@
 (def (new-response-handler (ctx      : RequestContext)
                            (url      : URL)
                            (headers  : :list)
-                           (redirect : :procedure))
+                           (redirect : :procedure)
+                           (method   : :string := "GET"))
   => ResponseHandler
   (ResponseHandler
-   (response-handler ctx #f "HTTP/1.1" headers
+   (response-handler ctx #f "HTTP/1.1" method headers
                      %close-response-headers
                      redirect #f #f #f)))
 
@@ -244,25 +266,77 @@
           (loop (cdr rest) (cons hdr acc))))
       (reverse! acc))))
 
+(def (%trim-ows (s :- :string) (start :- :fixnum) (end :- :fixnum))
+  (let lp1 ((i start))
+    (if (and (fx< i end)
+             (let ((c (##string-ref s i))) (or (eq? c #\space) (eq? c #\tab))))
+      (lp1 (fx+ i 1))
+      (let lp2 ((j end))
+        (if (and (fx> j i)
+                 (let ((c (##string-ref s (fx- j 1)))) (or (eq? c #\space) (eq? c #\tab))))
+          (lp2 (fx- j 1))
+          (substring s i j))))))
+
+;; RFC 9110 §12.5.3 case-insensitive Accept-Encoding selector respecting q=0.
+(def (%select-accept-encoding headers)
+  (let ((best #f)
+        (best-q 0.0))
+    (for-each
+     (lambda (hdr)
+       (when (and (string? (car hdr)) (string-ci=? (car hdr) "Accept-Encoding")
+                  (string? (cdr hdr)))
+         (let* ((val (cdr hdr))
+                (len (string-length val)))
+           (let part-loop ((pos 0))
+             (when (fx<= pos len)
+               (let* ((comma (let sc ((k pos))
+                               (cond
+                                ((fx>= k len) len)
+                                ((eq? (##string-ref val k) #\,) k)
+                                (else (sc (fx+ k 1))))))
+                      (semi (let ss ((k pos))
+                              (cond
+                               ((fx>= k comma) #f)
+                               ((eq? (##string-ref val k) #\;) k)
+                               (else (ss (fx+ k 1))))))
+                      (coding (%trim-ows val pos (or semi comma)))
+                      (q (if (not semi)
+                           1.0
+                           (let ((pstr (%trim-ows val (fx+ semi 1) comma)))
+                             (let ((eqi (string-index pstr #\=)))
+                               (if (and eqi (string-ci=? (%trim-ows pstr 0 eqi) "q"))
+                                 (let* ((qraw (%trim-ows pstr (fx+ eqi 1) (string-length pstr)))
+                                        (qn (string->number qraw)))
+                                   (if (and (real? qn) (>= qn 0) (<= qn 1))
+                                     (exact->inexact qn)
+                                     -1.0))
+                                 1.0))))))
+                 (when (> q 0.0)
+                   (cond
+                    ((string-ci=? coding "gzip")
+                     (when (or (not best) (> q best-q) (and (= q best-q) (not (equal? best "gzip"))))
+                       (set! best "gzip")
+                       (set! best-q q)))
+                    ((string-ci=? coding "deflate")
+                     (when (or (not best) (> q best-q))
+                       (set! best "deflate")
+                       (set! best-q q)))))
+                 (when (fx< comma len)
+                   (part-loop (fx+ comma 1)))))))))
+     headers)
+    best))
+
 (implement ResponseHandler response-handler
   (write!
    (lambda (self status headers body)
      (response-handler-act! self 'write!)
      (let* ((bodiless? (%bodiless-status-code? status.code))
+            (head? (string-ci=? self.method "HEAD"))
             (body-length (if bodiless? 0 (u8vector-length body)))
             (compress-method
-             (cond
-              ((or bodiless? (fx<= body-length compress-threshold))
-               #f)
-              ((aget "Accept-Encoding" self.request-headers)
-               => (lambda (accept-encoding)
-                    (cond
-                     ((string-contains accept-encoding "gzip")
-                      "gzip")
-                     ((string-contains accept-encoding "deflate")
-                      "deflate")
-                     (else #f))))
-              (else #f)))
+             (if (or bodiless? head? (fx<= body-length compress-threshold))
+               #f
+               (%select-accept-encoding self.request-headers)))
             (has-body? (fx> body-length 0))
             (filtered-headers (%filter-managed-headers headers (or bodiless? has-body?) has-body?)))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
@@ -285,7 +359,7 @@
                             "identity"))))
        (write-headers! self.ctx.writer filtered-headers)
        (write-newline! self.ctx.writer)
-       (when has-body?
+       (when (and has-body? (not head?))
          (if compress-method
            (let* ((chunked
                    (open-chunked-writer self.ctx.writer))
@@ -305,16 +379,7 @@
      (when (%bodiless-status-code? status.code)
        (raise-bad-argument response-handler "bodiless HTTP status cannot use chunked streaming" status.code))
      (response-handler-act! self 'begin!)
-     (let* ((accept-encoding
-             (aget "Accept-Encoding" self.request-headers))
-            (compress-method
-             (and accept-encoding
-                  (cond
-                   ((string-contains accept-encoding "gzip")
-                    "gzip")
-                   ((string-contains accept-encoding "deflate")
-                    "deflate")
-                   (else #f))))
+     (let* ((compress-method (%select-accept-encoding self.request-headers))
             (filtered-headers (%filter-managed-headers headers #t #t)))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-headers! self.ctx.writer self.response-headers)

@@ -432,6 +432,42 @@
          (set! (&%TCState-handlers st) (cons frame caller-handlers))
          (##continuation-return sub-k v1))))))
 
+(def (%list-drop xs n)
+  (let loop ((cur xs) (k n))
+    (if (or (fx<= k 0) (null? cur))
+      cur
+      (loop (##cdr cur) (fx- k 1)))))
+
+;; Clone and rebase inner captured %MCFrame `{marks, barriers, handlers}` tails
+;; onto the resume-site stacks so inner prompt returns never restore stale
+;; capture-site marks/handlers and multishot resumes never alias frame structs.
+(def (%mc-rebase-prefix-stacks orig-prefix denv-prefix cap-pframe
+                               cap-marks cap-handlers
+                               new-marks caller-barriers new-handlers)
+  (let ((pf-marks (&%MCFrame-marks cap-pframe))
+        (pf-handlers (&%MCFrame-handlers cap-pframe))
+        (total-m (length cap-marks))
+        (total-h (fx+ (length cap-handlers) 1)))
+    (let loop ((os orig-prefix) (ds denv-prefix) (acc '()))
+      (if (null? os)
+        (reverse acc)
+        (let* ((of (##car os))
+               (df (##car ds))
+               (md (%list-distance-until (&%MCFrame-marks of) pf-marks))
+               (hd (%list-distance-until (&%MCFrame-handlers of) pf-handlers))
+               (dm (fx- total-m md))
+               (dh (fx- total-h hd)))
+          (loop (##cdr os)
+                (##cdr ds)
+                (cons (%MCFrame (&%MCFrame-kind df)
+                                (&%MCFrame-tag df)
+                                (&%MCFrame-handler df)
+                                (&%MCFrame-escape-k df)
+                                (%list-drop new-marks (if (fx> dm 0) dm 0))
+                                caller-barriers
+                                (%list-drop new-handlers (if (fx> dh 0) dh 0)))
+                      acc)))))))
+
 (def (%resume-checked ek v1 v2 more (clear? #f))
   (let ((sub-k (&EffectContinuation-sub-k ek))
         (cap-pframe (&EffectContinuation-pframe ek))
@@ -454,9 +490,20 @@
               (caller-marks (&%TCState-marks cst))
               (caller-barriers (&%TCState-barriers cst))
               (caller-handlers (&%TCState-handlers cst))
+              (new-marks (if (null? cap-marks)
+                           caller-marks
+                           (append cap-marks caller-marks)))
+              (new-handlers (if (null? cap-handlers)
+                              (cons frame caller-handlers)
+                              (append cap-handlers (cons frame caller-handlers))))
               (base-denv (##continuation-denv caller-k))
               (rsub-k (%mc-rebase-cont-denv-from-pframe sub-k cap-pframe base-denv))
-              (rprefix (%mc-clone-and-rebase-prefix-from-pframe prefix cap-pframe base-denv))
+              (dprefix (%mc-clone-and-rebase-prefix-from-pframe prefix cap-pframe base-denv))
+              (rprefix (if (null? prefix)
+                         '()
+                         (%mc-rebase-prefix-stacks prefix dprefix cap-pframe
+                                                   cap-marks cap-handlers
+                                                   new-marks caller-barriers new-handlers)))
               (pframe (%MCFrame 'prompt
                                 (&%HandlerFrame-tag frame)
                                 #f
@@ -468,15 +515,9 @@
            (if (null? rprefix)
              (cons pframe caller-mc)
              (append rprefix (cons pframe caller-mc))))
-         (set! (&%TCState-marks cst)
-           (if (null? cap-marks)
-             caller-marks
-             (append cap-marks caller-marks)))
+         (set! (&%TCState-marks cst) new-marks)
          (set! (&%TCState-barriers cst) caller-barriers)
-         (set! (&%TCState-handlers cst)
-           (if (null? cap-handlers)
-             (cons frame caller-handlers)
-             (append cap-handlers (cons frame caller-handlers))))
+         (set! (&%TCState-handlers cst) new-handlers)
          (cond
           ((eq? v1 %ABSENT) (##continuation-return rsub-k))
           ((eq? v2 %ABSENT) (##continuation-return rsub-k v1))
@@ -585,9 +626,20 @@
               (caller-marks (&%TCState-marks cst))
               (caller-barriers (&%TCState-barriers cst))
               (caller-handlers (&%TCState-handlers cst))
+              (new-marks (if (null? cap-marks)
+                           caller-marks
+                           (append cap-marks caller-marks)))
+              (new-handlers (if (null? cap-handlers)
+                              (cons frame caller-handlers)
+                              (append cap-handlers (cons frame caller-handlers))))
               (base-denv (##continuation-denv caller-k))
               (rsub-k (%mc-rebase-cont-denv-from-pframe sub-k cap-pframe base-denv))
-              (rprefix (%mc-clone-and-rebase-prefix-from-pframe prefix cap-pframe base-denv))
+              (dprefix (%mc-clone-and-rebase-prefix-from-pframe prefix cap-pframe base-denv))
+              (rprefix (if (null? prefix)
+                         '()
+                         (%mc-rebase-prefix-stacks prefix dprefix cap-pframe
+                                                   cap-marks cap-handlers
+                                                   new-marks caller-barriers new-handlers)))
               (pframe (%MCFrame 'prompt
                                 (&%HandlerFrame-tag frame)
                                 #f
@@ -599,15 +651,9 @@
            (if (null? rprefix)
              (cons pframe caller-mc)
              (append rprefix (cons pframe caller-mc))))
-         (set! (&%TCState-marks cst)
-           (if (null? cap-marks)
-             caller-marks
-             (append cap-marks caller-marks)))
+         (set! (&%TCState-marks cst) new-marks)
          (set! (&%TCState-barriers cst) caller-barriers)
-         (set! (&%TCState-handlers cst)
-           (if (null? cap-handlers)
-             (cons frame caller-handlers)
-             (append cap-handlers (cons frame caller-handlers))))
+         (set! (&%TCState-handlers cst) new-handlers)
          (##continuation-graft rsub-k thunk))))))
 
 (def (resume-with-thunk (ek : EffectContinuation) (thunk : :procedure))
@@ -639,26 +685,58 @@
          (else
           (loop (##cdr p) (cons (##car p) acc))))))))
 
+(def (%cap-split-at-frame cur-h cap-frame)
+  (let loop ((p cur-h) (acc '()))
+    (cond
+     ((null? p)
+      (values #f #f))
+     ((eq? (##car p) cap-frame)
+      (values (reverse (cons cap-frame acc)) (##cdr p)))
+     (else
+      (loop (##cdr p) (cons (##car p) acc))))))
+
+(def (%cap-remove-frame cur-h cap-frame)
+  (if (and (pair? cur-h) (eq? (##car cur-h) cap-frame))
+    (##cdr cur-h)
+    (let loop ((p cur-h) (acc '()))
+      (cond
+       ((null? p) cur-h)
+       ((eq? (##car p) cap-frame)
+        (append (reverse acc) (##cdr p)))
+       (else
+        (loop (##cdr p) (cons (##car p) acc)))))))
+
 (def (call-with-tail-capability (handler-proc : :procedure) (body-proc : :procedure))
   (let* ((st (%tc-fast))
          (outer-handlers (&%TCState-handlers st))
-         ;; 3-slot modal region metadata: #(live? owner-tc outer-handlers)
-         (meta (##vector #t st outer-handlers))
+         ;; Push a lightweight sentinel %HandlerFrame so delimited aborts / outer
+         ;; effect suspensions automatically revoke capability visibility while
+         ;; preserving liveness during inner dynamic-wind unwinds on exceptions.
+         (cap-frame (%HandlerFrame #f '() #f #f))
+         ;; 3-slot modal region metadata: #(live? owner-tc cap-frame)
+         (meta (##vector #t st cap-frame))
          (cap (EffectCapability 'tail handler-proc meta))
          (eh (##current-exception-handler))
          (entry-dw (%current-dynwind-fast)))
+    (set! (&%TCState-handlers st) (cons cap-frame outer-handlers))
     (let ((res (##with-exception-handler
                 (%mc-make-cleanup-eh
                  eh
                  entry-dw
                  (lambda ()
-                   (let ((prev (##vector-ref meta 0)))
+                   (let* ((cst (%tc-fast))
+                          (prev-live (##vector-ref meta 0))
+                          (prev-h (&%TCState-handlers cst)))
                      (##vector-set! meta 0 #f)
-                     prev))
-                 (lambda (prev)
-                   (##vector-set! meta 0 prev)))
+                     (set! (&%TCState-handlers cst) (%cap-remove-frame prev-h cap-frame))
+                     (cons prev-live prev-h)))
+                 (lambda (saved)
+                   (##vector-set! meta 0 (##car saved))
+                   (set! (&%TCState-handlers (%tc-fast)) (##cdr saved))))
                 (lambda () (body-proc cap)))))
-      (##vector-set! meta 0 #f)
+      (let ((cst (%tc-fast)))
+        (##vector-set! meta 0 #f)
+        (set! (&%TCState-handlers cst) (%cap-remove-frame (&%TCState-handlers cst) cap-frame)))
       res)))
 
 (def (call-with-suspend-capability (handler-proc : :procedure) (body-proc : :procedure))
@@ -693,52 +771,45 @@
                    (eq? st (##vector-ref meta 1)))
         (raise-context-error perform-cap "capability handler no longer active" cap))
       (let* ((proc (&EffectCapability-proc cap))
-             (outer-handlers (##vector-ref meta 2))
+             (cap-frame (##vector-ref meta 2))
              (cur-h (&%TCState-handlers st)))
-        (if (eq? cur-h outer-handlers)
-          (cond
-           ((eq? a1 %ABSENT) (proc))
-           ((eq? a2 %ABSENT) (proc a1))
-           ((null? more)     (proc a1 a2))
-           (else             (apply proc a1 a2 more)))
-          (let-values (((prefix target-h) (%cap-split-handlers cur-h outer-handlers)))
-            (if (eq? target-h cur-h)
-              (cond
-               ((eq? a1 %ABSENT) (proc))
-               ((eq? a2 %ABSENT) (proc a1))
-               ((null? more)     (proc a1 a2))
-               (else             (apply proc a1 a2 more)))
-              (let ((eh (##current-exception-handler))
-                    (cur-dw (%current-dynwind-fast)))
-                (set! (&%TCState-handlers st) target-h)
-                (let ((res
-                       (##with-exception-handler
-                        (%mc-make-cleanup-eh
-                         eh
-                         cur-dw
-                         (lambda ()
-                           (let* ((cst (%tc-fast))
-                                  (saved-h (&%TCState-handlers cst)))
-                             (set! (&%TCState-handlers cst)
-                               (if (eq? saved-h target-h)
-                                 cur-h
-                                 (if prefix (append prefix saved-h) saved-h)))
-                             saved-h))
-                         (lambda (saved-h)
-                           (set! (&%TCState-handlers (%tc-fast)) saved-h)))
-                        (lambda ()
-                          (cond
-                           ((eq? a1 %ABSENT) (proc))
-                           ((eq? a2 %ABSENT) (proc a1))
-                           ((null? more)     (proc a1 a2))
-                           (else             (apply proc a1 a2 more)))))))
-                  (let* ((cst (%tc-fast))
-                         (after-h (&%TCState-handlers cst)))
-                    (set! (&%TCState-handlers cst)
-                      (if (eq? after-h target-h)
-                        cur-h
-                        (if prefix (append prefix after-h) after-h))))
-                  res)))))))
+        (let-values (((prefix target-h)
+                      (if (and (pair? cur-h) (eq? (##car cur-h) cap-frame))
+                        (values (list cap-frame) (##cdr cur-h))
+                        (%cap-split-at-frame cur-h cap-frame))))
+          (unless prefix
+            (raise-context-error perform-cap "capability handler no longer active" cap))
+          (let ((eh (##current-exception-handler))
+                (cur-dw (%current-dynwind-fast)))
+            (set! (&%TCState-handlers st) target-h)
+            (let ((res
+                   (##with-exception-handler
+                    (%mc-make-cleanup-eh
+                     eh
+                     cur-dw
+                     (lambda ()
+                       (let* ((cst (%tc-fast))
+                              (saved-h (&%TCState-handlers cst)))
+                         (set! (&%TCState-handlers cst)
+                           (if (eq? saved-h target-h)
+                             cur-h
+                             (append prefix saved-h)))
+                         saved-h))
+                     (lambda (saved-h)
+                       (set! (&%TCState-handlers (%tc-fast)) saved-h)))
+                    (lambda ()
+                      (cond
+                       ((eq? a1 %ABSENT) (proc))
+                       ((eq? a2 %ABSENT) (proc a1))
+                       ((null? more)     (proc a1 a2))
+                       (else             (apply proc a1 a2 more)))))))
+              (let* ((cst (%tc-fast))
+                     (after-h (&%TCState-handlers cst)))
+                (set! (&%TCState-handlers cst)
+                  (if (eq? after-h target-h)
+                    cur-h
+                    (append prefix after-h))))
+              res)))))
     (let* ((st (%tc-fast))
            (frame (&EffectCapability-frame cap))
            (tag (&%HandlerFrame-tag frame))

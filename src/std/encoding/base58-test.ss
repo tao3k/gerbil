@@ -69,4 +69,4 @@
            (let ((enc (base58-encode buf)))
              (check (base58-valid? enc) => #t)
              (check-equal? (base58-decode enc) buf))))
-       '(129 130 256 1024 4096)))))
+       '(129 130 256 1024 4096 70000)))))

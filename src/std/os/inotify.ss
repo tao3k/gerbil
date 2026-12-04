@@ -50,11 +50,10 @@
 
 (def (inotify-init)
   => InotifyDevice
-  (let* ((fd (do-syscall (__inotify-init-syscall)))
-         (raw
-          (with-error (__close-fd fd)
-            (__open-raw-device 'inotify fd DIRECTION-IN))))
-    (InotifyDevice raw fd DIRECTION-IN)))
+  (let ((fd (do-syscall (__inotify-init-syscall))))
+    (:- (__make-os-device-from-fd 'inotify fd DIRECTION-IN
+                                  (lambda (raw fd dir) (InotifyDevice raw fd dir)))
+        InotifyDevice)))
 
 (def (inotify-add-watch (in   : InotifyDevice)
                         (path : :string)
@@ -62,14 +61,16 @@
   => :fixnum
   (when (string-index path #\nul)
     (raise-bad-argument inotify-add-watch "path without embedded NUL byte" path))
-  (do-check-device-open inotify-add-watch in
-    (do-syscall
-     (__inotify-add-watch-syscall in.fd (string->c-string path) mask))))
+  (:- (do-check-device-open inotify-add-watch in
+        (do-syscall
+         (__inotify-add-watch-syscall in.fd (string->c-string path) mask)))
+      :fixnum))
 
 (def (inotify-rm-watch (in : InotifyDevice) (wd : :fixnum))
   => :fixnum
-  (do-check-device-open inotify-rm-watch in
-    (do-syscall (__inotify-rm-watch-syscall in.fd wd))))
+  (:- (do-check-device-open inotify-rm-watch in
+        (do-syscall (__inotify-rm-watch-syscall in.fd wd)))
+      :fixnum))
 
 (def (inotify (in : InotifyDevice) (timeo : :t := #f))
   => (Maybe :list)                   ; list of InotifyEvent, or #f on timeout

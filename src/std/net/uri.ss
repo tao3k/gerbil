@@ -26,12 +26,22 @@
         (len (string-length self-chars)))
     (let loop ((i 0 :- :fixnum))
       (when (fx< i len)
-        (let (char (##string-ref self-chars i))
-          (vector-set! vt (char->integer char) char)
+        (let* ((char (##string-ref self-chars i))
+               (code (char->integer char)))
+          (unless (fx< code 256)
+            (raise-bad-argument make-uri-encoding-table "Latin-1/ASCII character (code < 256)" char))
+          (vector-set! vt code char)
           (loop (fx+ i 1)))))
-    (for-each (match <>
-                ([char . sub]
-                 (vector-set! vt (char->integer char) sub)))
+    (for-each (lambda (entry)
+                (match entry
+                  ([char . sub]
+                   (unless (and (char? char) (fx< (char->integer char) 256))
+                     (raise-bad-argument make-uri-encoding-table "ASCII/byte key char" entry))
+                   (unless (or (not sub) (char? sub))
+                     (raise-bad-argument make-uri-encoding-table "char or #f replacement" entry))
+                   (vector-set! vt (char->integer char) sub))
+                  (_
+                   (raise-bad-argument make-uri-encoding-table "(char . char) pair" entry))))
               sub-chars)
     vt))
 
@@ -42,9 +52,21 @@
 (def uri-space-encoding
   (make-uri-encoding-table uri-unreserved-chars '((#\space . #\+))))
 
-(def (check-uri-table! where (vt : :vector))
-  (unless (fx>= (vector-length vt) 256)
-    (raise-bad-argument where "256-element URI encoding table" vt)))
+(def (check-uri-table! where (vt : :vector) (byte-values? : :boolean := #f))
+  (unless (or (eq? vt uri-encoding)
+              (eq? vt uri-space-encoding)
+              (eq? vt uri-space-decoding))
+    (unless (fx>= (vector-length vt) 256)
+      (raise-bad-argument where "256-element URI encoding table" vt))
+    (let loop ((i 0 :- :fixnum))
+      (when (fx< i 256)
+        (let ((v (##vector-ref vt i)))
+          (when v
+            (unless (and (char? v)
+                         (or (not byte-values?)
+                             (fx<= (##char->integer v) 255)))
+              (raise-bad-argument where "URI table entries must be char or #f" vt i v))))
+        (loop (fx+ i 1))))))
 
 ;; Measure encoded length for pure-ASCII strings without allocating UTF-8 bytes.
 ;; Returns exact encoded length, or #f if `str` contains a non-ASCII char.
@@ -200,7 +222,7 @@
 (def (uri-decode (str : :string) (encoding #f :? :vector))
   => :string
   (when encoding
-    (check-uri-table! uri-decode encoding))
+    (check-uri-table! uri-decode encoding #t))
   (if (uri-decode-ascii-passthrough? str encoding)
     (string-copy str)
     (let ()

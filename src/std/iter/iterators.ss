@@ -236,6 +236,16 @@
        (set! entries (cons (iter-e k v) entries))))
     (in-list (reverse! entries))))
 
+(def (iter-hash-for-each (proc : :procedure) ht)
+  (if (and (HashTable? ht) (not (raw-table? (&interface-instance-object ht))))
+    (let (entries [])
+      (hash-for-each
+       (lambda (k v)
+         (set! entries (cons (cons k v) entries)))
+       ht)
+      (for-each (lambda (kv) (proc (##car kv) (##cdr kv))) (reverse! entries)))
+    (hash-for-each proc ht)))
+
 (def (in-hash (ht : HashTable))
   => Iterator
   (let (tab (&interface-instance-object ht))

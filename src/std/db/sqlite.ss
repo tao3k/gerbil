@@ -19,8 +19,9 @@
 (defstruct (sqlite-driver sqlite-pointer)
   ((rw :- RWLock)))
 (defstruct (sqlite-statement sqlite-pointer)
-  ((mx     :- :mutex)
-   (driver :- sqlite-driver)))
+  ((mx           :- :mutex)
+   (driver       :- sqlite-driver)
+   (active-query :- :t)))
 (defstruct sqlite-query
   ((stmt :- sqlite-statement)
    (this :- Query))
@@ -108,7 +109,7 @@
                   (unless raw
                     (raise-bad-argument sqlite-driver-prepare "non-empty SQL statement" sql))
                   (set! stmt-ptr raw)
-                  (let (stmt (sqlite-statement stmt-ptr (make-mutex 'sqlite-stmt) self))
+                  (let (stmt (sqlite-statement stmt-ptr (make-mutex 'sqlite-stmt) self #f))
                     (let ()
                       (declare (not interrupts-enabled))
                       (make-will stmt __sqlite-statement-close)
@@ -127,6 +128,7 @@
 (def (sqlite-statement-close (self : sqlite-statement))
   => :void
   (do-with-lock self.mx
+    (set! self.active-query #f)
     (let ((ptr self.ptr))
       (when ptr
         (set! self.ptr #f)
@@ -184,6 +186,7 @@
   => :void
   (do-with-lock self.mx
     (check! sqlite-statement-reset! self)
+    (set! self.active-query #f)
     (sqlite3_reset self.ptr)
     #!void))
 
@@ -198,16 +201,26 @@
   => Query
   (do-with-lock self.mx :- Query
     (check! sqlite-statement-query self)
+    ;; Only one live Query may own a sqlite3_stmt cursor at a time (Model 62).
+    (when self.active-query
+      (raise-contract-violation sqlite-statement-query
+                                "statement already has an active query" self))
     (let* ((query (sqlite-query self #f))
            (this (Query query)))
       (set! (sqlite-query-this query) this)
+      (set! self.active-query query)
       this)))
 
 (def (sqlite-query-close (self : sqlite-query))
   => :void
   (let ((stmt (struct-atomic-swap! sqlite-query self stmt #f acquire-release)))
     (when stmt
-      (ignore-errors (sqlite-statement-reset! stmt)))))
+      (using (stmt stmt :- sqlite-statement)
+        (do-with-lock stmt.mx
+          (when (eq? stmt.active-query self)
+            (set! stmt.active-query #f)
+            (when stmt.ptr
+              (ignore-errors (sqlite3_reset stmt.ptr)))))))))
 
 (def (sqlite-query-start (self : sqlite-query))
   #!void)
@@ -217,7 +230,8 @@
     (if stmt
       (using (stmt stmt :- sqlite-statement)
         (do-with-lock stmt.mx
-          (if (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+          (if (and (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+                   (eq? stmt.active-query self))
             (begin
               (check! sqlite-query-fetch! stmt)
               (let (r (sqlite3_step stmt.ptr))
@@ -258,11 +272,14 @@
     (if stmt
       (using (stmt stmt :- sqlite-statement)
         (do-with-lock stmt.mx
-          (unless (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+          (unless (and (eq? (struct-atomic-ref sqlite-query self stmt acquire) stmt)
+                       (eq? stmt.active-query self))
             (raise-contract-violation sqlite-query-row "query has been closed"))
           (check! sqlite-query-row stmt)
           (let* ((ptr stmt.ptr)
                  (count (sqlite3_column_count ptr)))
+            (when (and (fx> count 0) (fx<= (sqlite3_data_count ptr) 0))
+              (raise-contract-violation sqlite-query-row "no active row; call fetch! first"))
             (case count
               ((0) #!void)
               ((1) (column-e ptr 0))

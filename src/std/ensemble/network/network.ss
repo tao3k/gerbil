@@ -105,21 +105,32 @@
 
 (def (network-prune! (self : NetworkOwner))
   => :void
-  (let (empty [])
+  ;; Single-pass index over pending reservations: O(|pending| + |peers|) instead of O(|peers|*|pending|).
+  (let ((min-unknown #f)
+        (peer-min-gen (make-hash-table-string))
+        (empty []))
+    (for-each
+     (lambda ((candidate :- NetworkReservation))
+       (let ((g candidate.generation)
+             (p candidate.peer))
+         (if p
+           (let ((prev (hash-get peer-min-gen p)))
+             (when (or (not prev) (< g prev))
+               (hash-put! peer-min-gen p g)))
+           (when (or (not min-unknown) (< g min-unknown))
+             (set! min-unknown g)))))
+     self.pending)
     (self.peers.for-each
      (lambda ((peer :- :string) (entry :- NetworkPeer))
-       (when (and entry.commit-cutoff
-                  (not entry.work)
-                  (not (ormap (lambda ((candidate :- NetworkReservation))
-                                (and (<= candidate.generation entry.commit-cutoff)
-                                     (or (not candidate.peer) (equal? candidate.peer peer))))
-                              self.pending)))
-         (set! entry.commit-cutoff #f)
-         (set! self.commits (fx- self.commits 1)))
-       (unless (or entry.work entry.commit-cutoff
-                   (ormap (lambda ((candidate :- NetworkReservation))
-                            (equal? candidate.peer peer)) self.pending))
-         (set! empty (cons peer empty)))))
+       (let ((pmin (hash-get peer-min-gen peer)))
+         (when (and entry.commit-cutoff
+                    (not entry.work)
+                    (not (and min-unknown (<= min-unknown entry.commit-cutoff)))
+                    (not (and pmin (<= pmin entry.commit-cutoff))))
+           (set! entry.commit-cutoff #f)
+           (set! self.commits (fx- self.commits 1)))
+         (unless (or entry.work entry.commit-cutoff pmin)
+           (set! empty (cons peer empty))))))
     (for-each (lambda ((peer :- :string)) (self.peers.delete! peer)) empty)))
 
 ;; Called under the owner lock at first local/observed commitment. Never extend
@@ -518,6 +529,8 @@
   => Connection
   (when (and lease (or ttl expire))
     (raise-io-error network-connect! "Lease policy cannot be combined with ttl or expire"))
+  (when (and auth (not (token-chain-acyclic? auth)))
+    (raise-bad-argument network-connect! "acyclic authorization token chain" auth))
   (let* ((start (current-time-seconds))
          (peer (normalize-did peer))
          (required (and (or ttl expire)

@@ -228,7 +228,10 @@ namespace: gxc
                 (and (check-expression-type! stx arg tail-type)
                      (andmap (cut check-expression-type! stx <> tail-type) rest-args)
                      result))))
-            (else result)))))))
+            (else
+             (if (pair? rest-types)
+               (raise-compile-error "signature arity mismatch" stx argument-types)
+               result))))))))
 
 (defmethod {optimize-call !primitive-predicate}
   (lambda (self ctx stx args)
@@ -811,6 +814,8 @@ namespace: gxc
     (ast-case rest (%#quote)
       (((%#quote #!key) key . rest)
        (lp #'rest (cons #'key pargs) kwargs))
+      (((%#quote #!key))
+       (raise-compile-error "Illegal keyword lambda application; missing #!key argument" stx))
       (((%#quote #!rest) . rest)
        (values (foldl cons #'rest pargs) (reverse kwargs)))
       (((%#quote kw) val . rest)

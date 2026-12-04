@@ -115,7 +115,7 @@ namespace: gxc
   (%#letrec*-values   refine-type-letrec-values%)
   (%#call             apply-operands)
   (%#if               apply-path-type-if%)
-  (%#set!             apply-body-setq%))
+  (%#set!             collect-type-setq%))
 
 ;; methods to find the type of an expression
 (defcompile-method (apply-raw-expression-type) (::raw-expression-type ::false)

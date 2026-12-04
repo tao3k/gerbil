@@ -482,12 +482,12 @@
                (lp))
               (['ErrorResponse msg . irritants]
                (channel-sync query-output (SQLError msg irritants: irritants where: 'postgresql-simple-query!))
-               (lp))))))
+               (lp)))))
       (channel-close query-output)
       (set! query-output #f)
       (set! query-token #f)
       (set! simple-query #f)
-      (drain-deferred-close!))
+      (drain-deferred-close!)))
 
   (def (continue token)
     (when (eq? token query-token)
@@ -519,14 +519,15 @@
     ((_ action)
      (try
       (let (res action)
-        (--> (!OK res)))
+        (--> (!OK res))
+        #t)
       (catch (e)
         (--> (!Error (error-message e)))
         (unless (sql-error? e)
-          (raise e)))))
+          (raise e))
+        #f)))
     ((recur action continue ...)
-     (begin
-       (recur action)
+     (when (recur action)
        continue ...)))
 
   (def (loop)
@@ -724,11 +725,16 @@
       (let lp ((i 0) (r []))
         (if (fx< i count)
           (let (len (buf.read-s32))
-            (if (fx>= len 0)
-              (let* ((strbuf (buf.delimit len))
-                     (str (unmarshal-string-rest strbuf)))
-                (lp (fx+ i 1) (cons str r)))
-              (lp (fx+ i 1) (cons #f r)))) ; NULL
+            (cond
+             ((fx= len -1)
+              (lp (fx+ i 1) (cons #f r))) ; NULL
+             ((fx>= len 0)
+              (let ((bytes (make-u8vector len)))
+                (when (fx> len 0)
+                  (buf.read bytes 0 len len))
+                (lp (fx+ i 1) (cons (utf8->string bytes) r))))
+             (else
+              (raise-io-error postgresql-recv! "invalid negative column length in DataRow" len))))
           (reverse! r))))))
 
 (def (unmarshal-error-notice buf)
@@ -781,6 +787,8 @@
   '#u8())
 
 (def (marshal-string buf str)
+  (when (string-index str #\nul)
+    (raise-bad-argument postgresql-send! "C-string without embedded NUL byte" str))
   (using (buf :- BufferedWriter)
     (buf.write-string-utf8 str)
     (buf.write-u8 0)))

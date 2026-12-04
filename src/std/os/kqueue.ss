@@ -167,12 +167,12 @@ END-C
 
 (def (kqueue)
   => KQueueDevice
-  (let* ((fd (do-syscall (ffi-kqueue)))
-         (_ (with-error (__close-fd fd)
-              (fcntl-setfd! fd FD_CLOEXEC)))
-         (raw (with-error (__close-fd fd)
-                (__open-raw-device 'kqueue fd DIRECTION-IN))))
-    (KQueueDevice raw fd DIRECTION-IN)))
+  (let ((fd (do-syscall (ffi-kqueue))))
+    (with-error (__close-fd fd)
+      (fcntl-setfd! fd FD_CLOEXEC))
+    (:- (__make-os-device-from-fd 'kqueue fd DIRECTION-IN
+                                  (lambda (raw fd dir) (KQueueDevice raw fd dir)))
+        KQueueDevice)))
 
 (def (kqueue-close (kq :~ KQueueDevice? :- OSDevice))
   => :void
@@ -222,10 +222,11 @@ END-C
                  (or (not (and events (kevent? events)))
                      (> nevents (ffi-kevents-capacity events)))))
     (raise-bad-argument kevent "valid events kevent array and count" events nevents))
-  (do-check-device-open kevent kq
-    (do-syscall
-     (ffi-kevent kq.fd changes nchanges events nevents
-                 (raw-c-struct-body timespec-zero)))))
+  (:- (do-check-device-open kevent kq
+        (do-syscall
+         (ffi-kevent kq.fd changes nchanges events nevents
+                     (raw-c-struct-body timespec-zero))))
+      :fixnum))
 
 (def (kqueue-poll (kq :~ KQueueDevice? :- OSDevice)
                   (events :~ kevent? :- :foreign)

@@ -44,11 +44,12 @@
              (with-error (__close-fd fd)
                (fcntl-setfl! fd O_NONBLOCK)
                (fcntl-setfd! fd FD_CLOEXEC)))
-            (else (void))))
-         (raw
-          (with-error (__close-fd fd)
-            (__open-raw-device 'socket fd direction))))
-    (SocketDevice raw fd direction domain type proto #f #f)))
+            (else (void)))))
+    (:- (__make-os-device-from-fd
+         'socket fd direction
+         (lambda (raw fd dir)
+           (SocketDevice raw fd dir domain type proto #f #f)))
+        SocketDevice)))
 
 (def (open-client-socket-device (domain    : :fixnum)
                                 (type      : :fixnum)
@@ -81,12 +82,15 @@
 (def (socket-device-bind (sock : SocketDevice) (sa : sockaddr))
   => :void
   (do-check-device-open socket-device-bind sock
-    (do-syscall (__bind sock.fd sa))))
+    (do-syscall (__bind sock.fd sa))
+    (set! sock.local #f)
+    (void)))
 
 (def (socket-device-listen (sock : SocketDevice) (backlog : :fixnum))
   => :void
   (do-check-device-input socket-device-listen sock
-    (do-syscall (__listen sock.fd backlog))))
+    (do-syscall (__listen sock.fd backlog))
+    (void)))
 
 (def (socket-device-accept (sock : SocketDevice))
   => :t ;; SocketDevice or :fixnum
@@ -108,29 +112,33 @@
                  fd)))))
       (if (fx< fd 0)
         fd
-        (let (raw
-              (with-error (__close-fd fd)
-                (__open-raw-device 'socket fd DIRECTION-INOUT)))
-          (SocketDevice raw fd DIRECTION-INOUT
-                        sock.domain sock.type sock.proto
-                        #f sa))))))
+        (__make-os-device-from-fd
+         'socket fd DIRECTION-INOUT
+         (lambda (raw fd dir)
+           (SocketDevice raw fd dir
+                         sock.domain sock.type sock.proto
+                         #f sa)))))))
 
 (def (socket-device-connect (sock : SocketDevice) (sa : sockaddr))
   => :fixnum
-  (do-check-device-output socket-device-connect sock
-    ;; Never retry non-blocking connect(2) on EINTR: the kernel continues the
-    ;; handshake asynchronously and retrying raises EALREADY (Model 56).
-    (let ((r (__connect sock.fd sa)))
-      (if (not (fxnegative? r))
-        r
-        (let ((errno (fx- r)))
-          (cond
-           ((fx= errno EINTR)
-            (fx- EINPROGRESS))
-           ((or (fx= errno EINPROGRESS) (fx= errno EWOULDBLOCK) (fx= errno EAGAIN))
-            r)
-           (else
-            (raise-socket-connect-error __connect errno args: [sock.fd sa]))))))))
+  (:- (do-check-device-output socket-device-connect sock
+        ;; Invalidate cached peer/local sockaddr on connect.
+        (set! sock.remote #f)
+        (set! sock.local #f)
+        ;; Never retry non-blocking connect(2) on EINTR: the kernel continues the
+        ;; handshake asynchronously and retrying raises EALREADY (Model 56).
+        (let ((r (__connect sock.fd sa)))
+          (if (not (fxnegative? r))
+            r
+            (let ((errno (fx- r)))
+              (cond
+               ((fx= errno EINTR)
+                (fx- EINPROGRESS))
+               ((or (fx= errno EINPROGRESS) (fx= errno EWOULDBLOCK) (fx= errno EAGAIN))
+                r)
+               (else
+                (raise-socket-connect-error __connect errno args: [sock.fd sa])))))))
+      :fixnum))
 
 (def (socket-device-send (sock        : SocketDevice)
                          (input       : :u8vector)
@@ -139,9 +147,10 @@
                          (flags       : :fixnum))
   => :fixnum
   (check-device-buffer-range! socket-device-send input input-start input-end)
-  (do-check-device-output socket-device-send sock
-    (do-syscall (__send sock.fd input input-start (fx- input-end input-start) flags)
-                EAGAIN EWOULDBLOCK)))
+  (:- (do-check-device-output socket-device-send sock
+        (do-syscall (__send sock.fd input input-start (fx- input-end input-start) flags)
+                    EAGAIN EWOULDBLOCK))
+      :fixnum))
 
 (def (socket-device-recv (sock         : SocketDevice)
                          (output       : :u8vector)
@@ -150,9 +159,10 @@
                          (flags        : :fixnum))
   => :fixnum
   (check-device-buffer-range! socket-device-recv output output-start output-end)
-  (do-check-device-input socket-device-recv sock
-    (do-syscall (__recv sock.fd output output-start (fx- output-end output-start) flags)
-                EAGAIN EWOULDBLOCK)))
+  (:- (do-check-device-input socket-device-recv sock
+        (do-syscall (__recv sock.fd output output-start (fx- output-end output-start) flags)
+                    EAGAIN EWOULDBLOCK))
+      :fixnum))
 
 (def (socket-device-sendto (sock        : SocketDevice)
                            (input       : :u8vector)
@@ -162,9 +172,10 @@
                            (peer        : sockaddr))
   => :fixnum
   (check-device-buffer-range! socket-device-sendto input input-start input-end)
-  (do-check-device-output socket-device-sendto sock
-    (do-syscall (__sendto sock.fd input input-start (fx- input-end input-start) flags peer)
-                EAGAIN EWOULDBLOCK)))
+  (:- (do-check-device-output socket-device-sendto sock
+        (do-syscall (__sendto sock.fd input input-start (fx- input-end input-start) flags peer)
+                    EAGAIN EWOULDBLOCK))
+      :fixnum))
 
 (def (socket-device-recvfrom (sock         : SocketDevice)
                              (output       : :u8vector)
@@ -174,9 +185,10 @@
                              (peer         : sockaddr))
   => :fixnum
   (check-device-buffer-range! socket-device-recvfrom output output-start output-end)
-  (do-check-device-input socket-device-recvfrom sock
-    (do-syscall (__recvfrom sock.fd output output-start (fx- output-end output-start) flags peer)
-                EAGAIN EWOULDBLOCK)))
+  (:- (do-check-device-input socket-device-recvfrom sock
+        (do-syscall (__recvfrom sock.fd output output-start (fx- output-end output-start) flags peer)
+                    EAGAIN EWOULDBLOCK))
+      :fixnum))
 
 ;; TODO sendmsg recvmsg
 
@@ -186,12 +198,13 @@
    ((struct-atomic-ref SocketDevice sock remote acquire)
     => (lambda (sa) (:- sa sockaddr)))
    (else
-    (do-check-device-open socket-device-getpeername sock
-      (let (sa (make-sockaddr))
-        (do-syscall (__getpeername sock.fd sa))
-        (:- (or (struct-atomic-cas! SocketDevice sock remote #f sa acquire-release)
-                sa)
-            sockaddr))))))
+    (:- (do-check-device-open socket-device-getpeername sock
+          (let (sa (make-sockaddr))
+            (do-syscall (__getpeername sock.fd sa))
+            (:- (or (struct-atomic-cas! SocketDevice sock remote #f sa acquire-release)
+                    sa)
+                sockaddr)))
+        sockaddr))))
 
 (def (socket-device-getsockname (sock : SocketDevice))
   => sockaddr
@@ -199,12 +212,13 @@
    ((struct-atomic-ref SocketDevice sock local acquire)
     => (lambda (sa) (:- sa sockaddr)))
    (else
-    (do-check-device-open socket-device-getsockname sock
-      (let (sa (make-sockaddr))
-        (do-syscall (__getsockname sock.fd sa))
-        (:- (or (struct-atomic-cas! SocketDevice sock local #f sa acquire-release)
-                sa)
-            sockaddr))))))
+    (:- (do-check-device-open socket-device-getsockname sock
+          (let (sa (make-sockaddr))
+            (do-syscall (__getsockname sock.fd sa))
+            (:- (or (struct-atomic-cas! SocketDevice sock local #f sa acquire-release)
+                    sa)
+                sockaddr)))
+        sockaddr))))
 
 (C-ffi-macrology)
 (C-include "<sys/types.h>"
@@ -215,7 +229,8 @@
            "<arpa/inet.h>"
            "<sys/un.h>"
            "<errno.h>"
-           "<stdint.h>")
+           "<stdint.h>"
+           "<string.h>")
 
 (C-declare #<<END-C
 static int64_t ffi_os_send (int fd, ___SCMOBJ buf, int64_t start, int64_t count, int flags)
@@ -343,12 +358,20 @@ END-C
                            (flags   :- :fixnum)
                            (src     :- sockaddr))
   "({ ___SCMOBJ ___temp;
+      ssize_t _res;
       size_t _blen = ___U8VECTORP(___ARG2) ? (size_t)___U8VECTORSIZE(___ARG2) : 0;
-      socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6);
-      (___U8VECTORP(___ARG2) && ___arg3 >= 0 && ___arg4 >= 0 &&
-       (size_t)___arg3 <= _blen && (size_t)___arg4 <= _blen - (size_t)___arg3)
-        ? recvfrom(___arg1, (void*)(___arg2 + ___arg3), (size_t)___arg4, ___arg5, ___arg6, &len)
-        : (errno = EINVAL, -1); })")
+      size_t _cap = (size_t)___U8VECTORSIZE(___ARG6);
+      socklen_t len = (socklen_t)_cap;
+      if (___U8VECTORP(___ARG2) && ___arg3 >= 0 && ___arg4 >= 0 &&
+          (size_t)___arg3 <= _blen && (size_t)___arg4 <= _blen - (size_t)___arg3) {
+        _res = recvfrom(___arg1, (void*)(___arg2 + ___arg3), (size_t)___arg4, ___arg5, ___arg6, &len);
+        if (_res >= 0 && (size_t)len < _cap) {
+          memset((unsigned char*)___arg6 + (size_t)len, 0, _cap - (size_t)len);
+        }
+      } else {
+        errno = EINVAL; _res = -1;
+      }
+      _res; })")
 
 (def-C-syscall (__getpeername (fd      :- :fixnum)
                               (sa      :- sockaddr))

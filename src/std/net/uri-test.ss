@@ -85,4 +85,7 @@
                   acc))))
         (barrier-post! bar)
         (barrier-wait! bar)
-        (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) workers)))))
+        (for-each (lambda (th) (check (thread-join! th 10.0 'hung) => 'ok)) workers)))
+    (test-case "M27: reject invalid URI encoding table inputs"
+      (check-exception (make-uri-encoding-table '((256 . #\a))) true)
+      (check-exception (uri-decode "abc" (make-vector 10 #f)) true))))

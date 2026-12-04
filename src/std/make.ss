@@ -289,7 +289,8 @@ TODO:
 ;; phase products.
 (def (gxc-native-outputs-ready? mod settings
                                 (pkg-bundle-dir #f)
-                                (on-bundle-stale! #f))
+                                (on-bundle-stale! #f)
+                                (dir-files-fn directory-files))
   (if (eq? (settings-target settings) 'C)
     (let* ((ssi (library-path mod ".ssi" settings))
            (dir (path-directory ssi))
@@ -379,17 +380,18 @@ TODO:
                        (string-suffix? ".scm" name))
                 (phase-ready? (path-expand name dir))
                 #t))
-            (directory-files dir))))
+            (dir-files-fn dir))))
     #t))
 
 (def (spec-outputs-complete? spec settings
                              (pkg-bundle-dir #f)
-                             (on-bundle-stale! #f))
+                             (on-bundle-stale! #f)
+                             (dir-files-fn directory-files))
   (match spec
     ((? string? modf)
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale! dir-files-fn))
     ([gxc: modf . _]
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale! dir-files-fn))
     (else #t)))
 
 (def (make-build buildspec-in settings)
@@ -452,9 +454,17 @@ TODO:
       (and pkg-bundle-dir (path-expand "libgerbil-bundle.o1" pkg-bundle-dir)))
     (def (mark-bundle-stale!)
       (with-lock import-mx (lambda () (set! bundle-stale? #t))))
+    (def dir-files-cache (make-hash-table))
+    (def (cached-directory-files dir)
+      (with-lock import-mx
+        (lambda ()
+          (or (hash-get dir-files-cache dir)
+              (let (entries (directory-files dir))
+                (hash-put! dir-files-cache dir entries)
+                entries)))))
     (def (build? spec)
       (or (settings-force settings)
-          (not (spec-outputs-complete? spec settings pkg-bundle-dir mark-bundle-stale!))
+          (not (spec-outputs-complete? spec settings pkg-bundle-dir mark-bundle-stale! cached-directory-files))
           (let ((inputs (spec-inputs spec settings))
                 (outputs (spec-outputs spec settings)))
             (or (ormap (lambda (f) (not (and f (file-exists? f))))
@@ -482,7 +492,9 @@ TODO:
          ((module-export? in)   (newer? (module-export-context in)))
          ((import-set? in)      (newer? (import-set-source in)))
          (else (error "unexpected import" in))))
-      (ormap newer? (module-context-import mod)))
+      (or (let ((p (core-context-prelude mod)))
+            (and p (newer? p)))
+          (ormap newer? (module-context-import mod))))
 
     ;; per-build memoization of library timestamps, invalidated before posting
     ;; completion whenever a spec is rebuilt so dependents never read stale data
@@ -490,6 +502,7 @@ TODO:
     (def (invalidate-dependency-timestamp! mod-id)
       (with-lock import-mx
         (lambda ()
+          (set! dir-files-cache (make-hash-table))
           (hash-remove! dep-timestamps mod-id)
           (for-each
             (lambda (k)
@@ -573,6 +586,7 @@ TODO:
        (else
         (error "unexpected import" in))))
 
+    (def wait-for-edges (make-hash-table-eq))
     (def (wait-for ctx self)
       (alet* ((id (expander-context-id ctx)) ; :<root> prelude has no id
               ;; Nested modules are built with their enclosing file.
@@ -580,7 +594,24 @@ TODO:
         ;; A module may import its own nested modules; never wait on itself.
         (unless (eq? id self)
           (alet (completion (hash-get completions id))
-            (completion-wait! completion)))))
+            (let ((registered? #f))
+              (unwind-protect
+                (begin
+                  (with-lock import-mx
+                    (lambda ()
+                      (let cycle-check ((cur id) (seen []))
+                        (cond
+                         ((eq? cur self)
+                          (error "Circular module dependency in buildspec" self id))
+                         ((memq cur seen) (void))
+                         ((hash-get wait-for-edges cur)
+                          => (lambda (nxt) (cycle-check nxt (cons cur seen))))))
+                      (hash-put! wait-for-edges self id)
+                      (set! registered? #t)))
+                  (completion-wait! completion))
+                (when registered?
+                  (with-lock import-mx
+                    (lambda () (hash-remove! wait-for-edges self))))))))))
 
     ;; prepare the build
     (create-directory* (settings-bindir settings))
@@ -590,6 +621,8 @@ TODO:
     ;; prepare the completion table
     (for (spec buildspec)
       (let (id (module-id spec))
+        (when (hash-key? completions id)
+          (error "Duplicate module-id in buildspec" id (spec-file spec settings)))
         (hash-put! completions id (make-completion `(build ,id)))))
 
     ;; Order specs by dependency fanout before starting workers and coordinators.
@@ -845,7 +878,20 @@ TODO:
                                       ["-cc-options" dyn-cc-opts])
                   (call-with-output-file rsp-file
                     (lambda (port)
-                      (for-each (lambda (o) (display o port) (newline port)) rel-os)))
+                      (for-each
+                        (lambda (o)
+                          (let ((len (string-length o)))
+                            (write-char #\" port)
+                            (let lp ((i 0))
+                              (when (fx< i len)
+                                (let ((c (string-ref o i)))
+                                  (when (or (eqv? c #\\) (eqv? c #\"))
+                                    (write-char #\\ port))
+                                  (write-char c port)
+                                  (lp (fx+ i 1)))))
+                            (write-char #\" port)
+                            (newline port)))
+                        rel-os)))
                   (bundle-invoke gcc
                                  [(cond-expand (darwin ["-bundle" "-Wl,-S"])
                                                (linux ["-shared" "-Wl,--strip-debug"])
@@ -962,7 +1008,7 @@ TODO:
           (path-expand "lib/_gambit#.scm"
                        (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
          (include-gambit-sharp
-          (string-append "(include \"" gambit-sharp "\")")))
+          (string-append "(include " (object->string gambit-sharp) ")")))
     (cond
      ((gerbil-runtime-smp?)
       `("-e" "(define-cond-expand-feature|enable-smp|)"

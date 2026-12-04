@@ -16,8 +16,9 @@
 
 (def (flock (dev : OSDevice) (op : :fixnum))
   => (Maybe :fixnum)
-  (do-check-device-open flock dev
-    (flock-fd dev.fd op)))
+  (let ((res (do-check-device-open flock dev
+               (flock-fd dev.fd op))))
+    (and res (:- res :fixnum))))
 
 ;; Poll cooperatively instead of blocking an OS thread.
 (def (flock/block (dev   : OSDevice)
@@ -89,11 +90,10 @@
                      flags:     (flags     : :fixnum)
                      mode:      (mode      : :fixnum))
   => FileDevice
-  (let* ((fd (open/lock path op timeo flags: flags mode: mode))
-         (raw
-          (with-error (__close-fd fd)
-            (__open-raw-device 'file-lock fd direction))))
-    (FileDevice raw fd direction path)))
+  (let ((fd (open/lock path op timeo flags: flags mode: mode)))
+    (:- (__make-os-device-from-fd 'file-lock fd direction
+                                  (lambda (raw fd dir) (FileDevice raw fd dir path)))
+        FileDevice)))
 
 (def (open/lock (path  : :string)
                 (op    : :fixnum)

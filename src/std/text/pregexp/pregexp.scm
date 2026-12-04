@@ -529,15 +529,19 @@
           (and fail-memo
                (let ((tab (hash-get fail-memo node)))
                  (and tab (hash-get tab (memo-key idx)))))))
-      (define memo-mark-failed!
-        (lambda (node idx)
+      (define count-bt-step!
+        (lambda ()
           (when (< bt-steps 10000000)
             (set! bt-steps (+ bt-steps 1)))
-          (when (and (or (> bounded-depth 0)
+          (when (and (or has-backref?
+                         (> bounded-depth 0)
                          (> lookbehind-depth 0))
                      (>= bt-steps 1000000))
             (pregexp-error 'pregexp-match-positions-aux
-                           'backtracking-limit-exceeded))
+                           'backtracking-limit-exceeded))))
+      (define memo-mark-failed!
+        (lambda (node idx)
+          (count-bt-step!)
           (when (and (not has-backref?)
                      (= bounded-depth 0)
                      (= lookbehind-depth 0)
@@ -629,8 +633,9 @@
                                           (lambda () (loup-or (cdr alts))))))))
                           (or res
                               (begin
-                                (when can-memo?
-                                  (memo-mark-failed! re i))
+                                (if can-memo?
+                                    (memo-mark-failed! re i)
+                                    (count-bt-step!))
                                 (fk)))))))
                  ((:backref)
                   (let* ((c (pregexp-list-ref backrefs (cadr re)))
@@ -646,10 +651,16 @@
                           s i n (lambda (i) (sk i)) fk)
                         (sk i))))
                  ((:sub)
-                  (sub (cadr re) i
-                       (lambda (i1)
-                         (set-cdr! (assv re backrefs) (cons i i1))
-                         (sk i1)) fk))
+                  (let* ((cell (assv re backrefs))
+                         (old (cdr cell)))
+                    (sub (cadr re) i
+                         (lambda (i1)
+                           (set-cdr! cell (cons i i1))
+                           (or (sk i1)
+                               (begin
+                                 (set-cdr! cell old)
+                                 #f)))
+                         fk)))
                  ((:lookahead)
                   (let ((found-it?
                           (sub (cadr re) i
@@ -689,16 +700,21 @@
                         (sk found-it?)
                         (fk))))
                  ((:case-sensitive :case-insensitive)
-                  (let ((old case-sensitive?))
-                    (set! case-sensitive?
-                      (eqv? (car re) ':case-sensitive))
-                    (sub (cadr re) i
-                         (lambda (i1)
-                           (set! case-sensitive? old)
-                           (sk i1))
-                         (lambda ()
-                           (set! case-sensitive? old)
-                           (fk)))))
+                  (let ((old case-sensitive?)
+                        (inner (eqv? (car re) ':case-sensitive)))
+                    (set! case-sensitive? inner)
+                    (let ((res
+                           (sub (cadr re) i
+                                (lambda (i1)
+                                  (set! case-sensitive? old)
+                                  (let ((r (sk i1)))
+                                    (unless r
+                                      (set! case-sensitive? inner))
+                                    r))
+                                (lambda () #f))))
+                      (unless res
+                        (set! case-sensitive? old))
+                      (or res (fk)))))
                  ((:between)
                   (let* ((between-node re)
                          (maximal? (not (cadr re)))
@@ -752,8 +768,7 @@
                                                                          (pregexp-error
                                                                            'pregexp-match-positions-aux
                                                                            'greedy-quantifier-operand-could-be-empty))
-                                                                     (let ((r2 (or (loup-q (+ k 1) i1)
-                                                                                   (finish-q))))
+                                                                     (let ((r2 (loup-q (+ k 1) i1)))
                                                                        (when (and (not r2) q)
                                                                          (set! bounded-depth (+ bounded-depth 1)))
                                                                        r2))
@@ -778,8 +793,10 @@
                                                              (when (and (not r) q)
                                                                (set! bounded-depth (- bounded-depth 1)))
                                                              r)))))))
-                                        (when (and (not res) can-memo?)
-                                          (memo-mark-failed! between-node i))
+                                        (unless res
+                                          (if can-memo?
+                                              (memo-mark-failed! between-node i)
+                                              (count-bt-step!)))
                                         res))))))))))
                  (else (pregexp-error 'pregexp-match-positions-aux))))
               ((>= i n) (fk))
@@ -854,8 +871,11 @@
 (define pregexp
   (lambda (s)
     (parameterize ((pregexp-space-sensitive? #t))
-      ;;(set! *pregexp-space-sensitive?* #t) ;in case it got corrupted
-      (list ':sub (car (pregexp-read-pattern s 0 (string-length s)))))))
+      (let* ((len (string-length s))
+             (parsed (pregexp-read-pattern s 0 len)))
+        (when (< (cadr parsed) len)
+          (pregexp-error 'pregexp 'unmatched-closing-paren (cadr parsed)))
+        (list ':sub (car parsed))))))
 
 
 #;(define pregexp-match-positions
@@ -987,7 +1007,7 @@
                                           pat))))
           (n (string-length str))
           (ins-len (string-length ins)))
-      (let loop ((i 0) (chunks '()) (tlen 0) (matched? #f) (allow-empty-at-end? #f))
+      (let loop ((i 0) (chunks '()) (tlen 0) (matched? #f) (allow-empty-at-end? #t))
         (if (or (> i n) (and (= i n) (not allow-empty-at-end?)))
             (if (not matched?) str (pregexp-join-reverse chunks tlen))
             (let ((pp (pregexp-match-positions-from pat str n i)))

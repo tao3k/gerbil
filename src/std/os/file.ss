@@ -23,26 +23,28 @@
          ;; Request atomic O_NONBLOCK | O_CLOEXEC at open(2) time (eliminates SMP fork/exec fd leak
          ;; and avoids forcing O_NOATIME on Linux which fails with EPERM on non-owned files).
          (open-flags (fxior flags O_NONBLOCK O_CLOEXEC))
-         (fd (do-syscall (__open (string->c-string path) open-flags mode)))
-         (raw
-          (with-error (__close-fd fd)
-            (when (fx= O_NONBLOCK 0)
-              (fcntl-setfl! fd O_NONBLOCK))
-            (when (fx= O_CLOEXEC 0)
-              (fcntl-setfd! fd FD_CLOEXEC))
-            (__open-raw-device 'file fd dir))))
-    (FileDevice raw fd dir path)))
+         (fd (do-syscall (__open (string->c-string path) open-flags mode))))
+    (with-error (__close-fd fd)
+      (when (fx= O_NONBLOCK 0)
+        (fcntl-setfl! fd O_NONBLOCK))
+      (when (fx= O_CLOEXEC 0)
+        (fcntl-setfd! fd FD_CLOEXEC)))
+    (:- (__make-os-device-from-fd 'file fd dir
+                                  (lambda (raw fd dir) (FileDevice raw fd dir path)))
+        FileDevice)))
 
 (def (file-device-seek (dev : FileDevice) (pos : :integer) (whence : :fixnum))
   => :integer
-  (do-check-device-open file-device-seek dev
-    (: (do-syscall64 (__lseek dev.fd pos whence))
-       :integer)))
+  (:- (do-check-device-open file-device-seek dev
+        (: (do-syscall64 (__lseek dev.fd pos whence))
+           :integer))
+      :integer))
 
 (def (file-device-sync (dev : FileDevice))
   => :fixnum
-  (do-check-device-open file-device-sync dev
-    (do-syscall (__fsync dev.fd))))
+  (:- (do-check-device-open file-device-sync dev
+        (do-syscall (__fsync dev.fd)))
+      :fixnum))
 
 (def (file-raw-device-direction (flags : :fixnum))
   => :fixnum

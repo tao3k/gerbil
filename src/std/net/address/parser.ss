@@ -85,6 +85,9 @@
           (let ((c (##char->integer (##string-ref str i))))
             (cond
              ((and (fx>= c 48) (fx<= c 57))
+              ;; Reject ambiguous octal-style leading zeros (e.g. "01.2.3.4", "00.0.0.0").
+              (when (and (fx> digits 0) (fx= val 0))
+                (raise-bad-argument string->ip4-address "ip4 address leading zero octet" str))
               (let ((d (fx+ digits 1)))
                 (if (fx<= d 3)
                   (loop (fx+ i 1) octet (fx+ (fx* val 10) (fx- c 48)) d overflow?)

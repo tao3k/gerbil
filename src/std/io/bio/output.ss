@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; buffered output
 (import :std/error
+        :std/sync/atomic
         ../interface/base
         ../interface/bio
         ./types
@@ -132,11 +133,25 @@
         (let (size (max (+ whi n) (* 2 (u8vector-length buf))))
           (unless (fixnum? size)
             (raise-bad-argument bio-output-reserve! "buffer size" n))
-          (let ((new-buf (make-u8vector size))
-                (was-cached? bio.cached?))
+          (let ((new-buf (make-u8vector size)))
             (subu8vector-move! buf 0 whi new-buf 0)
-            (set! bio.buf new-buf)
-            (set! bio.cached? #f)
-            (when was-cached?
-              (buffer-cache.put! buf)))))))
-  bio.buf)
+            ;; Atomically publish new-buf and clear cached? so concurrent close
+            ;; can never double-return the replaced buffer to buffer-cache (Model 61).
+            (let ((put-old?
+                   (let ()
+                     (declare (not interrupts-enabled))
+                     (let ((was-cached? bio.cached?))
+                       (if (eq? (struct-atomic-cas! basic-buffer bio buf buf new-buf sequentially-consistent) buf)
+                         (begin
+                           (set! bio.cached? #f)
+                           was-cached?)
+                         #f)))))
+              (cond
+               (put-old?
+                (buffer-cache.put! buf))
+               ((not (eq? (struct-atomic-ref basic-buffer bio buf acquire) new-buf))
+                (raise-io-closed bio-output-reserve! "buffer closed")))))))))
+  (let ((cur (struct-atomic-ref basic-buffer bio buf acquire)))
+    (unless cur
+      (raise-io-closed bio-output-reserve! "buffer closed"))
+    cur))

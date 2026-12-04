@@ -35,13 +35,29 @@
     (try
      (let (status (Request-status req))
        (unless (fx= status 101)
-         (raise-io-error websocket-connect
-                         "Unexpected server response"
-                         url status (utf8->string (Request-content req)))))
+         (let* ((err-limit 16384)
+                (buf (make-u8vector err-limit))
+                (rd (Request-reader req))
+                (n (with-catch (lambda (_) 0)
+                     (lambda () (BufferedReader-read rd buf 0 err-limit 0)))))
+           (Request-close req)
+           (raise-io-error websocket-connect
+                           "Unexpected server response"
+                           url status (utf8->string buf 0 n)))))
 
      (let* ((rheaders (Request-headers req))
-            (Sec-Websocket-Protocol (aget "Sec-Websocket-Protocol" rheaders))
-            (accept64 (aget "Sec-Websocket-Accept" rheaders))
+            (proto-vals (header-values-ci rheaders "Sec-Websocket-Protocol"))
+            (accept-vals (header-values-ci rheaders "Sec-Websocket-Accept"))
+            (_ (when (and (pair? proto-vals) (pair? (cdr proto-vals)))
+                 (raise-io-error websocket-connect
+                                 "bad server response; duplicate Sec-Websocket-Protocol"
+                                 url proto-vals)))
+            (_ (when (not (and (pair? accept-vals) (null? (cdr accept-vals))))
+                 (raise-io-error websocket-connect
+                                 "bad server response; missing or duplicate Sec-Websocket-Accept"
+                                 url accept-vals)))
+            (Sec-Websocket-Protocol (and (pair? proto-vals) (car proto-vals)))
+            (accept64 (car accept-vals))
             (verify64 (base64-encode
                        (sha1 (string->utf8
                               (string-append nonce64 +websocket-magic+))))))
@@ -100,21 +116,31 @@
          (or (string-ci=? (trim-ows (car parts)) expected)
              (loop (cdr parts))))))
 
+(def (header-values-ci (headers : :list) (name : :string))
+  => :list
+  (let loop ((rest headers) (acc []))
+    (if (pair? rest)
+      (let ((h (car rest)))
+        (if (and (pair? h) (string? (car h)) (string-ci=? (car h) name))
+          (loop (cdr rest) (cons (cdr h) acc))
+          (loop (cdr rest) acc)))
+      (reverse! acc))))
+
 (def (websocket-verify-headers! (url      : :t)
                                 (rheaders : :list))
   => :void
-  (let ((Connection (aget "Connection" rheaders))
-        (Upgrade (aget "Upgrade" rheaders))
-        (Sec-Websocket-Version (aget "Sec-Websocket-Version" rheaders)))
-    (unless (and Connection (header-has-token? Connection "upgrade"))
+  (let ((conns (header-values-ci rheaders "Connection"))
+        (upgrades (header-values-ci rheaders "Upgrade"))
+        (versions (header-values-ci rheaders "Sec-Websocket-Version")))
+    (unless (ormap (lambda (v) (and (string? v) (header-has-token? v "upgrade"))) conns)
       (raise-io-error websocket-connect
                       "bad server response; no connection upgrade"
-                      url Connection))
-    (unless (and Upgrade (header-has-token? Upgrade "websocket"))
+                      url conns))
+    (unless (ormap (lambda (v) (and (string? v) (header-has-token? v "websocket"))) upgrades)
       (raise-io-error websocket-connect
                       "bad server response; no websocket upgrade"
-                      url Upgrade))
-    (when Sec-Websocket-Version
+                      url upgrades))
+    (when (pair? versions)
       (raise-io-error websocket-connect
                       "bad server response; unsupported websocket version"
-                      Sec-Websocket-Version))))
+                      versions))))

@@ -247,32 +247,58 @@
                       ;; without allocating body framing or zlib inflate streams.
                       (close-hop!)
                       (set! handed-off? #t)
-                      (let* ((next-url (URL-relative location url))
-                             (see-other? (fx= status 303))
-                             (base-headers
-                              (if (same-origin? url next-url)
-                                user-headers
-                                (strip-sensitive-headers user-headers)))
-                             (next-headers
-                              (if see-other?
-                                (strip-body-headers base-headers)
-                                base-headers)))
-                        (http-request next-url
-                                      method: (if see-other? "GET" method)
-                                      headers: next-headers
-                                      body: (if see-other? '#u8() body)
-                                      follow-redirects: #t
-                                      redirect-history: (cons url history)
-                                      max-redirects: (fx1- max-redirects)
-                                      ssl-context: ssl-ctx)))
-                    (let* ((no-body?
+                      (using (next-url (URL-relative location url) :- URL)
+                        (let* ((_ (unless (or (string-ci=? next-url.proto "http")
+                                              (string-ci=? next-url.proto "https"))
+                                    (raise-io-error http-request
+                                                    "disallowed redirect protocol"
+                                                    url: next-url)))
+                               ;; RFC 9110 §15.4.2-4: 303 always and 301/302 on POST rewrite to GET without body.
+                               (to-get? (or (fx= status 303)
+                                            (and (or (fx= status 301) (fx= status 302))
+                                                 (string-ci=? method "POST"))))
+                               (next-body (if to-get? '#u8() body))
+                               (same? (same-origin? url next-url))
+                               (downgrade? (and (string-ci=? url.proto "https")
+                                                (string-ci=? next-url.proto "http")))
+                               (_ (when (and downgrade?
+                                             (or (fx> (u8vector-length next-body) 0)
+                                                 (%has-header-ci? user-headers "Authorization")
+                                                 (%has-header-ci? user-headers "Cookie")
+                                                 (%has-header-ci? user-headers "Proxy-Authorization")))
+                                    (raise-io-error http-request
+                                                    "refusing https-to-http redirect downgrade with credentials or body"
+                                                    from: url to: next-url)))
+                               (_ (when (and (not same?) (fx> (u8vector-length next-body) 0))
+                                    (raise-io-error http-request
+                                                    "refusing cross-origin redirect with non-empty request body"
+                                                    from: url to: next-url)))
+                               (base-headers
+                                (if same?
+                                  user-headers
+                                  (strip-sensitive-headers user-headers)))
+                               (next-headers
+                                (if to-get?
+                                  (strip-body-headers base-headers)
+                                  base-headers)))
+                          (http-request next-url
+                                        method: (if to-get? "GET" method)
+                                        headers: next-headers
+                                        body: next-body
+                                        follow-redirects: #t
+                                        redirect-history: (cons url history)
+                                        max-redirects: (fx1- max-redirects)
+                                        ssl-context: ssl-ctx))))
+                    (let* ((upgrade? (fx= status 101))
+                           (no-body?
                             (or (string-ci=? method "HEAD")
                                 (fx= status 204)
                                 (fx= status 304)))
+                           (skip-framing? (or no-body? upgrade?))
                            (te-vals
-                            (if no-body? [] (%header-values-ci headers "Transfer-Encoding")))
+                            (if skip-framing? [] (%header-values-ci headers "Transfer-Encoding")))
                            (cl-vals
-                            (if no-body? [] (%header-values-ci headers "Content-Length")))
+                            (if skip-framing? [] (%header-values-ci headers "Content-Length")))
                            (_ (when (and (pair? te-vals) (pair? cl-vals))
                                 (raise-io-error http-request
                                                 "conflicting Transfer-Encoding and Content-Length"
@@ -284,6 +310,8 @@
                             (cond
                              (no-body?
                               (reader.delimit 0))
+                             (upgrade?
+                              reader)
                              (chunked?
                               (let ((cr (open-chunked-reader reader)))
                                 (set! active-reader cr)
@@ -292,7 +320,7 @@
                               (reader.delimit content-length))
                              (else reader)))
                            (content-encoding
-                            (and (not no-body?) (aget "Content-Encoding" headers)))
+                            (and (not skip-framing?) (aget "Content-Encoding" headers)))
                            (r
                             (if content-encoding
                               (cond-expand
@@ -389,17 +417,29 @@
                                (user   :- :list)
                                (body   :- :u8vector))
   => :void
-  (unless (%has-header-ci? user "Host")
-    (write-header! writer "Host" url.host))
-  (for-each
-    (lambda (h)
-      (unless (%has-header-ci? user (car h))
-        (write-header! writer (car h) (cdr h))))
-    __std-headers)
-  (when (and (fx> (u8vector-length body) 0)
-             (not (%has-header-ci? user "Content-Length")))
-    (write-header! writer "Content-Length" (number->string (u8vector-length body))))
-  (write-headers! writer user))
+  (let ((has-te? (%has-header-ci? user "Transfer-Encoding"))
+        (cl-vals (%header-values-ci user "Content-Length"))
+        (blen (u8vector-length body)))
+    (when has-te?
+      (raise-bad-argument http-request
+                          "Transfer-Encoding header is not supported for raw u8vector request bodies"
+                          user))
+    (when (pair? cl-vals)
+      (let ((cl (%response-content-length cl-vals)))
+        (unless (and cl (= cl blen))
+          (raise-bad-argument http-request
+                              "Content-Length header does not match request body length"
+                              cl blen))))
+    (unless (%has-header-ci? user "Host")
+      (write-header! writer "Host" url.host))
+    (for-each
+      (lambda (h)
+        (unless (%has-header-ci? user (car h))
+          (write-header! writer (car h) (cdr h))))
+      __std-headers)
+    (when (and (fx> blen 0) (null? cl-vals))
+      (write-header! writer "Content-Length" (number->string blen)))
+    (write-headers! writer user)))
 
 (def (__request-write-body! (writer :- BufferedWriter)
                             (body   :- :u8vector))

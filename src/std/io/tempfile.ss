@@ -35,26 +35,33 @@
                                suffix: (suffix : :string := "")
                                flags:  (flags  : :fixnum := default-temporary-file-flags))
   => :t
-  (call-with-temporary-file-name
-   prefix
-   (lambda (tmp)
-     (using (io (open-input-output-file-io tmp flags #o600)
-                : InputOutputFileIO)
-       (unwind-protect
-         (proc io)
-         (Closer-close (Closer io)))))
-   suffix: suffix))
+  (let* ((tmp (make-temporary-file-name prefix suffix: suffix))
+         (existed? (and (fxzero? (fxand flags O_EXCL)) (file-exists? tmp #f)))
+         (created? #f))
+    (unwind-protect
+      (using (io (let ((opened (open-input-output-file-io tmp flags #o600)))
+                   (set! created? #t)
+                   opened)
+                 : InputOutputFileIO)
+        (unwind-protect
+          (proc io)
+          (Closer-close (Closer io))))
+      (when (and created? (not existed?))
+        (clear-temporary-file! tmp)))))
 
 (def (call-with-temporary-directory (prefix : :string)
                                     (proc   : :procedure)
                                     suffix: (suffix : :string := ""))
   => :t
-  (call-with-temporary-file-name
-   prefix
-   (lambda (tmp)
-     (create-directory [path: tmp permissions: #o700])
-     (proc tmp))
-   suffix: suffix))
+  (let ((tmp (make-temporary-file-name prefix suffix: suffix))
+        (created? #f))
+    (unwind-protect
+      (begin
+        (create-directory [path: tmp permissions: #o700])
+        (set! created? #t)
+        (proc tmp))
+      (when created?
+        (clear-temporary-file! tmp)))))
 
 (def (make-temporary-file-name (prefix : :string)
                                suffix: (suffix : :string := ""))

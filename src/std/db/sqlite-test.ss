@@ -238,4 +238,11 @@
                   (DB-exec! d "INSERT INTO nul_txt VALUES (2, ?)" [""])
                   (check (DB-query d "SELECT s FROM nul_txt WHERE id = 1" []) => [txt])
                   (check (DB-query d "SELECT s FROM nul_txt WHERE id = 2" []) => [""]))
-                (DB-close d)))))))))
+                (DB-close d)))))
+       (test-case "M27: reject trailing SQL statements on prepare"
+         (let ((d (new-db (sqlite-open ":memory:"))))
+           (unwind-protect
+             (begin
+               (check (DB-query d "SELECT 1; -- trailing comment" []) => [1])
+               (check-exception (DB-exec! d "SELECT 1; SELECT 2" []) true))
+             (DB-close d))))))))

@@ -50,11 +50,11 @@
 
 (def (signalfd (sigset :~ sigset_t? :- :foreign))
   => SignalFD
-  (let* ((fd (do-syscall
-              (ffi-signalfd -1 sigset (fxior SFD_NONBLOCK SFD_CLOEXEC))))
-         (raw (with-error (__close-fd fd)
-                (__open-raw-device 'signalfd fd DIRECTION-IN))))
-    (SignalFD raw fd DIRECTION-IN)))
+  (let ((fd (do-syscall
+             (ffi-signalfd -1 sigset (fxior SFD_NONBLOCK SFD_CLOEXEC)))))
+    (:- (__make-os-device-from-fd 'signalfd fd DIRECTION-IN
+                                  (lambda (raw fd dir) (SignalFD raw fd dir)))
+        SignalFD)))
 
 (def (signalfd? (obj : :t))
   => :boolean

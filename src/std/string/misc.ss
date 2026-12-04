@@ -621,21 +621,25 @@
 (def (string-prefix-length (s1 : :string) (s2 : :string)
                            (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                            (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-prefix-length s1 start1 end1 s2 start2 end2)
   (%string-prefix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length s1 s2
-                           (start1 0) (end1 (string-length s1))
-                           (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length (s1 : :string) (s2 : :string)
+                           (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                           (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-suffix-length s1 start1 end1 s2 start2 end2)
   (%string-suffix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-prefix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-prefix-length-ci (s1 : :string) (s2 : :string)
+                              (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-prefix-length-ci s1 start1 end1 s2 start2 end2)
   (%string-prefix-length-ci s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length-ci (s1 : :string) (s2 : :string)
+                              (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-suffix-length-ci s1 start1 end1 s2 start2 end2)
   (%string-suffix-length-ci s1 start1 end1 s2 start2 end2))
 
 (def (string-null? (s : :string))

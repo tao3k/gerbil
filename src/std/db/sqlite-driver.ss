@@ -35,6 +35,30 @@ static int ffi_sqlite3_open (sqlite3** db, const char *path, int flags)
  return r;
 }
 
+static int ffi_sql_tail_is_empty (const char *tail)
+{
+ if (!tail) {
+  return 1;
+ }
+ const unsigned char *p = (const unsigned char *)tail;
+ while (*p) {
+  if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '\f' || *p == '\v' || *p == ';') {
+   p++;
+  } else if (p[0] == '-' && p[1] == '-') {
+   p += 2;
+   while (*p && *p != '\n') p++;
+  } else if (p[0] == '/' && p[1] == '*') {
+   p += 2;
+   while (*p && !(p[0] == '*' && p[1] == '/')) p++;
+   if (!*p) return 0;
+   p += 2;
+  } else {
+   return 0;
+  }
+ }
+ return 1;
+}
+
 static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sql, int prepFlags)
 {
  if (!stmt || !db || !sql) {
@@ -45,12 +69,21 @@ static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sq
   return SQLITE_TOOBIG;
  }
  *stmt = NULL;
- int r = sqlite3_prepare_v3 (db, sql, (int)slen, prepFlags, stmt, NULL);
+ const char *tail = NULL;
+ int r = sqlite3_prepare_v3 (db, sql, (int)slen, prepFlags, stmt, &tail);
  if (r != SQLITE_OK) {
   if (*stmt) {
    sqlite3_finalize (*stmt);
    *stmt = NULL;
   }
+  return r;
+ }
+ if (!ffi_sql_tail_is_empty (tail)) {
+  if (*stmt) {
+   sqlite3_finalize (*stmt);
+   *stmt = NULL;
+  }
+  return SQLITE_MISUSE;
  }
  return r;
 }

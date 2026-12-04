@@ -55,7 +55,11 @@
   (when url
     (match (parse-postgres-database-url url)
       ([h p d u pw params]
-       (set! (values host port db user passwd) (values h p d u pw)))
+       (unless host (set! host h))
+       (unless port (set! port p))
+       (unless db (set! db d))
+       (unless user (set! user u))
+       (unless passwd (set! passwd pw)))
       (else (raise-contract-violation postgresql-connect "Invalid database url" url))))
   (unless host
     (set! host "127.0.0.1"))
@@ -98,14 +102,17 @@
     (set! self.conn conn)
     (set! self.complete complete)))
 
+;; Validate command/connection liveness and return a single acquire snapshot
+;; of the driver handle so callers never re-read conn.driver after validation (Model 62).
 (defrule (check-command! cmd-in where)
   (using (cmd cmd-in :- postgresql-command)
     (let ((conn cmd.conn))
-      (cond
-       ((not conn)
+      (unless conn
         (raise-io-closed where "command has been closed"))
-       ((not (struct-atomic-ref postgresql-connection conn driver acquire))
-        (raise-io-closed where "connection has been closed"))))))
+      (let ((driver (struct-atomic-ref postgresql-connection conn driver acquire)))
+        (unless driver
+          (raise-io-closed where "connection has been closed"))
+        driver))))
 
 ;;; prepared statements
 
@@ -278,8 +285,10 @@
 ;;; internal methods used by multiple implementations
 
 (def (postgresql-command-reset! (self : postgresql-command))
-  (alet (token self.token)
-    (postgresql-reset! self.conn.driver token)
+  (alet* ((token self.token)
+          (conn self.conn)
+          (driver (struct-atomic-ref postgresql-connection conn driver acquire)))
+    (postgresql-reset! driver token)
     (set! self.token #f)
     (set! self.input #f)))
 
@@ -288,14 +297,14 @@
   (new-postgresql-query-iterator (Query self)))
 
 (def (postgresql-statement-query-start! (self : postgresql-statement))
-  (check-command! self postgresql-statement::query-start)
-  (unless self.input
-    (let ((values inp token)
-           (postgresql-query! self.conn.driver self.name (or self.bind [])))
-      (set! self.token token)
-      (set! self.input inp)
-      (set! self.row #f)
-      (set! self.complete #f))))
+  (let ((driver (check-command! self postgresql-statement::query-start)))
+    (unless self.input
+      (let ((values inp token)
+             (postgresql-query! driver self.name (or self.bind [])))
+        (set! self.token token)
+        (set! self.input inp)
+        (set! self.row #f)
+        (set! self.complete #f)))))
 
 (def (postgresql-statement-query-fetch! (self : postgresql-statement))
   (def (result->row cols)
@@ -313,30 +322,30 @@
              => (cut <> res))
             (else res)))))
 
-  (check-command! self postgresql-statement::query-fetch)
-  (if self.input
-    (let again ()
-      (let (next (channel-get self.input))
-        (cond
-         ((or (eof-object? next) (PGCommandComplete? next))
-          (when (PGCommandComplete? next)
-            (set! self.complete (PGMessage-args next)))
-          (set! self.token #f)
-          (set! self.input #f)
-          (set! self.row #f)
-          #!eof)
-         ((exception? next)
-          (set! self.token #f)
-          (set! self.input #f)
-          (set! self.row #f)
-          (raise next))
-         ((query-token? next)
-          (postgresql-continue! self.conn.driver next)
-          (again))
-         (else
-          (set! self.row (result->row next))
-          #!void))))
-    #!eof))
+  (let ((driver (check-command! self postgresql-statement::query-fetch)))
+    (if self.input
+      (let again ()
+        (let (next (channel-get self.input))
+          (cond
+           ((or (eof-object? next) (PGCommandComplete? next))
+            (when (PGCommandComplete? next)
+              (set! self.complete (PGMessage-args next)))
+            (set! self.token #f)
+            (set! self.input #f)
+            (set! self.row #f)
+            #!eof)
+           ((exception? next)
+            (set! self.token #f)
+            (set! self.input #f)
+            (set! self.row #f)
+            (raise next))
+           ((query-token? next)
+            (postgresql-continue! driver next)
+            (again))
+           (else
+            (set! self.row (result->row next))
+            #!void))))
+      #!eof)))
 
 ;;; interface implementation
 
@@ -399,8 +408,8 @@
        (void))))
    (exec!
     (lambda (self)
-      (check-command! self postgresql-statement::exec)
-      (let (comp (postgresql-exec! self.conn.driver self.name (or self.bind [])))
+      (let* ((driver (check-command! self postgresql-statement::exec))
+             (comp (postgresql-exec! driver self.name (or self.bind []))))
         (set! self.complete comp)
         #!void)))
   (query
@@ -466,42 +475,42 @@
 (implement Query postgresql-query
   (start!
    (lambda (self)
-     (check-command! self postgresql-query::query-start)
-     (cond
-      (self.input
-       (void))
-      (self.str
-       (let ((values inp token)
-              (postgresql-simple-query! self.conn.driver self.str))
-         (set! self.token token)
-         (set! self.input inp)))
-      (self.stmt
-       (postgresql-statement-query-start! self.stmt))
-      (else
-       (BUG postgresql-query::query-start "bad query state" self)))))
+     (let ((driver (check-command! self postgresql-query::query-start)))
+       (cond
+        (self.input
+         (void))
+        (self.str
+         (let ((values inp token)
+                (postgresql-simple-query! driver self.str))
+           (set! self.token token)
+           (set! self.input inp)))
+        (self.stmt
+         (postgresql-statement-query-start! self.stmt))
+        (else
+         (BUG postgresql-query::query-start "bad query state" self))))))
   (fetch!
    (lambda (self)
-     (check-command! self postgresql-query::query-fetch)
-     (if self.stmt
-       (postgresql-statement-query-fetch! self.stmt)
-       (let ((greedy-in #f)
-             (greedy self.greedy))
-         (using (cmd self.cmd :- postgresql-command)
-           (if (not self.input)
-             #!eof
-             (let again ()
-               (let (next (channel-get self.input))
-                 (cond
-                  ((eof-object? next)
-                   (set! self.token #f)
-                   (set! self.input #f)
-                   (set! self.complete #t)
-                   #!eof)
-                  ((exception? next)
-                   (raise next))
-                  ((query-token? next)
-                   (postgresql-continue! self.conn.driver next)
-                   (again))
+     (let ((driver (check-command! self postgresql-query::query-fetch)))
+       (if self.stmt
+         (postgresql-statement-query-fetch! self.stmt)
+         (let ((greedy-in #f)
+               (greedy self.greedy))
+           (using (cmd self.cmd :- postgresql-command)
+             (if (not self.input)
+               #!eof
+               (let again ()
+                 (let (next (channel-get self.input))
+                   (cond
+                    ((eof-object? next)
+                     (set! self.token #f)
+                     (set! self.input #f)
+                     (set! self.complete #t)
+                     #!eof)
+                    ((exception? next)
+                     (raise next))
+                    ((query-token? next)
+                     (postgresql-continue! driver next)
+                     (again))
                   ((PGCommandComplete? next)
                    (let (comp (PGMessage-args next))
                      (when (and cmd (not greedy))
@@ -535,7 +544,7 @@
                        (again)))))
                   (else
                    (when greedy-in (channel-sync greedy-in next))
-                   (again)))))))))))
+                   (again))))))))))))
   (row
    (lambda (self)
      (check-command! self postgresql-query::query-row)

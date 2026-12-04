@@ -338,7 +338,7 @@
           ((hash-get names hd)
            => (lambda (opt)
                 (cond
-                 ((eq? opt help-flag) (show-help))
+                 ((eq? (!top-key opt) (!top-key help-flag)) (show-help))
                  ((!flag? opt)
                   (store! opt ((!opt-parse opt) #t))
                   (lp rest*))
@@ -579,8 +579,14 @@
 (def (with-automatic-help (parser : !getopt))
   => !getopt
   (with ((!getopt opts cmds args help) parser)
-    (let* ((has-short-h? (ormap (lambda (o) (equal? (!opt-short o) "-h")) opts))
-           (has-long-h?  (ormap (lambda (o) (equal? (!opt-long o) "--help")) opts))
+    (let* ((has-short-h? (ormap (lambda (o)
+                                  (or (equal? (!opt-short o) "-h")
+                                      (equal? (!opt-long o) "-h")))
+                                opts))
+           (has-long-h?  (ormap (lambda (o)
+                                  (or (equal? (!opt-short o) "--help")
+                                      (equal? (!opt-long o) "--help")))
+                                opts))
            (auto-help-opt
             (cond
              ((and has-short-h? has-long-h?) #f)

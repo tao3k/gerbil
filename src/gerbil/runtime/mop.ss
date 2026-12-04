@@ -1262,6 +1262,9 @@ namespace: #f
   (def (flush-caches! klass)
     (__do-inline-lock! __class-type-specializer-lock
       (begin
+        ;; Flush specializers BEFORE bumping epoch / flushing interfaces so no reader
+        ;; can observe the new epoch alongside stale specializer entries (Model 60).
+        (flush-specializers! klass)
         (__do-inline-lock! __class-type-interface-lock
           (begin
             (__mop-method-epoch-bump!)
@@ -1269,8 +1272,7 @@ namespace: #f
             ;;       existing implements declarations, except when
             ;;       rebinding (to support repl development)
             (when rebind?
-              (flush-interfaces! klass))))
-        (flush-specializers! klass))))
+              (flush-interfaces! klass)))))))
 
   (def (bind! old-ht)
     ;; Only reject when an actual procedure is already bound (not 'unknown/'resolved memo tags).

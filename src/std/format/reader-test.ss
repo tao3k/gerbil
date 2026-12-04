@@ -357,4 +357,9 @@
         (check-exception (read-object-from-string "#:1") ParseError?)
         (let ((bw (open-buffered-writer #f)))
           (write-object bw (make-rectangular 0.0 -0.0))
-          (check (get-memory-output-string-utf8 bw) => "-0.0i"))))))
+          (check (get-memory-output-string-utf8 bw) => "-0.0i"))))
+    (test-case "M27: mid-symbol escapes and #0= EOF guard"
+      (check (read-object-from-string "foo|a b|") => '|fooa b|)
+      (check (read-object-from-string "foo\\ bar") => '|foo bar|)
+      (check (read-object-from-string "\\ foo") => '| foo|)
+      (check-exception (read-object-from-string "#0=") PrematureEndOfInput?))))

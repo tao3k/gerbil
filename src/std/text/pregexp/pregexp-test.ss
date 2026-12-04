@@ -50,4 +50,11 @@
       (let ((t0 (##current-time-point))
             (res (pregexp-match "(a+)+$" (string-append (make-string 28 #\a) "!"))))
         (check res => #f)
-        (check (< (- (##current-time-point) t0) 0.5) => #t)))))
+        (check (< (- (##current-time-point) t0) 0.5) => #t))
+      ;; 7. M27: unmatched ')', empty match at end in replace*, bounded & backref ReDoS cap
+      (check-exception (pregexp "abc)def") true)
+      (check (pregexp-replace* "a*" "bb" "x") => "xbxbx")
+      (check (pregexp-match "(?i:a)b" "Ab") => '("Ab"))
+      (check (pregexp-match "(?:(?i:a)x|ab)" "AB") => #f)
+      (let ((res (pregexp-match "(a{1,2}){12}$" (string-append (make-string 20 #\a) "!"))))
+        (check res => #f)))))

@@ -93,33 +93,33 @@ END-C
 ;; Gerbil type alias: Date is tm
 (deftype Date tm)
 
-;; field accessors for tm (exported with Date prefix)
+;; field accessors for tm (exported with Date prefix); validate u8vector bounds + copy safely.
 (def-C-lambda (___tm-tm_sec (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_sec;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_sec; }")
 
 (def-C-lambda (___tm-tm_min (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_min;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_min; }")
 
 (def-C-lambda (___tm-tm_hour (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_hour;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_hour; }")
 
 (def-C-lambda (___tm-tm_mday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mday;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_mday; }")
 
 (def-C-lambda (___tm-tm_mon (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mon;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_mon; }")
 
 (def-C-lambda (___tm-tm_year (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_year;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_year; }")
 
 (def-C-lambda (___tm-tm_wday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_wday;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_wday; }")
 
 (def-C-lambda (___tm-tm_yday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_yday;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_yday; }")
 
 (def-C-lambda (___tm-tm_isdst (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_isdst;")
+  "___SCMOBJ ___temp; struct tm _tmp; if (!___U8VECTORP(___ARG1) || (size_t)U8_LEN(___ARG1) < sizeof(_tmp)) { ___result = 0; } else { memcpy(&_tmp, U8_DATA(___ARG1), sizeof(_tmp)); ___result = _tmp.tm_isdst; }")
 
 ;; Scheme field accessors (use Date type annotation, delegate to tm accessors)
 (def (Date-sec (d : Date))

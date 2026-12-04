@@ -109,7 +109,8 @@
                                           (fl+ now self.cache-ttl)
                                           (&cache-entry-preserve? hit))))
              (do-with-write-lock self.cache-lock
-               (hash-put! self.cache path refreshed))
+               (when (eq? (hash-get self.cache path) hit)
+                 (hash-put! self.cache path refreshed)))
              handler))
           (else
            {self.__get-handler path}))
@@ -121,17 +122,25 @@
     (defrule (not-found-cache-entry expire)
       (cache-entry Not-Found-handler expire (lambda () #f)))
 
-    (defrule (file-cache-entry file-path expire created handler)
-      (let (preserve?
-            (lambda ()
-              (with-catch
-               (lambda (_) #f)
-               (lambda ()
-                 (and (path-within-root? self.root file-path)
-                      (fl<= (time->seconds
-                             (file-info-last-modification-time
-                              (file-info file-path #t)))
-                            created))))))
+    (defrule (file-cache-entry file-path expire stat-info handler)
+      (let* ((snap-info (or stat-info
+                            (with-catch (lambda (_) #f) (lambda () (file-info file-path #t)))))
+             (snap-mtime (and snap-info (time->seconds (file-info-last-modification-time snap-info))))
+             (snap-size  (and snap-info (file-info-size snap-info)))
+             (snap-ino   (and snap-info (file-info-inode snap-info)))
+             (snap-dev   (and snap-info (file-info-device snap-info)))
+             (preserve?
+              (lambda ()
+                (and snap-info
+                     (with-catch
+                      (lambda (_) #f)
+                      (lambda ()
+                        (and (path-within-root? self.root file-path)
+                             (let ((cur (file-info file-path #t)))
+                               (and (= (time->seconds (file-info-last-modification-time cur)) snap-mtime)
+                                    (= (file-info-size cur) snap-size)
+                                    (= (file-info-inode cur) snap-ino)
+                                    (= (file-info-device cur) snap-dev))))))))))
         (cache-entry handler expire preserve?)))
 
     (let* ((now (##current-time-point))
@@ -156,7 +165,7 @@
                     (if (and self.servlets
                              (or (string-ci=? ".ss" (path-extension file-path))
                                  (string-ci=? ".ss" (path-extension resolved))))
-                      (file-cache-entry file-path expire wall-now
+                      (file-cache-entry file-path expire (file-info resolved #t)
                                         (find-servlet-handler self.servlets self.mx resolved))
                       (let ((info (file-info resolved #t)))
                         (if (eq? (file-info-type info) 'directory)
@@ -164,10 +173,11 @@
                                  (index-resolved (and (file-exists? index-html-path)
                                                       (resolve-within-root self.root index-html-path))))
                             (if index-resolved
-                              (file-cache-entry index-html-path expire wall-now
-                                                (serve-file index-resolved (file-info index-resolved #t)))
-                              (file-cache-entry file-path expire wall-now Forbidden-handler)))
-                          (file-cache-entry file-path expire wall-now
+                              (let ((idx-info (file-info index-resolved #t)))
+                                (file-cache-entry index-html-path expire idx-info
+                                                  (serve-file index-resolved idx-info)))
+                              (file-cache-entry file-path expire info Forbidden-handler)))
+                          (file-cache-entry file-path expire info
                                             (serve-file resolved info)))))
                     (not-found-cache-entry expire))))))))
       (do-with-write-lock self.cache-lock

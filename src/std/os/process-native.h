@@ -71,10 +71,11 @@ done:
   return -error;
 }
 
-static int gerbil_spawn_monitor(struct process_fds *fds, const char *helper, char **argv) {
+static int gerbil_spawn_monitor(struct process_fds *fds, const char *helper, char **argv, pid_t *monitor_out) {
   int error, actions_ready = 0, attr_ready = 0;
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
+  if (monitor_out) *monitor_out = -1;
   if ((error = posix_spawn_file_actions_init(&actions))) goto done;
   actions_ready = 1;
   for (int i = 0; i < 5; ++i)
@@ -93,13 +94,26 @@ static int gerbil_spawn_monitor(struct process_fds *fds, const char *helper, cha
   flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
   if ((error = posix_spawnattr_setflags(&attr, flags))) goto done;
-  pid_t monitor;
+  pid_t monitor = -1;
   char *env[] = {NULL};
   error = posix_spawn(&monitor, helper, &actions, &attr, argv, env);
+  if (error == 0 && monitor_out) *monitor_out = monitor;
 done:
   if (actions_ready) posix_spawn_file_actions_destroy(&actions);
   if (attr_ready) posix_spawnattr_destroy(&attr);
   return -error;
+}
+
+static int gerbil_reap_pid(pid_t pid) {
+  if (pid <= 0) return 0;
+  int status = 0;
+  for (;;) {
+    pid_t r = waitpid(pid, &status, 0);
+    if (r >= 0) return 0;
+    if (errno == EINTR) continue;
+    if (errno == ECHILD) return 0;
+    return -errno;
+  }
 }
 
 static void gerbil_close_child_fds(struct process_fds *fds) {

@@ -6,7 +6,8 @@
         :std/encoding/base64
         :std/crypto/digest
         :std/crypto/hmac
-        (only-in :std/crypto/libcrypto OPENSSL_cleanse)
+        :std/crypto/kdf
+        (only-in :std/crypto/libcrypto OPENSSL_cleanse EVP_sha1 EVP_sha256 EVP_sha512)
         :std/crypto/random)
 (export ScramContext?
         scram-sha-1-begin
@@ -155,7 +156,8 @@
                (or (aget "i" msg)
                    (fail scram-client-first-server-message!
                          "Invalid server message; missing iteration count" msg)))))
-      (unless (and (fx> (string-length r) (string-length nonce))
+      (unless (and (valid-scram-nonce? r)
+                   (fx> (string-length r) (string-length nonce))
                    (string-prefix? nonce r))
         (fail scram-client-first-server-message!
               "Invalid server nonce" r nonce))
@@ -230,22 +232,42 @@
   (unless (fx>= count 1)
     (raise-bad-argument scram-Hi "positive iteration count" count))
   (let ((key (string->utf8 passwd))
-        (cur-u #f))
+        (cur-u #f)
+        (hi-out #f)
+        (ok? #f))
     (:- (unwind-protect
-          (let* ((u1 (hmac key (u8vector-append salt '#u8(0 0 0 1))))
-                 (hi (u8vector-copy u1)))
-            (set! cur-u u1)
-            (let lp ((i 1) (ui u1))
-              (if (fx< i count)
-                (let ((ui+1 (hmac key ui)))
-                  (OPENSSL_cleanse ui)
-                  (set! cur-u ui+1)
-                  (bytes-xor! hi ui+1)
-                  (lp (fx1+ i) ui+1))
-                hi)))
+          (cond
+           ((eq? hmac hmac-sha256)
+            (let ((res (pbkdf2-hmac key salt count 32 (EVP_sha256))))
+              (set! ok? #t)
+              res))
+           ((eq? hmac hmac-sha1)
+            (let ((res (pbkdf2-hmac key salt count 20 (EVP_sha1))))
+              (set! ok? #t)
+              res))
+           ((eq? hmac hmac-sha512)
+            (let ((res (pbkdf2-hmac key salt count 64 (EVP_sha512))))
+              (set! ok? #t)
+              res))
+           (else
+            (let* ((u1 (hmac key (u8vector-append salt '#u8(0 0 0 1))))
+                   (hi (u8vector-copy u1)))
+              (set! cur-u u1)
+              (set! hi-out hi)
+              (let lp ((i 1) (ui u1))
+                (if (fx< i count)
+                  (let ((ui+1 (hmac key ui)))
+                    (OPENSSL_cleanse ui)
+                    (set! cur-u ui+1)
+                    (bytes-xor! hi ui+1)
+                    (lp (fx1+ i) ui+1))
+                  (begin
+                    (set! ok? #t)
+                    hi))))))
           (begin
             (OPENSSL_cleanse key)
-            (when (u8vector? cur-u) (OPENSSL_cleanse cur-u))))
+            (when (u8vector? cur-u) (OPENSSL_cleanse cur-u))
+            (when (and (not ok?) (u8vector? hi-out)) (OPENSSL_cleanse hi-out))))
         :u8vector)))
 
 (def (bytes-xor! (dst : :u8vector) (src : :u8vector))

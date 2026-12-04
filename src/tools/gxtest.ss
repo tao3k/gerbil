@@ -29,9 +29,9 @@
     (flag 'quiet "-q" "--quiet"
           help: "run tests at quiet verbosity")
     (option 'verbosity "-v" "--verbosity"
-            value: string->number
+            value: parse-verbosity
             default: 3
-            help: "set the test verobisyt mode")
+            help: "set the test verbosity mode")
     (option 'run "-r" "--run"
             help: "only run test suites whose name matches a given regex")
     (flag 'isolate "--isolate"
@@ -65,6 +65,13 @@
                              (or .?parallel 1) .?cgroup (and .?isolate #t)))
         (else
          (run-tests args .?run .features verbosity)))))))
+
+(def (parse-verbosity (value : :string))
+  => :fixnum
+  (let ((n (string->number value)))
+    (if (and (fixnum? n) (fx>= n 0) (fx<= n 7))
+      n
+      (raise-bad-argument gxtest "integer 0..7 for --verbosity" value))))
 
 (def (parse-parallelism (value : :string))
   => :fixnum
@@ -582,16 +589,25 @@
       (else
        (cons arg result))))))
 
-(def (collect-files-r dir result)
-  (for/fold (result result) (arg (get-directory-files dir))
-    (cond
-     ((member arg '("." ".."))
-      result)
-     ((eq? (file-type (string-append dir "/" arg)) 'directory)
-      (collect-files-r (string-append dir "/" arg) result))
-     ((string-suffix? "-test.ss" arg)
-      (cons (string-append dir "/" arg) result))
-     (else result))))
+(def (collect-files-r dir result (visited (make-hash-table)))
+  (let* ((fi (with-catch (lambda (_) #f) (lambda () (file-info dir))))
+         (key (and fi (cons (file-info-device fi) (file-info-inode fi)))))
+    (if (and key (hash-key? visited key))
+      result
+      (begin
+        (when key (hash-put! visited key #t))
+        (for/fold (result result) (arg (get-directory-files dir))
+          (let ((path (string-append dir "/" arg)))
+            (cond
+             ((member arg '("." ".."))
+              result)
+             ((not (file-exists? path))
+              result)
+             ((eq? (file-type path) 'directory)
+              (collect-files-r path result visited))
+             ((string-suffix? "-test.ss" arg)
+              (cons path result))
+             (else result))))))))
 
 (def (get-directory-files dir)
   (list-sort string<? (directory-files dir)))

@@ -159,4 +159,14 @@
 
       ; select title text
       (check ((sxpath '(// title *text*)) sample-doc)
-             => '("Test")))))
+             => '("Test")))
+    (test-case "M27: SXML raw tag breakout, *decl*, XML *pi*, and UTF-8 check-output"
+      (check-exception
+       (call-with-output-string "" (cut write-sxml '(script "x=</script><script>y") port: <> xml?: #f))
+       true)
+      (check-exception
+       (call-with-output-string "" (cut write-sxml '(*decl* "DOCTYPE html><evil") port: <> xml?: #f))
+       true)
+      (check (call-with-output-string "" (cut write-sxml '(*pi* xml "version=\"1.0\"") port: <> xml?: #t))
+             => "<?xml version=\"1.0\"?>")
+      (check-output (display "café") "café"))))

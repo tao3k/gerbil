@@ -196,7 +196,8 @@ namespace: #f
                               (declare (not interrupts-enabled))
                               (when (##vector-ref waiting? 0)
                                 (##vector-set! waiting? 0 #f)
-                                (if (##fx= (##vector-ref state 0) 1)
+                                ;; State 2 = held in smp-sync-impl.ss (1 = acquiring, 3 = cv-wait; Model 60).
+                                (if (##fx= (##vector-ref state 0) 2)
                                   (hash-remove! __modstate-wait-for self)
                                   (__runtime-mx-call-uninterruptible!
                                    __modstate-mx
@@ -216,10 +217,10 @@ namespace: #f
                                               (__runtime-mx-unlock-if-held! __modstate-mx self state)
                                               '(cycle))
                                             (begin
-                                              (hash-put! __modstate-wait-for self owner)
                                               (let ()
                                                 (declare (not interrupts-enabled))
                                                 (##vector-set! waiting? 0 #t)
+                                                (hash-put! __modstate-wait-for self owner)
                                                 (##vector-set! state 0 3)
                                                 (__runtime-cv-wait! __modstate-mx __modstate-cv))
                                               (__runtime-mx-call-uninterruptible!

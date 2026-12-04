@@ -140,7 +140,8 @@
                http-method: (http-method 'POST))
   (def id (increment-atomic-counter! id-counter))
   (def encoded-params (param-encoder params))
-  (log.info "JSON RPC request issued" server: server-url method: method params: encoded-params id: id)
+  (log.info "JSON RPC request issued" server: server-url method: method id: id)
+  (log.debug "JSON RPC request params" id: id params: encoded-params)
   (defvalues (http-status response-bytes)
     (let ((req
            (case http-method
@@ -203,9 +204,8 @@
                                       (string-append "HTTP " (number->string http-status)
                                                      ": " (error-message e))
                                       (error-message e)))))))
-  (log.info "JSON RPC response received" server: server-url id: id
-            status: http-status
-            response: (safe-utf8-preview response-bytes))
+  (log.info "JSON RPC response received" server: server-url id: id status: http-status)
+  (log.debug "JSON RPC response body" id: id response: (safe-utf8-preview response-bytes))
   (decode-json-rpc-response
    result-decoder
    id
@@ -226,6 +226,14 @@
     (mal! "bad json_rpc_version"))
   (unless (or (void? result) (void? error))
     (mal! "result error conflict"))
+  (let ((has-result? (cond ((AList? response-json) (wakey? response-json "result"))
+                           ((hash-table? response-json) (hash-key? response-json "result"))
+                           (else (not (void? result)))))
+        (has-error? (cond ((AList? response-json) (wakey? response-json "error"))
+                          ((hash-table? response-json) (hash-key? response-json "error"))
+                          (else (not (void? error))))))
+    (unless (or has-result? has-error?)
+      (mal! "missing result and error")))
   (unless (equal? id request-id)
     (mal! "bad id"))
   (if (void? error)
@@ -361,7 +369,10 @@
                        ["id" . #!void]])))
     (def jsonrpc (waref request-json "jsonrpc" (void)))
     (def id (waref request-json "id" (void)))
-    (def (return-error e) (return (walist [["jsonrpc" . jsonrpc] ["error" . e] ["id" . id]])))
+    (def (safe-jsonrpc) (if (member jsonrpc '(#!void "1.0" "2.0")) jsonrpc json-rpc-version))
+    (def (safe-id) (if (or (string? id) (number? id) (void? id)) id (void)))
+    (def (return-error e)
+      (return (walist [(cons "jsonrpc" (safe-jsonrpc)) (cons "error" e) (cons "id" (safe-id))])))
     (def (invalid-req) (return-error (invalid-request)))
     (for-each (lambda (kv) (unless (member (car kv) '("jsonrpc" "method" "params" "id")) (invalid-req)))
               (walist->list request-json))
@@ -401,16 +412,18 @@
   (let/cc return
     (deflogger-macros req.log "/net/json-rpc")
     (when (void? response-json)
-      (req.log.info "JSON RPC notification handled" request: request-json)
+      (req.log.info "JSON RPC notification handled")
+      (req.log.debug "JSON RPC notification payload" request: request-json)
       (res.write! No-Content '() '#u8())
       (return))
     (def response-u8vector
       (try
        (json->u8vector response-json)
        (catch (e)
-         (req.log.error "Bad JSON Response" where: 'json-rpc-handler request: request-json
+         (req.log.error "Bad JSON Response" where: 'json-rpc-handler
                         exception: (call-with-output-string "" (cut display-exception e <>)))
          (res.write! Internal-Server-Error '() '#u8())
          (return))))
-    (req.log.info "JSON RPC request handled" request: request-json response: response-json)
+    (req.log.info "JSON RPC request handled" bytes: (u8vector-length response-u8vector))
+    (req.log.debug "JSON RPC request payload" request: request-json response: response-json)
     (res.write! OK `(("Content-Type" . "application/json")) response-u8vector)))

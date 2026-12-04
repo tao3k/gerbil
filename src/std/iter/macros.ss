@@ -107,15 +107,15 @@
   ((_ dispatch (in-vector vec))
    (vector-for-each dispatch vec))
   ((_ dispatch (in-hash hash))
-   (hash-for-each
+   (iter-hash-for-each
     (lambda (k v) (dispatch (cons k v)))
     hash))
   ((_ dispatch (in-hash-keys hash))
-   (hash-for-each
+   (iter-hash-for-each
     (lambda (k v) (dispatch k))
     hash))
   ((_ dispatch (in-hash-values hash))
-   (hash-for-each
+   (iter-hash-for-each
     (lambda (k v) (dispatch v))
     hash))
   ((_ dispatch iter-expr)
@@ -188,56 +188,64 @@
                (it-exprs [])
                (iters    [])
                (temps    [])
-               (body     body)
+               (wrappers [])
                (match?   #f))
       (syntax-case rest ()
         ((bind . rest)
          (for-binding? #'bind)
          (syntax-case #'bind ()
            ((hd iter-expr . traits)
-            (let (body
+            (let (wrappers
                   (if (stx-null? #'traits)
-                    body
+                    wrappers
                     (syntax-case #'traits ()
                       ((filter-op filter-expr . contract)
                        (and (identifier? #'filter-op)
                             (member #'filter-op '(when unless) free-identifier=?))
                        (cond
                         ((stx-null? #'contract)
-                         (with-syntax ((body body))
-                           #'(filter-op filter-expr body)))
+                         (cons (lambda (b)
+                                 (with-syntax ((body b))
+                                   #'(filter-op filter-expr body)))
+                               wrappers))
                         ((identifier? #'hd)
-                         (with-syntax ((body body))
-                           #'(filter-op filter-expr (using (hd . contract) body))))
+                         (cons (lambda (b)
+                                 (with-syntax ((body b))
+                                   #'(filter-op filter-expr (using (hd . contract) body))))
+                               wrappers))
                         (else
                          (raise-syntax-error #f "cannot apply contract to pattern" stx #'hd))))
                       (contract
                        (if (identifier? #'hd)
-                         (with-syntax ((body body))
-                           #'(using (hd . contract) body))
+                         (cons (lambda (b)
+                                 (with-syntax ((body b))
+                                   #'(using (hd . contract) body)))
+                               wrappers)
                          (raise-syntax-error #f "cannot apply contract to pattern" stx #'hd))))))
               (loop #'rest
                     (cons #'hd args)
                     (cons #'iter-expr it-exprs)
                     (cons (syntax-local-temp '$it) iters)
                     (cons (syntax-local-temp '$next) temps)
-                    body
+                    wrappers
                     (or match? (not (identifier? #'hd))))))))
         ((filter-op filter-expr . filter-rest)
          (and (identifier? #'filter-op)
               (member #'filter-op '(when unless) free-identifier=?))
-         (let loop-filter ((rest #'(filter-op filter-expr . filter-rest)) (body body))
+         (let loop-filter ((rest #'(filter-op filter-expr . filter-rest)) (wrappers wrappers))
            (syntax-case rest ()
              ((filter-op filter-expr . filter-rest)
               (and (identifier? #'filter-op)
                    (member #'filter-op '(when unless) free-identifier=?))
-              (with-syntax ((body body))
-                (let (body #'(filter-op filter-expr body))
-                  (loop-filter #'filter-rest body))))
-             (() (loop [] args it-exprs iters temps body match?)))))
+              (loop-filter #'filter-rest
+                           (cons (lambda (b)
+                                   (with-syntax ((body b))
+                                     #'(filter-op filter-expr body)))
+                                 wrappers)))
+             (() (loop [] args it-exprs iters temps wrappers match?)))))
         (()
          (with-syntax (((arg ...) (reverse! args))
-                       (body body))
+                       (body (foldl (lambda (w b) (w b)) body wrappers)))
            (values
             (if match?
               (syntax/loc stx

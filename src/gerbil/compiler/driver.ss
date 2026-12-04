@@ -909,7 +909,7 @@ namespace: gxc
           (compile-meta-code ctx)
           (when (current-compile-generate-ssxi)
             (compile-ssxi-code ctx)))
-        (optimizer-session-commit! ctx base delta))
+        (optimizer-session-commit! ctx base delta session))
       (begin
         (collect-bindings ctx)
         (compile-runtime-code ctx)

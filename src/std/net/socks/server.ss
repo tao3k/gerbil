@@ -303,15 +303,15 @@
   (let ((prep-ok? #f))
     (unwind-protect
       (begin
+        (in.set-input-timeout! proxy-io-timeout)
+        (in.set-output-timeout! proxy-io-timeout)
+        (out.set-input-timeout! proxy-io-timeout)
+        (out.set-output-timeout! proxy-io-timeout)
         (unwind-protect
           (socks-drain-reader-to-writer! reader out)
           (unwind-protect
             (ignore-errors (buffer-detach! reader))
             (ignore-errors (buffer-detach! writer))))
-        (in.set-input-timeout! proxy-io-timeout)
-        (in.set-output-timeout! proxy-io-timeout)
-        (out.set-input-timeout! proxy-io-timeout)
-        (out.set-output-timeout! proxy-io-timeout)
         (set! prep-ok? #t))
       (unless prep-ok?
         (socks-state-unregister-socket! state in)
@@ -635,25 +635,38 @@
    ((ip4-u8vector? ip)
     (let ((b0 (u8vector-ref ip 0))
           (b1 (u8vector-ref ip 1)))
-      (or (fx= b0 127)                  ; 127.0.0.0/8 loopback
-          (fx= b0 0)                    ; 0.0.0.0/8 unspecified
-          (and (fx= b0 169) (fx= b1 254))))) ; 169.254.0.0/16 link-local / cloud metadata
+      (or (fx= b0 127)                              ; 127.0.0.0/8 loopback
+          (fx= b0 0)                                ; 0.0.0.0/8 unspecified
+          (fx= b0 10)                               ; 10.0.0.0/8 RFC 1918
+          (and (fx= b0 172) (fx>= b1 16) (fx<= b1 31))  ; 172.16.0.0/12 RFC 1918
+          (and (fx= b0 192) (fx= b1 168))           ; 192.168.0.0/16 RFC 1918
+          (and (fx= b0 100) (fx>= b1 64) (fx<= b1 127)) ; 100.64.0.0/10 CGNAT RFC 6598
+          (and (fx= b0 169) (fx= b1 254))           ; 169.254.0.0/16 link-local / cloud metadata
+          (fx>= b0 224))))                          ; 224.0.0.0/4 multicast & 240.0.0.0/4 reserved
    ((ip6-u8vector? ip)
-    (or (equal? ip (IPAddress-bytes localhost6))
-        (equal? ip (IPAddress-bytes inaddr-any6))
-        ;; fc00::/7 unique local addresses (ULA)
-        (fx= (fxand (u8vector-ref ip 0) #xfe) #xfc)
-        ;; fe80::/10 link-local
-        (and (fx= (u8vector-ref ip 0) #xfe)
-             (fx= (fxand (u8vector-ref ip 1) #xc0) #x80))
-        ;; ::ffff:a.b.c.d IPv4-mapped IPv6
-        (and (ipv4-mapped-ipv6? ip)
-             (sensitive-host? (subu8vector ip 12 16)))
-        ;; ::a.b.c.d deprecated IPv4-compatible IPv6
-        (and (ipv4-compat-ipv6? ip)
-             (sensitive-host? (subu8vector ip 12 16)))
-        ;; 64:ff9b::a.b.c.d NAT64 well-known prefix (RFC 6052)
-        (and (nat64-wk-ipv6? ip)
-             (sensitive-host? (subu8vector ip 12 16)))))
+    (let ((b0 (u8vector-ref ip 0))
+          (b1 (u8vector-ref ip 1)))
+      (or (equal? ip (IPAddress-bytes localhost6))
+          (equal? ip (IPAddress-bytes inaddr-any6))
+          ;; fc00::/7 unique local addresses (ULA)
+          (fx= (fxand b0 #xfe) #xfc)
+          ;; fe80::/10 link-local
+          (and (fx= b0 #xfe) (fx= (fxand b1 #xc0) #x80))
+          ;; fec0::/10 deprecated site-local
+          (and (fx= b0 #xfe) (fx= (fxand b1 #xc0) #xc0))
+          ;; ff00::/8 multicast
+          (fx= b0 #xff)
+          ;; 100::/64 discard-only (RFC 6666)
+          (and (fx= b0 #x01) (fx= b1 0)
+               (let lp ((i 2)) (or (fx= i 8) (and (fx= (u8vector-ref ip i) 0) (lp (fx+ i 1))))))
+          ;; ::ffff:a.b.c.d IPv4-mapped IPv6
+          (and (ipv4-mapped-ipv6? ip)
+               (sensitive-host? (subu8vector ip 12 16)))
+          ;; ::a.b.c.d deprecated IPv4-compatible IPv6
+          (and (ipv4-compat-ipv6? ip)
+               (sensitive-host? (subu8vector ip 12 16)))
+          ;; 64:ff9b::a.b.c.d NAT64 well-known prefix (RFC 6052)
+          (and (nat64-wk-ipv6? ip)
+               (sensitive-host? (subu8vector ip 12 16))))))
    (else
     (BUG "unexpected ip" ip))))

@@ -237,13 +237,15 @@
                  (else
                   (loop 0)))))))))
       ;; Ensure async worker abort never leaks a stuck spinning bit OR strands
-      ;; sleeping peers if a producer relied on our spinning count or waking latch.
-      (begin
+      ;; sleeping peers via ARMv8.3 LDAPR reorder or nested interrupt (Model 59).
+      (let ()
+        (declare (not interrupts-enabled))
         (%wg-spin-leave-and-relay! wg state spin-box)
-        (when (and (fx> (fxand (:- (__atomic-fx-load state 16 (__memory-order-code acquire)) :fixnum)
-                               %WG-SLEEP-MASK)
-                        0)
-                   (not (lf-queue-empty? q)))
+        (atomic-fence! sequentially-consistent)
+        (when (and (##fx> (##fxand (:- (__atomic-fx-load state 16 (__memory-order-code sequentially-consistent)) :fixnum)
+                                   %WG-SLEEP-MASK)
+                          0)
+                   (##not (lf-queue-empty? q)))
           (wg-wake-one! wg))))))
 
 (def (%wg-adder-enter! (state :- :vector) entered-box)

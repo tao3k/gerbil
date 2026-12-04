@@ -1,4 +1,5 @@
-(import :std/string/misc)
+(import :std/string/misc
+        (only-in ../html/rules raw-text-ends?))
 (export #t)
 
 ; * Printer
@@ -161,17 +162,17 @@
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\")
       indent: (indent #f))
-  (def both-specials '("*comment*" "*top*" "*unencoded*"))
+  (def both-specials '("*comment*" "*pi*" "*top*" "*unencoded*"))
   (def xml-specials ["*cdata*" both-specials ...])
-  (def html-specials ["*decl*" "*pi*" both-specials ...])
+  (def html-specials ["*decl*" both-specials ...])
   (def tag (string-downcase (symbol->string (car sxml))))
   (def xml-special? (member tag xml-specials))
   (def html-special? (member tag html-specials))
 
-  (def (display-pi-or-decl bdy)
+  (def (display-pi-or-decl bdy out)
     (when (pair? bdy)
-      (when (car bdy) (display (car bdy) port))
-      (for-each (lambda (x) (display " " port) (display x port))
+      (when (car bdy) (display (car bdy) out))
+      (for-each (lambda (x) (display " " out) (display x out))
                 (cdr bdy))))
 
 
@@ -205,14 +206,14 @@
          (write-string txt port)
          (write-string "]]>" port)))
       ((*decl*)
-       (write-string "<!" port) (display-pi-or-decl body) (write-string ">" port))
+       (let ((txt (call-with-output-string "" (cut display-pi-or-decl body <>))))
+         (when (string-contains txt ">")
+           (error "Invalid XML/HTML declaration containing '>'" txt))
+         (write-string "<!" port)
+         (write-string txt port)
+         (write-string ">" port)))
       ((*pi*)
-       (let ((txt (call-with-output-string ""
-                    (lambda (p)
-                      (when (pair? body)
-                        (when (car body) (display (car body) p))
-                        (for-each (lambda (x) (display " " p) (display x p))
-                                  (cdr body)))))))
+       (let ((txt (call-with-output-string "" (cut display-pi-or-decl body <>))))
          (when (string-contains txt "?>")
            (error "Invalid processing instruction containing '?>'" txt))
          (write-string "<?" port)
@@ -291,7 +292,11 @@
     (write-char #\> port)
     ;; Body
     (if (and (not xml?) (html-raw-tag? name))
-      (for-each (cut display <> port) body)
+      (let* ((local (string-downcase (symbol->string name)))
+             (txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+        (unless (raw-text-ends? local (string=? local "script") txt)
+          (error (string-append "Invalid HTML raw text ending <" local "> early") txt))
+        (write-string txt port))
       (write-sxml
        body port: port xml?: xml?
        quote-char: quote-char

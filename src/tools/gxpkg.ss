@@ -739,25 +739,31 @@
          ((built) (void)) ;; already built, do not rebuild.
          ((installing-dependencies building) (error "Circular dependency building" pkg))
          ((#f dependencies-installed)
-          (pkg-build-env-status-set! pkg 'building)
-          (let* ((root (pkg-root-dir))
-                 (path (pkg-path-in-root pkg root))
-                 (_ (unless (file-exists? path)
-                      (error "Cannot build unknown package" pkg)))
-                 (build.ss (pkg-build-script pkg)))
-            (when dependencies?
-              (for-each
-                (lambda (dep)
-                  (let ((values dpkg _) (pkg+tag dep))
-                    (pkg-build dpkg #t #f)))
-                (pgetq depend: (pkg-plist pkg) [])))
-            (displayln "... build " pkg)
-            (pkg-manifest! pkg)
-            (run-process [build.ss "compile" build-options ...]
-                         directory: path
-                         coprocess: void
-                         stdout-redirection: #f)
-            (pkg-build-env-status-set! pkg 'built)
+          (let ((prev-status (pkg-build-env-status pkg))
+                (built? #f))
+            (pkg-build-env-status-set! pkg 'building)
+            (unwind-protect
+              (let* ((root (pkg-root-dir))
+                     (path (pkg-path-in-root pkg root))
+                     (_ (unless (file-exists? path)
+                          (error "Cannot build unknown package" pkg)))
+                     (build.ss (pkg-build-script pkg)))
+                (when dependencies?
+                  (for-each
+                    (lambda (dep)
+                      (let ((values dpkg _) (pkg+tag dep))
+                        (pkg-build dpkg #t #f)))
+                    (pgetq depend: (pkg-plist pkg) [])))
+                (displayln "... build " pkg)
+                (pkg-manifest! pkg)
+                (run-process [build.ss "compile" build-options ...]
+                             directory: path
+                             coprocess: void
+                             stdout-redirection: #f)
+                (pkg-build-env-status-set! pkg 'built)
+                (set! built? #t))
+              (unless built?
+                (pkg-build-env-status-set! pkg prev-status)))
             (when dependents?
               (for-each
                 (lambda (p)
@@ -834,9 +840,11 @@
       (let (pkg-path (pkg-path-in-root pkg))
         (when (file-exists? pkg-path)
           (let* ((version
-                  (run-process ["git" "describe" "--tags" "--always"]
-                               directory: pkg-path
-                               coprocess: read-line))
+                  (if (file-exists? (path-expand ".git" pkg-path))
+                    (run-process ["git" "describe" "--tags" "--always"]
+                                 directory: pkg-path
+                                 coprocess: read-line)
+                    "unknown"))
                  (manifest1
                   (cons pkg version)))
             (call-with-output-file [path: (path-expand "manifest.ss" pkg-path)
@@ -895,7 +903,7 @@
     (displayln "... tagging packages")
     (force-output)
     (run-process/batch
-      [(path-expand "~~bin/gxtags") dirs ...]
+      [(path-expand "~~bin/gxtags") "--" dirs ...]
       directory: root)))
 
 ;; package directory search
@@ -997,11 +1005,12 @@
               (else
                (remove-duplicates
                 (append current (reverse new))))))))
-    (call-with-output-file
-        (if global?
-          (pkg-directory-user-dirs-path)
-          (pkg-directory-local-dirs-path))
-      (cut write new <>))))
+    (let (out-path (if global?
+                     (pkg-directory-user-dirs-path)
+                     (pkg-directory-local-dirs-path)))
+      (create-directory* (path-directory out-path))
+      (call-with-output-file out-path
+        (cut write new <>)))))
 
 (def (pkg-directory-dirs-remove remove-dirs global?)
   (let* ((current
@@ -1017,11 +1026,12 @@
                  (lp rest (cons dir new))))
               (else
                (reverse new))))))
-    (call-with-output-file
-        (if global?
-          (pkg-directory-user-dirs-path)
-          (pkg-directory-local-dirs-path))
-      (cut write new <>))))
+    (let (out-path (if global?
+                     (pkg-directory-user-dirs-path)
+                     (pkg-directory-local-dirs-path)))
+      (create-directory* (path-directory out-path))
+      (call-with-output-file out-path
+        (cut write new <>)))))
 
 (def (pkg-directory-urls)
   (let* ((default-dirs [+mighty-gerbils-pkg-directory+])
@@ -1036,6 +1046,18 @@
     (eval-syntax '(import :std/net/request))
     (apply values
       (map eval-syntax '(http-get request-status request-status-text request-url request-text request-close)))))
+
+(def (read-pkg-directory-list text)
+  (let ((val (call-with-input-string
+              text
+              (lambda (p)
+                (input-port-readtable-set!
+                 p
+                 (readtable-sharing-allowed?-set (input-port-readtable p) #f))
+                (read p)))))
+    (if (list? val)
+      val
+      (error "Expected list in package directory response" val))))
 
 (def (pkg-directory-list-all)
   (defvalues (http-get request-status request-status-text request-url request-text request-close)
@@ -1056,7 +1078,7 @@
                                         (request-url req)
                                         ": " (or (error-message exn) "(unknown error)"))
                          [])
-                       (lambda () (call-with-input-string (request-text req) read))))
+                       (lambda () (read-pkg-directory-list (request-text req)))))
              (append result pkgs))
            (begin
              (when req
@@ -1073,7 +1095,7 @@
          (req (http-get url)))
     (unwind-protect
       (if (fx= (request-status req) 200)
-        (call-with-input-string (request-text req) read)
+        (read-pkg-directory-list (request-text req))
         (error "error retrieving packages" url (request-status-text req)))
       (ignore-errors (request-close req)))))
 

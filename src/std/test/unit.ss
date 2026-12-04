@@ -88,7 +88,7 @@
 (defrule (do-check-output ctx expr output)
   (do-check! ctx expr
     (let ((expected-output (: output :string))
-          (capture (open-output-u8vector)))
+          (capture (open-output-u8vector '(char-encoding: UTF-8))))
       (parameterize ((current-output-port capture))
         expr)
       (let (captured-output

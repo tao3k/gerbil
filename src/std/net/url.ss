@@ -325,6 +325,9 @@
    ((ip4-address-dotted-quad? host)
     (InetAddress (string->ip4-address host)
                  (default-protocol-port proto)))
+   ((let ((colon (string-rindex host #\:)))
+      (and colon (ip4-address-dotted-quad? (substring host 0 colon))))
+    (string->inet4-address host))
    ((dns-host-string? host)
     (DNSAddress host (default-protocol-port proto)))
    (else

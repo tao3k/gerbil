@@ -221,11 +221,29 @@
          (limit (max-protobuf-bytes)))
     (when (or (not (fixnum? len)) (fx< len 0) (> len limit))
       (raise-io-error BufferedReader-read-delimited-u8vector "delimited payload exceeds limit" len limit))
-    (if (fx= len 0)
-      '#u8()
+    (cond
+     ((fx= len 0) '#u8())
+     ((fx<= len 65536)
       (let ((bytes (make-u8vector len)))
         (buf.read bytes 0 len len)
-        bytes))))
+        bytes))
+     (else
+      ;; Read large payloads in bounded chunks so a forged varint length on a
+      ;; truncated stream raises PrematureEndOfInput without pre-allocating up to limit.
+      (let loop ((rem len) (chunks []))
+        (if (fx= rem 0)
+          (let ((out (make-u8vector len)))
+            (let copy ((cs (reverse! chunks)) (off 0))
+              (if (null? cs)
+                out
+                (let* ((c (car cs))
+                       (clen (u8vector-length c)))
+                  (subu8vector-move! c 0 clen out off)
+                  (copy (cdr cs) (fx+ off clen))))))
+          (let* ((step (fxmin rem 65536))
+                 (chunk (make-u8vector step)))
+            (buf.read chunk 0 step step)
+            (loop (fx- rem step) (cons chunk chunks)))))))))
 
 (defwriter-ext (write-delimited buf obj (write-e : :procedure))
   (let ((tmp (open-buffered-writer #f small-buffer-size))

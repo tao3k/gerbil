@@ -59,10 +59,12 @@
          (do-syscall (ffi-make-signal-pipe pipe))
          (let* ((read-fd (ffi-signal-pipe-read-fd pipe))
                 (write-fd (ffi-signal-pipe-write-fd pipe))
-                (device #f))
+                (device #f)
+                (read-fd-taken? #f))
            (try
-            (let (raw (__open-raw-device 'signal-handler read-fd DIRECTION-IN))
-              (set! device (OSDevice raw read-fd DIRECTION-IN)))
+            (set! read-fd-taken? #t)
+            (set! device (__make-os-device-from-fd 'signal-handler read-fd DIRECTION-IN
+                                                   (lambda (raw fd dir) (OSDevice raw fd dir))))
             (ffi-set-signal-write-fd! write-fd)
             (struct-instance-init!
              self
@@ -80,9 +82,11 @@
                           'signal-handler (system-thread-group))
             (catch (e)
               (ffi-set-signal-write-fd! -1)
-              (if device
-                (with-catch void (cut device-close (:- device OSDevice)))
-                (with-catch void (cut __close-fd read-fd)))
+              (cond
+               (device
+                (with-catch void (cut device-close (:- device OSDevice))))
+               ((not read-fd-taken?)
+                (with-catch void (cut __close-fd read-fd))))
               (with-catch void (cut __close-fd write-fd))
               (raise e)))))))
 

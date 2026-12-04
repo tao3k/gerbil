@@ -44,7 +44,11 @@
 (defmethod {read InputFileIO}
   (lambda (self output output-start output-end input-need)
     (:- (do-with-read-lock self.lock
-          (do-check-device-input file-io-read self.dev
+          (begin
+            ;; Hold OSDevice active refcount only across nonblocking device-read / condvar
+            ;; lookup, never while parked in ##wait-for-io! after releasing self.lock.
+            (when (fx= (fxand (__device-dir self.dev) DIRECTION-IN) 0)
+              (raise-io-closed file-io-read "device does not allow io" device: self.dev))
             (let loop ((output-start output-start :- :fixnum)
                        (input-need   input-need   :- :fixnum)
                        (result       0            :- :fixnum))
@@ -84,7 +88,11 @@
 (defmethod {write OutputFileIO}
   (lambda (self input input-start input-end)
     (:- (do-with-read-lock self.lock
-          (do-check-device-output file-io-write self.dev
+          (begin
+            ;; Hold OSDevice active refcount only across nonblocking device-write / condvar
+            ;; lookup, never while parked in ##wait-for-io! after releasing self.lock.
+            (when (fx= (fxand (__device-dir self.dev) DIRECTION-OUT) 0)
+              (raise-io-closed file-io-write "device does not allow io" device: self.dev))
             (let loop ((input-start input-start :- :fixnum)
                        (result      0           :- :fixnum))
               => :fixnum

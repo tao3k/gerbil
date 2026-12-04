@@ -1985,6 +1985,8 @@
 (def (connection-enable-renewable! (self :  NetworkConnection)
                                    (seed :? Token := #f))
   => :void
+  (when (and seed (not (token-chain-acyclic? seed)))
+    (raise-bad-argument connection-enable-renewable! "acyclic seed token chain" seed))
   (try
     (with-stream-io-lock self.parent.mx
       (connection-parent-check-live! self.parent)
@@ -2005,6 +2007,8 @@
                                   (deadline :  :integer)
                                   (auth     :? Token := #f))
   => :void
+  (when (and auth (not (token-chain-acyclic? auth)))
+    (raise-bad-argument connection-request-renewal! "acyclic authorization token chain" auth))
   (using (request (RenewalRequest target: required deadline: deadline auth: auth scope: self.renewal)
                   :- RenewalRequest)
     (try

@@ -91,11 +91,12 @@ namespace: gxc
               (delta (box [])))
           (values base session overlay delta))))))
 
-(def (optimizer-session-commit! ctx base delta)
+(def (optimizer-session-commit! ctx base delta (session #f))
   (with-lock +optimizer-info-mutex+
     (lambda ()
       (let ((types (optimizer-info-type base))
             (classes (optimizer-info-classes base))
+            (session-classes (and session (optimizer-info-classes session)))
             (methods (optimizer-info-methods base))
             (ssxi (optimizer-info-ssxi base))
             (commit-ov (make-hash-table-eq)))
@@ -104,7 +105,10 @@ namespace: gxc
            ((!class? val)
             (if (hash-get classes val)
               val
-              (or (hash-get classes (!type-id val)) val)))
+              (let ((dsym (and session-classes (hash-get session-classes val))))
+                (or (and dsym (hash-get classes dsym))
+                    (hash-get classes (!type-id val))
+                    val))))
            ((!nullable-type? val)
             (let* ((inner (!nullable-type-base val))
                    (canon (canonicalize-type inner)))

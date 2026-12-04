@@ -229,42 +229,81 @@
     (__port-put-back-one pio previous-input)
     (__port-put-back-many pio previous-input)))
 
-;; Prepend a single byte in LIFO order (matching basic-input-buffer semantics).
+(def (%port-putback-grow-size where (cur-len :- :fixnum) (min-need :- :fixnum))
+  => :fixnum
+  (let ((dbl (##fx+? cur-len cur-len)))
+    (cond
+     ((and dbl (fx>= dbl min-need)) dbl)
+     ((fx>= min-need cur-len) min-need)
+     (else
+      (raise-bad-argument where "putback buffer size overflow" min-need)))))
+
+;; Prepend a single byte in LIFO order (right-aligned for amortized O(1) push).
 (def (port-put-back-one (pio : port-input-buffer) (u8 : :fixnum) (min-size 16 : :fixnum))
   => :void
-  (if pio.putback
-    (let ((rlo pio.rlo)
-          (rhi pio.rhi)
-          (pb pio.putback))
-      (cond
-       ((fx> rlo 0)
-        (let ((new-rlo (fx- rlo 1)))
-          (u8vector-set! pb new-rlo u8)
-          (set! pio.rlo new-rlo)))
-       ((fx< rhi (u8vector-length pb))
-        (subu8vector-move! pb 0 rhi pb 1)
-        (u8vector-set! pb 0 u8)
-        (set! pio.rhi (fx+ rhi 1)))
-       (else
-        (let* ((putback-len (u8vector-length pb))
-               (new-buf
-                (buffer-cache.get
-                 (fxmax (fx* 2 putback-len) (fx+ putback-len min-size))))
-               (old (%bio-take-field! port-input-buffer pio putback)))
-          (subu8vector-move! pb 0 rhi new-buf 1)
-          (u8vector-set! new-buf 0 u8)
-          (set! pio.rlo 0)
-          (set! pio.rhi (fx+ rhi 1))
-          (set! pio.putback new-buf)
-          (when old
-            (buffer-cache.put! old))))))
-    (let (buf (buffer-cache.get (fxmax 16 min-size)))
-      (u8vector-set! buf 0 u8)
-      (set! pio.rlo 0)
-      (set! pio.rhi 1)
-      (set! pio.putback buf))))
+  (let ((pb (struct-atomic-ref port-input-buffer pio putback acquire)))
+    (if pb
+      (let* ((rlo pio.rlo)
+             (rhi pio.rhi)
+             (pblen (u8vector-length pb))
+             (have (fx- rhi rlo)))
+        (cond
+         ((fx> rlo 0)
+          (let ((new-rlo (fx- rlo 1)))
+            (u8vector-set! pb new-rlo u8)
+            (set! pio.rlo new-rlo)))
+         ((fx< have pblen)
+          ;; Right-align existing bytes so subsequent single-byte putbacks are O(1).
+          (let* ((new-rlo (fx- pblen have))
+                 (put-at (fx- new-rlo 1)))
+            (subu8vector-move! pb rlo rhi pb new-rlo)
+            (u8vector-set! pb put-at u8)
+            (set! pio.rlo put-at)
+            (set! pio.rhi pblen)))
+         (else
+          (let ((min-need (##fx+? pblen (fxmax 1 min-size))))
+            (unless min-need
+              (raise-bad-argument port-put-back-one "putback buffer size overflow" pblen))
+            (let* ((new-buf (buffer-cache.get (%port-putback-grow-size port-put-back-one pblen min-need)))
+                   (nlen (u8vector-length new-buf))
+                   (dst (fx- nlen have))
+                   (put-at (fx- dst 1)))
+              (subu8vector-move! pb rlo rhi new-buf dst)
+              (u8vector-set! new-buf put-at u8)
+              (let ((swapped?
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (if (and (not pio.closed?)
+                                (eq? (struct-atomic-cas! port-input-buffer pio putback pb new-buf sequentially-consistent) pb))
+                         (begin
+                           (set! pio.rlo put-at)
+                           (set! pio.rhi nlen)
+                           #t)
+                         #f))))
+                (if swapped?
+                  (buffer-cache.put! pb)
+                  (begin
+                    (buffer-cache.put! new-buf)
+                    (raise-io-closed port-put-back-one "buffer closed")))))))))
+      (let* ((buf (buffer-cache.get (fxmax 16 min-size)))
+             (blen (u8vector-length buf))
+             (put-at (fx- blen 1)))
+        (u8vector-set! buf put-at u8)
+        (let ((installed?
+               (let ()
+                 (declare (not interrupts-enabled))
+                 (if (and (not pio.closed?)
+                          (eq? (struct-atomic-cas! port-input-buffer pio putback #f buf sequentially-consistent) #f))
+                   (begin
+                     (set! pio.rlo put-at)
+                     (set! pio.rhi blen)
+                     #t)
+                   #f))))
+          (unless installed?
+            (buffer-cache.put! buf)
+            (raise-io-closed port-put-back-one "buffer closed")))))))
 
-;; Prepend a list of bytes in list order so (car previous-input) is read first.
+;; Prepend a list of bytes in list order (right-aligned for amortized O(1) push).
 (def (port-put-back-many (pio : port-input-buffer) (previous-input : :list))
   => :void
   (def (fill! buf off lst)
@@ -276,38 +315,66 @@
         (else (void)))))
   (let ((prevlen (length previous-input)))
     (when (fx> prevlen 0)
-      (if pio.putback
-        (let* ((pb pio.putback)
-               (rlo pio.rlo)
-               (rhi pio.rhi)
-               (have (fx- rhi rlo))
-               (need-len (fx+ prevlen have))
-               (pblen (u8vector-length pb)))
-          (cond
-           ((fx>= rlo prevlen)
-            (let ((new-rlo (fx- rlo prevlen)))
-              (fill! pb new-rlo previous-input)
-              (set! pio.rlo new-rlo)))
-           ((fx<= need-len pblen)
-            (subu8vector-move! pb rlo rhi pb prevlen)
-            (fill! pb 0 previous-input)
-            (set! pio.rlo 0)
-            (set! pio.rhi need-len))
-           (else
-            (let* ((new-buf (buffer-cache.get (fxmax (fx* 2 pblen) need-len)))
-                   (old (%bio-take-field! port-input-buffer pio putback)))
-              (subu8vector-move! pb rlo rhi new-buf prevlen)
-              (fill! new-buf 0 previous-input)
-              (set! pio.rlo 0)
-              (set! pio.rhi need-len)
-              (set! pio.putback new-buf)
-              (when old
-                (buffer-cache.put! old))))))
-        (let ((buf (buffer-cache.get (fxmax 16 prevlen))))
-          (fill! buf 0 previous-input)
-          (set! pio.rlo 0)
-          (set! pio.rhi prevlen)
-          (set! pio.putback buf))))))
+      (let ((pb (struct-atomic-ref port-input-buffer pio putback acquire)))
+        (if pb
+          (let* ((rlo pio.rlo)
+                 (rhi pio.rhi)
+                 (have (fx- rhi rlo))
+                 (need-len (##fx+? prevlen have))
+                 (pblen (u8vector-length pb)))
+            (unless need-len
+              (raise-bad-argument port-put-back-many "putback buffer size overflow" prevlen))
+            (cond
+             ((fx>= rlo prevlen)
+              (let ((new-rlo (fx- rlo prevlen)))
+                (fill! pb new-rlo previous-input)
+                (set! pio.rlo new-rlo)))
+             ((fx<= need-len pblen)
+              (let* ((dst (fx- pblen have))
+                     (put-at (fx- dst prevlen)))
+                (subu8vector-move! pb rlo rhi pb dst)
+                (fill! pb put-at previous-input)
+                (set! pio.rlo put-at)
+                (set! pio.rhi pblen)))
+             (else
+              (let* ((new-buf (buffer-cache.get (%port-putback-grow-size port-put-back-many pblen need-len)))
+                     (nlen (u8vector-length new-buf))
+                     (dst (fx- nlen have))
+                     (put-at (fx- dst prevlen)))
+                (subu8vector-move! pb rlo rhi new-buf dst)
+                (fill! new-buf put-at previous-input)
+                (let ((swapped?
+                       (let ()
+                         (declare (not interrupts-enabled))
+                         (if (and (not pio.closed?)
+                                  (eq? (struct-atomic-cas! port-input-buffer pio putback pb new-buf sequentially-consistent) pb))
+                           (begin
+                             (set! pio.rlo put-at)
+                             (set! pio.rhi nlen)
+                             #t)
+                           #f))))
+                  (if swapped?
+                    (buffer-cache.put! pb)
+                    (begin
+                      (buffer-cache.put! new-buf)
+                      (raise-io-closed port-put-back-many "buffer closed"))))))))
+          (let* ((buf (buffer-cache.get (fxmax 16 prevlen)))
+                 (blen (u8vector-length buf))
+                 (put-at (fx- blen prevlen)))
+            (fill! buf put-at previous-input)
+            (let ((installed?
+                   (let ()
+                     (declare (not interrupts-enabled))
+                     (if (and (not pio.closed?)
+                              (eq? (struct-atomic-cas! port-input-buffer pio putback #f buf sequentially-consistent) #f))
+                       (begin
+                         (set! pio.rlo put-at)
+                         (set! pio.rhi blen)
+                         #t)
+                       #f))))
+              (unless installed?
+                (buffer-cache.put! buf)
+                (raise-io-closed port-put-back-many "buffer closed")))))))))
 
 ;; Bytes readable without blocking: putback content plus whatever the port has buffered.
 (def (port-available (pio : port-input-buffer))

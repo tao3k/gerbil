@@ -94,19 +94,26 @@
   => :void
   (walk-tag-input input (cut tag-source-file <> output)))
 
-(def (walk-tag-input (input : :string) (visit : :procedure))
+(def (walk-tag-input (input : :string) (visit : :procedure)
+                     (visited : HashTable := (make-hash-table)))
   => :void
   (cond
    ((not (file-exists? input)) (error "No such file or directory" input))
    ((not (file-directory? input)) (visit input))
    (else
-    (for-each
-      (lambda (file)
-        (let (path (path-expand file input))
-          (when (or (file-directory? path)
-                    (member (path-extension path) '(".ss" ".ssi")))
-            (walk-tag-input path visit))))
-      (list-sort string<? (directory-files input))))))
+    (let* ((fi (with-catch (lambda (_) #f) (lambda () (file-info input))))
+           (key (and fi (cons (file-info-device fi) (file-info-inode fi)))))
+      (unless (and key (hash-key? visited key))
+        (when key (hash-put! visited key #t))
+        (for-each
+          (lambda (file)
+            (let ((path (path-expand file input)))
+              ;; Skip dangling symlinks while guarding directory symlink cycles via (dev . ino).
+              (when (file-exists? path)
+                (when (or (file-directory? path)
+                          (member (path-extension path) '(".ss" ".ssi")))
+                  (walk-tag-input path visit visited)))))
+          (list-sort string<? (directory-files input))))))))
 
 (def (make-tags/parallel (inputs : :list) (tagfile : :string)
                          (append? : :boolean) (format : :symbol) (jobs : :integer))

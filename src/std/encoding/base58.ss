@@ -167,9 +167,10 @@
                   (emit (##fx- k 1) (##fx+ j 1))))
               out)))))))
 
-;; Subquadratic divide-and-conquer bignum Base58 encoder/decoder for large inputs.
-(def +base58-big-encode-threshold+ 128)
-(def +base58-big-decode-threshold+ 176)
+;; Subquadratic divide-and-conquer bignum Base58 encoder/decoder for very large inputs.
+;; Below 64 KiB, the zero-bignum 64-bit u32vector limb codec avoids Gambit bignum division overhead.
+(def +base58-big-encode-threshold+ 65536)
+(def +base58-big-decode-threshold+ 89478)
 (def +base58-base-digits+ (if +base58-64bit?+ 8 4))
 (def +base58-base-radix+ (if +base58-64bit?+ 128063081718016 11316496)) ; 58^8 or 58^4
 
@@ -201,13 +202,25 @@
            (base-d +base58-base-digits+)
            (base-r +base58-base-radix+))
       ;; Build squaring ladder: pows[k] = 58^(base-d * 2^k), digs[k] = base-d * 2^k.
-      (let-values (((pows digs max-k)
-                    (let lp ((p base-r) (d base-d) (ps []) (ds []) (k 0))
-                      (if (<= p n)
-                        (lp (* p p) (fx* d 2) (cons p ps) (cons d ds) (fx+ k 1))
-                        (values (list->vector (reverse! ps))
-                                (list->vector (reverse! ds))
-                                k)))))
+      ;; Guard (* p p) by bit-length so we never compute a wasted squaring > n.
+      (let ((nlen (integer-length n)))
+        (let-values (((pows digs max-k)
+                      (if (<= base-r n)
+                        (let lp ((p base-r) (d base-d) (ps []) (ds []) (k 0))
+                          (let ((ps1 (cons p ps))
+                                (ds1 (cons d ds))
+                                (k1 (fx+ k 1)))
+                            (if (fx<= (fx- (fxarithmetic-shift-left (integer-length p) 1) 1) nlen)
+                              (let ((p2 (* p p)))
+                                (if (<= p2 n)
+                                  (lp p2 (fx* d 2) ps1 ds1 k1)
+                                  (values (list->vector (reverse! ps1))
+                                          (list->vector (reverse! ds1))
+                                          k1)))
+                              (values (list->vector (reverse! ps1))
+                                      (list->vector (reverse! ds1))
+                                      k1))))
+                        (values '#() '#() 0))))
         (def (emit! val k end-pos pad?)
           (cond
            ((fx= k 0)
@@ -240,7 +253,7 @@
                (digits-len (fx- cap start))
                (out (make-string (fx+ zeros digits-len) zero-ch)))
           (substring-move! buf start cap out zeros)
-          out)))))
+          out))))))
 
 (def (base58-encode (bytes : :u8vector) (ab : alphabet := base58-btc-alphabet))
   => :string
@@ -387,22 +400,23 @@
         (when (fx>= v 58)
           (raise-io-error base58-decode "Invalid character" str ch))
         v))
-    ;; Return (values value 58^(hi - lo)) via balanced divide-and-conquer.
-    (def (parse-range lo hi)
+    ;; Return (values value 58^(hi - lo)) via balanced divide-and-conquer,
+    ;; skipping the final root (* hp lp-pow) multiplication when need-pow? is #f.
+    (def (parse-range lo hi need-pow?)
       (let ((n (fx- hi lo)))
         (if (fx<= n base-d)
           (let lp ((i lo) (acc 0) (pow 1))
             (if (fx< i hi)
               (lp (fx+ i 1)
                   (fx+ (fx* acc 58) (decode-char i))
-                  (fx* pow 58))
+                  (if need-pow? (fx* pow 58) 1))
               (values acc pow)))
           (let* ((mid (fx+ lo (fxarithmetic-shift-right n 1))))
-            (let-values (((hv hp) (parse-range lo mid))
-                         ((lv lp-pow) (parse-range mid hi)))
+            (let-values (((hv hp) (parse-range lo mid need-pow?))
+                         ((lv lp-pow) (parse-range mid hi #t)))
               (values (+ (* hv lp-pow) lv)
-                      (* hp lp-pow)))))))
-    (let-values (((val _) (parse-range data-start end)))
+                      (if need-pow? (* hp lp-pow) 1)))))))
+    (let-values (((val _) (parse-range data-start end #f)))
       (if (zero? val)
         (make-u8vector zeros 0)
         (let* ((nbytes (fxarithmetic-shift-right (fx+ (integer-length val) 7) 3))
@@ -417,7 +431,7 @@
                 (let* ((mid (fx+ lo (fxarithmetic-shift-right cnt 1)))
                        (shift (fxarithmetic-shift-left (fx- hi mid) 3))
                        (hi-part (arithmetic-shift x (fx- shift)))
-                       (lo-part (bitwise-and x (- (arithmetic-shift 1 shift) 1))))
+                       (lo-part (- x (arithmetic-shift hi-part shift))))
                   (write-bytes! hi-part lo mid)
                   (write-bytes! lo-part mid hi)))))
           (write-bytes! val zeros (fx+ zeros nbytes))

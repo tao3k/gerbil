@@ -260,19 +260,28 @@
   (void))
 
 ;; Atomic non-interruptible check-and-release for async-interrupt-safe with-semaphore.
+;; Rejects fixnum wraparound via `##fx+?` matching `%sem-release-n!` (Model 59).
 (def (%sem-release-if-held! (s :- Semaphore) acq-box)
-  (declare (not interrupts-enabled))
-  (when (##vector-ref acq-box 0)
-    (##vector-set! acq-box 0 #f)
-    (let loop ()
-      (let ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum)))
-        (unless (##fx= (:- (struct-atomic-cas! Semaphore s permits p (##fx+ p 1) sequentially-consistent) :fixnum) p)
-          (__cpu-relax!)
-          (loop))))
-    (when (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0)
-      (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
-        (when sync
-          (%sem-signal! (##car sync) (##cdr sync) #f))))))
+  (let ((overflow? #f))
+    (let ()
+      (declare (not interrupts-enabled))
+      (when (##vector-ref acq-box 0)
+        (##vector-set! acq-box 0 #f)
+        (let loop ()
+          (let* ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum))
+                 (next (##fx+? p 1)))
+            (if next
+              (unless (##fx= (:- (struct-atomic-cas! Semaphore s permits p (:- next :fixnum) sequentially-consistent) :fixnum) p)
+                (__cpu-relax!)
+                (loop))
+              (set! overflow? #t))))
+        (when (and (##not overflow?)
+                   (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0))
+          (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
+            (when sync
+              (%sem-signal! (##car sync) (##cdr sync) #f))))))
+    (when overflow?
+      (raise-bad-argument semaphore-release! "permit count would overflow fixnum" 1))))
 
 (def* semaphore-release!
   (((s : Semaphore))

@@ -6,7 +6,7 @@
         :std/ffi
         ./libcrypto
         ./error)
-(export scrypt)
+(export scrypt pbkdf2-hmac)
 
 ;; Derive size bytes with OpenSSL scrypt. Passphrase and salt are borrowed.
 ;; Optional maxmem overrides OpenSSL's memory limit in bytes; omitting it keeps
@@ -52,3 +52,29 @@
       (unwind-protect!
         (when (and output (not success?)) (OPENSSL_cleanse output))
         (foreign-release! pctx)))))
+
+;; Derive size bytes with OpenSSL PKCS5_PBKDF2_HMAC. Cleanses partial output on error.
+(def (pbkdf2-hmac (pass : :u8vector)
+                  (salt : :u8vector)
+                  (iterations : :fixnum)
+                  (size : :fixnum)
+                  (md : :t := (EVP_sha256)))
+  => :u8vector
+  (unless (fx>= iterations 1)
+    (raise-bad-argument pbkdf2-hmac "positive iteration count" iterations))
+  (unless (fx>= size 0)
+    (raise-bad-argument pbkdf2-hmac "non-negative output size" size))
+  (unless (foreign? md)
+    (raise-bad-argument pbkdf2-hmac "EVP_MD foreign pointer" md))
+  (let ((output (make-u8vector size))
+        (success? #f))
+    (:- (unwind-protect!
+          (begin
+            (when (fx> size 0)
+              (with-libcrypto-error pbkdf2-hmac
+                (PKCS5_PBKDF2_HMAC pass salt iterations md output)))
+            (set! success? #t)
+            output)
+          (unless success?
+            (OPENSSL_cleanse output)))
+        :u8vector)))

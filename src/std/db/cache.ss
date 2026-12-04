@@ -38,12 +38,18 @@
              stmt))))
     (if cached
       (:- cached Statement)
-      (let ((stmt (self.db.prepare sql)))
-        (let ((closed? (do-with-lock self.mx self.closed?)))
-          (when closed?
-            (ignore-errors (Statement-close stmt))
-            (raise-io-closed statement-cache-get "statement cache has been closed")))
-        stmt))))
+      (let ((stmt (self.db.prepare sql))
+            (handed-off? #f))
+        (:- (unwind-protect
+              (begin
+                (let ((closed? (do-with-lock self.mx self.closed?)))
+                  (when closed?
+                    (raise-io-closed statement-cache-get "statement cache has been closed")))
+                (set! handed-off? #t)
+                stmt)
+              (unless handed-off?
+                (ignore-errors (Statement-close stmt))))
+            Statement)))))
 
 ;; Return a borrowed statement after resetting execution and clearing bindings.
 ;; Keep one idle statement per SQL string, closing any displaced cached statement
