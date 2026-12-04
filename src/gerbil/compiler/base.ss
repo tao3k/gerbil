@@ -566,24 +566,334 @@ namespace: gxc
            (lambda ()
              (write-u8 43 p))))))))
 
-(def (jobserver-with-token slot-index thunk)
-  (if (or (fx<= slot-index 0) (not (jobserver-active?)))
-    (thunk)
-    (let ((held? #f))
-      (let wait ()
-        (cond
-         ((not (jobserver-active?))
-          (void))
-         ((jobserver-try-acquire!)
-          (set! held? #t))
-         (else
-          (thread-sleep! 0.01)
-          (wait))))
-      (unwind-protect
-        (thunk)
-        (when held?
-          (set! held? #f)
-          (jobserver-release!))))))
+;; Model 67 (M33): Native OS Pressure Telemetry & Memory-/Load-Weighted Closed-Loop
+;; AIMD Admission Governor (single canonical implementation shared across
+;; `compile-executor`, `:std/make` Stage-0 worker pool, and `gxtest` — Rule 4d).
+;;
+;; Forward-Progress Floor Theorem (`inv_AdmittedConcurrencyWithinAimdCap`,
+;; `inv_MemoryBudgetNeverBreached`, `inv_JobserverTokenConserved`):
+;;   - Slot `0` (implicit self-token) ALWAYS executes immediately without touching the FIFO
+;;     or blocking on pressure, while recording its active slot & memory weight.
+;;   - Extra slots (`index >= 1`) when `active-slots > 0` must satisfy:
+;;       (1) `active-slots < W_eff` (AIMD load/memory concurrency cap),
+;;       (2) `reserved-mem-mb + est-mem-mb <= max(512, avail-mem-mb - mem-low-mb)`, AND
+;;       (3) POSIX FIFO jobserver token (when active),
+;;     releasing every reservation and FIFO token exact-once in `unwind-protect`.
+(def current-pressure-probe (make-parameter #f))
+(def __pressure-mx (make-mutex 'gerbil/pressure))
+(def __pressure-last-ts 0.0)
+(def __pressure-cached #f)
+(def +pressure-sample-interval+ 0.5)
+
+(def (parse-first-flonum str)
+  (let ((len (string-length str)))
+    (let skip ((i 0))
+      (cond
+       ((fx>= i len) #f)
+       ((let ((c (string-ref str i)))
+          (or (and (char>=? c #\0) (char<=? c #\9)) (eqv? c #\.)))
+        (let scan ((j i))
+          (if (and (fx< j len)
+                   (let ((c (string-ref str j)))
+                     (or (and (char>=? c #\0) (char<=? c #\9)) (eqv? c #\.))))
+            (scan (fx1+ j))
+            (string->number (substring str i j)))))
+       (else (skip (fx1+ i)))))))
+
+(def (parse-last-integer str)
+  (let ((len (string-length str)))
+    (let skip-end ((j len))
+      (cond
+       ((fx<= j 0) #f)
+       ((let ((c (string-ref str (fx1- j))))
+          (and (char>=? c #\0) (char<=? c #\9)))
+        (let scan ((i (fx1- j)))
+          (if (and (fx> i 0)
+                   (let ((c (string-ref str (fx1- i))))
+                     (and (char>=? c #\0) (char<=? c #\9))))
+            (scan (fx1- i))
+            (string->number (substring str i j)))))
+       (else (skip-end (fx1- j)))))))
+
+(def (read-host-loadavg-1m)
+  (cond-expand
+    (linux
+     (if (file-exists? "/proc/loadavg")
+       (with-catch
+        (lambda (e) (if (jobserver-os-err? e) 0.0 (raise e)))
+        (lambda ()
+          (call-with-input-file "/proc/loadavg"
+            (lambda (p)
+              (let* ((ln (read-line p))
+                     (v (and (string? ln) (parse-first-flonum ln))))
+                (if (real? v) (exact->inexact v) 0.0))))))
+       0.0))
+    (darwin
+     (with-catch
+      (lambda (e) (if (jobserver-os-err? e) 0.0 (raise e)))
+      (lambda ()
+        (let ((p (open-process [path: "sysctl"
+                                arguments: ["-n" "vm.loadavg"]
+                                stdin-redirection: #f
+                                stdout-redirection: #t
+                                stderr-redirection: #f])))
+          (unwind-protect
+            (let* ((ln (read-line p))
+                   (v (and (string? ln) (parse-first-flonum ln))))
+              (if (real? v) (exact->inexact v) 0.0))
+            (begin
+              (with-catch void (lambda () (process-status p)))
+              (with-catch void (lambda () (close-port p)))))))))
+    (else 0.0)))
+
+(def (read-host-avail-mem-mb total-mb)
+  (let ((fallback (fxmax 256 (fxquotient total-mb 2))))
+    (cond-expand
+      (linux
+       (if (file-exists? "/proc/meminfo")
+         (with-catch
+          (lambda (e) (if (jobserver-os-err? e) fallback (raise e)))
+          (lambda ()
+            (call-with-input-file "/proc/meminfo"
+              (lambda (port)
+                (let loop ()
+                  (let ((line (read-line port)))
+                    (cond
+                     ((eof-object? line) fallback)
+                     ((string-prefix? "MemAvailable:" line)
+                      (let ((kb (parse-first-flonum line)))
+                        (if (and (real? kb) (> kb 0))
+                          (fxmax 128 (inexact->exact (truncate (/ kb 1024))))
+                          fallback)))
+                     (else (loop)))))))))
+         fallback))
+      (darwin
+       (with-catch
+        (lambda (e) (if (jobserver-os-err? e) fallback (raise e)))
+        (lambda ()
+          (let ((p (open-process [path: "vm_stat"
+                                  arguments: []
+                                  stdin-redirection: #f
+                                  stdout-redirection: #t
+                                  stderr-redirection: #f])))
+            (unwind-protect
+              (let lp ((page-bytes 16384) (avail-pages 0) (seen-any? #f))
+                (let ((line (read-line p)))
+                  (if (eof-object? line)
+                    (if seen-any?
+                      (fxmax 128 (quotient (* avail-pages page-bytes) (* 1024 1024)))
+                      fallback)
+                    (cond
+                     ((string-contains line "page size of")
+                      (let ((ps (parse-last-integer line)))
+                        (lp (if (and (integer? ps) (> ps 0)) ps page-bytes)
+                            avail-pages seen-any?)))
+                     ((or (string-prefix? "Pages free:" line)
+                          (string-prefix? "Pages inactive:" line)
+                          (string-prefix? "Pages speculative:" line)
+                          (string-prefix? "Pages purgeable:" line))
+                      (let ((n (parse-last-integer line)))
+                        (lp page-bytes
+                            (if (and (integer? n) (> n 0)) (+ avail-pages n) avail-pages)
+                            #t)))
+                     (else (lp page-bytes avail-pages seen-any?))))))
+              (begin
+                (with-catch void (lambda () (process-status p)))
+                (with-catch void (lambda () (close-port p)))))))))
+      (else fallback))))
+
+(def (sample-host-pressure! (force? #f))
+  (let ((probe (current-pressure-probe)))
+    (if probe
+      (probe)
+      (let ((now (time->seconds (current-time))))
+        (with-lock __pressure-mx
+          (lambda ()
+            (if (and (not force?)
+                     __pressure-cached
+                     (< (- now __pressure-last-ts) +pressure-sample-interval+))
+              __pressure-cached
+              (let* ((total-mb (available-host-mem-mb))
+                     (load-1m (read-host-loadavg-1m))
+                     (avail-mb (read-host-avail-mem-mb total-mb))
+                     (sample (vector load-1m avail-mb total-mb)))
+                (set! __pressure-last-ts now)
+                (set! __pressure-cached sample)
+                sample))))))))
+
+(def __admission-mx (make-mutex 'gerbil/admission))
+(def __admission-eff-cap #f)
+(def __admission-active-slots 0)
+(def __admission-reserved-mem-mb 0)
+(def __admission-last-aimd-ts 0.0)
+(def __admission-last-avail-mb #f)
+(def __admission-last-total-mb #f)
+
+(def (admission-reset!)
+  (with-lock __admission-mx
+    (lambda ()
+      (set! __admission-eff-cap #f)
+      (set! __admission-active-slots 0)
+      (set! __admission-reserved-mem-mb 0)
+      (set! __admission-last-aimd-ts 0.0)
+      (set! __admission-last-avail-mb #f)
+      (set! __admission-last-total-mb #f))))
+
+(def (admission-active-slots)
+  (with-lock __admission-mx (lambda () __admission-active-slots)))
+
+(def (admission-reserved-mem-mb)
+  (with-lock __admission-mx (lambda () __admission-reserved-mem-mb)))
+
+(def (admission-aimd-update-locked! configured-cap)
+  (let* ((cap (fxmax 1 configured-cap))
+         (now (time->seconds (current-time)))
+         (probe? (and (current-pressure-probe) #t))
+         (cur-eff (if (and (fixnum? __admission-eff-cap)
+                           (fx>= __admission-eff-cap 1)
+                           (fx<= __admission-eff-cap cap))
+                    __admission-eff-cap
+                    cap)))
+    (if (and (not probe?)
+             (fixnum? __admission-eff-cap)
+             __admission-last-avail-mb
+             (< (- now __admission-last-aimd-ts) +pressure-sample-interval+))
+      (values cur-eff __admission-last-avail-mb __admission-last-total-mb)
+      (let* ((sample (sample-host-pressure! probe?))
+             (load-1m (vector-ref sample 0))
+             (avail-mb (fxmax 128 (vector-ref sample 1)))
+             (total-mb (fxmax 256 (vector-ref sample 2)))
+             (hw-cores (max 1 (##core-count)))
+             (mem-low (fxmax 512 (fxquotient total-mb 6)))
+             (mem-mid (fxquotient (fx* mem-low 3) 2))
+             ;; Separate hard memory-OOM floor (`1`) from soft CPU-load floor (`floor(2*cap/3)`):
+             ;; on shared hosts with non-cooperative external workloads, CPU loadavg alone must
+             ;; NEVER trigger TCP-Vegas self-starvation down to 1 core when RAM is healthy;
+             ;; genuine memory exhaustion still contracts multiplicatively all the way to `1`.
+             (cpu-load-floor (fxmax 1 (fxmin cap (fxquotient (fx* cap 2) 3))))
+             (next-eff
+              (cond
+               ((fx< avail-mb mem-low)
+                (fxmax 1 (fxquotient cur-eff 2)))
+               ((> load-1m (* 2.0 hw-cores))
+                (fxmax cpu-load-floor (fxquotient cur-eff 2)))
+               ((fx< avail-mb mem-mid)
+                (let ((half-cap (fxmax 1 (fxquotient (fx+ cap 1) 2))))
+                  (if (fx> cur-eff half-cap) (fx1- cur-eff) cur-eff)))
+               ((> load-1m (* 1.35 hw-cores))
+                (if (fx> cur-eff cpu-load-floor) (fx1- cur-eff) cur-eff))
+               ((and (<= load-1m (* 1.1 hw-cores))
+                     (fx>= avail-mb mem-mid))
+                (fxmin cap (fx1+ cur-eff)))
+               (else cur-eff))))
+        (set! __admission-eff-cap next-eff)
+        (set! __admission-last-aimd-ts now)
+        (set! __admission-last-avail-mb avail-mb)
+        (set! __admission-last-total-mb total-mb)
+        (values next-eff avail-mb total-mb)))))
+
+(def (admission-effective-cap (configured-cap (available-build-cores)))
+  (with-lock __admission-mx
+    (lambda ()
+      (let-values (((eff _avail _total) (admission-aimd-update-locked! configured-cap)))
+        eff))))
+
+(def (compile-job-est-mem-mb name weight)
+  (let ((tag (and (pair? name) (car name)))
+        (w (if (and (fixnum? weight) (fx> weight 0)) weight 0)))
+    (case tag
+      ((compile-module-object compile-executable-object)
+       (fxmax 128 (fxmin 3072 (fx+ 128 (fxquotient w 8192)))))
+      ((generate-module-c generate-executable-c compile-file)
+       (fxmax 64 (fxmin 512 (fx+ 64 (fxquotient w 8192)))))
+      ((link-executable prepare-link) 256)
+      (else 128))))
+
+;; Unified closed-loop AIMD + memory-weighted + POSIX FIFO jobserver admission.
+;; Returns `#f` when caller should back off, or reservation vector `#(used-fifo? mem-mb)`.
+(def (admission-try-acquire! slot-index configured-cap (mem-mb 128))
+  (let ((m (if (and (fixnum? mem-mb) (fx> mem-mb 0)) mem-mb 64)))
+    (if (fx<= slot-index 0)
+      ;; Slot 0: implicit self-token forward-progress floor (NEVER blocks, NEVER touches FIFO).
+      (with-lock __admission-mx
+        (lambda ()
+          (set! __admission-active-slots (fx1+ __admission-active-slots))
+          (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+          (vector #f m)))
+      ;; Slot >= 1: check AIMD concurrency cap & memory budget before touching FIFO token.
+      (let ((allowed?
+             (with-lock __admission-mx
+               (lambda ()
+                 (if (fxzero? __admission-active-slots)
+                   ;; Forward-progress floor when no slot is active in this process.
+                   #t
+                   (let-values (((eff avail-mb total-mb)
+                                 (admission-aimd-update-locked! configured-cap)))
+                     (let* ((mem-low (fxmax 512 (fxquotient total-mb 6)))
+                            (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
+                       (and (fx< __admission-active-slots eff)
+                            (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget)))))))))
+        (and allowed?
+             (let ((js-on? (jobserver-active?)))
+               (if (and js-on? (not (jobserver-try-acquire!)))
+                 #f
+                 (let ((committed?
+                        (with-lock __admission-mx
+                          (lambda ()
+                            (if (fxzero? __admission-active-slots)
+                              (begin
+                                (set! __admission-active-slots (fx1+ __admission-active-slots))
+                                (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                                #t)
+                              (let* ((eff (or __admission-eff-cap (fxmax 1 configured-cap)))
+                                     (avail-mb (or __admission-last-avail-mb (available-host-mem-mb)))
+                                     (total-mb (or __admission-last-total-mb (available-host-mem-mb)))
+                                     (mem-low (fxmax 512 (fxquotient total-mb 6)))
+                                     (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
+                                (if (and (fx< __admission-active-slots eff)
+                                         (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))
+                                  (begin
+                                    (set! __admission-active-slots (fx1+ __admission-active-slots))
+                                    (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                                    #t)
+                                  #f)))))))
+                   (if committed?
+                     (vector js-on? m)
+                     (begin
+                       (when js-on? (jobserver-release!))
+                       #f))))))))))
+
+(def (admission-release! token)
+  (when (vector? token)
+    (let ((used-fifo? (vector-ref token 0))
+          (m (vector-ref token 1)))
+      (with-lock __admission-mx
+        (lambda ()
+          (when (fx> __admission-active-slots 0)
+            (set! __admission-active-slots (fx1- __admission-active-slots)))
+          (set! __admission-reserved-mem-mb
+                (fxmax 0 (fx- __admission-reserved-mem-mb m)))))
+      (when used-fifo?
+        (jobserver-release!)))))
+
+(def (admission-with-slot slot-index configured-cap mem-mb thunk)
+  (let ((tok #f))
+    (let wait ()
+      (let ((t (admission-try-acquire! slot-index configured-cap mem-mb)))
+        (if t
+          (set! tok t)
+          (begin
+            (thread-sleep! 0.015)
+            (wait)))))
+    (unwind-protect
+      (thunk)
+      (when tok
+        (let ((t tok))
+          (set! tok #f)
+          (admission-release! t))))))
+
+(def (jobserver-with-token slot-index thunk (mem-mb 128))
+  (admission-with-slot slot-index (available-build-cores) mem-mb thunk))
 
 (def (jobserver-with-root capacity thunk (force-new? #f))
   (let ((cap (if (fixnum? capacity) (fxmax 1 capacity) 1)))
@@ -629,7 +939,7 @@ namespace: gxc
               (with-catch void (lambda () (delete-file fifo-path))))))))))
 
 (def __available-cores (available-build-cores))
-(defstruct compile-executor (submit close abort))
+(defstruct compile-executor (submit close abort pending))
 (defstruct compile-job-handle (owner completed? failed? dependents))
 (defstruct compile-job-record (body name handle remaining failed? weight))
 (def __compile-executor #f)
@@ -879,65 +1189,103 @@ namespace: gxc
                       (and (not pre-failed?) (not (##vector-ref has-err-box 0)))
                       (##vector-ref err-box 0))))
 
-  ;; Model 64 (M30): Worker 0 ALWAYS runs on the process's implicit self-token (zero deadlock).
-  ;; Workers `index >= 1` acquire a POSIX FIFO jobserver token ONLY when ready work exists and
-  ;; release it exact-once in `unwind-protect` immediately after the job completes.
+  ;; Peek the estimated memory weight (MB) of the next heaviest ready job under `mx`
+  ;; without popping it so memory-weighted admission checks accurately before claiming.
+  (def (peek-ready-mem-mb)
+    (with-lock mx
+      (lambda ()
+        (let ((best #f) (best-w -1))
+          (for-each
+            (lambda (j)
+              (let ((w (compile-job-record-weight j)))
+                (when (or (not best) (fx> w best-w))
+                  (set! best j)
+                  (set! best-w w))))
+            front)
+          (for-each
+            (lambda (j)
+              (let ((w (compile-job-record-weight j)))
+                (when (or (not best) (fx> w best-w))
+                  (set! best j)
+                  (set! best-w w))))
+            back)
+          (if best
+            (compile-job-est-mem-mb (compile-job-record-name best) best-w)
+            128)))))
+
+  ;; Model 64/67 (M30/M33): Worker 0 ALWAYS runs on the process's implicit self-token
+  ;; (forward-progress floor, zero deadlock) while accounting its live slot & memory weight.
+  ;; Workers `index >= 1` acquire a unified AIMD + memory-weighted + POSIX FIFO admission
+  ;; reservation ONLY when ready work exists and release exact-once in `unwind-protect`.
   (def (worker index)
-    (let loop ()
-      (if (and (fx> index 0) (jobserver-active?))
-        (let ((st (wait-ready-or-closing?)))
-          (when (eq? st 'ready)
-            (if (not (jobserver-try-acquire!))
-              (begin
-                (thread-sleep! 0.015)
-                (loop))
-              (let ((job-box (##vector #f))
-                    (done-box (##vector #f))
-                    (has-err-box (##vector #f))
-                    (err-box (##vector #f))
-                    (js-held? #t))
-                (let ((continue?
-                       (unwind-protect
-                         (let ((entry (try-next-job-into! job-box)))
-                           (cond
-                            ((pair? entry)
-                             (run-claimed-entry! entry done-box has-err-box err-box)
-                             #t)
-                            ((eq? entry 'empty)
-                             #t)
-                            (else #f)))
-                         (begin
-                           (let ((job (##vector-ref job-box 0)))
-                             (when job
-                               (complete-once! job done-box #f
-                                               (if (##vector-ref has-err-box 0)
-                                                 (##vector-ref err-box 0)
-                                                 'compile-worker-aborted))))
-                           (when js-held?
-                             (set! js-held? #f)
-                             (jobserver-release!))))))
-                  (when continue?
-                    (loop)))))))
-        (let ((job-box (##vector #f))
-              (done-box (##vector #f))
-              (has-err-box (##vector #f))
-              (err-box (##vector #f)))
-          (let ((continue?
-                 (unwind-protect
-                   (let ((entry (next-job-into! job-box)))
-                     (if entry
-                       (begin
-                         (run-claimed-entry! entry done-box has-err-box err-box)
-                         #t)
-                       #f))
-                   (let ((job (##vector-ref job-box 0)))
-                     (when job
-                       (complete-once! job done-box #f
-                                       (if (##vector-ref has-err-box 0)
-                                         (##vector-ref err-box 0)
-                                         'compile-worker-aborted)))))))
-            (when continue?
-              (loop)))))))
+    (let ((cap (max 1 (available-build-cores))))
+      (let loop ()
+        (if (fx> index 0)
+          (let ((st (wait-ready-or-closing?)))
+            (when (eq? st 'ready)
+              (let ((admit-tok (admission-try-acquire! index cap (peek-ready-mem-mb))))
+                (if (not admit-tok)
+                  (begin
+                    (thread-sleep! 0.015)
+                    (loop))
+                  (let ((job-box (##vector #f))
+                        (done-box (##vector #f))
+                        (has-err-box (##vector #f))
+                        (err-box (##vector #f)))
+                    (let ((continue?
+                           (unwind-protect
+                             (let ((entry (try-next-job-into! job-box)))
+                               (cond
+                                ((pair? entry)
+                                 (run-claimed-entry! entry done-box has-err-box err-box)
+                                 #t)
+                                ((eq? entry 'empty)
+                                 #t)
+                                (else #f)))
+                             (begin
+                               (let ((job (##vector-ref job-box 0)))
+                                 (when job
+                                   (complete-once! job done-box #f
+                                                   (if (##vector-ref has-err-box 0)
+                                                     (##vector-ref err-box 0)
+                                                     'compile-worker-aborted))))
+                               (when admit-tok
+                                 (let ((t admit-tok))
+                                   (set! admit-tok #f)
+                                   (admission-release! t)))))))
+                      (when continue?
+                        (loop))))))))
+          (let ((job-box (##vector #f))
+                (done-box (##vector #f))
+                (has-err-box (##vector #f))
+                (err-box (##vector #f))
+                (admit-tok #f))
+            (let ((continue?
+                   (unwind-protect
+                     (let ((entry (next-job-into! job-box)))
+                       (if entry
+                         (let ((j (car entry)))
+                           (set! admit-tok
+                                 (admission-try-acquire!
+                                  0 cap
+                                  (compile-job-est-mem-mb (compile-job-record-name j)
+                                                          (compile-job-record-weight j))))
+                           (run-claimed-entry! entry done-box has-err-box err-box)
+                           #t)
+                         #f))
+                     (begin
+                       (let ((job (##vector-ref job-box 0)))
+                         (when job
+                           (complete-once! job done-box #f
+                                           (if (##vector-ref has-err-box 0)
+                                             (##vector-ref err-box 0)
+                                             'compile-worker-aborted))))
+                       (when admit-tok
+                         (let ((t admit-tok))
+                           (set! admit-tok #f)
+                           (admission-release! t)))))))
+              (when continue?
+                (loop))))))))
 
   ;; Spawn compiler executor workers in the process `system-thread-group` so
   ;; lazy initialization from inside an ephemeral `:std/sync/nursery` or
@@ -985,7 +1333,18 @@ namespace: gxc
        (with-catch void (cut join! w)))
      workers))
 
-  (make-compile-executor submit! close! abort!))
+  (def (pending-count)
+    (with-lock mx
+      (lambda ()
+        (fx+ (length front) (length back)))))
+
+  (make-compile-executor submit! close! abort! pending-count))
+
+(def (compile-executor-pending-count)
+  (let (executor (with-lock __compile-executor-mx (lambda () __compile-executor)))
+    (if executor
+      ((compile-executor-pending executor))
+      0)))
 
 (def (current-or-open-compile-executor)
   (with-lock __compile-executor-mx

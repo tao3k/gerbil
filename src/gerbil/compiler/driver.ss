@@ -18,7 +18,8 @@ namespace: gxc
         extract-pure-loader-deps shared-static-std0-name
         parse-cc-depfile
         builtin-static-rel? bundle-only-gerbil-rel?
-        call-with-compilation-output read-compilation-output execute-compilation-output)
+        call-with-compilation-output read-compilation-output execute-compilation-output
+        current-compilation-output)
 
 (extern namespace: #f gerbil-path create-temporary-directory) ;; needed until bootstrap re-generated
 
