@@ -1225,6 +1225,7 @@ TODO:
 
     ;; the build worker itself
     (def rebuilt-any? #f)
+    (def rebuilt-bundle-any? #f)
     (def built-count 0)
     (def (build-worker worker-idx)
       (for (spec workch)
@@ -1237,6 +1238,8 @@ TODO:
              (let ((run-spec
                     (lambda ()
                       (set! rebuilt-any? #t)
+                      (unless (exe-spec? spec)
+                        (set! rebuilt-bundle-any? #t))
                       (let ((skip-gxc?
                              (and (exe-spec? spec)
                                   (with-lock exe-skip-mx
@@ -1864,11 +1867,11 @@ TODO:
                     (when (> (settings-parallelize settings) 1)
                       (execute-pending-compile-jobs!))))))
             (save-make-fastpath-db! fp-db libdir)
-            ;; Link the shared package bundle when any spec was rebuilt, any
+            ;; Link the shared package bundle when any non-exe spec was rebuilt, any
             ;; staged object / pure loader is newer than the existing bundle, or
-            ;; the bundle does not exist yet.
+            ;; the bundle does not exist yet (skipping redundant relinks on exe-only builds).
             (when (and pkg-bundle-dir
-                       (or rebuilt-any?
+                       (or rebuilt-bundle-any?
                            bundle-stale?
                            (not (file-exists? pkg-bundle-path))))
               (build-directory-bundle! pkg-bundle-dir)))

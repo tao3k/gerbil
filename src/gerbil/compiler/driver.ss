@@ -16,6 +16,7 @@ namespace: gxc
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
+        parse-cc-depfile
         builtin-static-rel? bundle-only-gerbil-rel?
         call-with-compilation-output read-compilation-output execute-compilation-output)
 
@@ -462,10 +463,14 @@ namespace: gxc
            (libgerbil-c      (map replace-extension-with-c libgerbil-scm))
            (libgerbil-o      (map replace-extension-with-object libgerbil-scm))
            (src-deps         (filter userlib-module? deps))
-           (src-deps-scm     (map find-static-module-file src-deps))
-           (src-deps-scm     (filter not-file-empty? src-deps-scm))
-           (src-deps-scm     (map path-expand src-deps-scm))
+           (src-dep-pairs    (filter-map
+                               (lambda (dep)
+                                 (let ((scm (find-static-module-file dep)))
+                                   (and (not-file-empty? scm)
+                                        (cons dep (path-expand scm)))))
+                               src-deps))
            (src-bin-scm      (path-expand (find-static-module-file ctx)))
+           (src-all-pairs    (append src-dep-pairs [(cons ctx src-bin-scm)]))
            (output-bin       (path-expand output-bin))
            (output-scm       (path-expand output-scm))
            (output-c         (replace-extension-with-c output-scm))
@@ -473,6 +478,7 @@ namespace: gxc
            (output_-c        (replace-extension output-scm "_.c"))
            (output_-o        (replace-extension output-scm (string-append "_" compiler-obj-suffix)))
            (gsc-link-opts    (gsc-link-options))
+           (exe-cc-opts      (gsc-cc-options static: #f))
            (gsc-static-opts  (gsc-static-include-options gerbil-staticdir))
            (output-ld-opts   (gcc-ld-options))
            (libgerbil-ld-opts (get-libgerbil-ld-opts gerbil-libdir))
@@ -485,6 +491,26 @@ namespace: gxc
                  (not (member "-static" output-ld-opts))
                  (file-exists? libgerbil_-c)
                  (file-exists? libgerbil-shlib)))
+           ;; Model 66 (`inv_FlagAndStaticLinkSound`, `inv_ZeroTornStageRead`,
+           ;; `inv_PreloadRefMatchesLinkedObject`, `inv_ZeroDuplicateCompileOnMatchingStage`):
+           ;; Reuse staged `.bundle-obj/<rel>~0.{c,o}` (in-flight DAG handles OR verified
+           ;; on-disk objects) for dynamic shared-libgerbil executables whenever normalized
+           ;; `(cc-opts, link-opts, cc-cfg)` and `-MD -MF` headers match identically.
+           (allow-shared-stage?
+            (and (current-compile-invoke-gsc)
+                 shared-libgerbil?
+                 (not (member "-static" output-ld-opts))
+                 (let ((cc-flags (flatten-gsc-cc-options exe-cc-opts)))
+                   (or (not cc-flags) (not (member "-Bstatic" cc-flags))))))
+           (exe-cc-cfg       (and allow-shared-stage? (gambuild-obj-config (gerbil-gsc) #f)))
+           (exe-obj-sig      (and allow-shared-stage?
+                                  (gsc-dynamic-obj-sig exe-cc-opts gsc-link-opts exe-cc-cfg)))
+           (parallel-mode?   (and (current-compile-parallel) #t))
+           (shared-hits
+            (map (lambda (pair)
+                   (resolve-exe-shared-stage (car pair) (cdr pair) exe-obj-sig
+                                             allow-shared-stage? parallel-mode?))
+                 src-all-pairs))
            (rpaths
             (if (gerbil-enable-shared?)
               (remove-duplicates
@@ -527,9 +553,11 @@ namespace: gxc
               (unlock)))))
 
       (ensure-directory* (path-directory output-bin))
-      (let* ((plan-refs (map (lambda (scm)
-                               (path-strip-directory (path-strip-extension scm)))
-                             (append src-deps-scm [src-bin-scm])))
+      (let* ((plan-refs (map (lambda (pair hit)
+                               (if hit
+                                 (vector-ref hit 3)
+                                 (path-strip-directory (path-strip-extension (cdr pair)))))
+                             src-all-pairs shared-hits))
              (preload-modules
               (if shared-libgerbil?
                 (map string->symbol
@@ -564,38 +592,54 @@ namespace: gxc
                ;; config (`gambuild-obj-config`) into `obj-cc-sig` so compiler/flag shifts
                ;; always invalidate cached `.o` objects.
                (obj-cc-sig (and obj-cache
-                                (let ((gsc-cc-opts (gsc-cc-options static: #f))
-                                      (cc-cfg (gambuild-obj-config (gerbil-gsc) #f)))
-                                  (list [gsc-cc-opts ... gsc-static-opts ...] cc-cfg))))
+                                (let ((cc-cfg (or exe-cc-cfg (gambuild-obj-config (gerbil-gsc) #f))))
+                                  (list [exe-cc-opts ... gsc-static-opts ...] cc-cfg))))
                (private (create-temporary-directory
                          [path: (string-append output-scm ".objects") permissions: #o700]))
-               (raw-plan
-                (map (lambda (scm)
-                       (let* ((c (path-expand (path-strip-directory
-                                               (replace-extension-with-c scm))
-                                              private))
-                              (o (replace-extension-with-object c))
-                              (ref (path-strip-directory (path-strip-extension scm))))
-                         [scm c o ref]))
-                     (append src-deps-scm [src-bin-scm])))
+               (resolved-plan
+                (map (lambda (pair hit)
+                       (let ((scm (cdr pair)))
+                         (if hit
+                           (vector 'shared scm (vector-ref hit 1) (vector-ref hit 2)
+                                   (vector-ref hit 3) (vector-ref hit 4) (vector-ref hit 5))
+                           (let* ((c (path-expand (path-strip-directory
+                                                   (replace-extension-with-c scm))
+                                                  private))
+                                  (o (replace-extension-with-object c))
+                                  (ref (path-strip-directory (path-strip-extension scm))))
+                             (vector 'fallback scm c o ref #f #f)))))
+                     src-all-pairs shared-hits))
+               (fallback-raw
+                (filter-map
+                  (lambda (e)
+                    (and (eq? (vector-ref e 0) 'fallback)
+                         [(vector-ref e 1) (vector-ref e 2) (vector-ref e 3) (vector-ref e 4)]))
+                  resolved-plan))
                (cached-flags
                 (cond
+                 ((null? fallback-raw) [])
                  (obj-batch
-                  (obj-batch raw-plan gsc-link-opts obj-cc-sig))
+                  (obj-batch fallback-raw gsc-link-opts obj-cc-sig))
                  (obj-lookup
                   (map (lambda (item)
                          (obj-lookup (car item) (cadddr item) gsc-link-opts obj-cc-sig
                                      (cadr item) (caddr item)))
-                       raw-plan))
+                       fallback-raw))
                  (else
-                  (map (lambda (_) #f) raw-plan))))
-               (plan
+                  (map (lambda (_) #f) fallback-raw))))
+               (fallback-plan
                 (map (lambda (item hit?)
                        [(car item) (cadr item) (caddr item) (cadddr item) (and hit? #t)])
-                     raw-plan cached-flags))
-               (miss-plan (filter (lambda (e) (not (list-ref e 4))) plan))
-               (plan-c (map cadr plan))
-               (plan-o (map caddr plan))
+                     fallback-raw cached-flags))
+               (miss-plan (filter (lambda (e) (not (list-ref e 4))) fallback-plan))
+               (shared-c-deps
+                (filter-map (lambda (e) (and (eq? (vector-ref e 0) 'shared) (vector-ref e 5)))
+                            resolved-plan))
+               (shared-obj-deps
+                (filter-map (lambda (e) (and (eq? (vector-ref e 0) 'shared) (vector-ref e 6)))
+                            resolved-plan))
+               (plan-c (map (lambda (e) (vector-ref e 2)) resolved-plan))
+               (plan-o (map (lambda (e) (vector-ref e 3)) resolved-plan))
                ;; Model 60 (`inv_StubCasHitSkipsStubCompile`, `inv_StubCasRefIsolation`):
                ;; Lookup `<bin>__exe.scm` -> (`output-c`, `output-o`) in exe-obj CAS, keyed by
                ;; `stub-ref` so distinct binaries never collide on `___LNK_*` symbols.
@@ -672,19 +716,25 @@ namespace: gxc
             (let* ((_ (register-exe-temp-dir! private))
                    (entries
                     (map (lambda (entry)
-                           (let* ((c (cadr entry))
+                           (let* ((scm (car entry))
+                                  (c (cadr entry))
+                                  (scm-size (with-catch (lambda (_) 0)
+                                              (lambda () (file-info-size (file-info scm)))))
                                   (generation
                                    (add-compile-job! (cut generate-c entry)
-                                                     `(generate-executable-c ,c)))
+                                                     `(generate-executable-c ,c)
+                                                     []
+                                                     scm-size))
                                   (object
                                    (add-compile-job! (cut compile-and-commit-obj entry)
                                                      `(compile-executable-object ,c)
-                                                     [generation])))
+                                                     [generation]
+                                                     (fx* 4 (max 1 scm-size)))))
                              [generation object]))
                          miss-plan))
-                   ;; Model 60 (`inv_PrepareLinkRequiresAllCAndStubC`, `inv_LinkExecutableRequiresAllObjs`):
-                   ;; On stub CAS miss, generate `output-c` with zero deps and compile `output-o`
-                   ;; in parallel with `miss-plan` AND `prepare-link` (off the critical path!).
+                   ;; Model 60 (`inv_PrepareLinkRequiresAllCAndStubC`, `inv_LinkExecutableRequiresAllObjs`)
+                   ;; & Model 66 (`inv_ZeroTornStageRead`): chain `prepare-link` on all in-flight
+                   ;; shared `c-job`s and `link-executable` on all in-flight shared `obj-job`s!
                    (stub-gen
                     (and (not stub-hit?)
                          (add-compile-job! generate-stub-c
@@ -695,9 +745,10 @@ namespace: gxc
                                            `(compile-executable-object ,output-c)
                                            [stub-gen])))
                    (prep-deps
-                    (if stub-gen
-                      (cons stub-gen (map car entries))
-                      (map car entries)))
+                    (append shared-c-deps
+                            (if stub-gen
+                              (cons stub-gen (map car entries))
+                              (map car entries))))
                    (preparation
                     (add-compile-job! prepare-link
                                       `(prepare-executable-link ,output-bin)
@@ -707,7 +758,8 @@ namespace: gxc
                                       `(compile-executable-object ,output_-c)
                                       [preparation]))
                    (link-deps
-                    (append (map cadr entries)
+                    (append shared-obj-deps
+                            (map cadr entries)
                             (if stub-obj [stub-obj stub_-obj] [stub_-obj]))))
               (add-compile-job! link-executable
                                 `(link-executable ,output-bin)
@@ -1282,10 +1334,180 @@ namespace: gxc
                            (u8vector-range-equal? a ea b eb rem-a))))))))))
 
 ;; Canonical compile-options signature for a dynamic `.scm` unit so runtime
-;; ~0.scm Early Cutoff works across debug: #t / 'loc / #f while automatically
-;; invalidating whenever debug mode, -cc-options, or -ld-options change (Model 32).
-(def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts)
-  (object->string (list cc-opts ld-opts link-opts)))
+;; ~0.scm Early Cutoff (Model 32) and unified bundle-to-exe object sharing
+;; (Model 66) automatically invalidate whenever debug mode, -cc-options,
+;; -ld-options, or Gambit C compiler config change.
+(def (gsc-cc-sig cc-opts)
+  (or (flatten-gsc-cc-options cc-opts) cc-opts))
+
+(def (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg)
+  (list (gsc-cc-sig cc-opts) link-opts cc-cfg))
+
+(def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
+  (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
+
+;; Model 63/66 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleSrcOrHeaderReuse`):
+;; Single canonical GCC/Clang `-MD -MF` Makefile depfile parser shared by `driver.ss`
+;; and `:std/make/cas` (Rule 4d). Returns a deduplicated list of normalized absolute
+;; header paths (excluding `primary-c`), or `#f` fail-closed on missing/malformed files.
+(def (parse-cc-depfile depfile primary-c)
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let* ((txt (call-with-input-file depfile (lambda (p) (read-line p #f))))
+            (n (if (string? txt) (string-length txt) 0))
+            (colon (let lp ((i 0))
+                     (cond
+                      ((fx>= i n) #f)
+                      ((eqv? (string-ref txt i) #\:) i)
+                      (else (lp (fx1+ i)))))))
+       (and colon
+            (let ((norm-primary (and (file-exists? primary-c)
+                                     (path-normalize (path-expand primary-c))))
+                  (seen (make-hash-table))
+                  (toks [])
+                  (buf (open-output-string)))
+              (def (flush-tok!)
+                (let ((s (get-output-string buf)))
+                  (when (fx> (string-length s) 0)
+                    (set! toks (cons s toks)))))
+              (let lp ((i (fx1+ colon)))
+                (if (fx>= i n)
+                  (flush-tok!)
+                  (let ((c (string-ref txt i)))
+                    (cond
+                     ((eqv? c #\\)
+                      (if (fx< (fx1+ i) n)
+                        (let ((nxt (string-ref txt (fx1+ i))))
+                          (cond
+                           ((eqv? nxt #\newline)
+                            (flush-tok!)
+                            (lp (fx+ i 2)))
+                           ((and (eqv? nxt #\return)
+                                 (fx< (fx+ i 2) n)
+                                 (eqv? (string-ref txt (fx+ i 2)) #\newline))
+                            (flush-tok!)
+                            (lp (fx+ i 3)))
+                           ((eqv? nxt #\space)
+                            (write-char #\space buf)
+                            (lp (fx+ i 2)))
+                           (else
+                            (write-char c buf)
+                            (lp (fx1+ i)))))
+                        (begin
+                          (write-char c buf)
+                          (lp (fx1+ i)))))
+                     ((and (eqv? c #\$)
+                           (fx< (fx1+ i) n)
+                           (eqv? (string-ref txt (fx1+ i)) #\$))
+                      (write-char #\$ buf)
+                      (lp (fx+ i 2)))
+                     ((or (eqv? c #\space) (eqv? c #\tab) (eqv? c #\newline) (eqv? c #\return))
+                      (flush-tok!)
+                      (lp (fx1+ i)))
+                     (else
+                      (write-char c buf)
+                      (lp (fx1+ i)))))))
+              (let ((headers [])
+                    (ok? #t))
+                (for-each
+                  (lambda (tok)
+                    (when ok?
+                      (if (not (file-exists? tok))
+                        (set! ok? #f)
+                        (let ((abs (path-normalize (path-expand tok))))
+                          (unless (or (and norm-primary (string=? abs norm-primary))
+                                      (hash-get seen abs))
+                            (hash-put! seen abs #t)
+                            (set! headers (cons abs headers)))))))
+                  (reverse toks))
+                (and ok?
+                     (pair? headers)
+                     (reverse headers)))))))))
+
+(def (gsc-depfile-headers-fresh? depfile primary-c out-o)
+  (and (file-exists? depfile)
+       (file-exists? out-o)
+       (let ((headers (parse-cc-depfile depfile primary-c)))
+         (and (pair? headers)
+              (not (ormap (lambda (h) (file-newer? h out-o)) headers))))))
+
+;; Model 66 (`inv_ZeroTornStageRead`, `inv_NoCrossExecutorHandleLeak`):
+;; Per-executor registry mapping normalized `.bundle-obj/<rel>.c` paths to
+;; `#(executor c-job obj-job mod-ref obj-sig runtime-scm stage-o)` so `exe:`
+;; links in the same build chain directly onto in-flight `(c-job, obj-job)`
+;; handles instead of recompiling all library modules a second time.
+(def +active-dynamic-stage-jobs+ (make-hash-table))
+
+(def (clear-active-dynamic-stage-jobs!)
+  (with-driver-mutex
+   (set! +active-dynamic-stage-jobs+ (make-hash-table))))
+
+(register-compile-executor-cleanup! clear-active-dynamic-stage-jobs!)
+
+;; Model 66 (`inv_ZeroTornStageRead`, `inv_FlagAndStaticLinkSound`,
+;; `inv_NoStaleSrcOrHeaderReuse`, `inv_PreloadRefMatchesLinkedObject`):
+;; Resolve whether `dep-ctx` / `scm` can safely reuse its staged `.bundle-obj`
+;; `.c`/`.o` either via an in-flight executor handle or verified on-disk object.
+;; Returns `#(mode stage-c stage-o mod-ref c-job-or-#f obj-job-or-#f)` or `#f`.
+(def (resolve-exe-shared-stage dep-ctx scm exe-obj-sig allow-shared? parallel?)
+  (and allow-shared?
+       exe-obj-sig
+       (let* ((static-dir (path-strip-trailing-directory-separator (path-directory scm)))
+              (static-name (path-strip-directory static-dir)))
+         (and (equal? static-name "static")
+              (let* ((parent-dir (path-directory static-dir))
+                     (libdir (and (file-exists? parent-dir)
+                                  (path-expand "" (path-normalize parent-dir))))
+                     (rel (and libdir
+                               (string-append (module-id->path-string (expander-context-id dep-ctx))
+                                              "~0")))
+                     (runtime-scm (and rel (path-expand (string-append rel ".scm") libdir)))
+                     (stage-dir (and rel (path-expand ".bundle-obj" libdir)))
+                     (stage-c (and stage-dir (path-expand (string-append rel ".c") stage-dir)))
+                     (stage-o (and stage-c (replace-extension-with-object stage-c)))
+                     (stage-opt-sig (and stage-c (string-append (path-strip-extension stage-c) ".opt-sig")))
+                     (stage-d (and stage-c (string-append (path-strip-extension stage-c) ".d")))
+                     (mod-ref (and rel
+                                   (string-append "gerbil-pkg:"
+                                                  (number->string (equal?-hash libdir) 16)
+                                                  ":"
+                                                  rel)))
+                     (inflight (and stage-c
+                                    (with-driver-mutex
+                                     (hash-get +active-dynamic-stage-jobs+ (path-expand stage-c))))))
+                (cond
+                 ((not stage-c) #f)
+                 (inflight
+                  ;; In-flight job exists for `stage-c`: NEVER read on-disk files directly!
+                  ;; Only chain in parallel mode on the exact matching live executor generation.
+                  (and parallel?
+                       (eq? (vector-ref inflight 0) (current-or-open-compile-executor))
+                       (equal? (vector-ref inflight 4) exe-obj-sig)
+                       (file-exists? runtime-scm)
+                       (files-byte-equal? scm runtime-scm)
+                       (vector 'inflight stage-c stage-o (vector-ref inflight 3)
+                               (vector-ref inflight 1) (vector-ref inflight 2))))
+                 (else
+                  (and (file-exists? runtime-scm)
+                       (file-exists? stage-c)
+                       (file-exists? stage-o)
+                       (file-exists? stage-opt-sig)
+                       (not (file-newer? scm stage-c))
+                       (not (file-newer? runtime-scm stage-c))
+                       (not (file-newer? stage-c stage-o))
+                       (files-byte-equal? scm runtime-scm)
+                       (gsc-depfile-headers-fresh? stage-d stage-c stage-o)
+                       (let ((saved (with-catch (lambda (_) #f)
+                                      (lambda () (call-with-input-file stage-opt-sig read)))))
+                         (match saved
+                           (['opt-sig-v2 saved-cc _saved-ld saved-link saved-cc-cfg]
+                            (equal? (list saved-cc saved-link saved-cc-cfg) exe-obj-sig))
+                           (else #f)))
+                       (vector 'ondisk stage-c stage-o mod-ref #f #f)))))))))
 
 ;; Verify that existing ~0.scm, static/<mod>.scm, compile-options signature,
 ;; and native .c/.o (or .o1) outputs are all present and fresh before allowing
@@ -1318,6 +1540,7 @@ namespace: gxc
                              (substring norm-input (string-length libdir) (string-length norm-input))))
                        (stage-c (path-expand (string-append rel ".c") stage-dir))
                        (stage-opt-sig (string-append (path-strip-extension stage-c) ".opt-sig"))
+                       (stage-d (string-append (path-strip-extension stage-c) ".d"))
                        (skip-standalone? (or (and pkg-libdir #t)
                                              (and std-build?
                                                   (or (and (string-prefix? "std/" rel)
@@ -1326,9 +1549,10 @@ namespace: gxc
                        (static-name (and std-build? skip-standalone? (shared-static-std0-name rel)))
                        (static-scm (and static-name
                                         (path-expand (string-append "static/" static-name ".scm") libdir)))
+                       (cc-cfg (gambuild-obj-config (gerbil-gsc) #f))
                        (expected-sig
                         (let-values (((cc ld link) (split-gsc-compile-args (gsc-compile-file-arguments path #f))))
-                          (gsc-dynamic-opt-sig cc ld link)))
+                          (gsc-dynamic-opt-sig cc ld link cc-cfg)))
                        (sig-ok?
                         (and (file-exists? stage-opt-sig)
                              (equal? (call-with-input-file stage-opt-sig (cut read-line <> #f))
@@ -1351,6 +1575,8 @@ namespace: gxc
                            (out-o1 (string-append (path-strip-extension norm-input) ".o1")))
                       (and (file-exists? stage-o)
                            (not (file-newer? norm-input stage-o))
+                           (or (not (file-exists? stage-d))
+                               (gsc-depfile-headers-fresh? stage-d stage-c stage-o))
                            (or skip-standalone?
                                (and (file-exists? out-o1)
                                     (not (file-newer? norm-input out-o1)))))))))
@@ -2523,24 +2749,28 @@ namespace: gxc
   ;; Pure module loaders are executed directly from the bundle manifest
   ;; via (for-each load-module deps), skipping gsc/gcc and removing any
   ;; stale compiled artifacts (including standalone .o1/.o2... images).
-  (let ((stage-c (vector-ref plan 6))
-        (stage-o (vector-ref plan 7))
-        (stage-ldd (vector-ref plan 8))
-        (stage-opt-sig (vector-ref plan 9))
-        (out-base (vector-ref plan 12)))
+  (let* ((stage-c (vector-ref plan 6))
+         (stage-o (vector-ref plan 7))
+         (stage-ldd (vector-ref plan 8))
+         (stage-opt-sig (vector-ref plan 9))
+         (stage-d (string-append (path-strip-extension stage-c) ".d"))
+         (out-base (vector-ref plan 12)))
     (delete-compiled-objects! out-base)
     (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
-              [stage-c stage-o stage-ldd stage-opt-sig])))
+              [stage-c stage-o stage-d stage-ldd stage-opt-sig])))
 
 (def (gsc-run-dynamic-to-c! plan)
   (let* ((program (vector-ref plan 1))
          (environment (vector-ref plan 2))
          (compile-scm (vector-ref plan 4))
          (mod-ref (vector-ref plan 5))
+         (stage-c (vector-ref plan 6))
+         (stage-d (string-append (path-strip-extension stage-c) ".d"))
          (out-c (vector-ref plan 10))
          (out-o (vector-ref plan 11))
          (out-o1 (vector-ref plan 13))
          (skip-standalone? (vector-ref plan 16))
+         (shared-static? (vector-ref plan 17))
          (cc-opts (vector-ref plan 18))
          (ld-opts (vector-ref plan 19))
          (link-opts (vector-ref plan 20)))
@@ -2551,6 +2781,8 @@ namespace: gxc
                  (file-exists? out-c)
                  (file-exists? out-o)
                  (not (file-newer? out-c out-o))
+                 (or shared-static?
+                     (gsc-depfile-headers-fresh? stage-d out-c out-o))
                  (or skip-standalone?
                      (and (file-exists? out-o1)
                           (not (file-newer? out-c out-o1))))))
@@ -2571,6 +2803,7 @@ namespace: gxc
          (stage-o (vector-ref plan 7))
          (stage-ldd (vector-ref plan 8))
          (stage-opt-sig (vector-ref plan 9))
+         (stage-d (string-append (path-strip-extension stage-c) ".d"))
          (out-c (vector-ref plan 10))
          (out-o (vector-ref plan 11))
          (out-base (vector-ref plan 12))
@@ -2584,6 +2817,7 @@ namespace: gxc
          (link-opts (vector-ref plan 20))
          (rpath-dir (vector-ref plan 21))
          (gambit-libdir (vector-ref plan 22))
+         (cc-cfg (gambuild-obj-config program environment))
          (dyn-cc-opts (cond-expand
                         (visualc "-D___DYNAMIC")
                         (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC")))))
@@ -2600,7 +2834,8 @@ namespace: gxc
               (file-last-access-and-modification-times-set! out-o1)))
           (gsc-compile-object program out-c
                               ["-cc-options" dyn-cc-opts cc-opts ...]
-                              environment))
+                              environment
+                              (and (not shared-static?) stage-d)))
         (when shared-static?
           (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
                     [stage-c stage-o]))
@@ -2613,7 +2848,7 @@ namespace: gxc
           (unwind-protect
             (begin
               (call-with-output-file opt-tmp
-                (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts) <>))
+                (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts cc-cfg) <>))
               (rename-file opt-tmp stage-opt-sig #t)
               (set! opt-moved? #t))
             (when (and (not opt-moved?) (file-exists? opt-tmp))
@@ -2668,6 +2903,12 @@ namespace: gxc
       (gsc-clean-pure-loader! plan))
      (else
       (let* ((compile-scm (vector-ref plan 4))
+             (mod-ref (vector-ref plan 5))
+             (stage-c (vector-ref plan 6))
+             (stage-o (vector-ref plan 7))
+             (shared-static? (vector-ref plan 17))
+             (cc-opts (vector-ref plan 18))
+             (link-opts (vector-ref plan 20))
              (scm-size (with-catch (lambda (_) 0)
                          (lambda () (file-info-size (file-info compile-scm)))))
              (c-unchanged-box (vector #f))
@@ -2676,13 +2917,23 @@ namespace: gxc
                         (vector-set! c-unchanged-box 0 (gsc-run-dynamic-to-c! plan)))
                       `(generate-module-c ,input)
                       []
-                      scm-size)))
-        (add-compile-job!
-          (lambda ()
-            (gsc-run-dynamic-to-obj! plan (vector-ref c-unchanged-box 0)))
-          `(compile-module-object ,input)
-          [c-job]
-          (fx* 4 (max 1 scm-size))))))))
+                      scm-size))
+             (obj-job (add-compile-job!
+                        (lambda ()
+                          (gsc-run-dynamic-to-obj! plan (vector-ref c-unchanged-box 0)))
+                        `(compile-module-object ,input)
+                        [c-job]
+                        (fx* 4 (max 1 scm-size)))))
+        (unless shared-static?
+          (let* ((cc-cfg (gambuild-obj-config program environment))
+                 (obj-sig (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg))
+                 (key (path-expand stage-c)))
+            (with-driver-mutex
+             (hash-put! +active-dynamic-stage-jobs+ key
+                        (vector (current-or-open-compile-executor)
+                                c-job obj-job mod-ref obj-sig
+                                compile-scm stage-o)))))
+        obj-job)))))
 
 (def (gsc-compile-file path phi?)
   (gsc-compile-dynamic-file (gerbil-gsc) (path-expand path) phi?

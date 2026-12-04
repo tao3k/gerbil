@@ -16,7 +16,8 @@
 ;;;   - Lock-free `atomic-fxbox` stats & lease/sequence counters
 ;;;   - Zero hardcoded host paths (defaults to `(path-expand "cache/cas" (gerbil-path))`)
 
-(import :std/crypto/libcrypto
+(import (only-in :gerbil/compiler parse-cc-depfile)
+        :std/crypto/libcrypto
         :std/encoding/hex
         :std/error
         :std/ffi
@@ -1257,87 +1258,13 @@ END-C
       (u8vector-contains-ascii? bytes "(c-lambda")
       (u8vector-contains-ascii? bytes "(##c-lambda")))
 
-;; Model 63 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleFfiObjAfterHeaderEdit`):
-;; Parse a GCC/Clang `-MD -MF` Makefile depfile into a sorted, deduplicated list of
-;; normalized absolute header paths (excluding the primary `.c` source). Returns `#f`
-;; fail-closed on missing/unreadable/malformed or empty depfiles.
+;; Model 63/66 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleFfiObjAfterHeaderEdit`):
+;; Delegate `-MD -MF` Makefile depfile parsing to canonical `gxc#parse-cc-depfile`
+;; (Rule 4d single source of truth) and sort normalized header paths deterministically.
 (def (cas-parse-cc-depfile (depfile : :string) (primary-c : :string))
-  (with-catch
-   (lambda (e)
-     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
-       #f
-       (raise e)))
-   (lambda ()
-     (let* ((txt (call-with-input-file depfile (lambda (p) (read-all-as-string p))))
-            (n (string-length txt))
-            (colon (let lp ((i 0))
-                     (cond
-                      ((fx>= i n) #f)
-                      ((eqv? (string-ref txt i) #\:) i)
-                      (else (lp (fx1+ i)))))))
-       (and colon
-            (let ((norm-primary (and (file-exists? primary-c)
-                                     (path-normalize (path-expand primary-c))))
-                  (seen (make-hash-table-string))
-                  (toks '())
-                  (buf (open-output-string)))
-              (def (flush-tok!)
-                (let ((s (get-output-string buf)))
-                  (when (fx> (string-length s) 0)
-                    (set! toks (cons s toks)))))
-              (let lp ((i (fx1+ colon)))
-                (if (fx>= i n)
-                  (flush-tok!)
-                  (let ((c (string-ref txt i)))
-                    (cond
-                     ((eqv? c #\\)
-                      (if (fx< (fx1+ i) n)
-                        (let ((nxt (string-ref txt (fx1+ i))))
-                          (cond
-                           ((eqv? nxt #\newline)
-                            (flush-tok!)
-                            (lp (fx+ i 2)))
-                           ((and (eqv? nxt #\return)
-                                 (fx< (fx+ i 2) n)
-                                 (eqv? (string-ref txt (fx+ i 2)) #\newline))
-                            (flush-tok!)
-                            (lp (fx+ i 3)))
-                           ((eqv? nxt #\space)
-                            (write-char #\space buf)
-                            (lp (fx+ i 2)))
-                           (else
-                            (write-char c buf)
-                            (lp (fx1+ i)))))
-                        (begin
-                          (write-char c buf)
-                          (lp (fx1+ i)))))
-                     ((and (eqv? c #\$)
-                           (fx< (fx1+ i) n)
-                           (eqv? (string-ref txt (fx1+ i)) #\$))
-                      (write-char #\$ buf)
-                      (lp (fx+ i 2)))
-                     ((or (eqv? c #\space) (eqv? c #\tab) (eqv? c #\newline) (eqv? c #\return))
-                      (flush-tok!)
-                      (lp (fx1+ i)))
-                     (else
-                      (write-char c buf)
-                      (lp (fx1+ i)))))))
-              (let ((headers '())
-                    (ok? #t))
-                (for-each
-                  (lambda (tok)
-                    (when ok?
-                      (if (not (file-exists? tok))
-                        (set! ok? #f)
-                        (let ((abs (path-normalize (path-expand tok))))
-                          (unless (or (and norm-primary (string=? abs norm-primary))
-                                      (hash-get seen abs))
-                            (hash-put! seen abs #t)
-                            (set! headers (cons abs headers)))))))
-                  (reverse toks))
-                (and ok?
-                     (pair? headers)
-                     (list-sort string<? headers)))))))))
+  (let ((headers (parse-cc-depfile depfile primary-c)))
+    (and (pair? headers)
+         (list-sort string<? headers))))
 
 (def (cas-default-exe-abi-sig)
   (let* ((gsc (or (getenv "GERBIL_GSC" #f) "gsc"))
