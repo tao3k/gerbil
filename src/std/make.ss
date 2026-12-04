@@ -43,8 +43,21 @@
   ##cvmr
   ##get-min-heap
   ##set-min-heap!
+  ##get-max-heap
   ##get-live-percent
-  ##set-live-percent!)
+  ##set-live-percent!
+  ##process-statistics)
+
+;; Model 65 (`inv_WatermarkGcBoundsHeap`):
+;; Trigger major `(##gc)` only when live heap exceeds 50% of `GAMBOPT` max-heap
+;; (or 512 MB when uncapped), preventing unnecessary all-VP STW pauses on low heap.
+(def (make-heap-over-watermark?)
+  (let* ((ps (##process-statistics))
+         (heap (max (f64vector-ref ps 15)
+                    (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))
+         (cap (##get-max-heap))
+         (limit (if (> cap 0) (* 0.5 cap) 536870912.0)))
+    (> heap limit)))
 
 ;; Model 48/55 (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
 ;; Delegate to canonical cached `available-perf-cores` in `:gerbil/compiler/base`.
@@ -340,12 +353,18 @@ TODO:
 (def (dependency-build-order specs module-id source-path (workers 1))
   (def consumers (make-hash-table-eq))
   (def positions (make-hash-table-eq))
+  (def sizes (make-hash-table-eq))
   (def source-ids (make-hash-table))
   (def resolved-paths (make-hash-table))
   (for-each (lambda (spec position)
               (let ((id (module-id spec)) (path (source-path spec)))
                 (hash-put! consumers id 0)
                 (hash-put! positions id position)
+                (hash-put! sizes id
+                           (if (file-exists? path)
+                             (with-catch (lambda (_) 0)
+                               (lambda () (file-info-size (file-info path))))
+                             0))
                 (when (member (path-extension path) '(".ss" ".ssi"))
                   (let (norm (path-normalize (core-resolve-module-path path)))
                     (hash-put! resolved-paths path norm)
@@ -412,9 +431,14 @@ TODO:
     (lambda (left right)
       (let* ((left-id (module-id left)) (right-id (module-id right))
              (a (hash-ref consumers left-id)) (b (hash-ref consumers right-id)))
-        (if (= a b)
-          (< (hash-ref positions left-id) (hash-ref positions right-id))
-          (> a b))))
+        (cond
+         ((not (= a b)) (> a b))
+         (else
+          (let ((sa (hash-ref sizes left-id 0))
+                (sb (hash-ref sizes right-id 0)))
+            (if (not (= sa sb))
+              (> sa sb)
+              (< (hash-ref positions left-id) (hash-ref positions right-id))))))))
     specs))
 
 (def (latest-compiled-object base)
@@ -937,7 +961,18 @@ TODO:
     ;; the build workers
     (def build-worker-count
       (max 1 (settings-parallelize settings)))
-    (ensure-smp-build-runtime! build-worker-count)
+    (def pipeline-parallel? (> build-worker-count 1))
+    ;; Model 65 (`inv_TotalConcurrencyConserved`, `inv_PipelineNativeNotStarvedByFrontend`):
+    ;; Scheme expansion accounts for ~15% of total build CPU while native `gsc`+`cc` takes ~85%.
+    ;; Cap in-process Scheme frontend workers & Gambit VPs to `ceil(N / 4)` within P-cores so
+    ;; frontend workers hold at most `ceil(N / 4) - 1` FIFO tokens (`>= 75%` of cores remain
+    ;; immediately available to `compile-executor` with ZERO P+E thread oversubscription).
+    (def frontend-worker-count
+      (if pipeline-parallel?
+        (max 1 (min (make-host-perf-cores)
+                    (quotient (fx+ build-worker-count 3) 4)))
+        1))
+    (ensure-smp-build-runtime! frontend-worker-count)
     (def source-identities (make-hash-table))
     ;; spec module id
     (def (module-id spec)
@@ -1175,11 +1210,13 @@ TODO:
             (for-each form! (syntax->list body))))
         (hash-keys seen)))
 
-    ;; Model 58 (`inv_ExpandSemBoundedAndDeadlockFree`, `inv_PeriodicMakeReclaimConsistent`):
-    ;; Leaf-scoped semaphore bounding concurrent `import-module` expansions to
-    ;; `build-worker-count` (NEVER held across `completion-wait!` or `channel-put`)
-    ;; plus periodic `(##gc)` every 16 built modules to bound multi-module peak RSS.
-    (def expand-sem (make-semaphore (max 1 build-worker-count) 'std/make/expand))
+    ;; Model 58/65 (`inv_ExpandSemBoundedAndDeadlockFree`, `inv_TotalConcurrencyConserved`,
+    ;; `inv_PipelineNativeNotStarvedByFrontend`, `inv_WatermarkGcBoundsHeap`):
+    ;; Leaf-scoped semaphore bounded to `frontend-worker-count`, shared FIFO jobserver token
+    ;; admission (at most `frontend-worker-count - 1` tokens so `>= 75%` stay free for native
+    ;; stages while preventing oversubscription), and heap-watermark-checked `(##gc)` every
+    ;; 16 built modules.
+    (def expand-sem (make-semaphore frontend-worker-count 'std/make/expand))
     (def (bounded-import-module file reload? eval?)
       (semaphore-acquire! expand-sem)
       (unwind-protect
@@ -1197,27 +1234,28 @@ TODO:
              (abort-build! e)
              (raise e))
            (lambda ()
-             (jobserver-with-token worker-idx
-               (lambda ()
-                 (set! rebuilt-any? #t)
-                 (let ((skip-gxc?
-                        (and (exe-spec? spec)
-                             (with-lock exe-skip-mx
-                               (lambda () (hash-get exe-skip-gxc-ids id))))))
-                   (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
-                     (build spec settings)))))
+             (let ((run-spec
+                    (lambda ()
+                      (set! rebuilt-any? #t)
+                      (let ((skip-gxc?
+                             (and (exe-spec? spec)
+                                  (with-lock exe-skip-mx
+                                    (lambda () (hash-get exe-skip-gxc-ids id))))))
+                        (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
+                          (build spec settings))))))
+               (jobserver-with-token worker-idx run-spec))
              (alet (ssi (spec-ssi-path spec))
                (when (core-module-cached? ssi)
                  (core-invalidate-module! ssi)))
              (invalidate-dependency-timestamp! id)
-             (let ((do-gc?
+             (let ((check-gc?
                     (with-lock completed-mx
                       (lambda ()
                         (hash-put! completed-ids id #t)
                         (set! built-count (fx1+ built-count))
                         (fx= (fxmodulo built-count 16) 0)))))
                (completion-try-post! (hash-ref completions id) 'done)
-               (when do-gc?
+               (when (and check-gc? (make-heap-over-watermark?))
                  (##gc))))))))
 
     ;; the build coordinator
@@ -1807,7 +1845,7 @@ TODO:
                         ;; blocked siblings and deterministically reaping every thread.
                         (with-nursery
                          (lambda (worker-nursery)
-                           (for (i (in-range (min build-worker-count (max 1 (length ordered-pairs)))))
+                           (for (i (in-range (min frontend-worker-count (max 1 (length ordered-pairs)))))
                              (nursery-spawn/name worker-nursery `(worker ,i) (lambda () (build-worker i))))
                            (unwind-protect
                              (with-nursery

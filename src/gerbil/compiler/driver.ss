@@ -12,7 +12,8 @@ namespace: gxc
         "optimize-base"
         "optimize")
 (export compile-module compile-exe gsc-compile-object
-        gsc-compile-to-c gsc-compile-dynamic-file gsc-worker-pool-shutdown!
+        gsc-compile-to-c gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
+        gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
         builtin-static-rel? bundle-only-gerbil-rel?
@@ -148,12 +149,10 @@ namespace: gxc
             (lambda (job)
               (match job
                 ([program cwd input phi? args environment]
-                 (let (run (lambda ()
-                             (parameterize ((current-directory cwd))
-                               (gsc-compile-dynamic-file program input phi? args environment))))
+                 (parameterize ((current-directory cwd))
                    (if parallel?
-                     (add-compile-job! run `(compile-file ,input))
-                     (run))))))
+                     (gsc-submit-dynamic-file-jobs! program input phi? args environment)
+                     (gsc-compile-dynamic-file program input phi? args environment))))))
             ordered-jobs)
            (when parallel?
              (execute-pending-compile-jobs!)))
@@ -1455,13 +1454,10 @@ namespace: gxc
                      (cons [program cwd input phi? args env]
                            (vector-ref output 2))))))))
        ((current-compile-invoke-gsc)
-        (let (compile-it
-              (lambda ()
-                (gsc-compile-file path phi?)))
-          (if (current-compile-parallel)
-            (add-compile-job! compile-it `(compile-file ,path) []
-                              (file-info-size (file-info path)))
-            (compile-it))))))
+        (if (current-compile-parallel)
+          (gsc-submit-dynamic-file-jobs! (gerbil-gsc) (path-expand path) phi?
+                                         (gsc-compile-file-arguments path phi?))
+          (gsc-compile-file path phi?)))))
     changed?))
 
 (def (gsc-link-options (phi? #f))
@@ -1776,13 +1772,15 @@ namespace: gxc
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
 
-;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`):
-;; gsc Scheme->C accounts for ~15% of module compile time while C compilation takes ~85%,
-;; so bounding concurrent persistent `gsc -i` OS processes to ceil(cores/3) (capped at 4)
-;; saturates all C compilers while slashing multi-core `gsc` RSS by ~70%.
+;; Model 47/65 (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`):
+;; Scale persistent `gsc -i` worker pool adaptively to `ceil(cores/2)` bounded by host
+;; P-cores and host RAM (1 worker per GB RAM floor) — zero arbitrary hardcoded `min 4`
+;; ceiling — keeping Stage 1 Scheme->C ahead of Stage 2 C compilation without RSS bloat.
 (def (gsc-worker-pool-cap)
-  (let ((c (max 1 (available-build-cores))))
-    (max 1 (min 4 (quotient (fx+ c 2) 3)))))
+  (let* ((c (max 1 (available-build-cores)))
+         (p (max 1 (available-perf-cores)))
+         (mem-cap (max 1 (quotient (available-host-mem-mb) 1024))))
+    (max 1 (min (quotient (fx+ c 1) 2) p mem-cap))))
 
 (def (gsc-worker-pool-active-count)
   (with-lock +gsc-worker-pool-mx+
@@ -2441,7 +2439,11 @@ namespace: gxc
 ;; skip linking redundant standalone .o1 images; loader.ss resolves them directly
 ;; from libgerbil-std.o1 / libgerbil-bundle.o1 with zero disk SHA-256 reads while
 ;; still honoring any manual standalone gxc disk .oN override.
-(def (gsc-compile-dynamic-file program input phi? args (environment #f))
+;; Model 65 (M31): Decouple dynamic module native compilation into two independent
+;; DAG stages (`generate-module-c` -> `compile-module-object`) so Stage 1 persistent
+;; `gsc -i` workers immediately release their pool & jobserver slots upon `.c` emission
+;; and Stage 2 `cc` jobs are scheduled by LPT (`4x` weight) across all P+E cores.
+(def (gsc-dynamic-stage-plan program input phi? args environment)
   (let* ((build-home (getenv "GERBIL_BUILD_PREFIX" #f))
          (pkg-libdir (current-compile-bundle-libdir))
          (std-build? (and build-home (not pkg-libdir)))
@@ -2456,146 +2458,231 @@ namespace: gxc
                      (build-home (path-expand ".bundle-obj" build-home))
                      (else #f)))
          (norm-input (and libdir (file-exists? input) (path-normalize input))))
-    (if (and norm-input
-             (string-prefix? libdir norm-input)
-             (equal? (path-extension norm-input) ".scm")
-             (let (t (member "-target" args))
-               (or (not t) (and (pair? (cdr t)) (equal? (cadr t) "C"))))
-             (not (and std-build?
-                       (builtin-static-rel?
-                        (path-strip-extension
-                         (substring norm-input (string-length libdir) (string-length norm-input)))
-                        phi?))))
-      (let* ((rel (path-strip-extension
-                   (substring norm-input (string-length libdir) (string-length norm-input))))
-             (_ (when (string-prefix? "static/" rel)
-                  (error "unexpected static module in dynamic compilation" norm-input)))
-             (mod-prefix (if std-build?
-                           "gerbil-std:"
-                           (string-append "gerbil-pkg:"
-                                          (number->string (equal?-hash libdir) 16)
-                                          ":")))
-             (stage-c (path-expand (string-append rel ".c") stage-dir))
-             (stage-o (replace-extension-with-object stage-c))
-             (stage-ldd (string-append (path-strip-extension stage-c) ".ldd"))
-             (stage-opt-sig (string-append (path-strip-extension stage-c) ".opt-sig"))
-             (skip-standalone? (or (and pkg-libdir #t)
-                                   (and std-build?
-                                        (or (and (string-prefix? "std/" rel)
-                                                 (not (bundle-excluded-std? rel)))
-                                            (bundle-only-gerbil-rel? rel phi?)))))
-             (static-name (and std-build? skip-standalone? (shared-static-std0-name rel)))
-             (static-scm (and static-name
-                              (path-expand (string-append "static/" static-name ".scm") libdir)))
-             (shared-static? (and static-scm (file-exists? static-scm)))
-             (compile-scm (if shared-static? static-scm norm-input))
-             (out-c (if shared-static?
-                      (replace-extension-with-c static-scm)
-                      stage-c))
-             (out-o (replace-extension-with-object out-c))
-             (mod-ref (if shared-static?
-                        static-name
-                        (string-append mod-prefix rel)))
-             (pure-loader? (and skip-standalone?
-                                (not shared-static?)
-                                (extract-pure-loader-deps norm-input)
-                                #t))
-             (out-base (path-strip-extension norm-input))
-             (out-o1 (string-append out-base ".o1"))
-             (stub-c (string-append (path-strip-extension stage-c) ".o1_.c"))
-             (stub-o (replace-extension-with-object stub-c))
-             (rpath-dir (path-expand "lib" (or (getenv "GERBIL_PREFIX" #f)
-                                               build-home
-                                               (gerbil-home))))
-             (gambit-libdir (path-expand "lib" (or build-home (gerbil-home)))))
-        (if pure-loader?
-          ;; Pure module loaders are executed directly from the bundle manifest
-          ;; via (for-each load-module deps), skipping gsc/gcc and removing any
-          ;; stale compiled artifacts (including standalone .o1/.o2... images).
+    (and norm-input
+         (string-prefix? libdir norm-input)
+         (equal? (path-extension norm-input) ".scm")
+         (let (t (member "-target" args))
+           (or (not t) (and (pair? (cdr t)) (equal? (cadr t) "C"))))
+         (not (and std-build?
+                   (builtin-static-rel?
+                    (path-strip-extension
+                     (substring norm-input (string-length libdir) (string-length norm-input)))
+                    phi?)))
+         (let* ((rel (path-strip-extension
+                      (substring norm-input (string-length libdir) (string-length norm-input))))
+                (_ (when (string-prefix? "static/" rel)
+                     (error "unexpected static module in dynamic compilation" norm-input)))
+                (mod-prefix (if std-build?
+                              "gerbil-std:"
+                              (string-append "gerbil-pkg:"
+                                             (number->string (equal?-hash libdir) 16)
+                                             ":")))
+                (stage-c (path-expand (string-append rel ".c") stage-dir))
+                (stage-o (replace-extension-with-object stage-c))
+                (stage-ldd (string-append (path-strip-extension stage-c) ".ldd"))
+                (stage-opt-sig (string-append (path-strip-extension stage-c) ".opt-sig"))
+                (skip-standalone? (or (and pkg-libdir #t)
+                                      (and std-build?
+                                           (or (and (string-prefix? "std/" rel)
+                                                    (not (bundle-excluded-std? rel)))
+                                               (bundle-only-gerbil-rel? rel phi?)))))
+                (static-name (and std-build? skip-standalone? (shared-static-std0-name rel)))
+                (static-scm (and static-name
+                                 (path-expand (string-append "static/" static-name ".scm") libdir)))
+                (shared-static? (and static-scm (file-exists? static-scm)))
+                (compile-scm (if shared-static? static-scm norm-input))
+                (out-c (if shared-static?
+                         (replace-extension-with-c static-scm)
+                         stage-c))
+                (out-o (replace-extension-with-object out-c))
+                (mod-ref (if shared-static?
+                           static-name
+                           (string-append mod-prefix rel)))
+                (pure-loader? (and skip-standalone?
+                                   (not shared-static?)
+                                   (extract-pure-loader-deps norm-input)
+                                   #t))
+                (out-base (path-strip-extension norm-input))
+                (out-o1 (string-append out-base ".o1"))
+                (stub-c (string-append (path-strip-extension stage-c) ".o1_.c"))
+                (stub-o (replace-extension-with-object stub-c))
+                (rpath-dir (path-expand "lib" (or (getenv "GERBIL_PREFIX" #f)
+                                                  build-home
+                                                  (gerbil-home))))
+                (gambit-libdir (path-expand "lib" (or build-home (gerbil-home)))))
+           (let-values (((cc-opts ld-opts link-opts) (split-gsc-compile-args args)))
+             (vector pure-loader? program environment phi?
+                     compile-scm mod-ref
+                     stage-c stage-o stage-ldd stage-opt-sig
+                     out-c out-o out-base out-o1 stub-c stub-o
+                     skip-standalone? shared-static?
+                     cc-opts ld-opts link-opts
+                     rpath-dir gambit-libdir))))))
+
+(def (gsc-clean-pure-loader! plan)
+  ;; Pure module loaders are executed directly from the bundle manifest
+  ;; via (for-each load-module deps), skipping gsc/gcc and removing any
+  ;; stale compiled artifacts (including standalone .o1/.o2... images).
+  (let ((stage-c (vector-ref plan 6))
+        (stage-o (vector-ref plan 7))
+        (stage-ldd (vector-ref plan 8))
+        (stage-opt-sig (vector-ref plan 9))
+        (out-base (vector-ref plan 12)))
+    (delete-compiled-objects! out-base)
+    (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
+              [stage-c stage-o stage-ldd stage-opt-sig])))
+
+(def (gsc-run-dynamic-to-c! plan)
+  (let* ((program (vector-ref plan 1))
+         (environment (vector-ref plan 2))
+         (compile-scm (vector-ref plan 4))
+         (mod-ref (vector-ref plan 5))
+         (out-c (vector-ref plan 10))
+         (out-o (vector-ref plan 11))
+         (out-o1 (vector-ref plan 13))
+         (skip-standalone? (vector-ref plan 16))
+         (cc-opts (vector-ref plan 18))
+         (ld-opts (vector-ref plan 19))
+         (link-opts (vector-ref plan 20)))
+    (ensure-directory* (path-directory out-c))
+    (let* ((can-reuse-obj?
+            (and (null? cc-opts)
+                 (null? ld-opts)
+                 (file-exists? out-c)
+                 (file-exists? out-o)
+                 (not (file-newer? out-c out-o))
+                 (or skip-standalone?
+                     (and (file-exists? out-o1)
+                          (not (file-newer? out-c out-o1))))))
+           (prev-c-bytes (and can-reuse-obj? (read-file-bytes out-c))))
+      (gsc-compile-to-c program
+                        ["-c" "-o" out-c
+                         "-module-ref" mod-ref
+                         link-opts ... compile-scm]
+                        environment)
+      (and prev-c-bytes
+           (equal? prev-c-bytes (read-file-bytes out-c))))))
+
+(def (gsc-run-dynamic-to-obj! plan c-unchanged?)
+  (let* ((program (vector-ref plan 1))
+         (environment (vector-ref plan 2))
+         (phi? (vector-ref plan 3))
+         (stage-c (vector-ref plan 6))
+         (stage-o (vector-ref plan 7))
+         (stage-ldd (vector-ref plan 8))
+         (stage-opt-sig (vector-ref plan 9))
+         (out-c (vector-ref plan 10))
+         (out-o (vector-ref plan 11))
+         (out-base (vector-ref plan 12))
+         (out-o1 (vector-ref plan 13))
+         (stub-c (vector-ref plan 14))
+         (stub-o (vector-ref plan 15))
+         (skip-standalone? (vector-ref plan 16))
+         (shared-static? (vector-ref plan 17))
+         (cc-opts (vector-ref plan 18))
+         (ld-opts (vector-ref plan 19))
+         (link-opts (vector-ref plan 20))
+         (rpath-dir (vector-ref plan 21))
+         (gambit-libdir (vector-ref plan 22))
+         (dyn-cc-opts (cond-expand
+                        (visualc "-D___DYNAMIC")
+                        (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC")))))
+    (ensure-directory* (path-directory stage-ldd))
+    (unwind-protect
+      (begin
+        (if c-unchanged?
+          ;; Content-addressed C early cutoff (Model 24): generated C is
+          ;; byte-identical to prior build and out-o is valid; skip gcc
+          ;; and refresh object mtimes so freshness invariants stay intact.
           (begin
-            (delete-compiled-objects! out-base)
-            (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
-                      [stage-c stage-o stage-ldd stage-opt-sig]))
-          (begin
-            (ensure-directory* (path-directory out-c))
-            (ensure-directory* (path-directory stage-ldd))
-            (let-values (((cc-opts ld-opts link-opts) (split-gsc-compile-args args)))
-              (let* ((dyn-cc-opts (cond-expand
-                                    (visualc "-D___DYNAMIC")
-                                    (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC"))))
-                     (can-reuse-obj?
-                      (and (null? cc-opts)
-                           (null? ld-opts)
-                           (file-exists? out-c)
-                           (file-exists? out-o)
-                           (not (file-newer? out-c out-o))
-                           (or skip-standalone?
-                               (and (file-exists? out-o1)
-                                    (not (file-newer? out-c out-o1))))))
-                     (prev-c-bytes (and can-reuse-obj? (read-file-bytes out-c))))
-                (unwind-protect
-                  (begin
-                    (gsc-compile-to-c program
-                                      ["-c" "-o" out-c
-                                       "-module-ref" mod-ref
-                                       link-opts ... compile-scm]
-                                      environment)
-                    (let (c-unchanged?
-                          (and prev-c-bytes
-                               (equal? prev-c-bytes (read-file-bytes out-c))))
-                      (if c-unchanged?
-                        ;; Content-addressed C early cutoff (Model 24): generated C is
-                        ;; byte-identical to prior build and out-o is valid; skip gcc
-                        ;; and refresh object mtimes so freshness invariants stay intact.
-                        (begin
-                          (file-last-access-and-modification-times-set! out-o)
-                          (when (and (not skip-standalone?) (file-exists? out-o1))
-                            (file-last-access-and-modification-times-set! out-o1)))
-                        (gsc-compile-object program out-c
-                                            ["-cc-options" dyn-cc-opts cc-opts ...]
-                                            environment))
-                      (when shared-static?
-                        (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
-                                  [stage-c stage-o]))
-                      (if (pair? ld-opts)
-                        (call-with-output-file stage-ldd (cut write ld-opts <>))
-                        (when (file-exists? stage-ldd)
-                          (delete-file stage-ldd)))
-                      (let ((opt-tmp (next-atomic-tmp-path stage-opt-sig))
-                            (opt-moved? #f))
-                        (unwind-protect
-                          (begin
-                            (call-with-output-file opt-tmp
-                              (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts) <>))
-                            (rename-file opt-tmp stage-opt-sig #t)
-                            (set! opt-moved? #t))
-                          (when (and (not opt-moved?) (file-exists? opt-tmp))
-                            (with-catch void (lambda () (delete-file opt-tmp))))))
-                      (if skip-standalone?
-                        ;; Remove any stale standalone .oN from an earlier build or
-                        ;; manual gxc override so loader.ss hits the bundle directly.
-                        (delete-compiled-objects! out-base)
-                        (unless c-unchanged?
-                          (invoke program
-                                  ["-link" "-flat" "-o" stub-c
-                                   "-linker-name" (path-strip-directory out-o1)
-                                   out-c]
-                                  environment: environment)
-                          (gsc-compile-object program stub-c
-                                              ["-cc-options" dyn-cc-opts]
-                                              environment)
-                          (invoke (gerbil-gcc)
-                                  [(cond-expand (darwin ["-bundle"]) (else ["-shared"])) ...
-                                   (if (gerbil-enable-shared?)
-                                     [(gerbil-rpath rpath-dir) "-L" gambit-libdir]
-                                     (cond-expand (darwin ["-undefined" "dynamic_lookup"]) (else []))) ...
-                                   "-o" out-o1
-                                   out-o stub-o
-                                   ld-opts ...]
-                                  environment: environment)))))
-                  (when (file-exists? stub-c) (delete-file stub-c))
-                  (when (file-exists? stub-o) (delete-file stub-o))))))))
-      (gsc-compile-standalone-dyn program input phi? args environment))))
+            (file-last-access-and-modification-times-set! out-o)
+            (when (and (not skip-standalone?) (file-exists? out-o1))
+              (file-last-access-and-modification-times-set! out-o1)))
+          (gsc-compile-object program out-c
+                              ["-cc-options" dyn-cc-opts cc-opts ...]
+                              environment))
+        (when shared-static?
+          (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
+                    [stage-c stage-o]))
+        (if (pair? ld-opts)
+          (call-with-output-file stage-ldd (cut write ld-opts <>))
+          (when (file-exists? stage-ldd)
+            (delete-file stage-ldd)))
+        (let ((opt-tmp (next-atomic-tmp-path stage-opt-sig))
+              (opt-moved? #f))
+          (unwind-protect
+            (begin
+              (call-with-output-file opt-tmp
+                (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts) <>))
+              (rename-file opt-tmp stage-opt-sig #t)
+              (set! opt-moved? #t))
+            (when (and (not opt-moved?) (file-exists? opt-tmp))
+              (with-catch void (lambda () (delete-file opt-tmp))))))
+        (if skip-standalone?
+          ;; Remove any stale standalone .oN from an earlier build or
+          ;; manual gxc override so loader.ss hits the bundle directly.
+          (delete-compiled-objects! out-base)
+          (unless c-unchanged?
+            (invoke program
+                    ["-link" "-flat" "-o" stub-c
+                     "-linker-name" (path-strip-directory out-o1)
+                     out-c]
+                    environment: environment)
+            (gsc-compile-object program stub-c
+                                ["-cc-options" dyn-cc-opts]
+                                environment)
+            (invoke (gerbil-gcc)
+                    [(cond-expand (darwin ["-bundle"]) (else ["-shared"])) ...
+                     (if (gerbil-enable-shared?)
+                       [(gerbil-rpath rpath-dir) "-L" gambit-libdir]
+                       (cond-expand (darwin ["-undefined" "dynamic_lookup"]) (else []))) ...
+                     "-o" out-o1
+                     out-o stub-o
+                     ld-opts ...]
+                    environment: environment))))
+      (when (file-exists? stub-c) (delete-file stub-c))
+      (when (file-exists? stub-o) (delete-file stub-o)))))
+
+(def (gsc-compile-dynamic-file program input phi? args (environment #f))
+  (let ((plan (gsc-dynamic-stage-plan program input phi? args environment)))
+    (cond
+     ((not plan)
+      (gsc-compile-standalone-dyn program input phi? args environment))
+     ((vector-ref plan 0)
+      (gsc-clean-pure-loader! plan))
+     (else
+      (let ((c-unchanged? (gsc-run-dynamic-to-c! plan)))
+        (gsc-run-dynamic-to-obj! plan c-unchanged?))))))
+
+(def (gsc-submit-dynamic-file-jobs! program input phi? args (environment #f))
+  (let ((plan (gsc-dynamic-stage-plan program input phi? args environment)))
+    (cond
+     ((not plan)
+      (let ((weight (with-catch (lambda (_) 0) (lambda () (file-info-size (file-info input))))))
+        (add-compile-job!
+          (lambda () (gsc-compile-standalone-dyn program input phi? args environment))
+          `(compile-file ,input)
+          []
+          weight)))
+     ((vector-ref plan 0)
+      (gsc-clean-pure-loader! plan))
+     (else
+      (let* ((compile-scm (vector-ref plan 4))
+             (scm-size (with-catch (lambda (_) 0)
+                         (lambda () (file-info-size (file-info compile-scm)))))
+             (c-unchanged-box (vector #f))
+             (c-job (add-compile-job!
+                      (lambda ()
+                        (vector-set! c-unchanged-box 0 (gsc-run-dynamic-to-c! plan)))
+                      `(generate-module-c ,input)
+                      []
+                      scm-size)))
+        (add-compile-job!
+          (lambda ()
+            (gsc-run-dynamic-to-obj! plan (vector-ref c-unchanged-box 0)))
+          `(compile-module-object ,input)
+          [c-job]
+          (fx* 4 (max 1 scm-size))))))))
 
 (def (gsc-compile-file path phi?)
   (gsc-compile-dynamic-file (gerbil-gsc) (path-expand path) phi?

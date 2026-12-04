@@ -23,6 +23,7 @@
         :std/os/pid
         :std/sync/nursery
         :gerbil/compiler
+        (only-in :gerbil/compiler/base available-build-cores available-perf-cores)
         :std/make/broker
         :std/make/cas
         :std/make/compiler-graph
@@ -140,9 +141,11 @@
             (check (broker-active-mem-mb b) => 0)))))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 2: Bounded `gsc -i` Worker Pool + Post-Build Drain (`inv_GscWorkerPoolBoundedAndDrained`)
+    ;; Test 2: Adaptive `gsc -i` Worker Pool + Post-Build Drain (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`)
     (test-case "Bounded gsc-worker-pool cap and zero resident gsc workers post compiler-graph-build!"
-      (check (<= (gsc-worker-pool-cap) 4) => #t)
+      (let ((cap (gsc-worker-pool-cap)))
+        (check (>= cap 1) => #t)
+        (check (<= cap (max 1 (min (available-build-cores) (available-perf-cores)))) => #t))
       (let* ((root (m13-make-tmp-root "gscdrain"))
              (src  (path-expand "src" root))
              (lib  (path-expand "lib" root))
