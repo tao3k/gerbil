@@ -230,14 +230,26 @@ TODO:
     ([copy: file] [(library-path file #f settings)])
     (else (error "unknwon buildspec" spec))))
 
+;; Model 62 (`inv_NoSilentStaleExecutable`, `inv_TransitiveBodyEditUsesFastSkipGxc`):
+;; Predicate identifying executable build specs whose linked binary embeds all
+;; transitive runtime `static/*.scm` products.
+(def (exe-spec? spec)
+  (and (pair? spec)
+       (memq (car spec) '(exe: static-exe: optimized-exe: optimized-static-exe:))
+       #t))
+
 ;; Outputs whose mtimes always advance on compilation (Ninja restat semantics,
-;; Model 22 v2 & Model 32): gxc .ssi/.ssxi.ss and ~0.scm/static/*.scm preserve
-;; mtime under early cutoff, so freshness comparisons use the pure loader .scm
-;; while existence checks still verify .ssi, .scm, and static/*.scm.
+;; Model 22 v2, Model 32 & Model 62): gxc .ssi/.ssxi.ss and ~0.scm/static/*.scm
+;; preserve mtime under early cutoff (and exe static/*.scm preserves mtime under
+;; `current-make-exe-skip-gxc?`), so freshness comparisons use the pure loader
+;; `.scm` for libraries and the linked binary for executables, while `spec-outputs`
+;; still verifies existence of every artifact including `static/*.scm`.
 (def (spec-freshness-outputs spec settings)
   (match spec
     ((? string? modf) [(library-path modf ".scm" settings)])
     ([gxc: modf . _] [(library-path modf ".scm" settings)])
+    ([(or exe: static-exe: optimized-exe: optimized-static-exe:) modf . opts]
+     [(binary-path modf opts settings)])
     (else (spec-outputs spec settings))))
 
 ;; Model 59 (`inv_LazyCasZeroStartupOnLibOnly`, `inv_LeaseHeldAcrossDeferredCompileJobs`):
@@ -247,6 +259,13 @@ TODO:
 ;; when an `exe:` target compiles and held across `(execute-pending-compile-jobs!)`
 ;; so every deferred `compile-and-commit-obj` job commits safely under the active lease.
 (def current-make-exe-cas-state (make-parameter #f))
+
+;; Model 62 (`inv_TransitiveBodyEditUsesFastSkipGxc`, `inv_DirectIfaceOrMainEditRunsFullGxc`):
+;; Set to `#t` by `build-worker` ONLY when an `exe:` target needs relinking solely
+;; because a transitive runtime `static/*.scm` changed (main source, includes, and
+;; direct/transitive `.ssi`/`.ssxi.ss` are all fresh, and neither `force:` nor FPO
+;; is active), allowing `compile-exe` to skip redundant `(gxc-compile ...)` on `main`.
+(def current-make-exe-skip-gxc? (make-parameter #f))
 
 (def (make-ensure-exe-obj-cache! settings)
   (let ((st (current-make-exe-cas-state)))
@@ -932,9 +951,13 @@ TODO:
                  (newer? pre)))
           (ormap newer? (module-context-import mod))))
 
-    ;; per-build memoization of library timestamps, invalidated before posting
+    ;; per-build memoization of library timestamps (and runtime static/*.scm
+    ;; timestamps for exe: specs, Model 62), invalidated before posting
     ;; completion whenever a spec is rebuilt so dependents never read stale data
     (def dep-timestamps (make-hash-table-eq))
+    (def static-dep-timestamps (make-hash-table-eq))
+    (def exe-skip-mx (make-mutex 'make/exe-skip))
+    (def exe-skip-gxc-ids (make-hash-table-eq))
     (def (invalidate-dependency-timestamp! mod-id)
       (with-lock dep-ts-mx
         (lambda ()
@@ -943,7 +966,13 @@ TODO:
             (lambda (k)
               (when (eq? (module-strip-nesting k) mod-id)
                 (hash-remove! dep-timestamps k)))
-            (hash-keys dep-timestamps)))))
+            (hash-keys dep-timestamps))
+          (hash-remove! static-dep-timestamps mod-id)
+          (for-each
+            (lambda (k)
+              (when (eq? (module-strip-nesting k) mod-id)
+                (hash-remove! static-dep-timestamps k)))
+            (hash-keys static-dep-timestamps)))))
     (def (dependency-timestamp id)
       (let (cached (with-lock dep-ts-mx
                      (lambda () (hash-get dep-timestamps id))))
@@ -962,6 +991,37 @@ TODO:
             (with-lock dep-ts-mx
               (lambda () (hash-put! dep-timestamps id ts)))
             ts))))
+    (def (static-dependency-timestamp id)
+      (let (cached (with-lock dep-ts-mx
+                     (lambda () (hash-get static-dep-timestamps id))))
+        (if cached
+          (if (eq? cached 'missing)
+            (error "cannot find library module" id)
+            cached)
+          (let (ts (with-catch
+                    (lambda (exn)
+                      (with-lock dep-ts-mx
+                        (lambda () (hash-put! static-dep-timestamps id 'missing)))
+                      (raise exn))
+                    (lambda ()
+                      (static-library-timestamp/load-path id lib-load-path))))
+            (with-lock dep-ts-mx
+              (lambda () (hash-put! static-dep-timestamps id ts)))
+            ts))))
+    ;; Canonical transitive runtime module dependencies for an `exe:` target,
+    ;; delegating directly to native `gxc#find-runtime-module-deps` (Rule 4d & Model 62).
+    (def (exe-transitive-runtime-deps mod self-id)
+      (let ((seen (make-hash-table-eq))
+            (ids []))
+        (for-each
+          (lambda (dep-ctx)
+            (alet (dep-id (expander-context-id dep-ctx))
+              (unless (or (eq? (module-strip-nesting dep-id) self-id)
+                          (hash-get seen dep-id))
+                (hash-put! seen dep-id #t)
+                (set! ids (cons dep-id ids)))))
+          (gxc#find-runtime-module-deps mod))
+        ids))
 
     ;; Abort helper (Model 29 `inv_NurseryCleanAbort`): close workch and fail
     ;; every incomplete completion so blocked coordinators wake immediately
@@ -1066,7 +1126,12 @@ TODO:
              (raise e))
            (lambda ()
              (set! rebuilt-any? #t)
-             (build spec settings)
+             (let ((skip-gxc?
+                    (and (exe-spec? spec)
+                         (with-lock exe-skip-mx
+                           (lambda () (hash-get exe-skip-gxc-ids id))))))
+               (parameterize ((current-make-exe-skip-gxc? (and skip-gxc? #t)))
+                 (build spec settings)))
              (alet (ssi (spec-ssi-path spec))
                (when (core-module-cached? ssi)
                  (core-invalidate-module! ssi)))
@@ -1286,13 +1351,95 @@ TODO:
                                (consider prelude expanded-id))
                              (for (in (module-context-import mod))
                                (consider in expanded-id))))))
-                     (let* ((needs-build? (or stale? include-newer? (build? spec)))
-                            (dep-changed? (and (not needs-build?) (build-dependent? spec mod))))
-                       (if (or needs-build? dep-changed?)
+                     ;; Model 62 (`inv_ExeWaitsForAllTransitiveBuilds`,
+                     ;; `inv_NoSilentStaleExecutable`, `inv_TransitiveBodyEditUsesFastSkipGxc`):
+                     ;; For executable targets, wait on EVERY transitive runtime dependency
+                     ;; in the buildspec, then check both compile-time `.ssi`/`.ssxi.ss`
+                     ;; and runtime `static/*.scm` timestamps against `binpath`.
+                     (let* ((exe? (exe-spec? spec))
+                            (exe-rdeps
+                             (if exe?
+                               (let ((rdeps (exe-transitive-runtime-deps mod expanded-id)))
+                                 (for-each
+                                   (lambda (dep-id)
+                                     (let ((dep-top (module-strip-nesting dep-id)))
+                                       (unless (eq? dep-top expanded-id)
+                                         (alet (completion (hash-get completions dep-top))
+                                           (completion-wait! completion)))))
+                                   rdeps)
+                                 rdeps)
+                               []))
+                            (fresh-outputs (and exe? (spec-freshness-outputs spec settings)))
+                            (exe-bin (and exe? (pair? fresh-outputs) (car fresh-outputs)))
+                            (exe-bin-ts (and exe-bin (file-exists? exe-bin) (file-timestamp exe-bin)))
+                            (exe-inc-info
+                             (if (and exe? exe-bin-ts (equal? ext ".ss"))
+                               (let-values (((incs rdr) (fastpath-collect-source-includes/db fp-db file)))
+                                 (let* ((rdr-ids (and rdr (lang-reader-dep-ids rdr)))
+                                        (inc-newer?
+                                         (or (and incs
+                                                  (ormap (cut file-newer? <> exe-bin) incs))
+                                             (and rdr
+                                                  (or (not rdr-ids)
+                                                      (ormap
+                                                        (lambda (did)
+                                                          (let ((ts (try-dependency-timestamp did)))
+                                                            (or (not ts) (> ts exe-bin-ts))))
+                                                        rdr-ids)))))
+                                        (known? (and incs (not rdr) #t)))
+                                   (cons inc-newer? known?)))
+                               (cons #f #f)))
+                            (exe-inc-newer? (car exe-inc-info))
+                            (exe-inc-known? (cdr exe-inc-info))
+                            (needs-build? (or stale? include-newer? exe-inc-newer? (build? spec)))
+                            (direct-dep-changed? (and (not needs-build?) (build-dependent? spec mod)))
+                            (trans-iface-changed?
+                             (and exe?
+                                  (not needs-build?)
+                                  (not direct-dep-changed?)
+                                  exe-bin-ts
+                                  (ormap
+                                    (lambda (dep-id)
+                                      (let ((ts (with-catch false
+                                                  (lambda () (dependency-timestamp dep-id)))))
+                                        (if ts (> ts exe-bin-ts) #t)))
+                                    exe-rdeps)))
+                            (trans-static-changed?
+                             (and exe?
+                                  (not needs-build?)
+                                  (not direct-dep-changed?)
+                                  (not trans-iface-changed?)
+                                  exe-bin-ts
+                                  (ormap
+                                    (lambda (dep-id)
+                                      (let ((ts (with-catch false
+                                                  (lambda () (static-dependency-timestamp dep-id)))))
+                                        (if ts (> ts exe-bin-ts) #t)))
+                                    exe-rdeps)))
+                            (skip-gxc?
+                             (and exe?
+                                  trans-static-changed?
+                                  (not needs-build?)
+                                  (not direct-dep-changed?)
+                                  (not trans-iface-changed?)
+                                  exe-inc-known?
+                                  (not (settings-force settings))
+                                  (not (settings-full-program-optimization settings))
+                                  (not (settings-build-optimized settings))
+                                  (not (getenv "GERBIL_BUILD_OPTIMIZED" #f))
+                                  (not (memq (car spec) '(optimized-exe: optimized-static-exe:))))))
+                       (if (or needs-build? direct-dep-changed? trans-iface-changed? trans-static-changed?)
                          (begin
+                           (when exe?
+                             (with-lock exe-skip-mx
+                               (lambda ()
+                                 (if skip-gxc?
+                                   (hash-put! exe-skip-gxc-ids id #t)
+                                   (hash-remove! exe-skip-gxc-ids id)))))
                            ;; Re-expand pre-cached modules when a same-process edit triggered
                            ;; a rebuild, without evicting host-evaluated make.ss deps on fresh runs.
-                           (when (and (fx> (hash-length stale-ids) 0)
+                           (when (and (not skip-gxc?)
+                                      (fx> (hash-length stale-ids) 0)
                                       (hash-get pre-cached id)
                                       (member ext '(".ss" ".ssi")))
                              (core-invalidate-module! file))
@@ -1465,7 +1612,7 @@ TODO:
                                           (if sd (cdr sd) []))
                                         []))
                                      (raw-pre
-                                      (if dirty?
+                                      (if (or dirty? (exe-spec? spec))
                                         (append (spec-active-import-hints (spec-file spec settings) id active-ids path->id)
                                                 prior-ssi-deps)
                                         deps))
@@ -1781,6 +1928,31 @@ TODO:
         (if (> ts2 ts) ts2 ts))
       ts)))
 
+;; Model 62 (`inv_NoSilentStaleExecutable`): runtime-aware library timestamp
+;; for executable freshness — computes max(.ssi, .ssxi.ss, static/<mangled>.scm)
+;; across `dirs` using native `gxc#static-module-name` (Rule 4d).
+(def (static-library-timestamp/load-path (id : :symbol) (dirs : :list))
+  => :flonum
+  (let* ((ts (library-timestamp/load-path id dirs))
+         (top (module-strip-nesting id))
+         (names (if (eq? top id)
+                  [(string-append (gxc#static-module-name id) ".scm")]
+                  [(string-append (gxc#static-module-name id) ".scm")
+                   (string-append (gxc#static-module-name top) ".scm")])))
+    (let lp-names ((ns names) (best ts))
+      (match ns
+        ([scm . rest]
+         (let lp-dirs ((ds dirs))
+           (match ds
+             ([dir . drest]
+              (let ((cand (path-expand scm (path-expand "static" dir))))
+                (if (file-exists? cand)
+                  (let ((t (file-timestamp cand)))
+                    (lp-names rest (if (> t best) t best)))
+                  (lp-dirs drest))))
+             (else (lp-names rest best)))))
+        (else best)))))
+
 (def (library-timestamp (id : :symbol))
   => :flonum
   (library-timestamp/load-path id (load-path)))
@@ -2048,7 +2220,11 @@ TODO:
      parallel: (> (settings-parallelize settings) 1)
      (when/list exe-cache [exe-obj-cache: exe-cache]) ...
      (when/list gsc-opts [gsc-options: gsc-opts]) ...])
-  (gxc-compile mod gsc-opts settings #f)
+  (unless (and (current-make-exe-skip-gxc?)
+               (not (settings-full-program-optimization settings))
+               (not (settings-force settings))
+               (file-exists? (static-path mod settings)))
+    (gxc-compile mod gsc-opts settings #f))
   (message "... compile exe " mod " -> " binpath)
   (gxc#compile-exe srcpath gxc-opts))
 
