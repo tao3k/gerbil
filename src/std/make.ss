@@ -719,16 +719,17 @@ TODO:
      (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
     (else #t)))
 
-;; Model 49 (`inv_FastpathDbRaceWindowSound`):
+;; Model 49 & Model 63 (`inv_FastpathDbRaceWindowSound`,
+;; `inv_ExeFastpathRespectsRaceWindow`, `inv_CleanExeReachesZeroThreadClean`):
 ;; Stat-validated persistent fastpath dependency cache stored at `<libdir>/.make-fastpath.db`.
-;; Avoids re-parsing hundreds of unchanged `.ss` and `.ssi` files via `(read port)` on
-;; incremental builds while strictly refusing any cache read/write within the 1.0s
+;; Avoids re-parsing hundreds of unchanged `.ss`/`.ssi` files and avoids re-expanding
+;; clean `exe:` targets while strictly refusing any cache read/write within the 1.0s
 ;; same-second filesystem mtime race window!
-(def +make-fastpath-db-version+ 'make-fastpath-db-v1)
+(def +make-fastpath-db-version+ 'make-fastpath-db-v2)
 (def +make-fastpath-db-file+ ".make-fastpath.db")
 
 (defstruct make-fastpath-db
-  (now disk-inc disk-ssi new-inc new-ssi mx dirty?)
+  (now disk-inc disk-ssi disk-exe new-inc new-ssi new-exe mx dirty?)
   final: #t)
 
 (def (fastpath-file-stat path)
@@ -749,7 +750,8 @@ TODO:
 (def (load-make-fastpath-db libdir)
   (let ((now (time->seconds (current-time)))
         (disk-inc (make-hash-table))
-        (disk-ssi (make-hash-table)))
+        (disk-ssi (make-hash-table))
+        (disk-exe (make-hash-table)))
     (let ((db-path (path-expand +make-fastpath-db-file+ libdir)))
       (when (file-exists? db-path)
         (let ((data (with-catch (lambda (_) #f)
@@ -757,7 +759,8 @@ TODO:
           (when (and (pair? data)
                      (eq? (car data) +make-fastpath-db-version+)
                      (pair? (cdr data))
-                     (pair? (cddr data)))
+                     (pair? (cddr data))
+                     (pair? (cdddr data)))
             (for-each
               (lambda (rec)
                 (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
@@ -769,9 +772,15 @@ TODO:
                 (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
                            (fx= (vector-length (cdr rec)) 3))
                   (hash-put! disk-ssi (car rec) (cdr rec))))
-              (caddr data))))))
-    (make-make-fastpath-db now disk-inc disk-ssi
-                           (make-hash-table) (make-hash-table)
+              (caddr data))
+            (for-each
+              (lambda (rec)
+                (when (and (pair? rec) (string? (car rec)) (vector? (cdr rec))
+                           (fx= (vector-length (cdr rec)) 5))
+                  (hash-put! disk-exe (car rec) (cdr rec))))
+              (cadddr data))))))
+    (make-make-fastpath-db now disk-inc disk-ssi disk-exe
+                           (make-hash-table) (make-hash-table) (make-hash-table)
                            (make-mutex 'make-fastpath-db) #f)))
 
 (def (save-make-fastpath-db! db libdir)
@@ -782,6 +791,8 @@ TODO:
                        (make-fastpath-db-new-inc db))
         (hash-for-each (lambda (k v) (hash-put! (make-fastpath-db-disk-ssi db) k v))
                        (make-fastpath-db-new-ssi db))
+        (hash-for-each (lambda (k v) (hash-put! (make-fastpath-db-disk-exe db) k v))
+                       (make-fastpath-db-new-exe db))
         (set! (make-fastpath-db-dirty? db) #f)))
     (let* ((dst (path-expand +make-fastpath-db-file+ libdir))
            (tmp (string-append dst ".tmp." (number->string (##os-getpid))))
@@ -792,13 +803,53 @@ TODO:
             (lambda (port)
               (write (list +make-fastpath-db-version+
                            (hash->list (make-fastpath-db-disk-inc db))
-                           (hash->list (make-fastpath-db-disk-ssi db)))
+                           (hash->list (make-fastpath-db-disk-ssi db))
+                           (hash->list (make-fastpath-db-disk-exe db)))
                      port)
               (newline port)))
           (rename-file tmp dst #t)
           (set! moved? #t))
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
+
+(def (fastpath-exe-key src-path bin-path)
+  (string-append src-path "\n" bin-path))
+
+;; Model 63 (`inv_ExeFastpathRespectsRaceWindow`, `inv_CleanExeReachesZeroThreadClean`):
+;; Lookup stat-validated `(direct-ids . transitive-rdep-ids)` for an `exe:` target;
+;; strictly refuses any entry within the 1.0s filesystem mtime race window.
+(def (fastpath-get-exe-deps/db db src-path bin-path)
+  (let* ((now (and db (make-fastpath-db-now db)))
+         (src-st (and db (fastpath-file-stat src-path)))
+         (bin-st (and db (fastpath-file-stat bin-path))))
+    (and src-st bin-st
+         (fastpath-stat-stable? src-st now)
+         (fastpath-stat-stable? bin-st now)
+         (let ((e (hash-get (make-fastpath-db-disk-exe db)
+                            (fastpath-exe-key src-path bin-path))))
+           (and e
+                (= (vector-ref src-st 0) (vector-ref e 0))
+                (= (vector-ref src-st 1) (vector-ref e 1))
+                (= (vector-ref bin-st 0) (vector-ref e 2))
+                (= (vector-ref bin-st 1) (vector-ref e 3))
+                (vector-ref e 4))))))
+
+(def (fastpath-put-exe-deps/db! db src-path bin-path direct-ids rdep-ids)
+  (when db
+    (let* ((now (make-fastpath-db-now db))
+           (src-st (fastpath-file-stat src-path))
+           (bin-st (fastpath-file-stat bin-path)))
+      (when (and src-st bin-st
+                 (fastpath-stat-stable? src-st now)
+                 (fastpath-stat-stable? bin-st now))
+        (let ((rec (vector (vector-ref src-st 0) (vector-ref src-st 1)
+                           (vector-ref bin-st 0) (vector-ref bin-st 1)
+                           (cons direct-ids rdep-ids)))
+              (key (fastpath-exe-key src-path bin-path)))
+          (with-lock (make-fastpath-db-mx db)
+            (lambda ()
+              (hash-put! (make-fastpath-db-new-exe db) key rec)
+              (set! (make-fastpath-db-dirty? db) #t))))))))
 
 (def (fastpath-read-ssi-deps/db db ssi-path)
   (let* ((st (and db (fastpath-file-stat ssi-path)))
@@ -1022,6 +1073,25 @@ TODO:
                 (set! ids (cons dep-id ids)))))
           (gxc#find-runtime-module-deps mod))
         ids))
+    (def (exe-direct-dep-ids mod self-id)
+      (let ((seen (make-hash-table-eq))
+            (ids []))
+        (def (add! in)
+          (cond
+           ((or (module-context? in) (prelude-context? in))
+            (alet (dep-id (expander-context-id in))
+              (unless (or (eq? (module-strip-nesting dep-id) self-id)
+                          (hash-get seen dep-id))
+                (hash-put! seen dep-id #t)
+                (set! ids (cons dep-id ids)))))
+           ((module-import? in) (add! (module-import-source in)))
+           ((module-export? in) (add! (module-export-context in)))
+           ((import-set? in)    (add! (import-set-source in)))))
+        (alet (pre (core-context-prelude mod))
+          (when (custom-prelude-id? (expander-context-id pre))
+            (add! pre)))
+        (for-each add! (module-context-import mod))
+        ids))
 
     ;; Abort helper (Model 29 `inv_NurseryCleanAbort`): close workch and fail
     ;; every incomplete completion so blocked coordinators wake immediately
@@ -1164,6 +1234,23 @@ TODO:
                 (lambda () (hash-put! dep-timestamps dep-id ts))))
             ts))))
 
+    (def (try-static-dependency-timestamp dep-id)
+      (let (cached (with-lock dep-ts-mx
+                     (lambda () (hash-get static-dep-timestamps dep-id))))
+        (if cached
+          (if (eq? cached 'missing) #f cached)
+          (let (ts (with-catch
+                    (lambda (_)
+                      (with-lock dep-ts-mx
+                        (lambda () (hash-put! static-dep-timestamps dep-id 'missing)))
+                      #f)
+                    (lambda ()
+                      (static-library-timestamp/load-path dep-id lib-load-path))))
+            (when ts
+              (with-lock dep-ts-mx
+                (lambda () (hash-put! static-dep-timestamps dep-id ts))))
+            ts))))
+
     ;; Resolve a `#lang :<reader-mod>` module plus its in-buildspec `.ssi` imports
     ;; (e.g. `lang-reader` at phi=+1) so editing either the `#lang` module OR
     ;; its reader helper always invalidates `#lang` consumers (Model 31).
@@ -1247,7 +1334,56 @@ TODO:
                                check-ids)))
                         (values (not any-newer?) #f check-ids)))))
                 (values #f #f []))))
-          (values #f #f []))))
+          ;; Model 63 (`inv_CleanExeReachesZeroThreadClean`, `inv_ExeFastpathNoSilentStale`,
+          ;; `inv_ExeFastpathRespectsRaceWindow`): stat-validated `exe:` fastpath checking
+          ;; static includes, direct `.ssi`/`.ssxi.ss`, AND all transitive runtime
+          ;; `static/*.scm` timestamps against `binpath` without full macro expansion.
+          (if (and (exe-spec? spec)
+                   (not (hash-get stale-ids id))
+                   (not (hash-get pre-cached id))
+                   (not (settings-force settings))
+                   (equal? ext ".ss")
+                   (or known-clean? (not wait-completions?) (not (build? spec))))
+            (let* ((fresh-outputs (spec-freshness-outputs spec settings))
+                   (exe-bin (and (pair? fresh-outputs) (car fresh-outputs)))
+                   (exe-deps (and exe-bin (file-exists? exe-bin)
+                                  (fastpath-get-exe-deps/db fp-db file exe-bin))))
+              (if (not exe-deps)
+                (values #f #f [])
+                (let-values (((includes lang-reader-id) (fastpath-collect-source-includes/db fp-db file)))
+                  (if (not (and includes (not lang-reader-id)))
+                    (values #f #f [])
+                    (if (ormap (cut file-newer? <> exe-bin) includes)
+                      (values #f #t [])
+                      (let* ((direct-ids (car exe-deps))
+                             (rdep-ids (cdr exe-deps))
+                             (all-ids (append direct-ids rdep-ids))
+                             (bin-ts (file-timestamp exe-bin)))
+                        (when wait-completions?
+                          (for-each
+                            (lambda (dep-id)
+                              (let ((dep-top (module-strip-nesting dep-id)))
+                                (unless (eq? dep-top id)
+                                  (alet (completion (hash-get completions dep-top))
+                                    (completion-wait! completion)))))
+                            all-ids))
+                        (let ((any-newer?
+                               (or (ormap
+                                     (lambda (dep-id)
+                                       (let ((dep-top (module-strip-nesting dep-id)))
+                                         (and (not (eq? dep-top id))
+                                              (let ((ts (try-dependency-timestamp dep-id)))
+                                                (or (not ts) (> ts bin-ts))))))
+                                     direct-ids)
+                                   (ormap
+                                     (lambda (dep-id)
+                                       (let ((dep-top (module-strip-nesting dep-id)))
+                                         (and (not (eq? dep-top id))
+                                              (let ((ts (try-static-dependency-timestamp dep-id)))
+                                                (or (not ts) (> ts bin-ts))))))
+                                     rdep-ids))))
+                          (values (not any-newer?) #f all-ids))))))))
+            (values #f #f [])))))
 
     (def (spec-fastpath-fresh? spec id wait-completions? (known-clean? #f))
       (let-values (((fresh? inc-newer? _deps)
@@ -1447,6 +1583,13 @@ TODO:
                            (channel-put workch spec))
                          ;; no need to build, unblock dependents
                          (begin
+                           ;; Model 63: persist stat-validated `exe:` dependency closure in
+                           ;; `.make-fastpath.db` (strictly outside 1.0s mtime race window)
+                           ;; so subsequent clean builds reach `zero-thread-clean?`.
+                           (when (and exe? exe-bin exe-inc-known?)
+                             (fastpath-put-exe-deps/db! fp-db file exe-bin
+                                                        (exe-direct-dep-ids mod expanded-id)
+                                                        exe-rdeps))
                            (mark-completed! id)
                            (completion-try-post! (hash-ref completions id) 'done)))))))))))))
 

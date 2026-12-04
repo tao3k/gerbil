@@ -64,6 +64,8 @@
   cas-sha256-file
   cas-extract-c-linker-info
   cas-scm-has-c-include?
+  cas-scm-has-c-ffi?
+  cas-parse-cc-depfile
   cas-default-exe-abi-sig
   cas-make-exe-obj-cache-hook)
 
@@ -1235,11 +1237,107 @@ END-C
 
 ;; Model 59 (`inv_NoFfiIncludeModuleInCas`, `inv_ZeroStaleOrTornExeObjHit`):
 ;; Detect C-FFI header includes (`#include` / `c-declare`) inside emitted `.scm`
-;; bytes so native C-FFI modules bypass object caching fail-closed (external `.h`
-;; edits never serve stale `.o` files), while pure Scheme modules (97%+) hit CAS.
+;; bytes. Kept for backward callers; Model 63 (`cas-scm-has-c-ffi?`) refines
+;; classification so pure-Scheme modules mentioning `"#include"` in string literals
+;; hit direct CAS while real C-FFI forms use `-MD -MF` depfile-bound CAS.
 (def (cas-scm-has-c-include? (bytes : :u8vector))
   (or (u8vector-contains-ascii? bytes "#include")
       (u8vector-contains-ascii? bytes "c-declare")))
+
+;; Model 63 (`inv_PureSchemeStringLiteralHitsDirectCas`):
+;; Detect actual Gambit C-FFI forms inside emitted `.scm` bytes rather than
+;; raw `"#include"` substrings in pure-Scheme string literals.
+(def (cas-scm-has-c-ffi? (bytes : :u8vector))
+  (or (u8vector-contains-ascii? bytes "(c-declare")
+      (u8vector-contains-ascii? bytes "(##c-declare")
+      (u8vector-contains-ascii? bytes "(c-initialize")
+      (u8vector-contains-ascii? bytes "(##c-initialize")
+      (u8vector-contains-ascii? bytes "(c-define")
+      (u8vector-contains-ascii? bytes "(##c-define")
+      (u8vector-contains-ascii? bytes "(c-lambda")
+      (u8vector-contains-ascii? bytes "(##c-lambda")))
+
+;; Model 63 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleFfiObjAfterHeaderEdit`):
+;; Parse a GCC/Clang `-MD -MF` Makefile depfile into a sorted, deduplicated list of
+;; normalized absolute header paths (excluding the primary `.c` source). Returns `#f`
+;; fail-closed on missing/unreadable/malformed or empty depfiles.
+(def (cas-parse-cc-depfile (depfile : :string) (primary-c : :string))
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let* ((txt (call-with-input-file depfile (lambda (p) (read-all-as-string p))))
+            (n (string-length txt))
+            (colon (let lp ((i 0))
+                     (cond
+                      ((fx>= i n) #f)
+                      ((eqv? (string-ref txt i) #\:) i)
+                      (else (lp (fx1+ i)))))))
+       (and colon
+            (let ((norm-primary (and (file-exists? primary-c)
+                                     (path-normalize (path-expand primary-c))))
+                  (seen (make-hash-table-string))
+                  (toks '())
+                  (buf (open-output-string)))
+              (def (flush-tok!)
+                (let ((s (get-output-string buf)))
+                  (when (fx> (string-length s) 0)
+                    (set! toks (cons s toks)))))
+              (let lp ((i (fx1+ colon)))
+                (if (fx>= i n)
+                  (flush-tok!)
+                  (let ((c (string-ref txt i)))
+                    (cond
+                     ((eqv? c #\\)
+                      (if (fx< (fx1+ i) n)
+                        (let ((nxt (string-ref txt (fx1+ i))))
+                          (cond
+                           ((eqv? nxt #\newline)
+                            (flush-tok!)
+                            (lp (fx+ i 2)))
+                           ((and (eqv? nxt #\return)
+                                 (fx< (fx+ i 2) n)
+                                 (eqv? (string-ref txt (fx+ i 2)) #\newline))
+                            (flush-tok!)
+                            (lp (fx+ i 3)))
+                           ((eqv? nxt #\space)
+                            (write-char #\space buf)
+                            (lp (fx+ i 2)))
+                           (else
+                            (write-char c buf)
+                            (lp (fx1+ i)))))
+                        (begin
+                          (write-char c buf)
+                          (lp (fx1+ i)))))
+                     ((and (eqv? c #\$)
+                           (fx< (fx1+ i) n)
+                           (eqv? (string-ref txt (fx1+ i)) #\$))
+                      (write-char #\$ buf)
+                      (lp (fx+ i 2)))
+                     ((or (eqv? c #\space) (eqv? c #\tab) (eqv? c #\newline) (eqv? c #\return))
+                      (flush-tok!)
+                      (lp (fx1+ i)))
+                     (else
+                      (write-char c buf)
+                      (lp (fx1+ i)))))))
+              (let ((headers '())
+                    (ok? #t))
+                (for-each
+                  (lambda (tok)
+                    (when ok?
+                      (if (not (file-exists? tok))
+                        (set! ok? #f)
+                        (let ((abs (path-normalize (path-expand tok))))
+                          (unless (or (and norm-primary (string=? abs norm-primary))
+                                      (hash-get seen abs))
+                            (hash-put! seen abs #t)
+                            (set! headers (cons abs headers)))))))
+                  (reverse toks))
+                (and ok?
+                     (pair? headers)
+                     (list-sort string<? headers)))))))))
 
 (def (cas-default-exe-abi-sig)
   (let* ((gsc (or (getenv "GERBIL_GSC" #f) "gsc"))
@@ -1388,48 +1486,142 @@ END-C
                                   on-link-miss: (on-link-miss! #f)
                                   workers: (workers 8))
   (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
-    (def (obj-key-or-bypass scm ref gsc-link-opts cc-sig)
+    (def (hash-sexp-key obj)
+      (hex-encode
+       (cas-sha256-bytes
+        (string->utf8
+         (call-with-output-string (lambda (p) (write obj p)))))))
+    ;; Returns `(values ffi? key)`:
+    ;;   - Pure Scheme: `(values #f direct-key)` (`gerbil-exe-obj-cas-v2`)
+    ;;   - C-FFI form:  `(values #t base-key)`   (`gerbil-exe-ffi-deps-v1`)
+    (def (classify-and-key scm ref gsc-link-opts cc-sig)
       (let* ((abs-scm (path-normalize (path-expand scm)))
-             (bytes (read-file-u8vector abs-scm)))
-        (if (cas-scm-has-c-include? bytes)
-          #f
-          (let* ((scm-dig (hex-encode (cas-sha256-bytes bytes)))
-                 (key-obj (list 'gerbil-exe-obj-cas-v2
-                                abi-sig ref scm-dig
-                                gsc-link-opts cc-sig)))
-            (hex-encode
-             (cas-sha256-bytes
-              (string->utf8
-               (call-with-output-string (lambda (p) (write key-obj p))))))))))
-    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
-      (let ((k (obj-key-or-bypass scm ref gsc-link-opts cc-sig)))
-        (if (not k)
+             (bytes (read-file-u8vector abs-scm))
+             (scm-dig (hex-encode (cas-sha256-bytes bytes))))
+        (if (cas-scm-has-c-ffi? bytes)
+          (values #t (hash-sexp-key (list 'gerbil-exe-ffi-deps-v1
+                                          abi-sig ref scm-dig
+                                          gsc-link-opts cc-sig)))
+          (values #f (hash-sexp-key (list 'gerbil-exe-obj-cas-v2
+                                          abi-sig ref scm-dig
+                                          gsc-link-opts cc-sig))))))
+    (def (ffi-full-key base-k header-pairs)
+      (hash-sexp-key (list 'gerbil-exe-ffi-obj-cas-v1 base-k header-pairs)))
+    (def (materialize-obj-pair! man c-dest o-dest)
+      (let* ((outs (CasManifest-outputs man))
+             (c-entry (car outs))
+             (o-entry (cadr outs)))
+        ;; Zero-copy APFS clonefile(2) / read-only link(2) into isolated private dir
+        (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
+        (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
+        (when on-hit! (on-hit!))
+        #t))
+    (def (lookup-ffi base-k c-dest o-dest)
+      (let ((deps-man (cas-lookup-manifest cas base-k lease: lease)))
+        (if (not (and deps-man (fx= (length (CasManifest-outputs deps-man)) 1)))
           (begin
             (when on-bypass! (on-bypass!))
             (when on-miss! (on-miss!))
             #f)
+          (let* ((deps-dig (vector-ref (car (CasManifest-outputs deps-man)) 1))
+                 (deps-data (with-catch
+                             (lambda (e)
+                               (if (or (os-exception? e)
+                                       (no-such-file-or-directory-exception? e)
+                                       (datum-parsing-exception? e))
+                                 #f
+                                 (raise e)))
+                             (lambda ()
+                               (let ((bv (cas-get-bytes cas deps-dig verify?: #f)))
+                                 (call-with-input-string (utf8->string bv) read)))))
+                 (headers (and (pair? deps-data)
+                               (eq? (car deps-data) 'gerbil-exe-ffi-deps-v1)
+                               (pair? (cdr deps-data))
+                               (list? (cadr deps-data))
+                               (pair? (cadr deps-data))
+                               (cadr deps-data))))
+            (if (not headers)
+              (begin
+                (when on-miss! (on-miss!))
+                #f)
+              (let lp ((hs headers) (pairs '()))
+                (if (null? hs)
+                  (let* ((full-k (ffi-full-key base-k (reverse pairs)))
+                         (man (cas-lookup-manifest cas full-k lease: lease)))
+                    (if (and man (fx= (length (CasManifest-outputs man)) 2))
+                      (materialize-obj-pair! man c-dest o-dest)
+                      (begin
+                        (when on-miss! (on-miss!))
+                        #f)))
+                  (let ((h (car hs)))
+                    (if (and (string? h) (file-exists? h))
+                      (let ((dig (with-catch
+                                  (lambda (e)
+                                    (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                                      #f
+                                      (raise e)))
+                                  (lambda () (cas-file-sha256-memo h)))))
+                        (if dig
+                          (lp (cdr hs) (cons (cons h dig) pairs))
+                          (begin
+                            (when on-miss! (on-miss!))
+                            #f)))
+                      (begin
+                        (when on-miss! (on-miss!))
+                        #f))))))))))
+    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
+      (let-values (((ffi? k) (classify-and-key scm ref gsc-link-opts cc-sig)))
+        (if ffi?
+          (lookup-ffi k c-dest o-dest)
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 2))
-              (let* ((outs (CasManifest-outputs man))
-                     (c-entry (car outs))
-                     (o-entry (cadr outs)))
-                ;; Zero-copy APFS clonefile(2) / read-only link(2) into isolated private dir
-                (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
-                (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
-                (when on-hit! (on-hit!))
-                #t)
+              (materialize-obj-pair! man c-dest o-dest)
               (begin
                 (when on-miss! (on-miss!))
                 #f))))))
-    (def (commit-fn scm ref gsc-link-opts cc-sig c-path o-path)
-      (let ((k (obj-key-or-bypass scm ref gsc-link-opts cc-sig)))
-        (when (and k (file-exists? c-path) (file-exists? o-path))
-          ;; Atomic pair commit: BOTH .c and .o blobs committed before manifest publish!
-          (cas-publish-manifest! cas k
-                                 (list (cons "obj.c" c-path)
-                                       (cons "obj.o" o-path))
-                                 meta: (list kind: 'exe-obj ref: ref)
-                                 lease: lease))))
+    (def (commit-fn scm ref gsc-link-opts cc-sig c-path o-path (depfile #f))
+      (when (and (file-exists? c-path) (file-exists? o-path))
+        (let-values (((ffi? k) (classify-and-key scm ref gsc-link-opts cc-sig)))
+          (if (not ffi?)
+            ;; Atomic pair commit: BOTH .c and .o blobs committed before manifest publish!
+            (cas-publish-manifest! cas k
+                                   (list (cons "obj.c" c-path)
+                                         (cons "obj.o" o-path))
+                                   meta: (list kind: 'exe-obj ref: ref)
+                                   lease: lease)
+            ;; Model 63 (`inv_FfiCommitRequiresValidDepfileAndNoRace`):
+            ;; Commit C-FFI object pair ONLY when compiler emitted a valid `-MD -MF`
+            ;; depfile AND every recorded header exists with `header-mtime <= o-mtime`.
+            (let ((headers (and (string? depfile)
+                                (file-exists? depfile)
+                                (cas-parse-cc-depfile depfile c-path))))
+              (when headers
+                (let ((o-mtime (time->seconds (file-info-last-modification-time (file-info o-path #t)))))
+                  (let lp ((hs headers) (pairs '()))
+                    (if (null? hs)
+                      (let* ((full-k (ffi-full-key k (reverse pairs)))
+                             (deps-bytes
+                              (string->utf8
+                               (call-with-output-string
+                                (lambda (p)
+                                  (write (list 'gerbil-exe-ffi-deps-v1 headers) p)
+                                  (newline p))))))
+                        ;; Publish (obj.c, obj.o) at full-k FIRST, then deps index at base-k SECOND!
+                        (cas-publish-manifest! cas full-k
+                                               (list (cons "obj.c" c-path)
+                                                     (cons "obj.o" o-path))
+                                               meta: (list kind: 'exe-ffi-obj ref: ref)
+                                               lease: lease)
+                        (let ((deps-dig (cas-put-bytes! cas deps-bytes lease: lease)))
+                          (cas-publish-manifest! cas k
+                                                 (list (vector "deps.sexp" deps-dig (u8vector-length deps-bytes) #f))
+                                                 meta: (list kind: 'exe-ffi-deps ref: ref)
+                                                 lease: lease)))
+                      (let ((h (car hs)))
+                        (when (file-exists? h)
+                          (let ((h-mt (time->seconds (file-info-last-modification-time (file-info h #t)))))
+                            (when (<= h-mt o-mtime)
+                              (lp (cdr hs) (cons (cons h (cas-file-sha256-memo h)) pairs)))))))))))))))
     (def (batch-lookup-fn items gsc-link-opts cc-sig)
       ;; items = list of (scm c-dest o-dest ref)
       (let ((eval-one

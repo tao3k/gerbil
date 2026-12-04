@@ -496,7 +496,7 @@ namespace: gxc
            (builtin-modules
             (remove-duplicates (executable-builtin-modules ctx deps))))
 
-      (def (compile-obj scm-path c-path)
+      (def (compile-obj scm-path c-path (depfile #f))
         (let (o-path (replace-extension c-path compiler-obj-suffix))
           (let* ((lock (string-append o-path ".lock"))
                  (locked #f)
@@ -522,7 +522,9 @@ namespace: gxc
                 (let (gsc-cc-opts (gsc-cc-options static: #f))
                   (gsc-compile-object (gerbil-gsc)
                                       c-path
-                                      [gsc-cc-opts ... gsc-static-opts ...])))
+                                      [gsc-cc-opts ... gsc-static-opts ...]
+                                      #f
+                                      depfile)))
               (unlock)))))
 
       (ensure-directory* (path-directory output-bin))
@@ -613,9 +615,10 @@ namespace: gxc
           (def (compile-and-commit-obj entry)
             (match entry
               ([scm c o ref _]
-               (compile-obj #f c)
-               (when obj-commit
-                 (obj-commit scm ref gsc-link-opts obj-cc-sig c o)))))
+               (let ((depf (and obj-commit (string-append o ".d"))))
+                 (compile-obj #f c depf)
+                 (when obj-commit
+                   (obj-commit scm ref gsc-link-opts obj-cc-sig c o depf))))))
           (def (generate-stub-c)
             (gsc-compile-to-c (gerbil-gsc)
                               ["-c" "-o" output-c gsc-link-opts ... output-scm]))
@@ -2138,17 +2141,18 @@ namespace: gxc
 ;; Compile a gsc-generated .c file to .o directly via the C compiler recorded in
 ;; gambuild-C, avoiding per-file gsc + /bin/sh gambuild-C + grep/sed forks.
 ;; Transparently falls back to `gsc -obj` for complex meta-info or quoted flags.
-(def (gsc-compile-object program c-path cc-opts (environment #f))
+(def (gsc-compile-object program c-path cc-opts (environment #f) (depfile #f))
   (let* ((cfg (gambuild-obj-config program environment))
          (extra-flags (and cfg (flatten-gsc-cc-options cc-opts)))
          (meta-flags (and extra-flags (extract-c-meta-cc-options c-path))))
     (if (and cfg extra-flags meta-flags)
       (let ((cc (car cfg))
             (base-flags (cadr cfg))
-            (o-path (replace-extension-with-object c-path)))
+            (o-path (replace-extension-with-object c-path))
+            (dep-flags (if (string? depfile) ["-MD" "-MF" depfile] [])))
         (invoke cc
                 [base-flags ... "-c" "-o" o-path
-                 extra-flags ... meta-flags ... c-path]
+                 dep-flags ... extra-flags ... meta-flags ... c-path]
                 environment: environment))
       (invoke program
               ["-obj" cc-opts ... c-path]
