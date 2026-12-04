@@ -553,6 +553,12 @@ namespace: gxc
                (obj-batch  (and (vector? obj-cache)
                                 (fx>= (vector-length obj-cache) 3)
                                 (vector-ref obj-cache 2)))
+               (link-lookup (and (vector? obj-cache)
+                                 (fx>= (vector-length obj-cache) 5)
+                                 (vector-ref obj-cache 3)))
+               (link-commit (and (vector? obj-cache)
+                                 (fx>= (vector-length obj-cache) 5)
+                                 (vector-ref obj-cache 4)))
                ;; Model 59 (`inv_ZeroStaleOrTornExeObjHit`): bind exact Gambit CC/CFLAGS
                ;; config (`gambuild-obj-config`) into `obj-cc-sig` so compiler/flag shifts
                ;; always invalidate cached `.o` objects.
@@ -596,7 +602,8 @@ namespace: gxc
                (stub-hit?
                 (and obj-lookup
                      (obj-lookup output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)
-                     #t)))
+                     #t))
+               (link-hit? #f))
           (def (generate-c entry)
             (match entry
               ([scm c _ ref _]
@@ -617,16 +624,27 @@ namespace: gxc
             (when obj-commit
               (obj-commit output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)))
           (def (prepare-link)
-            ;; Pass pre-generated .c files (including decoupled `output-c`) so gsc -link
-            ;; only reads link metadata and emits `<bin>__exe_.c` (Model 60).
-            ;; Under --enable-shared, link incrementally against libgerbil_.c so
-            ;; executables share libgerbil.
-            (if shared-libgerbil?
-              (invoke (gerbil-gsc)
-                      ["-link" "-l" libgerbil_-c gsc-link-opts ...
-                       "-nopreload" plan-c ... "-preload" output-c])
-              (invoke (gerbil-gsc)
-                      ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c])))
+            ;; Model 61 (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasHitSkipsGscLinkAndStubLinkObj`):
+            ;; When `shared-libgerbil?` and the `#ifdef ___LINKER_INFO ... #else` headers of
+            ;; `plan-c` + `output-c` match a cached `<bin>__exe_.o`, APFS-clone `output_-o`
+            ;; directly and skip both `gsc -link` and `clang -c output_-c`.
+            (if (and shared-libgerbil?
+                     link-lookup
+                     (link-lookup libgerbil_-c plan-c output-c stub-ref
+                                  gsc-link-opts obj-cc-sig output_-o))
+              (set! link-hit? #t)
+              (if shared-libgerbil?
+                (invoke (gerbil-gsc)
+                        ["-link" "-l" libgerbil_-c gsc-link-opts ...
+                         "-nopreload" plan-c ... "-preload" output-c])
+                (invoke (gerbil-gsc)
+                        ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c]))))
+          (def (compile-and-commit-link-stub-obj)
+            (unless link-hit?
+              (compile-obj #f output_-c)
+              (when (and shared-libgerbil? link-commit)
+                (link-commit libgerbil_-c plan-c output-c stub-ref
+                             gsc-link-opts obj-cc-sig output_-o))))
           (def (link-executable)
             (unwind-protect
               (begin
@@ -641,7 +659,11 @@ namespace: gxc
                          (if shared-libgerbil? ["-lgerbil"] []) ...
                          "-lgambit"
                          (if shared-libgerbil? [] libgerbil-ld-opts) ...])
-                (for-each delete-file [output-c output_-c output-o output_-o]))
+                ;; Model 61 (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
+                ;; `file-exists?` because link-stub CAS hits materialize `output_-o`
+                ;; directly without creating `output_-c`.
+                (for-each (lambda (f) (when (file-exists? f) (delete-file f)))
+                          [output-c output_-c output-o output_-o]))
               (when (file-exists? private)
                 (delete-directory* private))))
           (if (current-compile-parallel)
@@ -679,7 +701,7 @@ namespace: gxc
                                       `(prepare-executable-link ,output-bin)
                                       prep-deps))
                    (stub_-obj
-                    (add-compile-job! (cut compile-obj #f output_-c)
+                    (add-compile-job! compile-and-commit-link-stub-obj
                                       `(compile-executable-object ,output_-c)
                                       [preparation]))
                    (link-deps
@@ -697,7 +719,7 @@ namespace: gxc
                 (for-each compile-and-commit-obj miss-plan)
                 (unless stub-hit?
                   (compile-and-commit-stub-obj))
-                (compile-obj #f output_-c)
+                (compile-and-commit-link-stub-obj)
                 (link-executable))
               (when (file-exists? private)
                 (delete-directory* private))))))))

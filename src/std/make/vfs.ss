@@ -11,10 +11,9 @@
 ;;;   - 1.0-second mtime race-window guard (never trusts or persists unstable recent edits)
 ;;;   - Atomic tmp.<pid>.<seq> + rename-file persistence
 
-(import :std/crypto/digest
-        :std/encoding/hex
+(import :std/encoding/hex
         :std/error
-        :std/io
+        (only-in ./cas cas-sha256-bytes cas-sha256-file)
         :std/misc/ports
         :std/os/pid
         :std/sync/atomic)
@@ -309,14 +308,7 @@
         next-epoch))))
 
 (def (vfs-sha256-file path size)
-  (if (fx<= size +vfs-small-file-threshold+)
-    ;; Fast path for typical source files (<= 64 KB): avoids global buffer-cache mutex.
-    (hex-encode (sha256 (read-file-u8vector path)))
-    ;; Streaming path for large artifacts (> 64 KB): bounded memory footprint.
-    (using (reader (open-file-reader path) : Reader)
-      (unwind-protect
-        (hex-encode (digest-from-reader! (Digest::sha256) reader))
-        (reader.close)))))
+  (cas-sha256-file path size))
 
 (def (vfs-sha256-dir-entries entries)
   (let ((out (open-output-u8vector)))
@@ -326,7 +318,7 @@
          (write-subu8vector bs 0 (u8vector-length bs) out)
          (write-u8 0 out)))
      entries)
-    (hex-encode (sha256 (get-output-u8vector out)))))
+    (hex-encode (cas-sha256-bytes (get-output-u8vector out)))))
 
 ;; Stat a path in a single syscall; treat only ENOENT as 'missing (re-raise real errors).
 (def (vfs-safe-file-info np)

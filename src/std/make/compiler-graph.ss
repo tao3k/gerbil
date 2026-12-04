@@ -27,7 +27,6 @@
                  abort-pending-compile-jobs!)
         :gerbil/expander
         (only-in :gerbil/runtime/init gerbil-load-expander! load-scheme)
-        :std/crypto/digest
         :std/encoding/hex
         :std/error
         :std/list/plist
@@ -155,7 +154,7 @@
 
 (def (cg-compiler-abi-sig target optimize? debug? invoke-gsc? gsc-options)
   (hex-encode
-   (sha256
+   (cas-sha256-bytes
     (string->utf8
      (object->string
       (list 'gerbil-compiler-graph-v1
@@ -373,7 +372,7 @@
          (cond
           ((or (string-suffix? ".ssi" base)
                (string-suffix? ".ssxi.ss" base))
-           (let ((h (hex-encode (sha256 (read-file-u8vector abs)))))
+           (let ((h (hex-encode (cas-sha256-bytes (read-file-u8vector abs)))))
              (set! iface-items (cons (cons rel h) iface-items))
              (set! macro-items (cons (cons rel h) macro-items))))
           ((and (string-suffix? ".scm" base)
@@ -383,13 +382,13 @@
                               (num (string->number num-str)))
                          (and (integer? num) (fx>= num 1))))))
            (set! has-macro? #t)
-           (let ((h (hex-encode (sha256 (read-file-u8vector abs)))))
+           (let ((h (hex-encode (cas-sha256-bytes (read-file-u8vector abs)))))
              (set! macro-items (cons (cons rel h) macro-items)))))))
      outputs)
     (let* ((iface-sorted (list-sort (lambda (a b) (string<? (car a) (car b))) iface-items))
            (macro-sorted (list-sort (lambda (a b) (string<? (car a) (car b))) macro-items))
-           (iface-dig (hex-encode (sha256 (string->utf8 (object->string iface-sorted)))))
-           (macro-dig (hex-encode (sha256 (string->utf8 (object->string macro-sorted))))))
+           (iface-dig (hex-encode (cas-sha256-bytes (string->utf8 (object->string iface-sorted)))))
+           (macro-dig (hex-encode (cas-sha256-bytes (string->utf8 (object->string macro-sorted))))))
       (values iface-dig macro-dig has-macro?))))
 
 ;; Compute deterministic Merkle Action Key (Model 39: ABI + flags + src + includes + extras + dep phase digests).
@@ -428,7 +427,7 @@
                 (map (lambda (o) (cons (VfsObservation-kind o) (VfsObservation-digest o))) inc-obs-list)
                 (map (lambda (o) (cons (VfsObservation-kind o) (VfsObservation-digest o))) extra-obs-list)
                 dep-digs)))
-    (hex-encode (sha256 (string->utf8 (object->string key-form))))))
+    (hex-encode (cas-sha256-bytes (string->utf8 (object->string key-form))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Two-Phase Pipelined CompilerGraph Construction & Memo Rule Resolver
@@ -861,7 +860,7 @@
                               ;; Hash freshly emitted build outputs directly (not via epoch-cached
                               ;; source VFS) so incremental epochs match cold CAS keys bit-for-bit!
                               (dig (if (file-exists? p)
-                                     (hex-encode (sha256 (read-file-u8vector p)))
+                                     (hex-encode (cas-sha256-bytes (read-file-u8vector p)))
                                      "missing")))
                          (cons rel dig)))
                      (list-sort string<? (ModuleBuildResult-outputs r)))))
@@ -875,8 +874,8 @@
      sorted)
     (let* ((if-str (call-with-output-string (lambda (p) (write (reverse iface-parts) p))))
            (rt-str (call-with-output-string (lambda (p) (write (reverse rt-parts) p)))))
-      (values (hex-encode (sha256 (string->utf8 if-str)))
-              (hex-encode (sha256 (string->utf8 rt-str)))))))
+      (values (hex-encode (cas-sha256-bytes (string->utf8 if-str)))
+              (hex-encode (cas-sha256-bytes (string->utf8 rt-str)))))))
 
 ;; Model 42 & Model 59 (`inv_SingleSourceExeObjCasHook`, `inv_NoFfiIncludeModuleInCas`):
 ;; Delegate to canonical `cas-make-exe-obj-cache-hook` in `:std/make/cas` while preserving
@@ -962,7 +961,7 @@
                                             pkg-iface-dig pkg-rt-dig
                                             extra-dep-digests))
                              (action-key (hex-encode
-                                          (sha256
+                                          (cas-sha256-bytes
                                            (string->utf8
                                             (call-with-output-string (lambda (p) (write key-obj p)))))))
                              (bin-path (vfs-canonicalize-path (path-expand bin-name abs-bin)))

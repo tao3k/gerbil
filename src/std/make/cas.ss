@@ -60,6 +60,9 @@
   cas-sync-pull!
   cas-gc!
   cas-stats
+  cas-sha256-bytes
+  cas-sha256-file
+  cas-extract-c-linker-info
   cas-scm-has-c-include?
   cas-default-exe-abi-sig
   cas-make-exe-obj-cache-hook)
@@ -1263,18 +1266,126 @@ END-C
                        gsc gsc-stat gcc)
                  p))))))))
 
-;; Single authoritative executable per-module (`.c`, `.o`) CAS hook shared by
-;; `:std/make` (zero-config default on every `exe:` build) and `:std/make/compiler-graph`.
-;; Returns a 3-element vector `#(lookup-fn commit-fn batch-lookup-fn)` compatible with
-;; `compile-executable-module/separate` (`exe-obj-cache:`):
-;;   - `lookup-fn`: `(scm ref gsc-link-opts cc-sig c-dest o-dest) -> boolean`
-;;   - `commit-fn`: `(scm ref gsc-link-opts cc-sig c-path o-path) -> void`
-;;   - `batch-lookup-fn`: `(entries gsc-link-opts cc-sig) -> list-of boolean` (parallel P-core lookup/clone!)
+;; Model 61 (`inv_BaseDigestMemoFreshness`, `inv_LinkCasKeyBindsAllLinkerInfo`):
+;; Stat-validated `(abs-path, size, mtime) -> sha256-hex` memo for immutable large
+;; base link files such as `libgerbil_.c` (24 MB, ~18 ms once per process, 0 ms thereafter).
+(def +cas-file-sha256-memo-mx+ (make-mutex 'std/make/cas/file-sha256-memo))
+(def +cas-file-sha256-memo+ (make-hash-table-string))
+
+(def (cas-file-sha256-memo path)
+  (let* ((abs (path-normalize (path-expand path)))
+         (fi (file-info abs #t))
+         (sz (file-info-size fi))
+         (mt (time->seconds (file-info-last-modification-time fi)))
+         (hit (with-lock +cas-file-sha256-memo-mx+
+                (lambda ()
+                  (let ((entry (hash-get +cas-file-sha256-memo+ abs)))
+                    (and entry
+                         (eqv? (vector-ref entry 0) sz)
+                         (equal? (vector-ref entry 1) mt)
+                         (vector-ref entry 2)))))))
+    (or hit
+        (let ((dig (cas-sha256-file abs sz)))
+          (with-lock +cas-file-sha256-memo-mx+
+            (lambda ()
+              (hash-put! +cas-file-sha256-memo+ abs (vector sz mt dig))))
+          dig))))
+
+(def (u8vector-find-ascii-from (bv : :u8vector) (needle : :string) (start : :fixnum))
+  (let ((n (u8vector-length bv))
+        (m (string-length needle)))
+    (if (or (fx< start 0) (fx> (fx+ start m) n))
+      #f
+      (let ((b0 (char->integer (string-ref needle 0)))
+            (limit (fx- n m)))
+        (let lp ((i start))
+          (cond
+           ((fx> i limit) #f)
+           ((fx= (u8vector-ref bv i) b0)
+            (let eq-lp ((j 1))
+              (cond
+               ((fx= j m) i)
+               ((fx= (u8vector-ref bv (fx+ i j))
+                     (char->integer (string-ref needle j)))
+                (eq-lp (fx1+ j)))
+               (else (lp (fx1+ i))))))
+           (else (lp (fx1+ i)))))))))
+
+(def +cas-linker-info-max-bytes+ 4194304) ; 4 MiB safety cap for `#ifdef ___LINKER_INFO` header
+
+;; Model 61 (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasBypassOnWarningsOrMalformed`):
+;; Extract and SHA-256 hash ONLY the exact Gambit `#ifdef ___LINKER_INFO ... #else`
+;; S-expression header from a generated `.c` file (stops reading immediately at `\n#else`,
+;; never reading C function bodies). Returns 64-hex digest or #f fail-closed on malformed files.
+(def (cas-extract-c-linker-info (path : :string))
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let ((chunks '())
+           (buf (make-u8vector 4096))
+           (total 0)
+           (found-else? #f)
+           (valid-prefix? #t))
+       (call-with-input-file [path: path]
+         (lambda (port)
+           (let loop ()
+             (let ((rd (read-subu8vector buf 0 4096 port)))
+               (when (fx> rd 0)
+                 (when (fx= total 0)
+                   (unless (and (fx>= rd 21)
+                                (let eq-lp ((j 0))
+                                  (or (fx= j 21)
+                                      (and (fx= (u8vector-ref buf j)
+                                                (char->integer (string-ref "#ifdef ___LINKER_INFO" j)))
+                                           (eq-lp (fx1+ j))))))
+                     (set! valid-prefix? #f)))
+                 (when valid-prefix?
+                   (let ((chunk (subu8vector buf 0 rd)))
+                     (set! chunks (cons chunk chunks))
+                     (set! total (fx+ total rd))
+                     ;; Check current chunk (and boundary across previous chunk) for `\n#else`
+                     (let ((tail (if (and (pair? (cdr chunks))
+                                          (fx>= (u8vector-length (cadr chunks)) 8))
+                                   (let* ((prev (cadr chunks))
+                                          (plen (u8vector-length prev)))
+                                     (u8vector-append (subu8vector prev (fx- plen 8) plen) chunk))
+                                   (if (pair? (cdr chunks))
+                                     (u8vector-append (cadr chunks) chunk)
+                                     chunk))))
+                       (if (u8vector-find-ascii-from tail "\n#else" 0)
+                         (set! found-else? #t)
+                         (when (fx< total +cas-linker-info-max-bytes+)
+                           (loop)))))))))))
+       (and valid-prefix?
+            found-else?
+            (let* ((hdr (apply u8vector-append (reverse chunks)))
+                   (sexp-start (u8vector-find-ascii-from hdr "\n(" 0))
+                   (else-pos (and sexp-start (u8vector-find-ascii-from hdr "\n#else" sexp-start))))
+              (and sexp-start
+                   else-pos
+                   (fx> else-pos sexp-start)
+                   (let ((slice (subu8vector hdr (fx1+ sexp-start) else-pos)))
+                     (hex-encode (cas-sha256-bytes slice))))))))))
+
+;; Single authoritative executable per-module (`.c`, `.o`) AND Merkle `___LINKER_INFO`
+;; link-stub (`<bin>__exe_.o`) CAS hook shared by `:std/make` and `:std/make/compiler-graph`.
+;; Returns a 5-element vector `#(lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)`
+;; compatible with `compile-executable-module/separate` (`exe-obj-cache:`):
+;;   - `lookup-fn`:       `(scm ref gsc-link-opts cc-sig c-dest o-dest) -> boolean`
+;;   - `commit-fn`:       `(scm ref gsc-link-opts cc-sig c-path o-path) -> void`
+;;   - `batch-lookup-fn`: `(entries gsc-link-opts cc-sig) -> list-of boolean`
+;;   - `link-lookup-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest) -> boolean`
+;;   - `link-commit-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path) -> void`
 (def (cas-make-exe-obj-cache-hook (cas :- CasStore) lease
                                   abi: (abi #f)
                                   on-hit: (on-hit! #f)
                                   on-miss: (on-miss! #f)
                                   on-bypass: (on-bypass! #f)
+                                  on-link-hit: (on-link-hit! #f)
+                                  on-link-miss: (on-link-miss! #f)
                                   workers: (workers 8))
   (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
     (def (obj-key-or-bypass scm ref gsc-link-opts cc-sig)
@@ -1331,4 +1442,45 @@ END-C
         (if (and (fx> workers 1) (fx> (length items) 4))
           (parallel-map eval-one items workers: (min workers (length items)))
           (map eval-one items))))
-    (vector lookup-fn commit-fn batch-lookup-fn)))
+    (def (link-key-or-bypass base-c plan-c output-c stub-ref gsc-link-opts cc-sig)
+      (and (string? base-c)
+           (file-exists? base-c)
+           (not (member "-warnings" gsc-link-opts))
+           (let ((out-dig (cas-extract-c-linker-info output-c)))
+             (and out-dig
+                  (let lp ((rest plan-c) (acc '()))
+                    (if (null? rest)
+                      (let* ((base-dig (cas-file-sha256-memo base-c))
+                             (key-obj (list 'gerbil-exe-link-obj-cas-v1
+                                            abi-sig base-dig stub-ref
+                                            gsc-link-opts cc-sig
+                                            (reverse acc) out-dig)))
+                        (hex-encode
+                         (cas-sha256-bytes
+                          (string->utf8
+                           (call-with-output-string (lambda (p) (write key-obj p)))))))
+                      (let ((d (cas-extract-c-linker-info (car rest))))
+                        (and d (lp (cdr rest) (cons d acc))))))))))
+    (def (link-lookup-fn base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest)
+      (let ((k (link-key-or-bypass base-c plan-c output-c stub-ref gsc-link-opts cc-sig)))
+        (if (not k)
+          (begin
+            (when on-link-miss! (on-link-miss!))
+            #f)
+          (let ((man (cas-lookup-manifest cas k lease: lease)))
+            (if (and man (fx= (length (CasManifest-outputs man)) 1))
+              (let ((o-entry (car (CasManifest-outputs man))))
+                (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
+                (when on-link-hit! (on-link-hit!))
+                #t)
+              (begin
+                (when on-link-miss! (on-link-miss!))
+                #f))))))
+    (def (link-commit-fn base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path)
+      (let ((k (link-key-or-bypass base-c plan-c output-c stub-ref gsc-link-opts cc-sig)))
+        (when (and k (file-exists? o-path))
+          (cas-publish-manifest! cas k
+                                 (list (cons "link.o" o-path))
+                                 meta: (list kind: 'exe-link-obj ref: stub-ref)
+                                 lease: lease))))
+    (vector lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)))

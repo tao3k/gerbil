@@ -17,7 +17,6 @@
 
 (import :gerbil/expander
         (only-in :gerbil/runtime/init load-scheme)
-        :std/crypto/digest
         :std/encoding/hex
         :std/error
         :std/list/plist
@@ -192,7 +191,7 @@
     (string-append (WorkspacePkgResult-iface-digest val) ":" (WorkspacePkgResult-runtime-digest val)))
    ((string? val) val)
    (else
-    (hex-encode (sha256 (string->utf8 (call-with-output-string (lambda (p) (write val p)))))))))
+    (hex-encode (cas-sha256-bytes (string->utf8 (call-with-output-string (lambda (p) (write val p)))))))))
 
 ;; Observe all declared source files of a package via the shared VFS so Memo tracks edits.
 (def (wg-observe-pkg-sources (wg :- WorkspaceGraph) (pkg :- WorkspacePackage))
@@ -262,7 +261,7 @@
           (if (null? extra-rt-digs)
             own-rt-dig
             (hex-encode
-             (sha256
+             (cas-sha256-bytes
               (string->utf8
                (call-with-output-string
                 (lambda (p) (write (list own-rt-dig extra-rt-digs) p))))))))

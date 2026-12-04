@@ -23,7 +23,6 @@
 
 (import :gerbil/expander
         (only-in :gerbil/runtime/init gerbil-load-expander! load-scheme)
-        :std/crypto/digest
         :std/encoding/hex
         :std/error
         :std/list/plist
@@ -185,7 +184,7 @@
 
 (def (te-runtime-abi-sig features filter-regex)
   (hex-encode
-   (sha256
+   (cas-sha256-bytes
     (string->utf8
      (object->string
       (list 'gerbil-hermetic-test-abi-v1
@@ -449,7 +448,7 @@
 
 ;; Compact digest of a test's whitelisted environment so env changes invalidate Memo keys automatically.
 (def (te-env-sig (eng :- HermeticTestEngine) (spec :- TestSpec))
-  (hex-encode (sha256 (string->utf8 (object->string (te-collect-whitelisted-env eng spec))))))
+  (hex-encode (cas-sha256-bytes (string->utf8 (object->string (te-collect-whitelisted-env eng spec))))))
 
 ;; Compute deterministic Merkle Test Action Key (Model 37):
 ;; Binds ABI + test source + includes + FULL transitive runtime (~0) module action-keys +
@@ -482,7 +481,7 @@
           (if (and (string? extra-dep-digest) (fx> (string-length extra-dep-digest) 0))
             (list extra-dep-digest)
             '()))))
-    (hex-encode (sha256 (string->utf8 (object->string key-form))))))
+    (hex-encode (cas-sha256-bytes (string->utf8 (object->string key-form))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Execution Backends: Pure Quarantined Thread-Group & Isolated Subprocess

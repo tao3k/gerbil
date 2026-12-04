@@ -108,12 +108,12 @@ to `optimized-exe:`, `static-exe:` or `optimized-static-exe:` as
 applicable.  You can also define `GERBIL_BUILD_OPTIMIZED` and
 `GERBIL_BUILD_RELEASE` environment variables, which has the same effect.
 During separate executable compilation, `:std/make` lazily caches per-module and
-executable stub `.c`/`.o` pairs in `<gerbil-path>/cache/cas` keyed on content
-SHA-256, linker ref, compiler ABI, and C-compiler configuration (automatically
-bypassing modules with C-FFI `#include`/`c-declare` directives so external C
-header edits never reuse stale objects), while compiling uncached executable
-stubs concurrently with `gsc -link` and loading HTTP remote-cache clients only
-on demand.
+executable stub `.c`/`.o` pairs—as well as incremental link-stub (`__exe_.o`)
+objects keyed on the exact `#ifdef ___LINKER_INFO` headers of all linked `.c`
+inputs and `libgerbil_.c`—in `<gerbil-path>/cache/cas` (automatically bypassing
+modules with C-FFI `#include`/`c-declare` directives and `-warnings` links),
+while compiling uncached executable stubs concurrently with `gsc -link` and
+loading HTTP remote-cache clients only on demand.
 
 So to build executables with full program optimization:
 ```shell

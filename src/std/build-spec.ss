@@ -465,9 +465,9 @@
     "text/markup/tal/runtime"
     "text/markup/tal"
 
+    "make/cas"
     "make/vfs"
     "make/memo"
-    "make/cas"
     "make/cas-http"
     "make/broker"
     "make/compiler-graph"
