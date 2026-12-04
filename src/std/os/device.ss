@@ -186,7 +186,15 @@
 
 (def (__close-fd (fd :- :fixnum))
   => :fixnum
-  (do-syscall (__close fd)))
+  ;; Never retry close(2) on EINTR: POSIX/Linux/macOS may already have released
+  ;; and reassigned `fd` to another thread (Model 56).
+  (let ((r (__close fd)))
+    (cond
+     ((not (fxnegative? r)) r)
+     ((fx= (fx- r) EINTR) 0)
+     (else
+      (let ((errno (fx- r)))
+        (raise-os-error __close errno args: [fd]))))))
 
 (C-ffi-macrology)
 (C-include "<errno.h>"

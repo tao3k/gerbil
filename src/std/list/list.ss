@@ -97,7 +97,7 @@
             ((fxzero? n) #f)
             (else (loop (cdr x) (fx- n 1)))))))
    ((real? n)
-    (and (not (negative? n))
+    (and (>= n 0)
          (or (< (##greatest-fixnum) n)
              (length<=n? x (inexact->exact (floor n))))))
    (else (raise-bad-argument length<=n? "real number" n))))

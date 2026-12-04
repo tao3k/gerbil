@@ -100,8 +100,9 @@
                                   (limit :~ nonnegative-integer? :- :integer))
   => BufferedReader
   (__check-delimited-open! delimited-delimit-input delim)
-  (let (limit (min limit delim.remaining))
-    (BufferedReader (make-delimited-input-buffer delim limit limit #f))))
+  (when (> limit delim.remaining)
+    (raise-io-error bio-delimited-delimit-input "input limit exceeded" limit delim.remaining))
+  (BufferedReader (make-delimited-input-buffer delim limit limit #f)))
 
 (def (bio-delimited-available (delim : delimited-input-buffer)) => :fixnum
   (__check-delimited-open! delimited-available delim)

@@ -32,8 +32,8 @@
 
 (defparser parse-rx
   lexer: lex-chars
-  (RX (@cat (@rep* (Term $1)) $$)
-      => (simplify ['@cat $1 ...]))
+  (RX (@cat (@maybe (Alt $1)) $$)
+      => (let ((e (unwrap-ast $1))) (or e '@eps)))
   (Alt (@cat (Seq $1) (@rep* (@cat (@eq #\|) (Seq $2))))
        => (simplify ['@alt $1 $2 ...]))
   (Seq (@rep+ (Term $1))

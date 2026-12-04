@@ -50,6 +50,7 @@
                (%alt-contains? (alt-L2 L) target)))))
 
 (def* @alt
+  (() @nul)
   ((L) L)
   ((L1 L2)
    (cond
@@ -65,6 +66,7 @@
    (@alt L1 (apply @alt L2 rest))))
 
 (def* @cat
+  (() @eps)
   ((L) L)
   ((L1 L2)
    (cond

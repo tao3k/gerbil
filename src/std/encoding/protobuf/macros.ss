@@ -309,7 +309,8 @@
           (defreader-ext* (bio-read! buf obj)
             read-init ...
             (let lp ()
-              (unless (eof-object? (%%app-dotted buf.peek-u8))
+              (if (eof-object? (%%app-dotted buf.peek-u8))
+                (check-protobuf-delim-exhausted! 'bio-read! buf)
                 (let ((values key tag) (%%app-dotted buf.read-field))
                   (case key
                     cases ...

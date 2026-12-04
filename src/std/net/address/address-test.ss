@@ -170,4 +170,11 @@
                (rt (unmarshal bytes)))
           (check (DNSAddress? rt) => #t)
           (check (equal? rt b) => #t)
-          (check (DNSAddress-resolved rt) => []))))))
+          (check (DNSAddress-resolved rt) => [])))
+      ;; M26: InetAddress v4/v6 serde roundtrip and strict decimal port parsing
+      (let* ((i4 (InetAddress localhost4 8080))
+             (i6 (InetAddress localhost6 9090)))
+        (check (unmarshal (marshal i4)) => i4)
+        (check (unmarshal (marshal i6)) => i6))
+      (check (parse-port-substring "#x50" 0 4) => #f)
+      (check (parse-port-substring "8080" 0 4) => 8080))))

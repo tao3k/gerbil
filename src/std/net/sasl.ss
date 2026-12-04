@@ -109,11 +109,24 @@
             (fx= diff 0)))
         #f))))
 
+(def (valid-scram-nonce? (nonce : :string))
+  => :boolean
+  (let ((len (string-length nonce)))
+    (and (fx> len 0)
+         (let loop ((i 0 :- :fixnum))
+           (if (fx< i len)
+             (let ((c (##char->integer (##string-ref nonce i))))
+               (and (fx>= c #x21) (fx<= c #x7e) (not (fx= c #x2c))
+                    (loop (fx+ i 1))))
+             #t)))))
+
 (def (scram-client-first-message (ctx : ScramContext) (nonce :? :string := #f))
   => :string
   (def (first-message cfm)
     (string-append "n,," cfm))
 
+  (when (and nonce (not (valid-scram-nonce? nonce)))
+    (raise-bad-argument scram-client-first-message "RFC 5802 printable non-comma nonce" nonce))
   (let* ((nonce (or nonce (base64-encode (random-bytes 16))))
          (cfm (string-append "n=" (scram-escape-username ctx.user)
                               ",r=" nonce)))
@@ -131,10 +144,13 @@
            (r (or (aget "r" msg)
                   (fail scram-client-first-server-message!
                         "Invalid server message; missing nonce" msg)))
-           (s (base64-decode
-               (or (aget "s" msg)
-                   (fail scram-client-first-server-message!
-                         "Invalid server message; missing salt" msg))))
+           (s-str (or (aget "s" msg)
+                      (fail scram-client-first-server-message!
+                            "Invalid server message; missing salt" msg)))
+           (_ (unless (base64-decoded-length s-str)
+                (fail scram-client-first-server-message!
+                      "Invalid server message; malformed base64 salt" s-str)))
+           (s (base64-decode s-str))
            (i (scram-parse-iterations
                (or (aget "i" msg)
                    (fail scram-client-first-server-message!
@@ -155,6 +171,9 @@
     (string-append csm ",p=" p))
 
   (with ((ScramContext h hmac user passwd _ cfm sfm r s i) ctx)
+    (unless (and (string? cfm) (string? sfm) (string? r) (u8vector? s) (fx>= i 1))
+      (fail scram-client-final-message
+            "Invalid SCRAM state; server-first-message not processed"))
     (let ((csm           (string-append "c=biws,r=" r))
           (salted-passwd #f)
           (client-key    #f)
@@ -257,24 +276,26 @@
 (def (scram-parse-message (msg : :string))
   => :list
   (try
-   (let loop ((parts (string-split msg #\,)) (acc []))
-     (if (null? parts)
-       (reverse! acc)
-       (let ((str (car parts)))
-         (cond
-          ((string-index str #\=)
-           => (lambda (ix)
-                (when (fx= ix 0)
-                  (fail scram-parse-message "Empty attribute name" str))
-                (let ((k (substring str 0 ix))
-                      (v (substring str (fx1+ ix) (string-length str))))
-                  (when (string=? k "m")
-                    (fail scram-parse-message "Unsupported mandatory SCRAM extension" str))
-                  (when (assoc k acc)
-                    (fail scram-parse-message "Duplicate SCRAM attribute" k))
-                  (loop (cdr parts) (cons (cons k v) acc)))))
-          (else
-           (fail scram-parse-message "Malformed attribute" str))))))
+   (let ((seen (make-hash-table-string)))
+     (let loop ((parts (string-split msg #\,)) (acc []))
+       (if (null? parts)
+         (reverse! acc)
+         (let ((str (car parts)))
+           (cond
+            ((string-index str #\=)
+             => (lambda (ix)
+                  (when (fx= ix 0)
+                    (fail scram-parse-message "Empty attribute name" str))
+                  (let ((k (substring str 0 ix))
+                        (v (substring str (fx1+ ix) (string-length str))))
+                    (when (string=? k "m")
+                      (fail scram-parse-message "Unsupported mandatory SCRAM extension" str))
+                    (when (hash-key? seen k)
+                      (fail scram-parse-message "Duplicate SCRAM attribute" k))
+                    (hash-put! seen k #t)
+                    (loop (cdr parts) (cons (cons k v) acc)))))
+            (else
+             (fail scram-parse-message "Malformed attribute" str)))))))
    (catch (e)
      (if (io-error? e)
        (raise e)

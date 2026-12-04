@@ -89,7 +89,9 @@ namespace: #f
   macro-gc-hash-table-key0
   macro-table-flags
   macro-table-gcht
+  macro-table-gcht-set!
   macro-table-hash
+  macro-table-hash-set!
   macro-table-init
   macro-table-loads
   macro-table-test

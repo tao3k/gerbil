@@ -363,8 +363,20 @@
           (raise-premature-end-of-input socks-recv-exact! (fx- end off)))
         (loop (fx+ off rd))))))
 
+(def (socks-send-all! (sock  : StreamSocket)
+                      (buf   : :u8vector)
+                      (start : :fixnum)
+                      (end   : :fixnum))
+  => :void
+  (let loop ((off start))
+    (when (fx< off end)
+      (let ((wr (sock.send buf off end)))
+        (when (fx<= wr 0)
+          (raise-io-error socks-send-all! "short socket write" (fx- end off)))
+        (loop (fx+ off wr))))))
+
 (def (socks5-handshake (sock : StreamSocket))
-  (sock.send '#u8(5 1 0))
+  (socks-send-all! sock '#u8(5 1 0) 0 3)
   (let ((response (make-u8vector 2 0)))
     (socks-recv-exact! sock response 0 2)
     (unless (fx= (u8vector-ref response 0) 5)

@@ -63,7 +63,19 @@
         (check-exception (read-frame r2 default-max-frame-size) IOError?))
       (check-exception (frame-mask! (make-u8vector 4) -1 4 '#u8(1 2 3 4)) ContractViolation?)
       (check-exception (frame-mask! (make-u8vector 4) 0 5 '#u8(1 2 3 4)) ContractViolation?)
-      (check-exception (frame-mask! (make-u8vector 4) 0 4 '#u8(1 2 3)) ContractViolation?))
+      (check-exception (frame-mask! (make-u8vector 4) 0 4 '#u8(1 2 3)) ContractViolation?)
+      ;; M26: RFC 6455 masked server frame rejection, control frame validation, close code wire encoding
+      (let ((masked-srv (open-buffered-reader '#u8(#x82 #x81 #x01 #x02 #x03 #x04 #x40)))
+            (frag-ping  (open-buffered-reader '#u8(#x09 #x00)))
+            (big-ping   (open-buffered-reader '#u8(#x89 #x7e #x00 #x7e))))
+        (check-exception (read-frame masked-srv default-max-frame-size #f) IOError?)
+        (check-exception (read-frame frag-ping default-max-frame-size #f) IOError?)
+        (check-exception (read-frame big-ping default-max-frame-size #f) IOError?))
+      (check (%decode-close-payload '#u8()) => "")
+      (check (%decode-close-payload '#u8(#x03 #xe8 #x62 #x79 #x65)) => "bye")
+      (check (%encode-close-payload (string->utf8 "bye")) => '#u8(#x03 #xe8 #x62 #x79 #x65))
+      (check-exception (%decode-close-payload '#u8(#x03)) IOError?)
+      (check-exception (%decode-close-payload '#u8(#x03 #xed)) IOError?))
 
     (test-case "echo text"
       (using (ws (websocket-connect (string-append "ws://" server-address "/text")) : WebSocket)

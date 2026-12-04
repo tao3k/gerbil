@@ -111,19 +111,12 @@
                       acc))))
       (when (null? tokens)
         (raise-io-error http-request "empty Transfer-Encoding"))
-      (let lp ((rest tokens) (seen-chunked? #f))
-        (let ((tok (car rest))
-              (tail (cdr rest)))
-          (if (null? tail)
-            (cond
-             ((not (string-ci=? tok "chunked"))
-              (raise-io-error http-request "unsupported Transfer-Encoding" tokens))
-             (seen-chunked?
-              (raise-io-error http-request "duplicate chunked Transfer-Encoding" tokens))
-             (else #t))
-            (if (string-ci=? tok "chunked")
-              (raise-io-error http-request "chunked Transfer-Encoding must be final" tokens)
-              (lp tail seen-chunked?))))))))
+      (cond
+       ((and (null? (cdr tokens))
+             (string-ci=? (car tokens) "chunked"))
+        #t)
+       (else
+        (raise-io-error http-request "unsupported Transfer-Encoding" tokens))))))
 
 (def (%response-content-length (cl-vals : :list))
   (if (null? cl-vals)

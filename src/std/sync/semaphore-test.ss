@@ -192,4 +192,12 @@
               (check (or (eq? res 'aborted) (eq? res 'acquired)) => #t))))
         (semaphore-release! sem)
         (check (semaphore-count sem) => 1)
-        (check (using (sem :- Semaphore) sem.waiters) => 0))))))
+        (check (using (sem :- Semaphore) sem.waiters) => 0))))
+
+    (test-case "M26: semaphore-release! rejects fixnum overflow"
+      (let* ((max-fx (let lp ((x 1))
+                       (let ((n (##fx+? x x)))
+                         (if n (lp n) (##fx+ x (##fx- x 1))))))
+             (sem (make-semaphore max-fx)))
+        (check-exception (semaphore-release! sem) ContractViolation?)
+        (check (semaphore-count sem) => max-fx)))))

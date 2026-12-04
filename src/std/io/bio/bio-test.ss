@@ -459,6 +459,19 @@
           (BufferedWriter-write-u8 wr (char->integer #\newline))
           (BufferedWriter-write-string-utf8 wr "world"))
         (check (get-output-string port) => "hello\nworld")))
+
+    (test-case "M26: non-destructive peek-char-utf8 on truncated UTF-8 and KMP overlapping separator"
+      ;; 1-byte buffer forces bio-peek-char-utf8-generic path
+      (let* ((port (open-input-u8vector '#u8(#xe4 #xb8)))
+             (rd (open-buffered-reader port 1)))
+        (check (BufferedReader-peek-char-utf8 rd) => #\xfffd)
+        ;; Both bytes must still be unread in order
+        (check (BufferedReader-read-u8 rd) => #xe4)
+        (check (BufferedReader-read-u8 rd) => #xb8))
+      ;; Overlapping multi-char separator '(#\a #\a #\b) on "aaabrest"
+      (let ((rd (open-buffered-reader (string->utf8 "aaabrest"))))
+        (check (BufferedReader-read-line-utf8 rd '(#\a #\a #\b)) => "a")
+        (check (BufferedReader-read-line-utf8 rd) => "rest")))
     ))
 
 (def bio-port-test

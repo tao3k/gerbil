@@ -76,6 +76,9 @@ namespace: #f
   (table-for-each proc table))
 
 (def (gambit-table-clear! table)
+  ;; Gambit eq? tables (macro-table-test == #f) store immediate keys in slot 3 (`hash`).
+  (when (##not (macro-table-test table))
+    (macro-table-hash-set! table #f))
   (##unchecked-structure-set! table 0 5 #f #f))
 
 (bind-method! (macro-type-table) 'HashTable::ref table-ref)
@@ -192,13 +195,18 @@ namespace: #f
 (defmethod {:init! locked-hash-table}
   (lambda (self table lock)
     (let* ((obj (&interface-instance-object lock))
-           (klass (class-of obj)))
+           (klass (class-of obj))
+           ;; Gambit `table` mutates internal gcht on `table-ref` (`##table-resize!`),
+           ;; so shared read locks race under SMP; route reads through write lock (Model 53).
+           (gambit-tab? (table? (&interface-instance-object table)))
+           (with-write (find-method klass obj 'Locker::with-write-lock))
+           (with-read (if gambit-tab?
+                        with-write
+                        (find-method klass obj 'Locker::with-read-lock))))
       (set! (&locked-hash-table-table self) table)
       (set! (&locked-hash-table-lock self) lock)
-      (set! (&locked-hash-table-with-read self)
-        (find-method klass obj 'Locker::with-read-lock))
-      (set! (&locked-hash-table-with-write self)
-        (find-method klass obj 'Locker::with-write-lock)))))
+      (set! (&locked-hash-table-with-read self) with-read)
+      (set! (&locked-hash-table-with-write self) with-write))))
 
 ;; checked hash table; wraps a HashTable and performs safety checks
 (defstruct checked-hash-table (table key-check)
@@ -329,6 +337,9 @@ namespace: #f
            ((mutex? (&interface-instance-object l))
             (__with-dynamic-mutex-lock (&interface-instance-object l)
                                        (lambda () (hash-method h arg ...))))
+           ((table? (&interface-instance-object h))
+            (__with-locker-dynamic-fallback l &Locker-write-lock! &Locker-write-unlock!
+                                            (lambda () (hash-method h arg ...))))
            (else
             (__with-locker-dynamic-fallback l begin-lock end-lock
                                             (lambda () (hash-method h arg ...))))))))

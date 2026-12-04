@@ -575,18 +575,28 @@
     (rest-arguments 'command value: string->symbol)))
 
 ;; Construct the high-level parser's grammar without mutating reusable commands.
+;; Skip any automatic -h, --help, or help subcommand that collides with a user definition.
 (def (with-automatic-help (parser : !getopt))
   => !getopt
   (with ((!getopt opts cmds args help) parser)
-    (let (opts (append opts [help-flag]))
+    (let* ((has-short-h? (ormap (lambda (o) (equal? (!opt-short o) "-h")) opts))
+           (has-long-h?  (ormap (lambda (o) (equal? (!opt-long o) "--help")) opts))
+           (auto-help-opt
+            (cond
+             ((and has-short-h? has-long-h?) #f)
+             (has-short-h? (flag (!top-key help-flag) #f "--help" help: "display help"))
+             (has-long-h?  (flag (!top-key help-flag) "-h" #f help: "display help"))
+             (else help-flag)))
+           (opts (if auto-help-opt (append opts [auto-help-opt]) opts))
+           (has-help-cmd? (ormap (lambda (c) (eq? (!top-key c) 'help)) cmds)))
       (make-!getopt
         opts
         (if (null? cmds) []
-          (append (map (lambda (cmd)
-                         (make-!command (!top-key cmd) (!top-help cmd)
-                                        (with-automatic-help (!command-parser cmd))))
-                       cmds)
-                  [help-command]))
+          (let ((wrapped (map (lambda (cmd)
+                                (make-!command (!top-key cmd) (!top-help cmd)
+                                               (with-automatic-help (!command-parser cmd))))
+                              cmds)))
+            (if has-help-cmd? wrapped (append wrapped [help-command]))))
         args help (option-name-table opts)))))
 
 (def (call-with-getopt proc args
@@ -639,10 +649,11 @@
   (append positional rest))
 
 (def (getopt-parse->function-arguments gopt h)
-  (def positionals (getopt-parse->positional-arguments! gopt h))
-  (append positionals
-          (foldr (lambda (kv l) (cons* (make-keyword (car kv)) (cdr kv) l)) '()
-                 (hash->list/sort h as-string<?))))
+  (let* ((copy (hash-copy h))
+         (positionals (getopt-parse->positional-arguments! gopt copy)))
+    (append positionals
+            (foldr (lambda (kv l) (cons* (make-keyword (car kv)) (cdr kv) l)) '()
+                   (hash->list/sort copy as-string<?)))))
 
 (def (call-with-getopt-parse gopt hash fun)
   (apply fun (getopt-parse->function-arguments gopt hash)))

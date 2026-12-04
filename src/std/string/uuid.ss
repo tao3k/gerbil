@@ -108,12 +108,16 @@
 ;;; timestamp-100ns: 100-nanosecond intervals since Unix epoch
 (def gregorian-epoch-offset 122192928000000000) ; 100-ns from 1582-10-15 to 1970-01-01
 
+(def +uuid-v6-max-greg+ (- (arithmetic-shift 1 60) 1))
+(def +uuid-v7-max-ms+   (- (arithmetic-shift 1 48) 1))
+
 (def (current-time-100ns) => :integer
-  (integer-part (* (##current-time-point) 10000000)))
+  (:- (truncate (* (inexact->exact (##current-time-point)) 10000000)) :integer))
 
 (def (uuid-v6 (timestamp-100ns (current-time-100ns))) => UUID
-  (unless (and (exact? timestamp-100ns) (integer? timestamp-100ns) (>= timestamp-100ns 0))
-    (raise-bad-argument uuid-v6 "non-negative exact integer (100-ns intervals)" timestamp-100ns))
+  (unless (and (exact? timestamp-100ns) (integer? timestamp-100ns) (>= timestamp-100ns 0)
+               (<= (+ timestamp-100ns gregorian-epoch-offset) +uuid-v6-max-greg+))
+    (raise-bad-argument uuid-v6 "in-range non-negative exact integer (100-ns intervals)" timestamp-100ns))
   (let* ((greg   (+ timestamp-100ns gregorian-epoch-offset))
          (hi-mid (arithmetic-shift greg -12))
          (lo     (bitwise-and greg #xFFF))
@@ -158,8 +162,9 @@
   (integer-part (* (##current-time-point) 1000)))
 
 (def (uuid-v7 (timestamp-ms : :integer := (current-time-ms))) => UUID
-  (unless (and (exact? timestamp-ms) (integer? timestamp-ms) (>= timestamp-ms 0))
-    (raise-bad-argument uuid-v7 "non-negative exact integer (milliseconds)" timestamp-ms))
+  (unless (and (exact? timestamp-ms) (integer? timestamp-ms)
+               (>= timestamp-ms 0) (<= timestamp-ms +uuid-v7-max-ms+))
+    (raise-bad-argument uuid-v7 "in-range 48-bit non-negative exact integer (milliseconds)" timestamp-ms))
   (let (bytes (make-u8vector uuid-length))
     (random-bytes! bytes)
     (if (fixnum? timestamp-ms)
@@ -224,10 +229,10 @@
 (def (u8vector->uuid (u8v : :u8vector)) => UUID
   (unless (##fx= (u8vector-length u8v) uuid-length)
     (raise-bad-argument u8vector->uuid "u8vector of UUID length" u8v))
-  (UUID u8v))
+  (UUID (u8vector-copy u8v)))
 
 (def (uuid->u8vector (u : UUID)) => :u8vector
-  (UUID-bytes u))
+  (u8vector-copy (UUID-bytes u)))
 
 (def (string->uuid (str : :string)) => UUID
   (unless (and (fx= (string-length str) 36)

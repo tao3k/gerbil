@@ -26,7 +26,10 @@
 (def (&WebSocket-send-all (wsock : WebSocket)
                           (msg   : Message))
   => :void
-  (send-all-frames wsock (message-data msg) msg.type))
+  (let ((raw (&interface-instance-object wsock)))
+    (if (websocket? raw)
+      (websocket-send-all! raw (message-data msg) msg.type)
+      (send-all-frames wsock (message-data msg) msg.type))))
 
 (def (send-all-frames (wsock : WebSocket)
                       (data  : :u8vector)
@@ -40,12 +43,12 @@
       (wsock.send (message type data #f))
       ;; TODO use slices when we have them
       (let lp ((start 0))
-        (let (start+frame (fx+ start max-frame-size))
-          (if (fx<= len start+frame)
+        (let ((rem (fx- len start)))
+          (if (fx<= rem max-frame-size)
             (wsock.send (message type (subu8vector data start len) #f))
-            (begin
-              (wsock.send (message type (subu8vector data start start+frame) #t))
-              (lp start+frame))))))))
+            (let ((next (fx+ start max-frame-size)))
+              (wsock.send (message type (subu8vector data start next) #t))
+              (lp next))))))))
 
 ;; TODO define this with interface method infrastructure
 (def (WebSocket-recv-all (wsock            : WebSocket)
@@ -57,20 +60,31 @@
 (def (&WebSocket-recv-all (wsock            : WebSocket)
                           (max-message-size : :fixnum))
   => Message
-  (let lp ((frames []) (type #f) (count 0))
-    (using (msg (wsock.recv) :- Message)
-      (when (and type (not (fx= type msg.type)))
-        (raise-io-error websocket-recv "message type mismatch" type msg.type))
-      (let* ((data (message-data msg))
-             (new-count (fx+ count (u8vector-length data))))
-        (when (fx> new-count max-message-size)
-          (raise-io-error websocket-recv "oversize message" msg.type new-count max-message-size))
-        (if msg.partial?
-          (begin
-            (unless (fx< new-count max-message-size)
-              (raise-io-error websocket-recv "oversize message" msg.type new-count max-message-size))
-            (lp (cons data frames) msg.type new-count))
-          (message msg.type (combine-frame-data (cons data frames)) #f))))))
+  (let ((raw (&interface-instance-object wsock)))
+    (if (websocket? raw)
+      (websocket-recv-all! raw max-message-size)
+      (let lp ((frames []) (type #f) (count 0))
+        (using (msg (wsock.recv) :- Message)
+          (cond
+           ((fx>= msg.type #x8)
+            (cond
+             ((or (not type) (fx= msg.type +message-close+)) msg)
+             ((fx= msg.type +message-ping+)
+              (wsock.send (PongMessage (message-data msg)))
+              (lp frames type count))
+             (else (lp frames type count))))
+           (else
+            (when (and type (not (fx= type msg.type)))
+              (raise-io-error websocket-recv "message type mismatch" type msg.type))
+            (let* ((data (message-data msg))
+                   (dlen (u8vector-length data)))
+              (when (fx> dlen (fx- max-message-size count))
+                (raise-io-error websocket-recv "oversize message"
+                                msg.type (+ count dlen) max-message-size))
+              (let ((new-count (fx+ count dlen)))
+                (if msg.partial?
+                  (lp (cons data frames) msg.type new-count)
+                  (message msg.type (combine-frame-data (cons data frames)) #f)))))))))))
 
 (def (combine-frame-data (data : :list)) => :u8vector
   (u8vector-concatenate (reverse! data)))

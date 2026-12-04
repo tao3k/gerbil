@@ -394,16 +394,28 @@
                proc< proc>))
          (+ start1 match))))))
 
+(def (%check-string-compare-bounds! where
+                                    (s1 :- :string) (start1 :- :fixnum) (end1 :- :fixnum)
+                                    (s2 :- :string) (start2 :- :fixnum) (end2 :- :fixnum))
+  (let ((len1 (string-length s1))
+        (len2 (string-length s2)))
+    (unless (and (fx<= 0 start1) (fx<= start1 end1) (fx<= end1 len1))
+      (raise-bad-argument where "0 <= start1 <= end1 <= string1 length" start1 end1 len1))
+    (unless (and (fx<= 0 start2) (fx<= start2 end2) (fx<= end2 len2))
+      (raise-bad-argument where "0 <= start2 <= end2 <= string2 length" start2 end2 len2))))
+
 (def (string-compare (s1 : :string) (s2 : :string)
                      (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
                      (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                      (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-compare s1 start1 end1 s2 start2 end2)
   (%string-compare s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
 (def (string-compare-ci (s1 : :string) (s2 : :string)
                         (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
                         (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                         (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-compare-ci s1 start1 end1 s2 start2 end2)
   (%string-compare-ci s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
 ;;; string=          string<>		string-ci=          string-ci<>
@@ -416,122 +428,134 @@
 (def (string= (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string= s1 start1 end1 s2 start2 end2)
   (and (= (- end1 start1) (- end2 start2))     ; Quick filter
        (or (and (eq? s1 s2) (= start1 start2)) ; Fast path
            (%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                             (lambda (i) #f)
-                            values
+                            (lambda (i) #t)
                             (lambda (i) #f)))))
 
 (def (string<> (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string<> s1 start1 end1 s2 start2 end2)
   (or (not (= (- end1 start1) (- end2 start2)))      ; Fast path
       (and (not (and (eq? s1 s2) (= start1 start2))) ; Quick filter
            (%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                            values
+                            (lambda (i) #t)
                             (lambda (i) #f)
-                            values))))
+                            (lambda (i) #t)))))
 
 (def (string< (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string< s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(< end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                     values
+                     (lambda (i) #t)
                      (lambda (i) #f)
                      (lambda (i) #f))))
 
 (def (string> (s1 : :string) (s2 : :string)
               (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
               (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string> s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(> end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                      (lambda (i) #f)
                      (lambda (i) #f)
-                     values)))
+                     (lambda (i) #t))))
 
 (def (string<= (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string<= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(<= end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
-                     values
-                     values
+                     (lambda (i) #t)
+                     (lambda (i) #t)
                      (lambda (i) #f))))
 
 (def (string>= (s1 : :string) (s2 : :string)
                (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string>= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(>= end1 end2)
 	(%string-compare s1 start1 end1 s2 start2 end2 ; Real test
                      (lambda (i) #f)
-                     values
-                     values)))
+                     (lambda (i) #t)
+                     (lambda (i) #t))))
 
 (def (string-ci= (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci= s1 start1 end1 s2 start2 end2)
   (and (= (- end1 start1) (- end2 start2))     ; Quick filter
        (or (and (eq? s1 s2) (= start1 start2)) ; Fast path
            (%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                                (lambda (i) #f)
-                               values
+                               (lambda (i) #t)
                                (lambda (i) #f)))))
 
 (def (string-ci<> (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci<> s1 start1 end1 s2 start2 end2)
   (or (not (= (- end1 start1) (- end2 start2)))      ; Fast path
       (and (not (and (eq? s1 s2) (= start1 start2))) ; Quick filter
            (%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                               values
+                               (lambda (i) #t)
                                (lambda (i) #f)
-                               values))))
+                               (lambda (i) #t)))))
 
 (def (string-ci< (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci< s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(< end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                        values
+                        (lambda (i) #t)
                         (lambda (i) #f)
                         (lambda (i) #f))))
 
 (def (string-ci> (s1 : :string) (s2 : :string)
                  (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                  (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci> s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(> end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                         (lambda (i) #f)
                         (lambda (i) #f)
-                        values)))
+                        (lambda (i) #t))))
 
 (def (string-ci<= (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci<= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(<= end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
-                        values
-                        values
+                        (lambda (i) #t)
+                        (lambda (i) #t)
                         (lambda (i) #f))))
 
 (def (string-ci>= (s1 : :string) (s2 : :string)
                   (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
                   (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+  (%check-string-compare-bounds! string-ci>= s1 start1 end1 s2 start2 end2)
   (if (and (eq? s1 s2) (= start1 start2)) ; Fast path
 	(>= end1 end2)
 	(%string-compare-ci s1 start1 end1 s2 start2 end2 ; Real test
                         (lambda (i) #f)
-                        values
-                        values)))
+                        (lambda (i) #t)
+                        (lambda (i) #t))))
 
 ;;; string-prefix-length[-ci] s1 s2 [start1 end1 start2 end2]
 ;;; string-suffix-length[-ci] s1 s2 [start1 end1 start2 end2]

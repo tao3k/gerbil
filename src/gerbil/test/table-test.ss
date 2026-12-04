@@ -1,5 +1,7 @@
 (import :std/test
+        :std/error
         :std/iter
+        :gerbil/runtime/hash
         :gerbil/runtime/table)
 (export raw-table-test gc-table-test table-test)
 
@@ -131,4 +133,28 @@
         (check (hash-find (lambda (k v) (and (eq? k 'b) (cons k v))) lht) => '(b . 2))
         ;; Subsequent ops must not deadlock (lock properly released on early return)
         (hash-put! lht 'd 4)
-        (check (hash-ref lht 'd) => 4)))))
+        (check (hash-ref lht 'd) => 4)))
+    (test-case "M26: re-entrant hash-update!, huge size hint bound, gambit-table-clear!"
+      (let ((ht (make-hash-table)))
+        (hash-put! ht 'target 1)
+        (hash-update! ht 'target
+                      (lambda (v)
+                        (for (i (in-range 64))
+                          (hash-put! ht i i))
+                        (+ v 10))
+                      0)
+        (check (hash-ref ht 'target) => 11)
+        (check (hash-ref ht 63) => 63))
+      (let ((gt (make-table weak-keys: #t)))
+        (table-set! gt 'k 'v)
+        (let ((wht (HashTable gt)))
+          (hash-clear! wht)
+          (check (hash-length wht) => 0)
+          (hash-put! wht 'k2 'v2)
+          (check (hash-ref wht 'k2) => 'v2)))
+      (let ((max-fx (let lp ((x 1))
+                      (let ((n (##fx+? x x)))
+                        (if n (lp n) (##fx+ x (##fx- x 1)))))))
+        (check-exception (raw-table-size-hint->size (fxarithmetic-shift-right max-fx 1)) Error?)
+        (let ((sz (raw-table-size-hint->size 1000)))
+          (check (and (fixnum? sz) (fx>= sz 1000)) => #t))))))

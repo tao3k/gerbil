@@ -328,11 +328,17 @@
       (when (declared-here? attrs prefix)
         (raise-bad-argument write-xml "xmlns attribute agreeing with the element namespace"
                             uri))
+      (let ((problem (namespace-declaration-error xmlns-namespace-uri "xmlns" "" uri)))
+        (when problem
+          (raise-bad-argument write-xml problem "xmlns")))
       (set! em.default-ns uri)
       (emit-attribute! em.out "" "xmlns" uri))
     (unless (string-same? (or (bound-uri em prefix) "") uri)
       (when (declared-here? attrs prefix)
         (raise-bad-argument write-xml "element prefix agreeing with its namespace" prefix uri))
+      (let ((problem (namespace-declaration-error xmlns-namespace-uri prefix "xmlns" uri)))
+        (when problem
+          (raise-bad-argument write-xml problem prefix)))
       (bind-prefix! em prefix uri)
       (emit-attribute! em.out "xmlns" prefix uri)))
   (let loop ((rest attrs))
@@ -359,6 +365,9 @@
                                                  (not (bound-uri em attr-prefix)))
                                           attr-prefix
                                           (generate-prefix! em)))
+                        (let ((problem (namespace-declaration-error xmlns-namespace-uri attr-prefix "xmlns" attr-uri)))
+                          (when problem
+                            (raise-bad-argument write-xml problem attr-prefix)))
                         (bind-prefix! em attr-prefix attr-uri)
                         (emit-attribute! em.out "xmlns" attr-prefix attr-uri)
                         attr-prefix)))))

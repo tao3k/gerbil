@@ -253,25 +253,35 @@
 ;; linearity across composable/effect replays and keeps barriers live during
 ;; target dynamic-wind before-thunks.
 (def (call-with-continuation-barrier (thunk : :procedure))
-  (let* ((st (%tc-current))
-         (barrier-token (list 'continuation-barrier))
+  (let* ((barrier-token (list 'continuation-barrier))
          (eh (##current-exception-handler))
-         (entry-dw (%current-dynwind)))
-    (set! (&%TCState-barriers st) (cons barrier-token (&%TCState-barriers st)))
-    (let ((res (##with-exception-handler
-                (%mc-make-cleanup-eh
-                 eh
-                 entry-dw
-                 (lambda ()
-                   (let* ((cst (%tc-current))
-                          (saved (&%TCState-barriers cst)))
-                     (%pop-barrier-token! cst barrier-token)
-                     saved))
-                 (lambda (saved)
-                   (set! (&%TCState-barriers (%tc-current)) saved)))
-                thunk)))
-      (%pop-barrier-token! (%tc-current) barrier-token)
-      res)))
+         (entry-dw (%current-dynwind))
+         (res
+          (##with-exception-handler
+           (%mc-make-cleanup-eh
+            eh
+            entry-dw
+            (lambda ()
+              (declare (not interrupts-enabled))
+              (let* ((cst (%tc-current))
+                     (saved (&%TCState-barriers cst)))
+                (%pop-barrier-token! cst barrier-token)
+                saved))
+            (lambda (saved)
+              (declare (not interrupts-enabled))
+              (set! (&%TCState-barriers (%tc-current)) saved)))
+           (lambda ()
+             (let ()
+               (declare (not interrupts-enabled))
+               (let ((st (%tc-current)))
+                 (set! (&%TCState-barriers st) (cons barrier-token (&%TCState-barriers st)))))
+             (call-with-values thunk
+               (lambda vals
+                 (let ()
+                   (declare (not interrupts-enabled))
+                   (%pop-barrier-token! (%tc-current) barrier-token))
+                 (apply values vals)))))))
+    res))
 
 ;; Install SRFI-226 barrier hook into :gerbil/runtime/control so with-lock,
 ;; do-with-spin-lock, with-unwind-protect, and make-atomic-promise protect
@@ -293,6 +303,10 @@
              (captured-marks (%list-prefix-until (&%TCState-marks st) pf-marks))
              (captured-stops (%mc-extract-prompt-stops prefix (&%TCState-marks st)))
              (captured-handlers (%list-prefix-until (&%TCState-handlers st) (&%MCFrame-handlers pframe)))
+             (prefix-depths (%mc-prefix-depths prefix
+                                               (&%TCState-marks st)
+                                               (&%TCState-barriers st)
+                                               (&%TCState-handlers st)))
              (prompt-denv (let ((pek (&%MCFrame-escape-k pframe)))
                             (and pek (##continuation? pek) (##continuation-denv pek))))
              (prefix-deltas (%mc-relativize-prefix-denv prefix prompt-denv)))
@@ -309,9 +323,19 @@
                                (caller-marks (&%TCState-marks cst))
                                (caller-barriers (&%TCState-barriers cst))
                                (caller-handlers (&%TCState-handlers cst))
+                               (rebased-marks (if (null? captured-marks)
+                                                caller-marks
+                                                (append captured-marks caller-marks)))
+                               (rebased-handlers (if (null? captured-handlers)
+                                                   caller-handlers
+                                                   (append captured-handlers caller-handlers)))
                                (base-denv (##continuation-denv caller-k))
                                (rsub-k (%mc-rebase-cont-denv sub-k denv-delta base-denv))
-                               (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv))
+                               (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv
+                                                                     prefix-depths
+                                                                     rebased-marks
+                                                                     caller-barriers
+                                                                     rebased-handlers))
                                (uframe (%MCFrame 'underflow
                                                  #f
                                                  #f
@@ -323,15 +347,9 @@
                             (if (null? rprefix)
                               (cons uframe caller-mc)
                               (append rprefix (cons uframe caller-mc))))
-                          (set! (&%TCState-marks cst)
-                            (if (null? captured-marks)
-                              caller-marks
-                              (append captured-marks caller-marks)))
+                          (set! (&%TCState-marks cst) rebased-marks)
                           (set! (&%TCState-barriers cst) caller-barriers)
-                          (set! (&%TCState-handlers cst)
-                            (if (null? captured-handlers)
-                              caller-handlers
-                              (append captured-handlers caller-handlers)))
+                          (set! (&%TCState-handlers cst) rebased-handlers)
                           (cond
                            ((eq? v1 %ABSENT) (##continuation-return rsub-k))
                            ((eq? v2 %ABSENT) (##continuation-return rsub-k v1))
@@ -347,9 +365,19 @@
                                (caller-marks (&%TCState-marks cst))
                                (caller-barriers (&%TCState-barriers cst))
                                (caller-handlers (&%TCState-handlers cst))
+                               (rebased-marks (if (null? captured-marks)
+                                                caller-marks
+                                                (append captured-marks caller-marks)))
+                               (rebased-handlers (if (null? captured-handlers)
+                                                   caller-handlers
+                                                   (append captured-handlers caller-handlers)))
                                (base-denv (##continuation-denv caller-k))
                                (rsub-k (%mc-rebase-cont-denv sub-k denv-delta base-denv))
-                               (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv))
+                               (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv
+                                                                     prefix-depths
+                                                                     rebased-marks
+                                                                     caller-barriers
+                                                                     rebased-handlers))
                                (uframe (%MCFrame 'underflow
                                                  #f
                                                  #f
@@ -361,15 +389,9 @@
                             (if (null? rprefix)
                               (cons uframe caller-mc)
                               (append rprefix (cons uframe caller-mc))))
-                          (set! (&%TCState-marks cst)
-                            (if (null? captured-marks)
-                              caller-marks
-                              (append captured-marks caller-marks)))
+                          (set! (&%TCState-marks cst) rebased-marks)
                           (set! (&%TCState-barriers cst) caller-barriers)
-                          (set! (&%TCState-handlers cst)
-                            (if (null? captured-handlers)
-                              caller-handlers
-                              (append captured-handlers caller-handlers)))
+                          (set! (&%TCState-handlers cst) rebased-handlers)
                           (##continuation-graft rsub-k thunk)))))))
              (proc (on-captured composable-k thunk-invoker captured-marks captured-stops prefix)))))))))
 
@@ -395,6 +417,10 @@
              (captured-stops (%mc-extract-prompt-stops prefix (&%TCState-marks st)))
              (captured-barriers (%list-prefix-until (&%TCState-barriers st) (&%MCFrame-barriers pframe)))
              (captured-handlers (%list-prefix-until (&%TCState-handlers st) (&%MCFrame-handlers pframe)))
+             (prefix-depths (%mc-prefix-depths prefix
+                                               (&%TCState-marks st)
+                                               (&%TCState-barriers st)
+                                               (&%TCState-handlers st)))
              (prompt-denv (let ((pek (&%MCFrame-escape-k pframe)))
                             (and pek (##continuation? pek) (##continuation-denv pek))))
              (prefix-deltas (%mc-relativize-prefix-denv prefix prompt-denv)))
@@ -414,24 +440,28 @@
                                                 "target prompt not active" tag))
                          (let* ((cur-pek (&%MCFrame-escape-k cur-pframe))
                                 (base-denv (and cur-pek (##continuation? cur-pek) (##continuation-denv cur-pek)))
+                                (rebased-marks (if (null? captured-marks)
+                                                 (&%MCFrame-marks cur-pframe)
+                                                 (append captured-marks (&%MCFrame-marks cur-pframe))))
+                                (rebased-barriers (if (null? captured-barriers)
+                                                    (&%MCFrame-barriers cur-pframe)
+                                                    (append captured-barriers (&%MCFrame-barriers cur-pframe))))
+                                (rebased-handlers (if (null? captured-handlers)
+                                                    (&%MCFrame-handlers cur-pframe)
+                                                    (append captured-handlers (&%MCFrame-handlers cur-pframe))))
                                 (rsub-k (%mc-rebase-cont-denv sub-k denv-delta base-denv))
-                                (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv)))
+                                (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv
+                                                                      prefix-depths
+                                                                      rebased-marks
+                                                                      rebased-barriers
+                                                                      rebased-handlers)))
                            (set! (&%TCState-mc cst)
                              (if (null? rprefix)
                                (cons cur-pframe cur-rest)
                                (append rprefix (cons cur-pframe cur-rest))))
-                           (set! (&%TCState-marks cst)
-                             (if (null? captured-marks)
-                               (&%MCFrame-marks cur-pframe)
-                               (append captured-marks (&%MCFrame-marks cur-pframe))))
-                           (set! (&%TCState-barriers cst)
-                             (if (null? captured-barriers)
-                               (&%MCFrame-barriers cur-pframe)
-                               (append captured-barriers (&%MCFrame-barriers cur-pframe))))
-                           (set! (&%TCState-handlers cst)
-                             (if (null? captured-handlers)
-                               (&%MCFrame-handlers cur-pframe)
-                               (append captured-handlers (&%MCFrame-handlers cur-pframe))))
+                           (set! (&%TCState-marks cst) rebased-marks)
+                           (set! (&%TCState-barriers cst) rebased-barriers)
+                           (set! (&%TCState-handlers cst) rebased-handlers)
                            (cond
                             ((eq? v1 %ABSENT) (##continuation-return rsub-k))
                             ((eq? v2 %ABSENT) (##continuation-return rsub-k v1))
@@ -450,24 +480,28 @@
                                                 "target prompt not active" tag))
                          (let* ((cur-pek (&%MCFrame-escape-k cur-pframe))
                                 (base-denv (and cur-pek (##continuation? cur-pek) (##continuation-denv cur-pek)))
+                                (rebased-marks (if (null? captured-marks)
+                                                 (&%MCFrame-marks cur-pframe)
+                                                 (append captured-marks (&%MCFrame-marks cur-pframe))))
+                                (rebased-barriers (if (null? captured-barriers)
+                                                    (&%MCFrame-barriers cur-pframe)
+                                                    (append captured-barriers (&%MCFrame-barriers cur-pframe))))
+                                (rebased-handlers (if (null? captured-handlers)
+                                                    (&%MCFrame-handlers cur-pframe)
+                                                    (append captured-handlers (&%MCFrame-handlers cur-pframe))))
                                 (rsub-k (%mc-rebase-cont-denv sub-k denv-delta base-denv))
-                                (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv)))
+                                (rprefix (%mc-clone-and-rebase-prefix prefix denv-delta base-denv
+                                                                      prefix-depths
+                                                                      rebased-marks
+                                                                      rebased-barriers
+                                                                      rebased-handlers)))
                            (set! (&%TCState-mc cst)
                              (if (null? rprefix)
                                (cons cur-pframe cur-rest)
                                (append rprefix (cons cur-pframe cur-rest))))
-                           (set! (&%TCState-marks cst)
-                             (if (null? captured-marks)
-                               (&%MCFrame-marks cur-pframe)
-                               (append captured-marks (&%MCFrame-marks cur-pframe))))
-                           (set! (&%TCState-barriers cst)
-                             (if (null? captured-barriers)
-                               (&%MCFrame-barriers cur-pframe)
-                               (append captured-barriers (&%MCFrame-barriers cur-pframe))))
-                           (set! (&%TCState-handlers cst)
-                             (if (null? captured-handlers)
-                               (&%MCFrame-handlers cur-pframe)
-                               (append captured-handlers (&%MCFrame-handlers cur-pframe))))
+                           (set! (&%TCState-marks cst) rebased-marks)
+                           (set! (&%TCState-barriers cst) rebased-barriers)
+                           (set! (&%TCState-handlers cst) rebased-handlers)
                            (##continuation-graft rsub-k thunk)))))))
              (proc (on-captured noncomp-k thunk-invoker captured-marks captured-stops prefix captured-barriers)))))))))
 

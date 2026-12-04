@@ -50,12 +50,13 @@
     wg))
 
 (def (wg-wake-one! (wg :- WG))
+  (declare (not interrupts-enabled))
   ;; SeqCst fence orders prior enqueue before observing packed park-state.
   (atomic-fence! sequentially-consistent)
   (let* ((state wg.state)
          (ps (:- (__atomic-fx-load state 16 (__memory-order-code relaxed)) :fixnum)))
-    (when (and (fx> (fxand ps %WG-SLEEP-MASK) 0)
-               (fx= (fxand ps %WG-ACTIVE-MASK) 0))
+    (when (and (##fx> (##fxand ps %WG-SLEEP-MASK) 0)
+               (##fx= (##fxand ps %WG-ACTIVE-MASK) 0))
       (let ((mx wg.mx) (cv wg.cv))
         (with-internal-mutex-uninterruptible! mx
           (let ((wake?
@@ -111,6 +112,9 @@
      (lambda ()
        (with-internal-mutex-cancellable! mx
          (__atomic-fx-fetch-add! state 16 %WG-SLEEP-UNIT (__memory-order-code sequentially-consistent))
+         ;; Full SeqCst fence prevents ARMv8.3 LDAPR acquire loads inside
+         ;; %lf-queue-try-dequeue-ni! from reordering before the sleeper store (Model 54).
+         (atomic-fence! sequentially-consistent)
          (##vector-set! slept-box 0 #t)
          (let-values (((dq-rc thunk2) (%lf-queue-try-dequeue-ni! q)))
            (cond
@@ -161,9 +165,12 @@
       ;; If we were the last searching worker and sleepers + queued work remain,
       ;; cascade-wake one sleeper (covers both multicore ramp-up and async worker abort).
       (when (and (fx= (fxand prev %WG-SPIN-MASK) 1)
-                 (fx> (fxand prev %WG-SLEEP-MASK) 0)
-                 (not (lf-queue-empty? wg.q)))
-        (wg-wake-one! wg)))))
+                 (fx> (fxand prev %WG-SLEEP-MASK) 0))
+        ;; Full SeqCst fence prevents ARMv8.3 LDAPR acquire loads inside
+        ;; lf-queue-empty? from reordering before spin-leave RMW (Model 54).
+        (atomic-fence! sequentially-consistent)
+        (when (not (lf-queue-empty? wg.q))
+          (wg-wake-one! wg))))))
 
 (def (worker (wg :- WG))
   (let ((q wg.q)
@@ -259,11 +266,14 @@
   (when (##vector-ref entered-box 0)
     (##vector-set! entered-box 0 #f)
     (let ((prev (:- (__atomic-fx-fetch-sub! state 0 %WG-ADDER-UNIT (__memory-order-code release)) :fixnum)))
-      (when (##fx= prev (##fxior %WG-CLOSED-BIT %WG-ADDER-UNIT))
+      (if (##fx= prev (##fxior %WG-CLOSED-BIT %WG-ADDER-UNIT))
         (let ((mx wg.mx) (cv wg.cv))
           (with-internal-mutex-uninterruptible! mx
             (%mx-unlock! mx)
-            (%cv-broadcast! cv)))))))
+            (%cv-broadcast! cv)))
+        ;; Uninterruptible wake covers both normal wg-add! exit and async interrupts
+        ;; right after lf-queue-enqueue! publishes a node (Model 54).
+        (wg-wake-one! wg)))))
 
 (def (wg-add! wg thunk)
   (if (WG? wg)
@@ -280,8 +290,7 @@
            (unless (%wg-adder-enter! state entered-box)
              (raise-io-closed wg-add! "workgroup is closed" wg))
            (lf-queue-enqueue! wg.q thunk)
-           (%wg-adder-leave! wg state entered-box)))
-        (wg-wake-one! wg)))
+           (%wg-adder-leave! wg state entered-box)))))
     (thunk)))
 
 (def (wg-wait! wg)

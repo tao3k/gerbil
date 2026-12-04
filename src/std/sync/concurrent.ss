@@ -45,12 +45,22 @@
   concurrent-table-size)
 
 (def (%next-pow2 (n : :fixnum)) => :fixnum
-  (let loop ((p 16))
-    (if (fx>= p n) p (loop (fxarithmetic-shift-left p 1)))))
+  (let ((max-p (fxarithmetic-shift-right (##greatest-fixnum) 1)))
+    (let loop ((p 16))
+      (cond
+       ((fx>= p n) p)
+       ((fx> p max-p)
+        (raise-bad-argument %next-pow2 "capacity within fixnum power-of-2 range" n))
+       (else (loop (fxarithmetic-shift-left p 1)))))))
 
 (def (%next-pow2-min1 (n : :fixnum)) => :fixnum
-  (let loop ((p 1))
-    (if (fx>= p n) p (loop (fxarithmetic-shift-left p 1)))))
+  (let ((max-p (fxarithmetic-shift-right (##greatest-fixnum) 1)))
+    (let loop ((p 1))
+      (cond
+       ((fx>= p n) p)
+       ((fx> p max-p)
+        (raise-bad-argument %next-pow2-min1 "capacity within fixnum power-of-2 range" n))
+       (else (loop (fxarithmetic-shift-left p 1)))))))
 
 ;;;============================================================================
 ;;; 1. Lock-Free Treiber Stack (Inline Atomic Slot, Zero Wrapper Allocation)

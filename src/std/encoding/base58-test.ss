@@ -57,4 +57,16 @@
             (let ((enc (base58-encode buf)))
               (check (base58-valid? enc) => #t)
               (check-equal? (base58-decode enc) buf)))
-          (loop (fx+ n 1)))))))
+          (loop (fx+ n 1))))
+      ;; M26: subquadratic divide-and-conquer path (>128 bytes) with leading zeros & all-zeros
+      (for-each
+       (lambda (n)
+         (let ((buf (make-u8vector n 0)))
+           (let fill ((i 5))
+             (when (fx< i n)
+               (u8vector-set! buf i (fxand (fx+ (fx* i 97) 13) #xff))
+               (fill (fx+ i 1))))
+           (let ((enc (base58-encode buf)))
+             (check (base58-valid? enc) => #t)
+             (check-equal? (base58-decode enc) buf))))
+       '(129 130 256 1024 4096)))))

@@ -151,7 +151,17 @@
         (check (uuid-version u7) => 7)
         (check (uuid-v7-timestamp u7) => ts)
         (check (uuid-version u6) => 6)
-        (check (uuid-v6-timestamp u6) => (+ 12345678901234 122192928000000000))))
+        (check (uuid-v6-timestamp u6) => (+ 12345678901234 122192928000000000)))
+      ;; M26: defensive copy isolation in u8vector->uuid / uuid->u8vector + timestamp bounds
+      (let* ((src (u8vector-copy +test-bytes+))
+             (u (u8vector->uuid src)))
+        (u8vector-set! src 0 (fxxor (u8vector-ref src 0) #xff))
+        (check (uuid->string u) => +test-str+)
+        (let ((out (uuid->u8vector u)))
+          (u8vector-set! out 0 (fxxor (u8vector-ref out 0) #xff))
+          (check (uuid->u8vector u) => +test-bytes+)))
+      (check-exception (uuid-v7 (arithmetic-shift 1 48)) ContractViolation?)
+      (check-exception (uuid-v6 (arithmetic-shift 1 60)) ContractViolation?))
 
     (test-case "SMP concurrent uuid->string atomic publication storm"
       (let* ((vm-cores (##current-vm-processor-count))

@@ -113,6 +113,9 @@
 ;; Returns fixnum: 0=woke/retry, 1=timed-out, 2=acquired (atomically recorded in acq-box).
 (def (%sem-park-step! (s :- Semaphore) mx cv tm acq-box)
   (with-internal-mutex-cancellable! mx
+    ;; Full SeqCst fence prevents ARMv8.3 LDAPR acquire load of permits inside
+    ;; %sem-try-acquire-ni! from reordering before waiter registration CAS (Model 54).
+    (atomic-fence! sequentially-consistent)
     (if (%sem-try-acquire-ni! s)
       (begin
         (##vector-set! acq-box 0 #t)
@@ -234,18 +237,26 @@
   (unless (fx>= n 0)
     (raise-bad-argument semaphore-release! "non-negative fixnum" n))
   (when (fx> n 0)
-    ;; Keep permit publish and Dekker waiter wake uninterruptible (Model 45).
-    (let ()
-      (declare (not interrupts-enabled))
-      (let loop ()
-        (let ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum)))
-          (unless (##fx= (:- (struct-atomic-cas! Semaphore s permits p (##fx+ p n) sequentially-consistent) :fixnum) p)
-            (__cpu-relax!)
-            (loop))))
-      (when (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0)
-        (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
-          (when sync
-            (%sem-signal! (##car sync) (##cdr sync) (##fx> n 1)))))))
+    ;; Keep permit publish and Dekker waiter wake uninterruptible (Model 45/54);
+    ;; reject fixnum wraparound before CAS so permits never turn negative.
+    (let ((overflow? #f))
+      (let ()
+        (declare (not interrupts-enabled))
+        (let loop ()
+          (let* ((p (:- (struct-atomic-ref Semaphore s permits sequentially-consistent) :fixnum))
+                 (next (##fx+? p n)))
+            (if next
+              (unless (##fx= (:- (struct-atomic-cas! Semaphore s permits p (:- next :fixnum) sequentially-consistent) :fixnum) p)
+                (__cpu-relax!)
+                (loop))
+              (set! overflow? #t))))
+        (when (and (##not overflow?)
+                   (##fx> (:- (struct-atomic-ref Semaphore s waiters sequentially-consistent) :fixnum) 0))
+          (let ((sync (struct-atomic-ref Semaphore s sync acquire)))
+            (when sync
+              (%sem-signal! (##car sync) (##cdr sync) (##fx> n 1))))))
+      (when overflow?
+        (raise-bad-argument semaphore-release! "permit count would overflow fixnum" n))))
   (void))
 
 ;; Atomic non-interruptible check-and-release for async-interrupt-safe with-semaphore.

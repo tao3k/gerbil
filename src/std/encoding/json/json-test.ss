@@ -335,7 +335,13 @@
       (check-exception (string->json "{")              true)
       (check-exception (string->json "[")              true)
       (check-exception (string->json "\"unterminated") true)
-      (check-exception (string->json "")               true))
+      (check-exception (string->json "")               true)
+      ;; M26: non-finite IEEE overflow and excessive nesting rejected
+      (check-exception (string->json "1e400")          io-error?)
+      (check-exception (string->json "-1e400")         io-error?)
+      (check-exception
+       (string->json (string-append (make-string 600 #\[) (make-string 600 #\])))
+       io-error?))
 
     ;;
     ;; Pretty-print (pretty-json)

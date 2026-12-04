@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; high level format api
-(import :std/serde/interface
+(import :std/error
+        :std/serde/interface
 	:std/serde/serialize
 	:std/serde/deserialize
         :std/io/interface
@@ -118,11 +119,19 @@
           (ctx    (syntax-local-temp '$ctx))
           (ops    (fold-format-ops-for-stx stx writer ctx ops)))
      (with-syntax ((writer writer) (ctx ctx) ((op ...) ops))
-       #'(let (ctx (format-context))
+       #'(let ((ctx (format-context))
+               (done? #f))
            (using (writer (open-buffered-writer #f very-small-buffer-size)
                           :- BufferedWriter)
-             op ...
-             (get-memory-output-string-utf8 writer))))))
+             (:- (unwind-protect
+                   (begin
+                     op ...
+                     (let ((out (get-memory-output-string-utf8 writer)))
+                       (set! done? #t)
+                       out))
+                   (unless done?
+                     (ignore-errors (Closer-close writer))))
+                 :string))))))
   ((_ fmt-string arg ...)
    #'(apply-formatter
       (make-formatter fmt-string)
@@ -151,9 +160,15 @@
             (else
              (using (writer (open-buffered-writer output very-small-buffer-size)
                             :- BufferedWriter)
-               (begin0
-                   (do-write (wr 0) op ... wr)
-                 (buffer-detach! writer)))))))))
+               (let ((done? #f))
+                 (:- (unwind-protect
+                       (let ((wr (do-write (wr 0) op ... wr)))
+                         (set! done? #t)
+                         wr)
+                       (if done?
+                         (buffer-detach! writer)
+                         (ignore-errors (buffer-detach! writer))))
+                     :fixnum)))))))))
   ((_ output fmt-string arg ...)
    #'(apply-formatter-to-output
       (make-formatter fmt-string)

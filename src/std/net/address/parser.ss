@@ -62,15 +62,13 @@
 
 (def (parse-port-substring (str : :string) (start : :fixnum) (end : :fixnum))
   (let ((n (fx- end start)))
-    (if (and (fx> n 0) (fx<= n 5))
-      (let loop ((i start :- :fixnum) (acc 0 :- :fixnum))
-        (if (fx< i end)
-          (let ((d (fx- (##char->integer (##string-ref str i)) 48)))
-            (if (and (fx>= d 0) (fx<= d 9))
-              (loop (fx+ i 1) (fx+ (fx* acc 10) d))
-              (string->number (substring str start end))))
-          acc))
-      (string->number (substring str start end)))))
+    (and (fx> n 0) (fx<= n 5)
+         (let loop ((i start :- :fixnum) (acc 0 :- :fixnum))
+           (if (fx< i end)
+             (let ((d (fx- (##char->integer (##string-ref str i)) 48)))
+               (and (fx>= d 0) (fx<= d 9)
+                    (loop (fx+ i 1) (fx+ (fx* acc 10) d))))
+             acc)))))
 
 (def (string->ip4-address (addr : :string))
   => IP4Address

@@ -18,6 +18,18 @@ namespace: gxc
   (let (sym (identifier-symbol id))
     (hash-get (current-compile-mutators) sym)))
 
+;; Only immutable local bindings are immune to cross-module setters / SMP writes.
+(def (local-binding-id? id sym)
+  (if (syntax-quote? id)
+    (let (bind (resolve-identifier id))
+      (and bind (local-binding? bind)))
+    (and (memq sym (current-compile-local-env)) #t)))
+
+(def (stable-binding? id)
+  (let (sym (identifier-symbol id))
+    (and (local-binding-id? id sym)
+         (not (hash-get (current-compile-mutators) sym)))))
+
 ;; method to collect top level type information; types for top level bindings
 (defcompile-method (apply-collect-top-level-type-info)
   (::collect-top-level-type-info ::void)
@@ -112,9 +124,9 @@ namespace: gxc
   (%#begin-annotation basic-expression-type-begin-annotation%)
   (%#lambda                raw-expression-type-lambda%)
   (%#case-lambda           basic-expression-type-case-lambda%)
-  (%#let-values       apply-body-last-let-values%)
-  (%#letrec-values    apply-body-last-let-values%)
-  (%#letrec*-values   apply-body-last-let-values%)
+  (%#let-values       basic-expression-type-let-values%)
+  (%#letrec-values    basic-expression-type-let-values%)
+  (%#letrec*-values   basic-expression-type-let-values%)
   (%#call             basic-expression-type-call%)
   (%#ref              basic-expression-type-ref%)
   (%#if               basic-expression-type-if%)
@@ -139,9 +151,9 @@ namespace: gxc
   final:
   (%#begin            apply-last-begin%)
   (%#begin-annotation extract-lambda-signature-begin-annotation%)
-  (%#let-values       apply-body-last-let-values%)
-  (%#letrec-values    apply-body-last-let-values%)
-  (%#letrec*-values   apply-body-last-let-values%))
+  (%#let-values       basic-expression-type-let-values%)
+  (%#letrec-values    basic-expression-type-let-values%)
+  (%#letrec*-values   basic-expression-type-let-values%))
 
 ;;; apply-collect-top-level-type-infp
 (def (collect-top-level-type-define-values% self stx)
@@ -353,7 +365,7 @@ namespace: gxc
      (let-values (((true-path false-path) (expression-path-types #'expr)))
        (values false-path true-path)))
     ((%#ref obj)
-     (not (mutable-binding? #'obj))
+     (stable-binding? #'obj)
      (let (type (optimizer-resolve-type (identifier-symbol #'obj)))
        (if (!nullable-type? type)
          (values (cons (cons (identifier-symbol #'obj) (!nullable-type-base type)) path)
@@ -361,7 +373,7 @@ namespace: gxc
                              (optimizer-resolve-class test 'false::t)) path))
          (values path path))))
     ((%#call (%#ref pred) (%#ref obj))
-     (not (mutable-binding? #'obj))
+     (stable-binding? #'obj)
      (let (type (optimizer-resolve-type (identifier-symbol #'pred)))
        (if (or (!predicate? type) (!primitive-predicate? type))
          (values (cons (cons (identifier-symbol #'obj)
@@ -745,9 +757,21 @@ namespace: gxc
   (ast-case stx (%#ref)
     ((_ _ (%#ref interface-id) expr)
      (alet (interface-type (optimizer-resolve-type (identifier-symbol #'interface-id)))
-       (if (!interface? interface-type)
-         (optimizer-resolve-class stx (!type-id interface-type))
-         (raise-compile-error "cast to non interface" stx #'interface-id interface-type))))))
+       (cond
+        ((or (!nullable-type? interface-type)
+             (and (!class? interface-type)
+                  (memq (!type-id interface-type) '(t::t t interface-descriptor::t))))
+         #f)
+        ((!interface? interface-type)
+         (optimizer-resolve-class stx (!type-id interface-type)))
+        (else
+         (raise-compile-error "cast to non interface" stx #'interface-id interface-type)))))))
+
+(def (basic-expression-type-let-values% self stx)
+  (ast-case stx ()
+    ((_ ((hd _) ...) . _)
+     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       (apply-body-last-let-values% self stx)))))
 
 (def (basic-expression-type-special-apply ctx stx)
   (def (type-e rator rator-type args)

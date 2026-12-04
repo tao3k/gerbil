@@ -118,9 +118,19 @@
 (def (socket-device-connect (sock : SocketDevice) (sa : sockaddr))
   => :fixnum
   (do-check-device-output socket-device-connect sock
-    (do-syscall (__connect sock.fd sa)
-                raise: raise-socket-connect-error
-                EINPROGRESS EWOULDBLOCK EAGAIN)))
+    ;; Never retry non-blocking connect(2) on EINTR: the kernel continues the
+    ;; handshake asynchronously and retrying raises EALREADY (Model 56).
+    (let ((r (__connect sock.fd sa)))
+      (if (not (fxnegative? r))
+        r
+        (let ((errno (fx- r)))
+          (cond
+           ((fx= errno EINTR)
+            (fx- EINPROGRESS))
+           ((or (fx= errno EINPROGRESS) (fx= errno EWOULDBLOCK) (fx= errno EAGAIN))
+            r)
+           (else
+            (raise-socket-connect-error __connect errno args: [sock.fd sa]))))))))
 
 (def (socket-device-send (sock        : SocketDevice)
                          (input       : :u8vector)

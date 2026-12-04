@@ -178,6 +178,19 @@
        ContractViolation?)
       (check-exception
        (marshal-protobuf (- (- (expt 2 63)) 1) BufferedWriter-write-varint*)
-       ContractViolation?))
+       ContractViolation?)
+      ;; M26: truncated packed field, invalid 10th-byte varint skip, field number 0 rejection
+      (check-exception
+       (let ((r (open-buffered-reader '#u8(5 1 2))))
+         (BufferedReader-read-packed r BufferedReader-read-varuint64))
+       PrematureEndOfInput?)
+      (check-exception
+       (let ((r (open-buffered-reader '#u8(#x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x80 #x02))))
+         (BufferedReader-skip-varint r))
+       IOError?)
+      (check-exception
+       (let ((r (open-buffered-reader '#u8(0))))
+         (BufferedReader-read-field r))
+       IOError?))
 
     ))

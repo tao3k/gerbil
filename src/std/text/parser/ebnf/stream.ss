@@ -110,16 +110,20 @@
 
 (def (location-ungetc loc char lines)
   (with ((location port line col _ xoff) loc)
-    (if (##fx> col 0)
-      (make-location port line (##fx- col 1) 1 (##fx- xoff 1))
+    (cond
+     ((##fx> col 0)
+      (make-location port line (##fx- col 1) 1 (##fx- xoff 1)))
+     ((##fx<= xoff 0)
+      (make-location port 0 0 1 -1))
+     (else
       (let* ((xoff (##fx- xoff 1))
              (base (let loop ((rest lines))
                      (cond
                       ((null? rest) -1)
                       ((##fx< (:- (car rest) :fixnum) xoff) (:- (car rest) :fixnum))
                       (else (loop (cdr rest))))))
-             (col (##fx- xoff base 1)))
-        (make-location port (##fx- line 1) col 1 xoff)))))
+             (col (##fxmax 0 (##fx- xoff base 1))))
+        (make-location port (##fxmax 0 (##fx- line 1)) col 1 xoff))))))
 
 (def (port-location port)
   (let* ((line (macro-character-port-rlines port))

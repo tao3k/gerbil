@@ -651,8 +651,10 @@
                      (if dynamic (item dynamic attr) attr)))
                  static)
             (filter-map (lambda ((dynamic :- TALAttributeStatement))
-                          (and (not (hash-key? static-keys (key dynamic.name)))
-                               (item dynamic #f)))
+                          (let ((k (key dynamic.name)))
+                            (and (not (hash-key? static-keys k))
+                                 (eq? dynamic (hash-get dynamic-by-key k))
+                                 (item dynamic #f))))
                         dynamic))))
 
 ;;; Writes the start tag of template, checked as probe-tag checks it, with

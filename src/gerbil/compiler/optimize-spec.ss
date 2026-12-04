@@ -474,16 +474,16 @@ namespace: gxc
          (hash-put! (@ self slots) (stx-e #'slot) #t)
          (compile-e self #'expr)))
 
-      ;; MOP
+      ;; MOP: never strip class check from checked accessors/mutators of potentially unrelated classes.
       ((_ (%#ref getf) (%#ref -self))
        (and (!accessor? (optimizer-resolve-type (identifier-symbol #'getf)))
             (free-identifier=? #'-self (@ self receiver)))
        (let* ((accessor (optimizer-resolve-type (identifier-symbol #'getf)))
               (klass (optimizer-resolve-class stx (!type-id accessor)))
               (slot (!accessor-slot accessor)))
-         (unless (and (not (!accessor-checked? accessor))
-                      (or (!class-struct-slot? klass slot)
-                          (!class-final? klass)))
+         (unless (or (!accessor-checked? accessor)
+                     (!class-struct-slot? klass slot)
+                     (!class-final? klass))
            (hash-put! (@ self slots) (!accessor-slot accessor) #t))))
 
       ((_ (%#ref setf) (%#ref -self) expr)
@@ -492,9 +492,9 @@ namespace: gxc
        (let* ((mutator (optimizer-resolve-type (identifier-symbol #'setf)))
               (klass (optimizer-resolve-class stx (!type-id mutator)))
               (slot (!mutator-slot mutator)))
-         (unless (and (not (!mutator-checked? mutator))
-                      (or (!class-struct-slot? klass slot)
-                          (!class-final? klass)))
+         (unless (or (!mutator-checked? mutator)
+                     (!class-struct-slot? klass slot)
+                     (!class-final? klass))
            (hash-put! (@ self slots) slot #t))
          (compile-e self #'expr)))
 
@@ -556,16 +556,16 @@ namespace: gxc
           (slot-set-e $field slot expr)
           stx)))
 
-      ;; MOP
+      ;; MOP: preserve runtime class check on checked accessors/mutators.
       ((_ (%#ref getf) (%#ref -self))
        (and (free-identifier=? #'-self (@ self receiver))
             (!accessor? (optimizer-resolve-type (identifier-symbol #'getf))))
        (let* ((accessor (optimizer-resolve-type (identifier-symbol #'getf)))
               (klass (optimizer-resolve-class stx (!type-id accessor)))
               (slot (!accessor-slot accessor)))
-         (if (and (not (!accessor-checked? accessor))
-                  (or (!class-struct-slot? klass slot)
-                      (!class-final? klass)))
+         (if (or (!accessor-checked? accessor)
+                 (!class-struct-slot? klass slot)
+                 (!class-final? klass))
            stx
            (let ($field (hash-ref (@ self slots) slot))
              (xform-wrap-source
@@ -579,9 +579,9 @@ namespace: gxc
             (klass (optimizer-resolve-class stx (!type-id mutator)))
             (slot (!mutator-slot mutator))
             (expr (compile-e self #'expr)))
-       (if (and (not (!mutator-checked? mutator))
-                (or (!class-struct-slot? klass slot)
-                    (!class-final? klass)))
+       (if (or (!mutator-checked? mutator)
+               (!class-struct-slot? klass slot)
+               (!class-final? klass))
          (xform-wrap-source
           ['%#call #'(%#ref setf) #'(%#ref -self) expr]
           stx)

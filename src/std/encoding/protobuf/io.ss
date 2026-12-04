@@ -5,12 +5,30 @@
 (import :std/error
         :std/io
         :std/io/bio/buffer
+        :std/io/bio/types
         :std/string/utf8)
 
 ;; reader/writer extensions automatically exported
-(export marshal-protobuf unmarshal-protobuf max-protobuf-bytes)
+(export marshal-protobuf unmarshal-protobuf max-protobuf-bytes max-protobuf-depth
+        check-protobuf-delim-exhausted!)
 
 (def max-protobuf-bytes (make-parameter (* 64 1024 1024)))
+(def max-protobuf-depth (make-parameter 100))
+(def %protobuf-depth (make-parameter 0))
+
+(def +max-protobuf-field-number+ #x1fffffff)
+
+(def (check-protobuf-delim-size! where len)
+  (let ((limit (max-protobuf-bytes)))
+    (when (or (< len 0) (> len limit))
+      (raise-io-error where "delimited payload exceeds limit" len limit))))
+
+(def (check-protobuf-delim-exhausted! where (buf :- BufferedReader))
+  (let ((raw (&interface-instance-object buf)))
+    (when (delimited-input-buffer? raw)
+      (using (d raw :- delimited-input-buffer)
+        (when (> d.remaining 0)
+          (raise-premature-end-of-input where d.remaining))))))
 
 (def 2^31 (expt 2 31))
 (def 2^32 (expt 2 32))
@@ -36,9 +54,12 @@
 
 ;; field encoding
 (defreader-ext (read-field buf)
-  (let (field (buf.read-varuint))
+  (let* ((field (buf.read-varuint))
+         (num (arithmetic-shift field -3)))
+    (unless (and (>= num 1) (<= num +max-protobuf-field-number+))
+      (raise-io-error protobuf "Invalid field number" num))
     (values
-      (arithmetic-shift field -3)
+      num
       (byte->tag (bitwise-and field #b111)))))
 
 (defwriter-ext (write-field buf x tag)
@@ -90,18 +111,23 @@
     (let (byte (buf.read-u8))
       (when (eof-object? byte)
         (raise-premature-end-of-input BufferedReader-skip-varint))
+      (when (and (fx= n 9) (fx> byte 1))
+        (raise-io-error BufferedReader-skip-varint "varint exceeds 64 bits" byte))
       (unless (fx= (fxand byte #x80) 0)
         (lp (fx+ n 1))))))
 
 ;; packed encoding
 (defreader-ext (read-packed buf read-e)
   (let* ((len (buf.read-varuint))
+         (_ (check-protobuf-delim-size! BufferedReader-read-packed len))
          (delim (buf.delimit len)))
     (unwind-protect
       (using (delim :- BufferedReader)
         (let lp ((r []))
           (if (eof-object? (delim.peek-u8))
-            (reverse r)
+            (begin
+              (check-protobuf-delim-exhausted! BufferedReader-read-packed delim)
+              (reverse r))
             (lp (cons (read-e delim) r)))))
       (ignore-errors (buffer-detach! delim)))))
 
@@ -124,26 +150,33 @@
 ;; map encoding
 (defreader-ext (read-key-value-pair buf read-key-e read-value-e (ktag #f) (vtag #f))
   (let* ((len (buf.read-varuint))
+         (_ (check-protobuf-delim-size! BufferedReader-read-key-value-pair len))
+         (depth (fx+ (%protobuf-depth) 1))
+         (_ (when (fx> depth (max-protobuf-depth))
+              (raise-io-error BufferedReader-read-key-value-pair "maximum protobuf nesting depth exceeded" depth)))
          (delim (buf.delimit len)))
-    (unwind-protect
-      (using (delim :- BufferedReader)
-        (let lp ((key #f) (value #f))
-          (if (eof-object? (delim.peek-u8))
-            (cons key value)
-            (let ((values field tag) (delim.read-field))
-              (case field
-                ((1)
-                 (when (and ktag (not (eq? tag ktag)))
-                   (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map key" ktag tag))
-                 (lp (read-key-e delim) value))
-                ((2)
-                 (when (and vtag (not (eq? tag vtag)))
-                   (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map value" vtag tag))
-                 (lp key (read-value-e delim)))
-                (else
-                 (delim.skip-unknown tag)
-                 (lp key value)))))))
-      (ignore-errors (buffer-detach! delim)))))
+    (parameterize ((%protobuf-depth depth))
+      (unwind-protect
+        (using (delim :- BufferedReader)
+          (let lp ((key #f) (value #f))
+            (if (eof-object? (delim.peek-u8))
+              (begin
+                (check-protobuf-delim-exhausted! BufferedReader-read-key-value-pair delim)
+                (cons key value))
+              (let ((values field tag) (delim.read-field))
+                (case field
+                  ((1)
+                   (when (and ktag (not (eq? tag ktag)))
+                     (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map key" ktag tag))
+                   (lp (read-key-e delim) value))
+                  ((2)
+                   (when (and vtag (not (eq? tag vtag)))
+                     (raise-io-error BufferedReader-read-key-value-pair "unexpected wire type for map value" vtag tag))
+                   (lp key (read-value-e delim)))
+                  (else
+                   (delim.skip-unknown tag)
+                   (lp key value)))))))
+        (ignore-errors (buffer-detach! delim))))))
 
 (defwriter-ext (write-key-value-pair buf k v ktag write-key-e vtag write-value-e)
   (let* ((tmpbuf (open-buffered-writer #f small-buffer-size))
@@ -212,10 +245,16 @@
 
 (defreader-ext (read-delimited buf (read-e : :procedure))
   (let* ((size  (buf.read-varuint))
+         (_ (check-protobuf-delim-size! BufferedReader-read-delimited size))
+         (depth (fx+ (%protobuf-depth) 1))
+         (_ (when (fx> depth (max-protobuf-depth))
+              (raise-io-error BufferedReader-read-delimited "maximum protobuf nesting depth exceeded" depth)))
          (delim (buf.delimit size)))
-    (unwind-protect
-      (read-e delim)
-      (ignore-errors (buffer-detach! delim)))))
+    (parameterize ((%protobuf-depth depth))
+      (unwind-protect
+        (begin0 (read-e delim)
+          (check-protobuf-delim-exhausted! BufferedReader-read-delimited delim))
+        (ignore-errors (buffer-detach! delim))))))
 
 ;; booleans
 (defreader-ext (read-boolean buf)

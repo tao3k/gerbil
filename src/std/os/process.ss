@@ -242,19 +242,32 @@
         (native-process-discard! fds)
         (unless owned? (native-process-close self))))))
 
+(def (%thread-terminated? th)
+  (or (not th)
+      (let ((st (thread-state th)))
+        (or (thread-state-normally-terminated? st)
+            (thread-state-abnormally-terminated? st)))))
+
 (def (native-process-signal! (self   : native-process)
                              (signo  : :fixnum)
                              (group? : :boolean))
   => :void
-  (do-with-lock self.mutex
-    (when self.closed?
-      (raise-io-closed Process.signal "process closed"))
-    (if self.child
-      (do-syscall (process-signal-function self.child signo))
-      (begin
-        (u8vector-s32-native-set! self.command 0 (if group? 2 1))
-        (u8vector-s32-native-set! self.command 4 signo)
-        (self.control.write self.command))))
+  ;; Never hold self.mutex across blocking control pipe write (Model 56).
+  (let-values (((ctrl cmd)
+                (do-with-lock self.mutex
+                  (when self.closed?
+                    (raise-io-closed Process.signal "process closed"))
+                  (if self.child
+                    (begin
+                      (do-syscall (process-signal-function self.child signo))
+                      (values #f #f))
+                    (let ((buf (make-u8vector 8)))
+                      (u8vector-s32-native-set! buf 0 (if group? 2 1))
+                      (u8vector-s32-native-set! buf 4 signo)
+                      (values self.control buf))))))
+    (when ctrl
+      (using (ctrl :- Writer)
+        (ctrl.write cmd))))
   (void))
 
 ;; Called with the process mutex held; the timer owns its device until joined.
@@ -265,17 +278,17 @@
    ((and self.child (not self.stopper))
     (if self.observer
       (begin
-        (do-syscall (process-signal-function self.child SIGTERM) ESRCH)
-        (do-syscall (process-signal-function self.child SIGCONT) ESRCH)
+        (do-syscall (process-signal-function self.child SIGTERM) ESRCH EPERM)
+        (do-syscall (process-signal-function self.child SIGCONT) ESRCH EPERM)
         (set! self.stopper
           (spawn-thread
            (lambda ()
              (unless (thread-join!/error self.observer self.grace #f)
-               (do-syscall (process-signal-function self.child SIGKILL) ESRCH)))
+               (do-syscall (process-signal-function self.child SIGKILL) ESRCH EPERM)))
            'process-stop process-thread-group)))
       ;; Construction failed after exec, before an observer could be started.
       (begin
-        (do-syscall (process-signal-function self.child SIGKILL) ESRCH)
+        (do-syscall (process-signal-function self.child SIGKILL) ESRCH EPERM)
         (direct-process-exit-thread self.child)))))
   (void))
 
@@ -298,8 +311,12 @@
           (if self.observer
             (ignore-errors (thread-join!/error self.observer))
             (when self.events (ignore-errors (self.events.close))))
+          ;; Release the child foreign pointer ONLY after both stopper and observer
+          ;; have actually terminated so neither thread can UAF self.child (Model 56).
           (do-with-lock self.mutex
-            (when self.child
+            (when (and self.child
+                       (%thread-terminated? self.stopper)
+                       (%thread-terminated? self.observer))
               (foreign-release! self.child)
               (set! self.child #f)))))))
   (void))

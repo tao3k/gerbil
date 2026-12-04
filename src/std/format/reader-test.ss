@@ -349,4 +349,12 @@
         (let ((s (string-append "#x" (make-string 1024 #\f))))
           (check (integer-length (read-object-from-string s)) => 4096))
         (check-exception (read-object-from-string "#tfoo") #t)
-        (check-exception (read-object-from-string "#999999999999999999999999999=1") #t)))))
+        (check-exception (read-object-from-string "#999999999999999999999999999=1") #t))
+      (test-case "M26: sharp EOF/delimiter guards and -0.0i formatting"
+        (check-exception (read-object-from-string "#&") PrematureEndOfInput?)
+        (check-exception (read-object-from-string "#;") PrematureEndOfInput?)
+        (check-exception (read-object-from-string "#u8 1") ParseError?)
+        (check-exception (read-object-from-string "#:1") ParseError?)
+        (let ((bw (open-buffered-writer #f)))
+          (write-object bw (make-rectangular 0.0 -0.0))
+          (check (get-memory-output-string-utf8 bw) => "-0.0i"))))))

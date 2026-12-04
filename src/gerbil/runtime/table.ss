@@ -63,9 +63,15 @@ namespace: #f
 ;; generic raw tables
 (def (raw-table-size-hint->size size-hint)
   (if (and (fixnum? size-hint) (fx> size-hint 0))
-    ;; make it a power of 2 so that quadratic probing produces
-    ;; a full table probe; we multiply by 4 to avoid rehashing.
-    (fx* (fxmax 2 (expt 2 (integer-length size-hint))) 4)
+    ;; Make it a power of 2 so quadratic probing covers the table; multiply by 4
+    ;; to avoid rehashing. Compute with bounded fixnum shifts (never bignum expt!).
+    (let ((bits (integer-length size-hint))
+          (max-bits (fx- (##fxlength (##greatest-fixnum)) 3)))
+      (when (fx> bits max-bits)
+        (error "hash table size hint exceeds fixnum range" size-hint))
+      (fxarithmetic-shift-left
+       (if (fx< bits 1) 2 (fxarithmetic-shift-left 1 bits))
+       2))
     16))
 
 ;; Coerce a lock argument to an actual lock object:
@@ -202,12 +208,13 @@ namespace: #f
         (seed (&raw-table-seed tab))
         (hash (&raw-table-hash tab))
         (test (&raw-table-test tab)))
-    (__table-update! table seed hash test key update default
+    (__table-update! tab table seed hash test key update default
                   (lambda () ; insert
                     (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                     (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
                   (lambda () ; ressurect
-                    (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
+                    (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
+                  raw-table-set!)))
 
 (def (__raw-table-rehash! tab)
   (let* ((old-table (&raw-table-table tab))
@@ -355,12 +362,13 @@ namespace: #f
            (def (__update tab key update default)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-update! table seed hash eq key update default
+               (__table-update! tab table seed hash eq key update default
                                 (lambda ()   ; insert
                                   (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                                   (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
                                 (lambda ()   ; ressurect
-                                  (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
+                                  (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
+                                set)))
            (def (update tab key update default)
              (when (fx< (&raw-table-free tab)
                         (fxquotient (vector-length (&raw-table-table tab)) 4))
@@ -450,31 +458,46 @@ namespace: #f
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 
 (defrules __table-update! ()
-  ((_ table seed hash test key update default inserted ressurected)
+  ((_ tab table seed hash test key update default inserted ressurected fallback-set!)
    (let* ((h       (fxxor (hash key) seed))
           (size    (vector-length table))
           (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1)))
+          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1))
+          (saved-count (&raw-table-count tab))
+          (saved-free  (&raw-table-free tab)))
      (let loop ((probe start) (i 1) (deleted #f))
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
            (let (val (update default))
-             (if deleted
-               (begin
-                 (vector-set! table deleted key)
-                 (vector-set! table (fx+ deleted 1) val)
-                 (ressurected))
-               (begin
-                 (vector-set! table probe key)
-                 (vector-set! table (fx+ probe 1) val)
-                 (inserted)))))
+             (cond
+              ((not (and (eq? table (&raw-table-table tab))
+                         (fx= saved-count (&raw-table-count tab))
+                         (fx= saved-free (&raw-table-free tab))
+                         (eq? (vector-ref table probe) (macro-unused-obj))
+                         (or (not deleted)
+                             (eq? (vector-ref table deleted) (macro-deleted-obj)))))
+               (fallback-set! tab key val))
+              (deleted
+               (vector-set! table deleted key)
+               (vector-set! table (fx+ deleted 1) val)
+               (ressurected))
+              (else
+               (vector-set! table probe key)
+               (vector-set! table (fx+ probe 1) val)
+               (inserted)))))
           ((eq? k (macro-deleted-obj))
            (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
           ((test key k)
            (let (val (update (vector-ref table (fx+ probe 1))))
-             (vector-set! table probe key)
-             (vector-set! table (fx+ probe 1) val)))
+             (if (and (eq? table (&raw-table-table tab))
+                      (fx= saved-count (&raw-table-count tab))
+                      (fx= saved-free (&raw-table-free tab))
+                      (eq? (vector-ref table probe) k))
+               (begin
+                 (vector-set! table probe key)
+                 (vector-set! table (fx+ probe 1) val))
+               (fallback-set! tab key val))))
           (else
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 

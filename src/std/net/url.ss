@@ -275,6 +275,14 @@
         (let ((values path query)
               (split-url-path str))
           (update! path query)))
+       ((eq? (##string-ref str 0) #\?)
+        ;; RFC 3986 section 5.2.2: query-only reference preserves base path
+        (let ((values _ query)
+              (split-url-path str))
+          (update! url.path query)))
+       ((eq? (##string-ref str 0) #\#)
+        ;; RFC 3986 section 5.2.2: fragment-only reference preserves base path and query
+        (void))
        (else
         ;; relative path
         (let* ((slash (string-rindex url.path #\/))
@@ -308,8 +316,8 @@
           (InetAddress ip6 (default-protocol-port proto)))
          ((and (fx< (fx+ rb 2) len)
                (eq? (##string-ref host (fx+ rb 1)) #\:))
-          (let ((port (string->number (substring host (fx+ rb 2) len))))
-            (if (and (fixnum? port) (fx>= port 0) (fx<= port 65535))
+          (let ((port (parse-port-substring host (fx+ rb 2) len)))
+            (if (and port (fx>= port 0) (fx<= port 65535))
               (InetAddress ip6 port)
               (raise-bad-argument url-host->address "url port" host port))))
          (else

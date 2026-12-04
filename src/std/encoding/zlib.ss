@@ -363,13 +363,82 @@
            "<zlib.h>")
 
 (C-declare #<<END-C
+struct ffi_z_stream {
+ z_stream zs;
+ int mode; /* 0 = uninitialized/ended, 1 = deflate, 2 = inflate */
+};
+
 static z_stream *ffi_zlib_make_z_stream ()
 {
- z_stream *zs = (z_stream *)malloc (sizeof (z_stream));
- if (zs) {
-  memset (zs, 0, sizeof (z_stream));
+ struct ffi_z_stream *w = (struct ffi_z_stream *)malloc (sizeof (struct ffi_z_stream));
+ if (w) {
+  memset (w, 0, sizeof (struct ffi_z_stream));
+  return &w->zs;
  }
- return zs;
+ return NULL;
+}
+
+static ___SCMOBJ ffi_zlib_release_z_stream (void *ptr)
+{
+ if (ptr) {
+  struct ffi_z_stream *w = (struct ffi_z_stream *)ptr;
+  int mode = w->mode;
+  w->mode = 0;
+  if (mode == 1) {
+   deflateEnd (&w->zs);
+  } else if (mode == 2) {
+   inflateEnd (&w->zs);
+  }
+  free (w);
+ }
+ return ___FIX (___NO_ERR);
+}
+
+static int ffi_zlib_inflate_init (z_stream *zs)
+{
+ int r = inflateInit2 (zs, MAX_WBITS + 32);
+ if (r == Z_OK) {
+  ((struct ffi_z_stream *)zs)->mode = 2;
+ }
+ return r;
+}
+
+static int ffi_zlib_inflate_end (z_stream *zs)
+{
+ struct ffi_z_stream *w = (struct ffi_z_stream *)zs;
+ if (w->mode != 2) {
+  return Z_OK;
+ }
+ w->mode = 0;
+ return inflateEnd (zs);
+}
+
+static int ffi_zlib_deflate_init (z_stream *zs, int level)
+{
+ int r = deflateInit (zs, level);
+ if (r == Z_OK) {
+  ((struct ffi_z_stream *)zs)->mode = 1;
+ }
+ return r;
+}
+
+static int ffi_zlib_deflate_init_gz (z_stream *zs, int level)
+{
+ int r = deflateInit2 (zs, level, Z_DEFLATED, MAX_WBITS + 16, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY);
+ if (r == Z_OK) {
+  ((struct ffi_z_stream *)zs)->mode = 1;
+ }
+ return r;
+}
+
+static int ffi_zlib_deflate_end (z_stream *zs)
+{
+ struct ffi_z_stream *w = (struct ffi_z_stream *)zs;
+ if (w->mode != 1) {
+  return Z_OK;
+ }
+ w->mode = 0;
+ return deflateEnd (zs);
 }
 
 static int ffi_zlib_inflate (z_stream *zs, ___SCMOBJ dest, int dstart, int dcount, ___SCMOBJ src, int start, int count, int flush)
@@ -428,7 +497,7 @@ END-C
   Z_BLOCK
   Z_TREES)
 
-(def-C-type/pointer z_stream release: "ffi_free")
+(def-C-type/pointer z_stream release: "ffi_zlib_release_z_stream")
 
 (def-C-lambda make_z_stream () z_stream*
   "ffi_zlib_make_z_stream")
@@ -445,17 +514,18 @@ END-C
   "___return (___arg1->msg);")
 
 (def-C-lambda inflateInit (z_stream*) int
-  "___return (inflateInit2 (___arg1, MAX_WBITS + 32));")
+  "ffi_zlib_inflate_init")
 (def-C-lambda inflate (z_stream* scheme-object int int scheme-object int int int) int
   "ffi_zlib_inflate")
-(def-C-lambda inflateEnd (z_stream*) int)
+(def-C-lambda inflateEnd (z_stream*) int
+  "ffi_zlib_inflate_end")
 (def-C-lambda deflateInit (z_stream* int) int
-  "deflateInit")
+  "ffi_zlib_deflate_init")
 (def-C-lambda deflateInit_gz (z_stream* int) int
-  "___return (deflateInit2 (___arg1, ___arg2, Z_DEFLATED, MAX_WBITS + 16, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY ));")
+  "ffi_zlib_deflate_init_gz")
 (def-C-lambda deflate (z_stream* scheme-object int int scheme-object int int int) int
   "ffi_zlib_deflate")
 (def-C-lambda deflateEnd (z_stream*) int
-  "deflateEnd")
+  "ffi_zlib_deflate_end")
 (def-C-lambda deflateBound (z_stream* unsigned-long) unsigned-long
   "deflateBound")

@@ -189,5 +189,12 @@
         (u8vector-double-set! buf 0 3.141592653589793 big)
         (check (u8vector-double-ref buf 0 big) => 3.141592653589793)
         (u8vector-double-set! buf 0 -2.5 little)
-        (check (u8vector-double-ref buf 0 little) => -2.5)))
+        (check (u8vector-double-ref buf 0 little) => -2.5))
+      ;; M26: uniform integer range checks across big/little/native endianness
+      (let ((buf (make-u8vector 8 0)))
+        (check-exception (u8vector-u16-set! buf 0 65536 big) ContractViolation?)
+        (check-exception (u8vector-u16-set! buf 0 -1 little) ContractViolation?)
+        (check-exception (u8vector-s16-set! buf 0 32768 big) ContractViolation?)
+        (check-exception (u8vector-s16-set! buf 0 -32769 native) ContractViolation?)
+        (check-exception (u8vector-u16-native-set! buf 0 65536) ContractViolation?)))
     ))

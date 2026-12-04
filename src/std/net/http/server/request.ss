@@ -223,14 +223,36 @@
 
 (def compress-threshold 4096)
 
+(def (%bodiless-status-code? (code :- :fixnum))
+  => :boolean
+  (or (and (fx>= code 100) (fx< code 200))
+      (fx= code 204)
+      (fx= code 304)))
+
+(def (%filter-managed-headers headers strip-framing? strip-encoding?)
+  (let loop ((rest headers) (acc []))
+    (if (pair? rest)
+      (let* ((hdr (car rest))
+             (name (car hdr)))
+        (if (or (string-ci=? name "Connection")
+                (and strip-framing?
+                     (or (string-ci=? name "Transfer-Encoding")
+                         (string-ci=? name "Content-Length")))
+                (and strip-encoding?
+                     (string-ci=? name "Content-Encoding")))
+          (loop (cdr rest) acc)
+          (loop (cdr rest) (cons hdr acc))))
+      (reverse! acc))))
+
 (implement ResponseHandler response-handler
   (write!
    (lambda (self status headers body)
      (response-handler-act! self 'write!)
-     (let* ((body-length (u8vector-length body))
+     (let* ((bodiless? (%bodiless-status-code? status.code))
+            (body-length (if bodiless? 0 (u8vector-length body)))
             (compress-method
              (cond
-              ((fx<= body-length compress-threshold)
+              ((or bodiless? (fx<= body-length compress-threshold))
                #f)
               ((aget "Accept-Encoding" self.request-headers)
                => (lambda (accept-encoding)
@@ -240,10 +262,12 @@
                      ((string-contains accept-encoding "deflate")
                       "deflate")
                      (else #f))))
-              (else #f))))
+              (else #f)))
+            (has-body? (fx> body-length 0))
+            (filtered-headers (%filter-managed-headers headers (or bodiless? has-body?) has-body?)))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-headers! self.ctx.writer self.response-headers)
-       (when (fx> body-length 0)
+       (when has-body?
          (if compress-method
            (begin
              (write-header! self.ctx.writer
@@ -259,28 +283,26 @@
              (write-header! self.ctx.writer
                             "Content-Encoding"
                             "identity"))))
-     (write-headers! self.ctx.writer headers)
-     (write-newline! self.ctx.writer)
-     (when (fx> body-length 0)
-       (if compress-method
-         (let* ((chunked
-                 (open-chunked-writer self.ctx.writer))
-                (compressed
-                 (if (equal? compress-method "gzip")
-                   (open-deflate-gz-writer chunked)
-                   (open-deflate-writer chunked))))
-           (unwind-protect
-             (Writer-write compressed body)
+       (write-headers! self.ctx.writer filtered-headers)
+       (write-newline! self.ctx.writer)
+       (when has-body?
+         (if compress-method
+           (let* ((chunked
+                   (open-chunked-writer self.ctx.writer))
+                  (compressed
+                   (if (equal? compress-method "gzip")
+                     (open-deflate-gz-writer chunked)
+                     (open-deflate-writer chunked))))
              (unwind-protect
-               (Closer-close compressed)
-               (Closer-close chunked))))
-         (self.ctx.writer.write body)))
-     (self.ctx.writer.close))))
+               (Writer-write compressed body)
+               (unwind-protect
+                 (Closer-close compressed)
+                 (Closer-close chunked))))
+           (self.ctx.writer.write body)))
+       (self.ctx.writer.close))))
   (begin!
    (lambda (self status headers)
-     (when (or (and (fx>= status.code 100) (fx< status.code 200))
-               (fx= status.code 204)
-               (fx= status.code 304))
+     (when (%bodiless-status-code? status.code)
        (raise-bad-argument response-handler "bodiless HTTP status cannot use chunked streaming" status.code))
      (response-handler-act! self 'begin!)
      (let* ((accept-encoding
@@ -292,7 +314,8 @@
                     "gzip")
                    ((string-contains accept-encoding "deflate")
                     "deflate")
-                   (else #f)))))
+                   (else #f))))
+            (filtered-headers (%filter-managed-headers headers #t #t)))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-headers! self.ctx.writer self.response-headers)
        (write-header! self.ctx.writer
@@ -305,7 +328,7 @@
          (write-header! self.ctx.writer
                         "Content-Encoding"
                         "identity"))
-       (write-headers! self.ctx.writer headers)
+       (write-headers! self.ctx.writer filtered-headers)
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
        (let ((chunked (open-chunked-writer self.ctx.writer)))
@@ -331,7 +354,7 @@
      (using (status Switching-Protocols : Status)
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-header! self.ctx.writer "Connection" "upgrade")
-       (write-headers! self.ctx.writer headers)
+       (write-headers! self.ctx.writer (%filter-managed-headers headers #f #f))
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
        ;; Clear per-request HTTP deadlines so upgraded connections (WebSocket)

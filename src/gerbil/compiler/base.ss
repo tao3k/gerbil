@@ -378,8 +378,8 @@ namespace: gxc
                 (lambda (entry)
                   (set! (compile-job-handle-dependents (car entry)) (cdr entry)))
                 links)
-               (set! back queue))))
-         (broadcast!)
+               (set! back queue)
+               (broadcast!))))
          handle))))
 
   ;; Async-interrupt-safe dequeue recording the claimed job into `job-box`
@@ -411,8 +411,10 @@ namespace: gxc
                          (__runtime-mx-unlock-if-held! mx self state)
                          (cons job pre-failed?))))
                     ((pair? back)
-                     (set! front (reverse! back))
-                     (set! back [])
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (set! front (reverse! back))
+                       (set! back []))
                      (wait))
                     ((and closing? (fxzero? active))
                      (__runtime-mx-unlock-if-held! mx self state)
@@ -428,37 +430,34 @@ namespace: gxc
           res))))
 
   ;; Uninterruptible exactly-once job completion keyed on `done-box`.
+  ;; Call (broadcast!) inside the uninterruptible lock section (Model 55) so a
+  ;; deferred interrupt exiting __runtime-mx-call-uninterruptible! cannot lose wakeup.
   (def (complete-once! job done-box success? value)
-    (let ((did-complete?
-           (__runtime-mx-call-uninterruptible!
-            mx
-            (lambda ()
-              (if (##vector-ref done-box 0)
-                #f
-                (begin
-                  (##vector-set! done-box 0 #t)
-                  (let* ((handle (compile-job-record-handle job))
-                         (dependents (compile-job-handle-dependents handle))
-                         (ready (filter (lambda (dep) (fx= (compile-job-record-remaining dep) 1))
-                                        dependents))
-                         (queue (append ready back)))
-                    (when (and (not success?) (not first-error?))
-                      (set! first-error? #t)
-                      (set! first-error value))
-                    (set! (compile-job-handle-completed? handle) #t)
-                    (set! (compile-job-handle-failed? handle) (not success?))
-                    (for-each
-                     (lambda (dep)
-                       (unless success? (set! (compile-job-record-failed? dep) #t))
-                       (set! (compile-job-record-remaining dep)
-                             (fx1- (compile-job-record-remaining dep))))
-                     dependents)
-                    (set! (compile-job-handle-dependents handle) [])
-                    (set! back queue))
-                  (set! active (fx1- active))
-                  #t))))))
-      (when did-complete?
-        (broadcast!))))
+    (__runtime-mx-call-uninterruptible!
+     mx
+     (lambda ()
+       (unless (##vector-ref done-box 0)
+         (##vector-set! done-box 0 #t)
+         (let* ((handle (compile-job-record-handle job))
+                (dependents (compile-job-handle-dependents handle))
+                (ready (filter (lambda (dep) (fx= (compile-job-record-remaining dep) 1))
+                               dependents))
+                (queue (append ready back)))
+           (when (and (not success?) (not first-error?))
+             (set! first-error? #t)
+             (set! first-error value))
+           (set! (compile-job-handle-completed? handle) #t)
+           (set! (compile-job-handle-failed? handle) (not success?))
+           (for-each
+            (lambda (dep)
+              (unless success? (set! (compile-job-record-failed? dep) #t))
+              (set! (compile-job-record-remaining dep)
+                    (fx1- (compile-job-record-remaining dep))))
+            dependents)
+           (set! (compile-job-handle-dependents handle) [])
+           (set! back queue))
+         (set! active (fx1- active))
+         (broadcast!)))))
 
   (def (worker)
     (let loop ()
@@ -504,8 +503,8 @@ namespace: gxc
     (__runtime-mx-call-uninterruptible!
      mx
      (lambda ()
-       (set! closing? #t)))
-    (broadcast!)
+       (set! closing? #t)
+       (broadcast!)))
     (let ((join-has-err? #f)
           (join-err #f))
       (for-each

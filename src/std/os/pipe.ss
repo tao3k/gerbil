@@ -22,48 +22,72 @@
                (do-syscall (__pipe-syscall fds)))))
          (ifd (pipe_fds-ref fds 0))
          (ofd (pipe_fds-ref fds 1))
+         (iraw #f)
+         (oraw #f)
          (idev #f)
-         (odev #f))
-    (with-catch
-     (lambda (e)
-       (ignore-errors
-        (if idev
-          (device-close idev)
-          (__close-fd ifd)))
-       (ignore-errors
-        (if odev
-          (device-close odev)
-          (__close-fd ofd)))
-       (raise e))
-     (lambda ()
-       (cond-expand
-         ((not linux)
-          ;; TODO: Use creation-time CLOEXEC where available; this fallback
-          ;; can leak descriptors across concurrent fork/exec on SMP runtimes.
-          (when closeonexec
-            (fcntl-setfd! ifd FD_CLOEXEC)
-            (fcntl-setfd! ofd FD_CLOEXEC))))
-       (case direction
-         ((in)
-          (fcntl-setfl! ifd O_NONBLOCK)
-          (let (raw (__open-raw-device 'pipe ifd DIRECTION-IN))
-            (set! idev (FileDevice raw ifd DIRECTION-IN "pipe")))
-          (values idev ofd))
-         ((out)
-          (fcntl-setfl! ofd O_NONBLOCK)
-          (let (raw (__open-raw-device 'pipe ofd DIRECTION-OUT))
-            (set! odev (FileDevice raw ofd DIRECTION-OUT "pipe")))
-          (values ifd odev))
-         ((inout)
-          (fcntl-setfl! ifd O_NONBLOCK)
-          (fcntl-setfl! ofd O_NONBLOCK)
-          (let (raw (__open-raw-device 'pipe ifd DIRECTION-IN))
-            (set! idev (FileDevice raw ifd DIRECTION-IN "pipe")))
-          (let (raw (__open-raw-device 'pipe ofd DIRECTION-OUT))
-            (set! odev (FileDevice raw ofd DIRECTION-OUT "pipe")))
-          (values idev odev))
-         (else
-          (values ifd ofd)))))))
+         (odev #f)
+         (committed? #f))
+    (def (open-raw-in!)
+      (declare (not interrupts-enabled))
+      (set! iraw (__open-raw-device 'pipe ifd DIRECTION-IN)))
+    (def (open-raw-out!)
+      (declare (not interrupts-enabled))
+      (set! oraw (__open-raw-device 'pipe ofd DIRECTION-OUT)))
+    (def (wrap-in!)
+      (let ((dev (FileDevice iraw ifd DIRECTION-IN "pipe")))
+        (declare (not interrupts-enabled))
+        (set! idev dev)
+        (set! iraw #f)))
+    (def (wrap-out!)
+      (let ((dev (FileDevice oraw ofd DIRECTION-OUT "pipe")))
+        (declare (not interrupts-enabled))
+        (set! odev dev)
+        (set! oraw #f)))
+    ;; Close via device-close or close-port whenever a Gambit raw-device port
+    ;; owns the fd so GC finalization can never double-close a reused fd (Model 56).
+    (unwind-protect
+      (begin
+        (cond-expand
+          ((not linux)
+           ;; TODO: Use creation-time CLOEXEC where available; this fallback
+           ;; can leak descriptors across concurrent fork/exec on SMP runtimes.
+           (when closeonexec
+             (fcntl-setfd! ifd FD_CLOEXEC)
+             (fcntl-setfd! ofd FD_CLOEXEC))))
+        (begin0
+          (case direction
+            ((in)
+             (fcntl-setfl! ifd O_NONBLOCK)
+             (open-raw-in!)
+             (wrap-in!)
+             (values idev ofd))
+            ((out)
+             (fcntl-setfl! ofd O_NONBLOCK)
+             (open-raw-out!)
+             (wrap-out!)
+             (values ifd odev))
+            ((inout)
+             (fcntl-setfl! ifd O_NONBLOCK)
+             (fcntl-setfl! ofd O_NONBLOCK)
+             (open-raw-in!)
+             (wrap-in!)
+             (open-raw-out!)
+             (wrap-out!)
+             (values idev odev))
+            (else
+             (values ifd ofd)))
+          (set! committed? #t)))
+      (unless committed?
+        (ignore-errors
+         (cond
+          (idev (device-close idev))
+          (iraw (close-port iraw))
+          (else (__close-fd ifd))))
+        (ignore-errors
+         (cond
+          (odev (device-close odev))
+          (oraw (close-port oraw))
+          (else (__close-fd ofd))))))))
 
 (C-ffi-macrology)
 (C-include "<errno.h>"

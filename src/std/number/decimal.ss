@@ -83,12 +83,55 @@
   (check-argument (not (and (char? group-separator) exponent-allowed
                             (string-index exponent-allowed group-separator)))
                   "group-separator not in exponent-allowed" [group-separator exponent-allowed])
-  (def numerator 0)
+  (def +max-decimal-exp+ 100000)
+  (def +fast-mantissa-digits+ (if (fixnum? 1000000000000000) 15 8))
+  (def fast-num 0)
+  (def fast-digits 0)
+  (def mbuf #f)
+  (def mcap 0)
+  (def mlen 0)
+  (def has-nonzero? #f)
   (def frac-digits 0)
   (def sign 1)
   (def exponent 0)
+  (def exp-saturated? #f)
+  (def exp-cap 0)
   (def exponent-sign 1)
   (def valid? #f) ;; have we seen at least one digit
+  (def (push-mantissa-digit! (d :- :fixnum))
+    (when (or has-nonzero? (not (fx= d 0)))
+      (set! has-nonzero? #t)
+      (cond
+       (mbuf
+        (when (fx= mlen mcap)
+          (let* ((ncap (fx* mcap 2))
+                 (nbuf (make-string ncap)))
+            (substring-move! mbuf 0 mlen nbuf 0)
+            (set! mbuf nbuf)
+            (set! mcap ncap)))
+        (##string-set! mbuf mlen (##integer->char (fx+ 48 d)))
+        (set! mlen (fx+ mlen 1)))
+       ((fx< fast-digits +fast-mantissa-digits+)
+        (set! fast-num (fx+ (fx* fast-num 10) d))
+        (set! fast-digits (fx+ fast-digits 1)))
+       (else
+        (let* ((prefix (number->string fast-num))
+               (plen (string-length prefix))
+               (ncap (fxmax 64 (fx* (fx+ plen 1) 2)))
+               (nbuf (make-string ncap)))
+          (substring-move! prefix 0 plen nbuf 0)
+          (##string-set! nbuf plen (##integer->char (fx+ 48 d)))
+          (set! mbuf nbuf)
+          (set! mcap ncap)
+          (set! mlen (fx+ plen 1)))))))
+  (def (push-exp-digit! (d :- :fixnum))
+    (unless exp-saturated?
+      (let ((nxt (fx+ (fx* exponent 10) d)))
+        (if (fx> nxt exp-cap)
+          (begin
+            (set! exponent exp-cap)
+            (set! exp-saturated? #t))
+          (set! exponent nxt)))))
   (def (peek) (reader.peek-char-utf8))
   (def c (peek))
   (def (bad) (raise-parse-error ll1-decimal "Unexpected character" #f reader))
@@ -99,17 +142,23 @@
     (when (eof-object? c) (raise-parse-error ll1-decimal "Unexpected EOF" #!eof reader))
     (when sign-allowed? (set! sign (ll1-sign)))
     (def (done)
-      (if (zero? numerator)
+      (if (not has-nonzero?)
         (return 0)
-        (let ((net-exp (- (* exponent-sign exponent) frac-digits)))
-          (when (> (abs net-exp) 100000)
-            (raise-parse-error ll1-decimal "Exponent exceeds safe limit" net-exp reader))
-          (return (* sign numerator (expt 10 net-exp))))))
+        (begin
+          (when exp-saturated?
+            (raise-parse-error ll1-decimal "Exponent exceeds safe limit" (* exponent-sign exponent) reader))
+          (let ((net-exp (- (* exponent-sign exponent) frac-digits)))
+            (when (> (abs net-exp) +max-decimal-exp+)
+              (raise-parse-error ll1-decimal "Exponent exceeds safe limit" net-exp reader))
+            (let ((num (if mbuf
+                         (string->number (if (fx= mlen mcap) mbuf (substring mbuf 0 mlen)))
+                         fast-num)))
+              (return (* sign num (expt 10 net-exp))))))))
     (def (ll1-left-digit-or-group-separator)
       (cond
        ((char-ascii-digit c) =>
         (lambda (d)
-          (set! numerator (+ (* numerator 10) d))
+          (push-mantissa-digit! d)
           (set! valid? #t)
           (next)
           (ll1-left-digit-or-group-separator)))
@@ -132,7 +181,7 @@
       (cond
        ((char-ascii-digit c) =>
         (lambda (d)
-          (set! numerator (+ (* numerator 10) d))
+          (push-mantissa-digit! d)
           (set! frac-digits (fx1+ frac-digits))
           (set! valid? #t)
           (next)
@@ -142,7 +191,7 @@
       (cond
        ((char-ascii-digit c) =>
         (lambda (d)
-          (set! numerator (+ (* numerator 10) d))
+          (push-mantissa-digit! d)
           (set! frac-digits (fx1+ frac-digits))
           (set! valid? #t)
           (next)
@@ -152,6 +201,7 @@
       (cond
        ((and exponent-allowed (char? c) (string-index exponent-allowed c))
         (set! valid? #f) ;; invalid until we finish parsing the exponent
+        (set! exp-cap (fx+ +max-decimal-exp+ (fx+ frac-digits 2)))
         (next)
         (maybe-exponent-sign))
        (else (done))))
@@ -162,7 +212,7 @@
       (cond
        ((char-ascii-digit c) =>
         (lambda (d)
-          (set! exponent (+ (* exponent 10) d))
+          (push-exp-digit! d)
           (set! valid? #t)
           (next)
           (maybe-exponent-digit)))
@@ -171,7 +221,7 @@
       (cond
        ((char-ascii-digit c) =>
         (lambda (d)
-          (set! exponent (+ (* exponent 10) d))
+          (push-exp-digit! d)
           (set! valid? #t)
           (next)
           (maybe-exponent-digit)))
@@ -304,7 +354,11 @@
   (let/cc return
     ;; special case: zero always shows a "0" even if no digits are explicitly required.
     (when (and (zero? n) (zero? integral-digits) (zero? fractional-digits))
-      (return (if always-decimal? (list->string [#\0 decimal-mark]) "0")))
+      (let ((s (if always-decimal? (list->string [#\0 decimal-mark]) "0")))
+        (when (and width (< width (string-length s)))
+          (raise/context (LossOfPrecision "loss of precision" irritants: [n]
+                                          where: (exception-context %decimal->digits))))
+        (return s)))
 
     ;; Integer with the significant digits, number of fractional digits in it
     (defvalues (all-digits denominator-power) (decimal->digits-exponent n))

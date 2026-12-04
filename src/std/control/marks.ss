@@ -47,22 +47,32 @@
 ;; address for O(1) tail-position mark replacement.
 (def %mark-push-and-run! #f)
 (set! %mark-push-and-run!
-  (lambda (thunk)
+  (lambda (frame thunk)
     (let ((eh (##current-exception-handler))
-          (entry-dw (%current-dynwind)))
+          (entry-dw (%current-dynwind))
+          (pushed? (##vector #f)))
       (##with-exception-handler
        (%mc-make-cleanup-eh
         eh
         entry-dw
         (lambda ()
+          (declare (not interrupts-enabled))
           (let* ((cst (%tc-current))
                  (saved (&%TCState-marks cst)))
-            (when (pair? saved)
+            (when (and (##vector-ref pushed? 0) (pair? saved))
+              (##vector-set! pushed? 0 #f)
               (set! (&%TCState-marks cst) (##cdr saved)))
             saved))
         (lambda (saved)
+          (declare (not interrupts-enabled))
+          (##vector-set! pushed? 0 #t)
           (set! (&%TCState-marks (%tc-current)) saved)))
        (lambda ()
+         (let ()
+           (declare (not interrupts-enabled))
+           (let ((st (%tc-current)))
+             (set! (&%TCState-marks st) (cons frame (&%TCState-marks st)))
+             (##vector-set! pushed? 0 #t)))
          (%mark-pop-frame (thunk)))))))
 
 (def (%mark-dispatch caller-r0 kv thunk)
@@ -74,9 +84,7 @@
       (begin
         (set! (&%TCState-marks st) (cons (%alist-replace (##car ms) key val) (##cdr ms)))
         (thunk))
-      (begin
-        (set! (&%TCState-marks st) (cons (list (cons key val)) ms))
-        (%mark-push-and-run! thunk)))))
+      (%mark-push-and-run! (list (cons key val)) thunk))))
 
 (def (%marks-dispatch caller-r0 kv-list thunk)
   (if (null? kv-list)
@@ -87,9 +95,7 @@
         (begin
           (set! (&%TCState-marks st) (cons (%alist-replace-many (##car ms) kv-list) (##cdr ms)))
           (thunk))
-        (begin
-          (set! (&%TCState-marks st) (cons (%alist-replace-many '() kv-list) ms))
-          (%mark-push-and-run! thunk))))))
+        (%mark-push-and-run! (%alist-replace-many '() kv-list) thunk)))))
 
 (def (call-with-continuation-mark key val (thunk : :procedure))
   (if %tail-call-with-r0-prim

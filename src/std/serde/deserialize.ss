@@ -58,21 +58,61 @@
        (self.resolved?
         self.object)
        (else
-        (set! self.resolved? #t)
-        (if (Anchor? self.object)
-          (begin
-            (when (eq? self.object self.this)
-              (runtime-contract-violation! Anchor::resolve!
-                                           (not (eq? self.object self.this))
-                                           self.index))
-            (let ((resolved (Anchor-resolve! self.object ctx)))
-              (when (Anchor? resolved)
-                (runtime-contract-violation! Anchor::resolve!
-                                             (not (Anchor? resolved))
-                                             self.index))
-              (set! self.object resolved)))
-          (__object-resolve! self.object ctx))
-        self.object)))))
+        ;; Follow chained BasicAnchors iteratively with cycle detection before
+        ;; marking resolved? = #t so no observer can see a premature unresolved
+        ;; Anchor or accept a pure anchor cycle (Model 57).
+        (let loop ((cur self) (chain [self]))
+          (using (cur :- BasicAnchor)
+            (let ((next cur.object))
+            (if (Anchor? next)
+              (let ((inner (&interface-instance-object next)))
+                (if (and (BasicAnchor? inner)
+                         (not (TempAnchor? inner))
+                         (not (TopAnchor? inner)))
+                  (using (ba inner :- BasicAnchor)
+                    (unless ba.has-object?
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   ba.has-object?
+                                                   ba.index))
+                    (cond
+                     ((memq ba chain)
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   (not (memq ba chain))
+                                                   ba.index))
+                     (ba.resolved?
+                      (let ((target ba.object))
+                        (when (or (Anchor? target) (BasicAnchor? target))
+                          (runtime-contract-violation! Anchor::resolve!
+                                                       (not (Anchor? target))
+                                                       ba.index))
+                        (for-each (lambda ((a :- BasicAnchor))
+                                    (set! a.object target)
+                                    (set! a.resolved? #t))
+                                  chain)
+                        target))
+                     (else
+                      (loop ba (cons ba chain)))))
+                  (let ((resolved (Anchor-resolve! next ctx)))
+                    (when (or (Anchor? resolved) (BasicAnchor? resolved))
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   (not (Anchor? resolved))
+                                                   cur.index))
+                    (for-each (lambda ((a :- BasicAnchor))
+                                (set! a.object resolved)
+                                (set! a.resolved? #t))
+                              chain)
+                    resolved)))
+              (begin
+                (when (BasicAnchor? next)
+                  (runtime-contract-violation! Anchor::resolve!
+                                               (not (BasicAnchor? next))
+                                               cur.index))
+                (for-each (lambda ((a :- BasicAnchor))
+                            (set! a.object next)
+                            (set! a.resolved? #t))
+                          chain)
+                (__object-resolve! next ctx)
+                next))))))))))
   (TopAnchor
    (resolve!
     (lambda (self ctx)
@@ -237,35 +277,41 @@
   (lambda (self klass anchor hint)
     (set! self.anchor anchor)))
 
+(def (hash-builder-size-hint hint)
+  (and (fixnum? hint) (fx> hint 0) (fxmin hint 4096)))
+
 (defmethod {:init! GenericHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! EqHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eq size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table-eq size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! EqvHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eqv size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table-eqv size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! GCHashTableBuilder}
   EqHashTableBuilder:::init!)
 
 (defmethod {:init! SymbolHashTableBuilder}
-  EqHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-symbolic size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! StringHashTableBuilder}
-  GenericHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-string size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! ImmediateHashTableBuilder}
-  EqvHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-immediate size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {finish! BasicBuilder}
   (lambda (self)
@@ -396,16 +442,16 @@
         (self.for-each
          (lambda (k v)
            (set! entries (cons (cons k v) entries))))
-        (for-each
-         (lambda (kv)
-           (let* ((k (car kv))
-                  (v (cdr kv))
-                  (rk (resolve! k ctx))
-                  (rv (resolve! v ctx)))
-             (unless (eq? k rk)
-               (self.delete! k))
-             (self.set! rk rv)))
-         entries))))
+        (let ((resolved
+               (map (lambda (kv)
+                      (cons (resolve! (car kv) ctx)
+                            (resolve! (cdr kv) ctx)))
+                    (reverse! entries))))
+          (self.clear!)
+          (for-each
+           (lambda (kv)
+             (self.set! (car kv) (cdr kv)))
+           resolved)))))
    (untaint!
     (lambda (self seen)
       (self.for-each
@@ -541,22 +587,17 @@
       obj)))
 
 (def (untaint! obj (seen : HashTable))
+  (when (or (Anchor? obj) (BasicAnchor? obj))
+    (runtime-contract-violation! untaint! (not (Anchor? obj)) obj))
   (unless (seen.ref obj #f)
     (seen.set! obj #t)
     (__object-untaint! obj seen)))
 
 (def (resolve-object-slots! (obj : :object) (ctx : ReadContext))
-  (let* ((klass (object-class obj))
-         (slots (class-type-printable-slots klass)))
-    (let loop ((rest slots))
-      (match rest
-        ([print-spec . rest]
-         (using ((spec   print-spec :- :pair)
-                 (slot   (car spec) :- :symbol)
-                 (offset (cdr spec) :- :fixnum))
-           (unchecked-field-set! obj offset (resolve! (unchecked-field-ref obj offset) ctx))
-           (loop rest)))
-        (else #!void)))))
+  (do-vector-resolve obj ctx 1
+                     ##structure-length
+                     unchecked-field-ref
+                     unchecked-field-set!))
 
 (def (validate-object-slots! (obj : :object) (seen : HashTable))
   (do-vector-validate obj seen 1

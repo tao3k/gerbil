@@ -584,15 +584,14 @@ namespace: #f
 
 (declare-inline values-count
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
-      ((%#call _ (%#ref var))
-       #'(%#if (%#call (%#ref ##values?) (%#ref var))
-               (%#call (%#ref ##values-length) (%#ref var))
-               (%#quote 1)))
-      ((%#call recur expr)
+    (ast-case ast (%#call)
+      ((%#call _ expr)
+       ;; Always bind to an immutable local to prevent SMP double-read TOCTOU.
        (with-syntax (($values (make-symbol (gensym '__values))))
          #'(%#let-values ((($values) expr))
-                         (%#call recur (%#ref $values))))))))
+                         (%#if (%#call (%#ref ##values?) (%#ref $values))
+                               (%#call (%#ref ##values-length) (%#ref $values))
+                               (%#quote 1))))))))
 
 (def (values-ref obj (k : :fixnum))
   (if (##values? obj)
@@ -617,15 +616,14 @@ namespace: #f
 
 (declare-inline values->list
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
-      ((%#call _ (%#ref var))
-       #'(%#if (%#call (%#ref ##values?) (%#ref var))
-               (%#call (%#ref ##values->list) (%#ref var))
-               (%#call (%#ref list) (%#ref var))))
-      ((%#call recur expr)
+    (ast-case ast (%#call)
+      ((%#call _ expr)
+       ;; Always bind to an immutable local to prevent SMP double-read TOCTOU.
        (with-syntax (($values (make-symbol (gensym '__values))))
          #'(%#let-values ((($values) expr))
-                         (%#call recur (%#ref $values))))))))
+                         (%#if (%#call (%#ref ##values?) (%#ref $values))
+                               (%#call (%#ref ##values->list) (%#ref $values))
+                               (%#call (%#ref list) (%#ref $values)))))))))
 
 (def (foldl1 (f : :procedure) iv lst)
   (let lp ((rest lst) (r iv))

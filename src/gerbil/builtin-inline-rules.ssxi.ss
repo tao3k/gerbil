@@ -12,6 +12,8 @@ package: gerbil
      arg)))
  (cons*
   (ast-rules (%#call)
+    ((%#call _ x)
+     x)
     ((%#call _ x y)
      (%#call (%#ref cons) x y))
     ((%#call recur x y rest ...)

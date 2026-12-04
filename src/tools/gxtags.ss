@@ -404,11 +404,18 @@
 
 (def (sort-tags! (tagfile : :string))
   => :void
-  (let* ((tmp (make-temporary-file-name "TAGS"))
+  (let* ((dir (path-directory (path-expand tagfile)))
+         (tmp (parameterize ((current-temporary-directory dir))
+                (make-temporary-file-name ".TAGS.")))
          (lines (read-file-string-list tagfile))
          (sorted (list-sort string<? lines)))
     (unwind-protect
       (begin
-        (write-file-string-list tmp sorted)
-        (move-file tmp tagfile))
+        (call-with-output-file [path: tmp create: #t permissions: #o600]
+          (lambda (port)
+            (for-each (lambda (line)
+                        (display line port)
+                        (newline port))
+                      sorted)))
+        (rename-file tmp tagfile))
       (clear-temporary-file! tmp))))

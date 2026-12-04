@@ -322,7 +322,9 @@ END-C
           (else
            (do-write (wr 0)
              (if (or (negative? imag)
-                     (and (flonum? imag) (not (##flfinite? imag))))
+                     (and (flonum? imag)
+                          (or (not (##flfinite? imag))
+                              (##flnegative? (##flcopysign 1.0 imag)))))
                0
                (writer.write-plus))
              (writer.serialize imag ctx)

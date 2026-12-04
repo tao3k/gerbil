@@ -78,8 +78,12 @@
      :integer))
 
 (defrule (with-error cleanup body rest ...)
-  (try body rest ...
-       (catch (e) cleanup (raise e))))
+  (let ((committed? #f))
+    (unwind-protect
+      (begin0 (begin body rest ...)
+        (set! committed? #t))
+      (unless committed?
+        cleanup))))
 
 (defrules errno-case (else)
   ((_ r ((errcase ...) expr ...) ... (else rest ...))

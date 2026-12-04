@@ -856,11 +856,19 @@ namespace: #f
       :boolean))
 
 (declare-inline direct-instance?
-  (ast-rules (%#call)
-    ((%#call _ klass obj)
-     (%#call (%#ref ##structure-direct-instance-of?)
-             obj
-             (%#call (%#ref ##type-id) klass)))))
+  (lambda (ast)
+    (ast-case ast (%#call)
+      ((%#call _ klass obj)
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($obj) obj))
+                         (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                               (%#call (%#ref ##structure-direct-instance-of?)
+                                       (%#ref $obj)
+                                       (%#call (%#ref ##type-id) (%#ref $klass)))
+                               (%#call (%#ref error)
+                                       (%#quote "direct-instance?: expected class")
+                                       (%#ref $klass)))))))))
 
 (def (struct-instance? (klass : :class) obj)
   => :boolean
@@ -868,11 +876,19 @@ namespace: #f
       :boolean))
 
 (declare-inline struct-instance?
-  (ast-rules (%#call)
-    ((%#call _ klass obj)
-     (%#call (%#ref ##structure-instance-of?)
-             obj
-             (%#call (%#ref ##type-id) klass)))))
+  (lambda (ast)
+    (ast-case ast (%#call)
+      ((%#call _ klass obj)
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($obj) obj))
+                         (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                               (%#call (%#ref ##structure-instance-of?)
+                                       (%#ref $obj)
+                                       (%#call (%#ref ##type-id) (%#ref $klass)))
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance?: expected class")
+                                       (%#ref $klass)))))))))
 
 (def (class-instance? (klass : :class) obj)
   => :boolean
@@ -890,14 +906,37 @@ namespace: #f
   (lambda (ast)
     (ast-case ast (%#call %#quote)
       ((%#call make-object klass (%#quote len))
-       (with-syntax (((init ...) (make-list (fx1- (stx-e #'len)) '(%#quote #f))))
-         #'(%#call (%#ref ##structure) klass init ...)))
+       (let ((n (stx-e #'len)))
+         (and (fixnum? n) (fx>= n 1) (fx<= n 64)))
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ((init ...) (make-list (fx1- (stx-e #'len)) '(%#quote #f))))
+         #'(%#let-values ((($klass) klass))
+                         (%#if (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                                     (%#call (%#ref not) (%#call (%#ref class-type-system?) (%#ref $klass)))
+                                     (%#quote #f))
+                               (%#call (%#ref ##structure) (%#ref $klass) init ...)
+                               (%#call (%#ref error)
+                                       (%#quote "make-object: cannot instantiate class")
+                                       (%#ref $klass))))))
       ((%#call make-object klass len)
-       (with-syntax (($obj (make-symbol (gensym '__obj))))
-         #'(%#let-values ((($obj) (%#call (%#ref ##make-structure) klass len)))
-                         (%#begin
-                          (%#call (%#ref object-fill!) (%#ref $obj) (%#quote #f))
-                          (%#ref $obj))))))))
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($len   (make-symbol (gensym '__len)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($len) len))
+                         (%#if (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                                     (%#if (%#call (%#ref not) (%#call (%#ref class-type-system?) (%#ref $klass)))
+                                           (%#if (%#call (%#ref fixnum?) (%#ref $len))
+                                                 (%#call (%#ref ##fx>=) (%#ref $len) (%#quote 1))
+                                                 (%#quote #f))
+                                           (%#quote #f))
+                                     (%#quote #f))
+                               (%#let-values ((($obj) (%#call (%#ref ##make-structure) (%#ref $klass) (%#ref $len))))
+                                             (%#begin
+                                              (%#call (%#ref object-fill!) (%#ref $obj) (%#quote #f))
+                                              (%#ref $obj)))
+                               (%#call (%#ref error)
+                                       (%#quote "make-object: invalid class or size")
+                                       (%#ref $klass) (%#ref $len)))))))))
 
 (def (object-class (obj : :object))
   => :class
@@ -951,29 +990,37 @@ namespace: #f
 
 (declare-inline struct-instance-init!
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
+    (ast-case ast (%#call)
       ((%#call _ self)
-       #'(%#quote #!void))
-      ((%#call _ (%#ref self) arg ...)
-       (with-syntax* (((values arg-count) (length #'(arg ...)))
-                      ((off ...) (iota arg-count 1))
-                      (count arg-count))
-         #'(%#if (%#call (%#ref ##fx<)
-                         (%#quote count)
-                         (%#call (%#ref ##structure-length) (%#ref self)))
-                 (%#begin
-                  (%#call (%#ref ##unchecked-structure-set!) (%#ref self) arg (%#quote off) (%#quote #f) (%#quote #f))
-                  ...
-                  (%#quote #!void))
-                 (%#call (%#ref error)
-                         (%#quote "struct-instance-init!: too many arguments for struct")
-                         (%#ref self)
-                         (%#quote count)
-                         (%#call (%#ref ##structure-length) (%#ref self))))))
-      ((%#call recur self arg ...)
+       ;; Preserve `self` evaluation and validate `:object` contract.
        (with-syntax (($self (make-symbol (gensym '__self))))
          #'(%#let-values ((($self) self))
-                         (%#call recur (%#ref $self) arg ...)))))))
+                         (%#if (%#call (%#ref object?) (%#ref $self))
+                               (%#quote #!void)
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance-init!: expected object")
+                                       (%#ref $self))))))
+      ((%#call _ self arg ...)
+       ;; Always bind `self` to an immutable local so mutating a variable inside
+       ;; `arg ...` cannot bypass the ##structure-length check (OOB heap write).
+       (with-syntax* (($self (make-symbol (gensym '__self)))
+                      ((values arg-count) (length #'(arg ...)))
+                      ((off ...) (iota arg-count 1))
+                      (count arg-count))
+         #'(%#let-values ((($self) self))
+                         (%#if (%#if (%#call (%#ref object?) (%#ref $self))
+                                     (%#call (%#ref ##fx<)
+                                             (%#quote count)
+                                             (%#call (%#ref ##structure-length) (%#ref $self)))
+                                     (%#quote #f))
+                               (%#begin
+                                (%#call (%#ref ##unchecked-structure-set!) (%#ref $self) arg (%#quote off) (%#quote #f) (%#quote #f))
+                                ...
+                                (%#quote #!void))
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance-init!: invalid object or too many arguments")
+                                       (%#ref $self)
+                                       (%#quote count)))))))))
 
 (def (___struct-instance-init! obj args)
   (let lp ((k 1) (rest args))
@@ -1058,21 +1105,21 @@ namespace: #f
 
 (declare-inline call-method
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
-      ((%#call _ (%#ref self) method arg ...)
-       (with-syntax (($method (make-symbol (gensym '__method))))
-         #'(%#let-values ((($method) (%#call (%#ref method-ref) (%#ref self) method)))
-                         (%#if (%#ref $method)
-                               (%#call-unchecked (%#ref $method) (%#ref self) arg ...)
-                               (%#begin
-                                (%#call (%#ref error) (%#quote "Missing method")
-                                        (%#ref self) method)
-                                ;; frame for the stack trace
-                                (%#quote #!void))))))
-      ((%#call recur self method arg ...)
-       (with-syntax (($self (make-symbol (gensym '__self))))
-         #'(%#let-values ((($self) self))
-                         (%#call recur (%#ref $self) method arg ...)))))))
+    (ast-case ast (%#call)
+      ((%#call _ self method arg ...)
+       ;; Bind both `self` and `method` once so neither is re-evaluated or mutated across dispatch.
+       (with-syntax (($self   (make-symbol (gensym '__self)))
+                     ($mid    (make-symbol (gensym '__mid)))
+                     ($method (make-symbol (gensym '__method))))
+         #'(%#let-values ((($self) self) (($mid) method))
+                         (%#let-values ((($method) (%#call (%#ref method-ref) (%#ref $self) (%#ref $mid))))
+                                       (%#if (%#ref $method)
+                                             (%#call-unchecked (%#ref $method) (%#ref $self) arg ...)
+                                             (%#begin
+                                              (%#call (%#ref error) (%#quote "Missing method")
+                                                      (%#ref $self) (%#ref $mid))
+                                              ;; frame for the stack trace
+                                              (%#quote #!void))))))))))
 
 (def (method-ref obj (id : :symbol))
   (find-method (class-of obj) obj id))
@@ -1479,7 +1526,7 @@ END-C
               ((2)
                '#(fixnum subtyped stflonum haflonum special pair stflonum undefined))
               ((3)
-               '#(fixnum subtyped haflonum immedate-flonum special pair stflonum stflonum))
+               '#(fixnum subtyped haflonum stflonum special pair stflonum stflonum))
               ((4)
                '#(fixnum subtyped stflonum stflonum special pair stflonum stflonum))
               (else

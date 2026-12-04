@@ -183,6 +183,8 @@
 (def (connector-add-credential! (self   : ConnectorCredentials)
                                 (parent : Token))
   => :void
+  (unless (token-chain-acyclic? parent)
+    (raise-bad-argument connector-add-credential! "acyclic token chain" parent))
   (do-with-lock self.mutex
     (when self.closed?
       (raise-io-closed connector-add-credential! "Credential choices are closed"))

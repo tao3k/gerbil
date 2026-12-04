@@ -19,6 +19,7 @@
         (only-in :std/text/parser/ll1 ll1-skip-space*)
         ./env)
 (export parse-json
+        max-json-depth
         raise-invalid-json-token
         read-json-hash
         read-json-walist/string
@@ -93,14 +94,27 @@
 
 ;;; main dispatch (exported)
 
+(def max-json-depth (make-parameter 512))
+(def %json-depth (make-parameter 0))
+
 (def (parse-json (reader : BufferedReader) (opt : JSONReadOptions))
   (skip-whitespace reader)
   (let (char (bio-read-char-fast reader))
     (if (eof-object? char)
       #!eof
       (case char
-        ((#\{) (read-json-hash reader opt))
-        ((#\[) (read-json-list reader opt))
+        ((#\{)
+         (let ((d (fx+ (%json-depth) 1)))
+           (when (fx> d (max-json-depth))
+             (raise-io-error parse-json "JSON nesting depth exceeds limit" d))
+           (parameterize ((%json-depth d))
+             (read-json-hash reader opt))))
+        ((#\[)
+         (let ((d (fx+ (%json-depth) 1)))
+           (when (fx> d (max-json-depth))
+             (raise-io-error parse-json "JSON nesting depth exceeds limit" d))
+           (parameterize ((%json-depth d))
+             (read-json-list reader opt))))
         ((#\") (read-json-string reader))
         ((#\t) (read-json-true reader))
         ((#\f) (read-json-false reader))
@@ -427,10 +441,12 @@
                 (eqv? char #\])
                 (eqv? char #\})
                 (char-strict-whitespace? char))
-          (let ((str (if (fx= len cap) sbuf (substring sbuf 0 len))))
-            (or (and (valid-json-number-string? str len)
-                     (string->number str))
-                (raise-io-error read-json-number "Invalid JSON number" reader str)))
+          (let* ((str (if (fx= len cap) sbuf (substring sbuf 0 len)))
+                 (num (and (valid-json-number-string? str len)
+                           (string->number str))))
+            (if (and num (finite? num))
+              num
+              (raise-io-error read-json-number "Invalid JSON number" reader str)))
           (let ((ch (reader.read-char-utf8)))
             (if (fx< len cap)
               (begin

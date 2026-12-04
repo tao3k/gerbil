@@ -277,6 +277,8 @@
                          (eq? (reader.peek-char-utf8) #\@)
                          (begin (reader.read-char-utf8) #t)))
          (obj  (parse reader env (anchor.temporary)))
+         (_    (when (eof-object? obj)
+                 (raise-premature-end-of-input parse-quote)))
          (lst
           (case next
             ((#\')
@@ -342,9 +344,15 @@
             (if last-colon?
               (anchor.set! (env.ctx.intern-keyword (substring str 0 (fx- len 1))))
               (anchor.set! (env.ctx.intern-symbol str))))
-           ((string->number str)
+           ((and (fx<= len +max-decimal-number-digits+)
+                 (string->number str))
             => (lambda (num)
                  (anchor.set! num)))
+           ((and (fx> len +max-decimal-number-digits+)
+                 (let ((c0 (##string-ref str 0)))
+                   (or (char-numeric? c0) (eq? c0 #\+) (eq? c0 #\-) (eq? c0 #\.) (eq? c0 #\#))))
+            (raise-parse-error parse-symbolic "numeric literal exceeds digit limit"
+                               length: len limit: +max-decimal-number-digits+ anchor: anchor))
            ((and (fx> len 1)
                  last-colon?
                  (not (all-colons? str len)))
@@ -497,6 +505,8 @@
                       (anchor : Anchor))
   (reader.read-char-utf8)
   (let (obj (parse reader env (anchor.temporary)))
+    (when (eof-object? obj)
+      (raise-premature-end-of-input parse-sharp-box))
     (anchor.set! (box obj))))
 
 (def (parse-sharp-object (reader : BufferedReader)
@@ -523,6 +533,12 @@
                         (env    : ReaderEnv)
                         (anchor : Anchor))
   (reader.read-char-utf8)
+  (let ((next (reader.peek-char-utf8)))
+    (cond
+     ((eof-object? next)
+      (raise-premature-end-of-input parse-sharp-table))
+     ((not (eq? next #\{))
+      (raise-parse-error parse-sharp-table "expected '{' after #:" char: next anchor: anchor))))
   (let ((lst (parse-list reader (if env.opt.brace (@derive-reader-env env (brace #f)) env) (anchor.temporary) #f)))
     (unless (and (pair? lst) (pair? (cdr lst)) (null? (cddr lst)) (list? (cadr lst)))
       (raise-parse-error parse-sharp-table "invalid hash table literal" body: lst anchor: anchor))
@@ -566,7 +582,8 @@
 
 (defsyntax-case @parse-hvector ()
   ((_ reader env anchor case-clause ...)
-   (with-identifiers ((anchor.temporary #'anchor #'anchor ".temporary")
+   (with-identifiers ((reader.peek-char-utf8 #'reader #'reader ".peek-char-utf8")
+                      (anchor.temporary #'anchor #'anchor ".temporary")
                       (anchor.set! #'anchor #'anchor ".set!"))
      #'(let* ((size (parse reader env (anchor.temporary)))
               (list->hvector
@@ -574,6 +591,13 @@
                  case-clause ...
                  (else
                   (raise-parse-error parse-sharp-hvector "bad hvector size indicator" size: size anchor: anchor))))
+              (_
+               (let ((delim (reader.peek-char-utf8)))
+                 (cond
+                  ((eof-object? delim)
+                   (raise-premature-end-of-input parse-sharp-hvector))
+                  ((not (eq? delim #\())
+                   (raise-parse-error parse-sharp-hvector "expected '(' for hvector body" char: delim anchor: anchor)))))
               (body (parse-list reader env (anchor.temporary) #f))
               (obj
                (try (list->hvector body)
@@ -617,6 +641,8 @@
                          (eq? (reader.peek-char-utf8) #\@)
                          (begin (reader.read-char-utf8) #t)))
          (obj (parse reader env (anchor.temporary)))
+         (_   (when (eof-object? obj)
+                (raise-premature-end-of-input parse-sharp-syntax)))
          (lst
           (case next
             ((#\')
@@ -685,7 +711,9 @@
                           (anchor : Anchor))
   (reader.read-char-utf8)
   ;; skip one
-  (parse reader env (anchor.temporary))
+  (let ((skipped (parse reader env (anchor.temporary))))
+    (when (eof-object? skipped)
+      (raise-premature-end-of-input parse-sharp-comment)))
   ;; recur to read next object
   (parse reader env anchor))
 
@@ -704,6 +732,7 @@
   (@sharp-alphabet (#\0 0) (#\1 1) (#\2 2) (#\3 3) (#\4 4) (#\5 5) (#\6 6) (#\7 7) (#\8 8) (#\9 9) (#\a 10) (#\A 10) (#\b 11) (#\B 11) (#\c 12) (#\C 12) (#\d 13) (#\D 13) (#\e 14) (#\E 14) (#\f 15) (#\F 15)))
 
 (def +max-sharp-integer-bits+ 1048576) ;; 1 Mbit safe default bound
+(def +max-decimal-number-digits+ 315653) ;; ceil(1048576 * log10(2))
 
 ;; Combine a list of LSB-first fixed-width integer chunks in O(N log N) via pairwise doubling.
 (def (merge-sharp-chunks (chunks-lsb : :list) (chunk-bits : :fixnum))

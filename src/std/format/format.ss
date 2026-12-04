@@ -27,9 +27,16 @@
 (def (apply-formatter (fmt : Formatter) . args)
   => :string
   (let* ((writer (open-buffered-writer #f very-small-buffer-size))
-         (folder (make-folder-for-writer fmt writer)))
-    (formatter-fold folder fmt.fmt args)
-    (get-memory-output-string-utf8 writer)))
+         (done? #f))
+    (:- (unwind-protect
+          (let ((folder (make-folder-for-writer fmt writer)))
+            (formatter-fold folder fmt.fmt args)
+            (let ((out (get-memory-output-string-utf8 writer)))
+              (set! done? #t)
+              out))
+          (unless done?
+            (ignore-errors (Closer-close writer))))
+        :string)))
 
 (def (apply-formatter-to-output (fmt : Formatter) output . args)
   => :fixnum
@@ -40,11 +47,17 @@
          (let (folder (make-folder-for-writer fmt writer))
            (formatter-fold folder fmt.fmt args))))
    (else
-    (let* ((writer (open-buffered-writer output very-small-buffer-size))
-           (folder (make-folder-for-writer fmt writer)))
-      (begin0
-          (formatter-fold folder fmt.fmt args)
-        (buffer-detach! writer))))))
+    (let ((writer (open-buffered-writer output very-small-buffer-size))
+          (done? #f))
+      (:- (unwind-protect
+            (let* ((folder (make-folder-for-writer fmt writer))
+                   (wr (formatter-fold folder fmt.fmt args)))
+              (set! done? #t)
+              wr)
+            (if done?
+              (buffer-detach! writer)
+              (ignore-errors (buffer-detach! writer))))
+          :fixnum)))))
 
 (def (formatter-fold (folder : FormatFolder)
 		    (fmt    : :string)

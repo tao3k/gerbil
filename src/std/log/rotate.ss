@@ -104,12 +104,16 @@
     ;; reset and rebuild the backlog index from disk
     (set! self.backlog 0)
     (set! self.backlogq (make-Queue))
-    (let* ((prefix (string-append self.opt.file "~"))
-           (files  (directory-files self.opt.dir))
+    (let* ((target (or self.path (path-expand self.opt.file self.opt.dir)))
+           (scan-dir (path-directory target))
+           (_ (unless (file-exists? scan-dir)
+                (create-directory* scan-dir)))
+           (prefix (string-append (path-strip-directory target) "~"))
+           (files  (directory-files scan-dir))
            (files  (filter-map
                     (lambda (fname)
                       (and (string-prefix? prefix fname)
-                           (let ((full (path-expand fname self.opt.dir)))
+                           (let ((full (path-expand fname scan-dir)))
                              (with-catch
                               (lambda (_) #f)
                               (lambda () (cons full (file-info full)))))))

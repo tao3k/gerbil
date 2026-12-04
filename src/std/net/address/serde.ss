@@ -38,10 +38,10 @@
 (defmethod {untaint! InetAddress}
   (lambda (self seen)
     (using (self :- InetAddress)
-      (unless (IPAddress? self.net)
+      (unless (or (IP4Address? self.net) (IP6Address? self.net))
         (raise-bad-argument untaint! "invalid InetAddress net" self.net))
       (untaint! self.net seen)
-      (let ((expected-domain (if (IP4Address? self.net) 'ip4 'ip6)))
+      (let ((expected-domain (if (IP4Address? self.net) 'inet4 'inet6)))
         (unless (eq? self.domain expected-domain)
           (raise-bad-argument untaint! "invalid InetAddress domain" self.domain)))
       (unless (inet-port? self.port)

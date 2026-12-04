@@ -249,7 +249,13 @@ namespace: gx
                   (let ((st (##vector-ref state 0)))
                     (cond
                      ((fx= st 2)
-                      (hash-remove! __module-waiting-on self)
+                      (##with-exception-handler
+                       (lambda (e2)
+                         (declare (not interrupts-enabled))
+                         (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
+                         (inner-eh e2))
+                       (lambda ()
+                         (hash-remove! __module-waiting-on self)))
                       (__runtime-mx-unlock-if-held! __module-registry-mutex self state))
                      (else
                       (__runtime-mx-unlock-if-held! __module-registry-mutex self state)
@@ -542,7 +548,7 @@ namespace: gx
                           (and (not (null? pkg-path))
                                (string-join pkg-path "/"))))
                    (ns (let (ns (or ns (pgetq namespace: plist)))
-                         (and ns (string-e ns))))
+                         (and ns (not (void? ns)) (string-e ns))))
                    (pre (or pre (pgetq prelude: plist))))
               (values pre ns pkg)))
            (else
@@ -650,7 +656,11 @@ namespace: gx
   (cond
    ((pgetq package: (core-library-package-plist dir))
     => (lambda (pkg)
-         (string-append (symbol->string pkg) "/")))
+         (cond
+          ((string? pkg) (string-append pkg "/"))
+          ((symbol? pkg) (string-append (symbol->string pkg) "/"))
+          (else
+           (raise-syntax-error #f "Malformed package info; expected symbol or string" pkg)))))
    (else #f)))
 
 (def (core-library-package-plist dir (exists? #f))

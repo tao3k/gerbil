@@ -612,8 +612,13 @@ static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const
  // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
  // Ownership of catrust (and caroot_cert) transfers to ctx via ffi_ssl_ctx_catrust_index,
  // whose CRYPTO_EX_free destructor releases it once OpenSSL's internal SSL_CTX refcount hits 0.
- X509 *caroot_cert = ffi_X509_read(caroot);
- if (caroot_cert) {
+ if (caroot) {
+  X509 *caroot_cert = ffi_X509_read(caroot);
+  if (!caroot_cert) {
+   ERR_print_errors_fp(stderr);
+   SSL_CTX_free(ctx);
+   return NULL;
+  }
   STACK_OF(X509) *catrust = sk_X509_new_null();
   if (!catrust) {
    X509_free(caroot_cert);

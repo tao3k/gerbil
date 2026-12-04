@@ -168,14 +168,14 @@
   => :void
   (def log-started? #f)
 
-  (def (start-listener! (sock : ServerSocket))
+  (def (start-listener! (sock : ServerSocket) (ssl-ctx : :t := #f))
     (with-error (ignore-errors (sock.close))
       (let* ((address (sock.address))
              (thread (thread-init!
                       (construct-actor-thread #f #f)
                       (cut thread-main
                            (cut with-exception-stack-trace
-                                (cut server-listener self sock address)))
+                                (cut server-listener self sock address ssl-ctx)))
                       'httpd/listener
                       self.tgroup)))
         ;; Register strictly before starting the listener thread so an early
@@ -193,10 +193,13 @@
 
   (def (add-ssl-listener! addr ssl-ctx)
     (syslog.info "adding ssl listener" address: addr)
+    ;; Accept raw TCP on the listener thread and perform TLS handshake inside
+    ;; each per-connection handler thread so a slow peer never stalls accept().
     (start-listener!
-     (ssl-listen addr ssl-ctx
+     (tcp-listen addr
                  backlog: self.cfg.backlog
-                 sockopts: self.cfg.sockopts)))
+                 sockopts: self.cfg.sockopts)
+     ssl-ctx))
 
   (do-with-lock self.mx
     (set! self.stopping? #f))
@@ -310,7 +313,8 @@
 
 (def (server-listener (self : http-server)
                       (sock : ServerSocket)
-                      (address : Address))
+                      (address : Address)
+                      (ssl-ctx : :t := #f))
   => :void
   (def (accept)
     (using (cli (sock.accept) : StreamSocket)
@@ -321,7 +325,7 @@
                           client: (with-catch (lambda (_) 'unknown)
                                     (cut cli.peer-address)))
             (if (%server-can-accept? self)
-              (let* ((thunk (cut with-exception-stack-trace (cut server-handler self cli)))
+              (let* ((thunk (cut with-exception-stack-trace (cut server-handler self cli ssl-ctx)))
                      (thread (thread-init!
                               (construct-actor-thread #f #f)
                               (cut thread-main thunk)
@@ -406,7 +410,7 @@
                              (loop (fx1+ i))))))))
           (else #f)))))
 
-(def (server-handler (self : http-server) (sock : StreamSocket))
+(def (server-handler (self : http-server) (reg-sock : StreamSocket) (ssl-ctx : :t := #f))
   => :void
   (using (cfg (let ((mx self.mx))
                 (with-internal-mutex-uninterruptible! mx
@@ -426,10 +430,17 @@
                        (fx= errno ECONNRESET))
              (raise e))))))
 
-    (let ((reader-box #f)
+    (let ((active-sock reg-sock)
+          (reader-box #f)
           (writer-box #f))
       (try
-       (let ((reader (open-buffered-reader (sock.reader) cfg.request-buffer)))
+       (let ((sock (if ssl-ctx
+                     (let ((upgraded (ssl-server-upgrade reg-sock ssl-ctx timeout: cfg.request-timeout)))
+                       (set! active-sock upgraded)
+                       upgraded)
+                     reg-sock)))
+         (using (sock :- StreamSocket)
+           (let ((reader (open-buffered-reader (sock.reader) cfg.request-buffer)))
          (set! reader-box reader)
          (let ((writer (open-buffered-writer (sock.writer) cfg.response-buffer)))
            (set! writer-box writer)
@@ -521,7 +532,7 @@
              (catch (e)
                (syslog.error "unhandled exception in handler"
                              exception: (call-with-output-string ""
-                                          (cut display-exception e <>))))))))))
+                                          (cut display-exception e <>))))))))))))
        (catch (e)
          (syslog.error "unhandled exception in handler setup"
                        exception: (call-with-output-string ""
@@ -531,8 +542,10 @@
           (ignore-errors (Closer-close reader-box)))
         (when writer-box
           (ignore-errors (Closer-close writer-box)))
-        (ignore-errors (sock.close))
-        (%server-unregister-handler! self sock)))))))
+        (ignore-errors (Closer-close active-sock))
+        (unless (eq? active-sock reg-sock)
+          (ignore-errors (reg-sock.close)))
+        (%server-unregister-handler! self reg-sock)))))))
 
 (implement Server http-server
   (start!   __server-start!)

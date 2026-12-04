@@ -545,55 +545,64 @@
       (integer->char byte1))
      ((fx< byte1 #xc2)
       #\xfffd)
-     ((fx<= byte1 #xdf)
-      (reader.read-u8)
-      (let (byte2 (reader.read-u8!))
-        (reader.put-back [byte1 byte2])
-        (if (fx= (fxand byte2 #xc0) #x80)
-          (integer->char
-           (fxior (fxshift (fxand byte1 #x1f) 6)
-                  (fxand byte2 #x3f)))
-          #\xfffd)))
-     ((fx<= byte1 #xef)
-      (reader.read-u8)
-      (let (byte2 (reader.read-u8!))
-        (if (fx= (fxand byte2 #xc0) #x80)
-          (let (byte3 (reader.read-u8!))
-            (reader.put-back [byte1 byte2 byte3])
-            (if (fx= (fxand byte3 #xc0) #x80)
-              (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
-                               (fxshift (fxand byte2 #x3f) 6)
-                               (fxand byte3 #x3f))))
-                (if (and (fx>= cp #x800) (or (fx< cp #xd800) (fx> cp #xdfff)))
-                  (integer->char cp)
-                  #\xfffd))
-              #\xfffd))
-          (begin
-            (reader.put-back [byte1 byte2])
-            #\xfffd))))
      ((fx<= byte1 #xf4)
-      (reader.read-u8)
-      (let (byte2 (reader.read-u8!))
-        (if (fx= (fxand byte2 #xc0) #x80)
-          (let (byte3 (reader.read-u8!))
-            (if (fx= (fxand byte3 #xc0) #x80)
-              (let (byte4 (reader.read-u8!))
-                (reader.put-back [byte1 byte2 byte3 byte4])
-                (if (fx= (fxand byte4 #xc0) #x80)
-                  (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
-                                   (fxshift (fxand byte2 #x3f) 12)
-                                   (fxshift (fxand byte3 #x3f) 6)
-                                   (fxand byte4 #x3f))))
-                    (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
-                      (integer->char cp)
-                      #\xfffd))
-                  #\xfffd))
-              (begin
-                (reader.put-back [byte1 byte2 byte3])
-                #\xfffd)))
+      ;; Non-destructive multi-byte peek: always restore every consumed byte
+      ;; even on EOF or an underlying I/O error.
+      (let ((consumed []))
+        (def (take!)
+          (let ((b (reader.read-u8)))
+            (unless (eof-object? b)
+              (set! consumed (cons b consumed)))
+            b))
+        (unwind-protect
           (begin
-            (reader.put-back [byte1 byte2])
-            #\xfffd))))
+            (take!) ; byte1
+            (cond
+             ((fx<= byte1 #xdf)
+              (let ((byte2 (take!)))
+                (if (and (not (eof-object? byte2))
+                         (fx= (fxand byte2 #xc0) #x80))
+                  (integer->char
+                   (fxior (fxshift (fxand byte1 #x1f) 6)
+                          (fxand byte2 #x3f)))
+                  #\xfffd)))
+             ((fx<= byte1 #xef)
+              (let ((byte2 (take!)))
+                (if (and (not (eof-object? byte2))
+                         (fx= (fxand byte2 #xc0) #x80))
+                  (let ((byte3 (take!)))
+                    (if (and (not (eof-object? byte3))
+                             (fx= (fxand byte3 #xc0) #x80))
+                      (let ((cp (fxior (fxshift (fxand byte1 #x0f) 12)
+                                       (fxshift (fxand byte2 #x3f) 6)
+                                       (fxand byte3 #x3f))))
+                        (if (and (fx>= cp #x800) (or (fx< cp #xd800) (fx> cp #xdfff)))
+                          (integer->char cp)
+                          #\xfffd))
+                      #\xfffd))
+                  #\xfffd)))
+             (else
+              (let ((byte2 (take!)))
+                (if (and (not (eof-object? byte2))
+                         (fx= (fxand byte2 #xc0) #x80))
+                  (let ((byte3 (take!)))
+                    (if (and (not (eof-object? byte3))
+                             (fx= (fxand byte3 #xc0) #x80))
+                      (let ((byte4 (take!)))
+                        (if (and (not (eof-object? byte4))
+                                 (fx= (fxand byte4 #xc0) #x80))
+                          (let ((cp (fxior (fxshift (fxand byte1 #x07) 18)
+                                           (fxshift (fxand byte2 #x3f) 12)
+                                           (fxshift (fxand byte3 #x3f) 6)
+                                           (fxand byte4 #x3f))))
+                            (if (and (fx>= cp #x10000) (fx<= cp #x10ffff))
+                              (integer->char cp)
+                              #\xfffd))
+                          #\xfffd))
+                      #\xfffd))
+                  #\xfffd)))))
+          (when (pair? consumed)
+            (reader.put-back (reverse! consumed))))))
      (else
       ;; Bad encoding; use replacement character
       #\xfffd))))
@@ -675,32 +684,69 @@
         (__bio-read-string-utf8-generic reader str start end need chars)))
     (__bio-read-string-utf8-generic reader str start end need chars)))
 
+(def (%kmp-lps (pat :- :vector))
+  (let* ((m (##vector-length pat))
+         (lps (make-vector m 0)))
+    (let loop ((i 1 :- :fixnum) (len 0 :- :fixnum))
+      (when (fx< i m)
+        (cond
+         ((eq? (##vector-ref pat i) (##vector-ref pat len))
+          (let ((nlen (fx+ len 1)))
+            (##vector-set! lps i nlen)
+            (loop (fx+ i 1) nlen)))
+         ((fx> len 0)
+          (loop i (##vector-ref lps (fx- len 1))))
+         (else
+          (##vector-set! lps i 0)
+          (loop (fx+ i 1) 0)))))
+    lps))
+
 (defrule (__bio-input-read-line input separators read-more? finish __peek-char __read-char)
   (let (next (__peek-char input))
     (if (eof-object? next)
       '#!eof
-      (let loop ((chars []) (chars-read 0) (separators-rest separators) (separators-count 0))
-        ;; Terminate when max-chars reached, or when the complete separator sequence
-        ;; has been consumed (separators is non-empty and separators-rest is now empty).
-        ;; Check before reading so we never consume a character past the line ending.
-        (if (or (not (read-more? chars-read))
-                (and (pair? separators) (null? separators-rest)))
-          (finish chars (if (and (pair? separators) (null? separators-rest)) separators-count 0))
-          (let (next (__read-char input))
-            (if (eof-object? next)
-              (finish chars 0)
-              (match separators-rest
-                ([sep . separators-rest]
-                 (cond
-                  ((eq? sep next)
-                   (loop (cons next chars) (fx+ chars-read 1) separators-rest (fx+ separators-count 1)))
-                  ;; Re-check next against separator start (e.g. "\r\r\n" for '(#\return #\newline))
-                  ((and (pair? separators) (eq? (car separators) next))
-                   (loop (cons next chars) (fx+ chars-read 1) (cdr separators) 1))
-                  (else
-                   (loop (cons next chars) (fx+ chars-read 1) separators 0))))
-                ;; No-separator mode (sep=#f): accumulate without matching
-                ([] (loop (cons next chars) (fx+ chars-read 1) separators-rest 0))))))))))
+      (if (and (pair? separators) (pair? (cdr separators)) (pair? (cddr separators)))
+        ;; Multi-char separator (len >= 3): KMP prefix table handles overlapping prefixes
+        ;; such as separator '(#\a #\a #\b) on input "aaab".
+        (let* ((pat (list->vector separators))
+               (m (##vector-length pat))
+               (lps (%kmp-lps pat)))
+          (let loop ((chars []) (chars-read 0) (k 0))
+            (if (or (not (read-more? chars-read)) (fx= k m))
+              (finish chars (if (fx= k m) m 0))
+              (let ((next (__read-char input)))
+                (if (eof-object? next)
+                  (finish chars 0)
+                  (let step ((k k))
+                    (cond
+                     ((eq? (##vector-ref pat k) next)
+                      (loop (cons next chars) (fx+ chars-read 1) (fx+ k 1)))
+                     ((fx> k 0)
+                      (step (##vector-ref lps (fx- k 1))))
+                     (else
+                      (loop (cons next chars) (fx+ chars-read 1) 0)))))))))
+        (let loop ((chars []) (chars-read 0) (separators-rest separators) (separators-count 0))
+          ;; Terminate when max-chars reached, or when the complete separator sequence
+          ;; has been consumed (separators is non-empty and separators-rest is now empty).
+          ;; Check before reading so we never consume a character past the line ending.
+          (if (or (not (read-more? chars-read))
+                  (and (pair? separators) (null? separators-rest)))
+            (finish chars (if (and (pair? separators) (null? separators-rest)) separators-count 0))
+            (let (next (__read-char input))
+              (if (eof-object? next)
+                (finish chars 0)
+                (match separators-rest
+                  ([sep . separators-rest]
+                   (cond
+                    ((eq? sep next)
+                     (loop (cons next chars) (fx+ chars-read 1) separators-rest (fx+ separators-count 1)))
+                    ;; Re-check next against separator start (e.g. "\r\r\n" for '(#\return #\newline))
+                    ((and (pair? separators) (eq? (car separators) next))
+                     (loop (cons next chars) (fx+ chars-read 1) (cdr separators) 1))
+                    (else
+                     (loop (cons next chars) (fx+ chars-read 1) separators 0))))
+                  ;; No-separator mode (sep=#f): accumulate without matching
+                  ([] (loop (cons next chars) (fx+ chars-read 1) separators-rest 0)))))))))))
 
 
 (def (bio-read-line-utf8 (bio        : basic-input-buffer)

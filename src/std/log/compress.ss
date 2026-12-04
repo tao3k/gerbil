@@ -1,10 +1,15 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; log file compression
-(import :std/error)
+(import :std/error
+        (only-in :std/os/signal kill SIGTERM))
 (export #t)
 
 (def (compress-gzip (file : :string)) => :string
+  (let ((ftype (file-info-type (file-info file #f))))
+    (unless (eq? ftype 'regular)
+      (raise-io-error compress-gzip "refusing to compress non-regular file"
+                      file: file type: ftype)))
   (let ((proc (open-process [path: "gzip"
                              arguments: ["-f" "--" file]
                              stdin-redirection: #t
@@ -21,6 +26,7 @@
       (begin
         (ignore-errors (close-port proc))
         (unless status
+          (ignore-errors (kill (process-pid proc) SIGTERM))
           (ignore-errors (process-status proc)))))
     (unless (and (fixnum? status) (fxzero? status))
       (raise-io-error compress-gzip "error compressing log file" file: file status: status))

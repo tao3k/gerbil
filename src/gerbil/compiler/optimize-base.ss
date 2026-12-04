@@ -211,6 +211,7 @@ namespace: gxc
        (set! self.constructor ctor-method)
        (set! self.struct? struct?)
        (set! self.final? final?)
+       (set! self.system? system?)
        (set! self.metaclass metaclass)))
 
     ;; ssxi loader
@@ -223,6 +224,7 @@ namespace: gxc
      (set! self.constructor constructor)
      (set! self.struct? struct?)
      (set! self.final? final?)
+     (set! self.system? system?)
      (set! self.metaclass metaclass)
      (when methods
        (set! self.methods (list->hash-table-eq methods))))))
@@ -558,10 +560,13 @@ namespace: gxc
                 sym)))
 
 (def (optimizer-resolve-type sym)
-  (alet (type (optimizer-lookup-type sym))
-    (if (!alias? type)
-      (optimizer-resolve-type (!type-id type))
-      type)))
+  (let lp ((cur sym) (seen '()))
+    (if (memq cur seen)
+      #f
+      (alet (type (optimizer-lookup-type cur))
+        (if (!alias? type)
+          (lp (!type-id type) (cons cur seen))
+          type)))))
 
 (def (optimizer-lookup-class sym)
   (let (table (optimizer-info-classes (current-compile-optimizer-info)))

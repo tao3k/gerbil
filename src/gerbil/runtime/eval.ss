@@ -266,6 +266,10 @@ namespace: #f
              post))
         ([hd . rest]
          (cond
+          ((not (__AST-e hd))
+           (lp rest (cdr exprs)
+               (cons `(,(__SRC (gensym)) ,(car exprs)) bind)
+               post))
           ((__AST-id? hd)
            (lp rest (cdr exprs)
                (cons `(,(__compile-head-id hd) (values->list ,(car exprs)))
@@ -325,6 +329,11 @@ namespace: #f
              post))
         ([hd . rest]
          (cond
+          ((not (__AST-e hd))
+           (lp rest (cdr exprs)
+               pre
+               (cons `(,(__SRC (gensym)) ,(car exprs)) bind)
+               post))
           ((__AST-id? hd)
            (lp rest (cdr exprs)
                pre

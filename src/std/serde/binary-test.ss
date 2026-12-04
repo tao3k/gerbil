@@ -147,7 +147,7 @@
              (let ((h (make-hash-table-symbolic))) (hash-put! h 'sym 99) h)
              (let ((h (make-hash-table-immediate))) (hash-put! h 7 'ok) h)))
       ;; Zero denominator ratnum rejected, max-depth & max-elements enforced on lists
-      (check-exception (unmarshal (u8vector 38 6 1 6 0)) ParseError?)
+      (check-exception (unmarshal (u8vector 59 16 1 16 0)) ParseError?)
       (let ((long-list (make-list 32 1)))
         (check-exception
          (unmarshal (marshal long-list) (unmarshal-environment max-element: 10))
@@ -156,8 +156,37 @@
         (check-exception
          (unmarshal (marshal deep) (unmarshal-environment max-depth: 16))
          ContractViolation?))
-      ;; M21: load-class on unbound interned symbol must raise ContractViolation (never C SIGSEGV)
-      (check-exception (load-class 'gerbil-m21-nonexistent-global-class-id) ContractViolation?)
+      ;; M21: load-class on unbound interned symbol string must raise ContractViolation (never C SIGSEGV)
+      (check-exception (load-class "gerbil-m21-nonexistent-global-class-id") ContractViolation?)
+      ;; M26: preserve specialized hash table types, chained/cyclic anchors, incremental vector cap
+      (let* ((sh (make-hash-table-string))
+             (_ (hash-put! sh "k" 7))
+             (rt-sh (unmarshal (marshal sh)))
+             (symh (make-hash-table-symbolic))
+             (_ (hash-put! symh 's 9))
+             (rt-symh (unmarshal (marshal symh)))
+             (immh (make-hash-table-immediate))
+             (_ (hash-put! immh 3 'v))
+             (rt-immh (unmarshal (marshal immh))))
+        (check (##type-id (class-of (&interface-instance-object rt-sh))) => 'string-hash-table::t)
+        (check (##type-id (class-of (&interface-instance-object rt-symh))) => 'symbol-hash-table::t)
+        (check (##type-id (class-of (&interface-instance-object rt-immh))) => 'immediate-hash-table::t))
+      ;; Chained anchor cycle: #0=#1=#0# must raise ContractViolation without leaking Anchor
+      (check-exception (unmarshal (u8vector 0 0 0 1 1 0)) ContractViolation?)
+      ;; Chained anchor with cyclic container: #0=#1=#(#0#) resolves both anchors to the vector
+      (let ((v (unmarshal (u8vector 0 0 0 1 40 1 1 0))))
+        (check (vector? v) => #t)
+        (check (eq? (vector-ref v 0) v) => #t))
+      ;; u64vector & f64vector large (>64) incremental growth roundtrip
+      (let ((u64 (make-u64vector 200))
+            (f64 (make-f64vector 200)))
+        (let lp ((i 0))
+          (when (fx< i 200)
+            (u64vector-set! u64 i (* i 1000000007))
+            (f64vector-set! f64 i (+ i 0.25))
+            (lp (fx+ i 1))))
+        (check-marshal-unmarshal u64)
+        (check-marshal-unmarshal f64))
       ;; M21: scan-object! on long shared list completes linearly via O(1) active cycle table
       (let* ((leaf (cons 'a 'b))
              (xs (make-list 10000 leaf))

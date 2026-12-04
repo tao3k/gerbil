@@ -76,8 +76,9 @@
    (request    :? RenewalRequest := #f)
    (automatic? :  :boolean := #f)
    (provide?   :  :boolean := #t)
-   (parents    :  :list := [])
-   (seen       :  :list := [])
+   (parents        :  :list := [])
+   (parents-dirty? :  :boolean := #f)
+   (seen           :  HashTable := (make-hash-table))
    (retry?     :  :boolean := #f)
    (finished?  :  :boolean := #f)
    (error      :  :t := #f)
@@ -149,9 +150,16 @@
 (def (renewal-add-parent! (operation :  RenewalOperation)
                           (parent    :? Token))
   => :void
-  (when (and parent (not (member parent operation.seen)))
-    (set! operation.seen (cons parent operation.seen))
-    (set! operation.parents (cons parent operation.parents))))
+  (when parent
+    (unless (token-chain-acyclic? parent)
+      (raise-bad-argument renewal-add-parent! "acyclic token chain" parent))
+    (unless (operation.seen.ref parent #f)
+      (operation.seen.set! parent #t)
+      (if operation.parents-dirty?
+        (set! operation.parents (cons parent operation.parents))
+        (begin
+          (set! operation.parents (cons parent (reverse operation.parents)))
+          (set! operation.parents-dirty? #t))))))
 
 ;; Local capability choices only. A supplied parent does not mutate a signed token
 ;; or establish remote trust. Selection is stable for equal expiration values.
@@ -167,10 +175,15 @@
    ((null? operation.parents)
     (values #f #f))
    (else
-    (let ((ordered (list-sort (lambda ((a :- Token)
-                                       (b :- Token))
-                                (> a.expire b.expire))
-                              (reverse operation.parents))))
+    (let ((ordered
+           (if operation.parents-dirty?
+             (begin
+               (set! operation.parents-dirty? #f)
+               (list-sort (lambda ((a :- Token)
+                                   (b :- Token))
+                            (> a.expire b.expire))
+                          (reverse operation.parents)))
+             operation.parents)))
       (let loop ((rest ordered))
         (if (null? rest)
           (begin
@@ -181,7 +194,7 @@
             (using (parent :- Token)
               (if (and (> parent.expire now) (>= parent.expire required) (>= parent.expire headroom))
                 (begin
-                  (set! operation.parents (reverse tail))
+                  (set! operation.parents tail)
                   (values #t parent))
                 (loop tail))))))))))
 
