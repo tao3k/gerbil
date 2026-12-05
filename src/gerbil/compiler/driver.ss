@@ -2896,7 +2896,42 @@ namespace: gxc
       (and prev-c-bytes
            (equal? prev-c-bytes (read-file-bytes out-c))))))
 
-(def (gsc-run-dynamic-to-obj! plan c-unchanged?)
+(def (gsc-dynamic-cc-opts phi?)
+  (cond-expand
+    (visualc "-D___DYNAMIC")
+    (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC"))))
+
+;; Model 71 (`inv_DynStageNamespaceAndOptIsolation`):
+;; Namespaced dynamic-stage CAS signature isolating `.bundle-obj/*.{c,o}`
+;; from `exe:` objects and capturing `phi?`, `-cc-options`, and Gambit C config.
+(def (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)
+  (list 'dyn-stage-v1
+        (gsc-cc-sig ["-cc-options" (gsc-dynamic-cc-opts phi?) cc-opts ...])
+        (gambuild-obj-config program environment)))
+
+(def (gsc-try-dynamic-cas-lookup! cas-hook plan dyn-cc-sig)
+  (let* ((compile-scm (vector-ref plan 4))
+         (mod-ref (vector-ref plan 5))
+         (stage-c (vector-ref plan 6))
+         (stage-o (vector-ref plan 7))
+         (stage-d (string-append (path-strip-extension stage-c) ".d"))
+         (link-opts (vector-ref plan 20)))
+    (ensure-directory* (path-directory stage-c))
+    (and ((vector-ref cas-hook 0)
+          compile-scm mod-ref link-opts dyn-cc-sig stage-c stage-o stage-d #t)
+         #t)))
+
+(def (gsc-commit-dynamic-cas! cas-hook plan dyn-cc-sig)
+  (let* ((compile-scm (vector-ref plan 4))
+         (mod-ref (vector-ref plan 5))
+         (stage-c (vector-ref plan 6))
+         (stage-o (vector-ref plan 7))
+         (stage-d (string-append (path-strip-extension stage-c) ".d"))
+         (link-opts (vector-ref plan 20)))
+    ((vector-ref cas-hook 1)
+     compile-scm mod-ref link-opts dyn-cc-sig stage-c stage-o stage-d)))
+
+(def (gsc-run-dynamic-to-obj! plan c-unchanged? (cas-hit? #f))
   (let* ((program (vector-ref plan 1))
          (environment (vector-ref plan 2))
          (phi? (vector-ref plan 3))
@@ -2919,24 +2954,28 @@ namespace: gxc
          (rpath-dir (vector-ref plan 21))
          (gambit-libdir (vector-ref plan 22))
          (cc-cfg (gambuild-obj-config program environment))
-         (dyn-cc-opts (cond-expand
-                        (visualc "-D___DYNAMIC")
-                        (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC")))))
+         (dyn-cc-opts (gsc-dynamic-cc-opts phi?)))
     (ensure-directory* (path-directory stage-ldd))
     (unwind-protect
       (begin
-        (if c-unchanged?
+        (cond
+         (cas-hit?
+          ;; Model 71 (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
+          ;; `stage-c`, `stage-o`, and `stage-d` were already materialized
+          ;; writable with causal mtimes by `gsc-try-dynamic-cas-lookup!`.
+          (void))
+         (c-unchanged?
           ;; Content-addressed C early cutoff (Model 24): generated C is
           ;; byte-identical to prior build and out-o is valid; skip gcc
           ;; and refresh object mtimes so freshness invariants stay intact.
-          (begin
-            (file-last-access-and-modification-times-set! out-o)
-            (when (and (not skip-standalone?) (file-exists? out-o1))
-              (file-last-access-and-modification-times-set! out-o1)))
+          (file-last-access-and-modification-times-set! out-o)
+          (when (and (not skip-standalone?) (file-exists? out-o1))
+            (file-last-access-and-modification-times-set! out-o1)))
+         (else
           (gsc-compile-object program out-c
                               ["-cc-options" dyn-cc-opts cc-opts ...]
                               environment
-                              (and (not shared-static?) stage-d)))
+                              (and (not shared-static?) stage-d))))
         (when shared-static?
           (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
                     [stage-c stage-o]))
@@ -2987,8 +3026,22 @@ namespace: gxc
      ((vector-ref plan 0)
       (gsc-clean-pure-loader! plan))
      (else
-      (let ((c-unchanged? (gsc-run-dynamic-to-c! plan)))
-        (gsc-run-dynamic-to-obj! plan c-unchanged?))))))
+      (let* ((skip-standalone? (vector-ref plan 16))
+             (shared-static? (vector-ref plan 17))
+             (cc-opts (vector-ref plan 18))
+             (cas-hook (and skip-standalone?
+                            (not shared-static?)
+                            (current-dynamic-stage-cas-hook)))
+             (dyn-cc-sig (and cas-hook
+                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)))
+             (cas-hit? (and cas-hook
+                            (gsc-try-dynamic-cas-lookup! cas-hook plan dyn-cc-sig))))
+        (if cas-hit?
+          (gsc-run-dynamic-to-obj! plan #f #t)
+          (let ((c-unchanged? (gsc-run-dynamic-to-c! plan)))
+            (gsc-run-dynamic-to-obj! plan c-unchanged? #f)
+            (when cas-hook
+              (gsc-commit-dynamic-cas! cas-hook plan dyn-cc-sig)))))))))
 
 (def (gsc-submit-dynamic-file-jobs! program input phi? args (environment #f))
   (let ((plan (gsc-dynamic-stage-plan program input phi? args environment)))
@@ -3007,21 +3060,36 @@ namespace: gxc
              (mod-ref (vector-ref plan 5))
              (stage-c (vector-ref plan 6))
              (stage-o (vector-ref plan 7))
+             (skip-standalone? (vector-ref plan 16))
              (shared-static? (vector-ref plan 17))
              (cc-opts (vector-ref plan 18))
              (link-opts (vector-ref plan 20))
+             ;; Capture unified dynamic-stage CAS hook at job-submission time because
+             ;; `compile-executor` worker threads do not inherit `make-build` parameters.
+             (cas-hook (and skip-standalone?
+                            (not shared-static?)
+                            (current-dynamic-stage-cas-hook)))
+             (dyn-cc-sig (and cas-hook
+                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)))
              (scm-size (with-catch (lambda (_) 0)
                          (lambda () (file-info-size (file-info compile-scm)))))
              (c-unchanged-box (vector #f))
+             (cas-hit-box (vector #f))
              (c-job (add-compile-job!
                       (lambda ()
-                        (vector-set! c-unchanged-box 0 (gsc-run-dynamic-to-c! plan)))
+                        (if (and cas-hook
+                                 (gsc-try-dynamic-cas-lookup! cas-hook plan dyn-cc-sig))
+                          (vector-set! cas-hit-box 0 #t)
+                          (vector-set! c-unchanged-box 0 (gsc-run-dynamic-to-c! plan))))
                       `(generate-module-c ,input)
                       []
                       scm-size))
              (obj-job (add-compile-job!
                         (lambda ()
-                          (gsc-run-dynamic-to-obj! plan (vector-ref c-unchanged-box 0)))
+                          (let ((hit? (vector-ref cas-hit-box 0)))
+                            (gsc-run-dynamic-to-obj! plan (vector-ref c-unchanged-box 0) hit?)
+                            (when (and cas-hook (not hit?))
+                              (gsc-commit-dynamic-cas! cas-hook plan dyn-cc-sig))))
                         `(compile-module-object ,input)
                         [c-job]
                         (fx* 4 (max 1 scm-size)))))

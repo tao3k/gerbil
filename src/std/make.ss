@@ -13,6 +13,7 @@
                  abort-pending-compile-jobs!
                  compile-executor-pending-count
                  current-compile-bundle-libdir
+                 current-dynamic-stage-cas-hook
                  jobserver-with-root
                  jobserver-with-token)
         :gerbil/expander
@@ -2496,7 +2497,24 @@ TODO:
                              (not (getenv "GERBIL_BUILD_PREFIX" #f))
                              (not (settings-full-program-optimization settings))
                              (file-exists? (gerbil-gxi))
-                             (fx>= dirty-eligible-count +stage0-pool-min-dirty+))))
+                             (fx>= dirty-eligible-count +stage0-pool-min-dirty+)))
+                       ;; Model 71 (`inv_LazyCasZeroStartupOnSmallLibOnly`,
+                       ;; `inv_LeaseHeldAcrossAllDeferredCasOps`):
+                       ;; Lazily attach the unified `:std/make/cas` hook to dynamic
+                       ;; library `.bundle-obj/*.{c,o}` stages when building >= 4 dirty
+                       ;; C-target modules, preserving zero CAS import/startup cost on
+                       ;; tiny 1-3 module library-only builds even when ~/.gerbil/cache/cas exists.
+                       (use-dyn-stage-cas?
+                        (and pkg-bundle-dir
+                             (eq? (settings-target settings) 'C)
+                             (not (getenv "GERBIL_BUILD_PREFIX" #f))
+                             (fx>= dirty-eligible-count +stage0-pool-min-dirty+)
+                             (let ((gp (gerbil-path)))
+                               (and (string? gp)
+                                    (fx> (string-length gp) 0)))))
+                       (dyn-cas-hook
+                        (and use-dyn-stage-cas?
+                             (make-ensure-exe-obj-cache! settings))))
                   (when use-stage0-pool?
                     (with-lock +stage0-stats-mx+
                       (lambda ()
@@ -2544,10 +2562,11 @@ TODO:
                                                        (not (equal? p stage0-abs-srcdir))))
                                                 orig-load-path))))
                       (set! stage0-pool (make-stage0-worker-pool stage0-worker-count))))
-                  (jobserver-with-root build-worker-count
-                    (lambda ()
-                      (unwind-protect
-                        (begin
+                  (parameterize ((current-dynamic-stage-cas-hook dyn-cas-hook))
+                    (jobserver-with-root build-worker-count
+                      (lambda ()
+                        (unwind-protect
+                          (begin
                           (when (or use-stage0-pool?
                                     (and active-specs (fx< (length active-specs) spec-count)))
                             (prune-active-pre-deps-cycles! active-pre-deps)
@@ -2615,7 +2634,7 @@ TODO:
                                `(link-package-bundle ,pkg-bundle-dir)
                                lib-obj-deps
                                0))))
-                        (execute-pending-compile-jobs!)))))))
+                        (execute-pending-compile-jobs!))))))))
             (save-make-fastpath-db! fp-db libdir)
             ;; Link the shared package bundle when not already published in parallel DAG
             ;; (serial builds or clean-module stale-bundle relinks).

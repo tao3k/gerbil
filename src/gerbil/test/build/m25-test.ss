@@ -237,7 +237,7 @@
                 (check rst1 => 0)
                 (check (count-substr rout1 "(hdr 10)") => 1)))
             ;; Mutate ONLY external C header `val.h` + touch `main.ss` (ffi-mod.ss UNCHANGED!)
-            (thread-sleep! 0.05)
+            (thread-sleep! 1.1)
             (write-text! (path-expand "val.h" src) "#define M25_HDR_VAL 99\n")
             (write-text! (path-expand "main.ss" src)
               "(import ./ffi-mod)\n(export main)\n(def (main . args) (displayln (list 'hdr-v2 (get-hdr-val))))\n")

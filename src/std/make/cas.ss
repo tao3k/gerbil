@@ -645,12 +645,17 @@ END-C
 
 ;; Materialize a CAS blob into `dst-path` without ever mutating an existing hardlink target.
 ;; Mode: 'auto (clonefile -> hardlink -> copy), 'hardlink, or 'copy.
+;; Model 71 (`inv_WritableClonedStageNeverHardlinksCasBlob`): when `writable?` is `#t`,
+;; materialize as writable (0644/0755) via APFS COW `clonefile(2)` or `copy-file`,
+;; strictly skipping `link(2)` so persistent `.bundle-obj` stages never share an inode
+;; with an immutable CAS blob or trigger EACCES on later incremental overwrites.
 (def (cas-materialize-file! (store :- CasStore)
                             (digest : :string)
                             (dst-path : :string)
                             executable?: (executable? #f)
                             mode: (mode 'auto)
-                            verify?: (verify? #f))
+                            verify?: (verify? #f)
+                            writable?: (writable? #f))
   (let ((bp (cas-blob-path store digest)))
     (unless (file-exists? bp)
       (raise-cas-missing-blob 'cas-materialize-file! digest))
@@ -666,7 +671,9 @@ END-C
                    (unless (file-exists? dst-dir) (raise exn)))
                  (lambda () (create-directory* dst-dir)))))
            (tmp (cas-next-tmp-path (if (> (string-length dst-dir) 0) dst-dir ".") "mat"))
-           (fmode (if executable? #o555 #o444))
+           (fmode (if writable?
+                    (if executable? #o755 #o644)
+                    (if executable? #o555 #o444)))
            (done? #f))
       (unwind-protect
         (begin
@@ -674,7 +681,8 @@ END-C
            ((and (eq? mode 'auto) (fx= (ffi-cas-clonefile bp tmp) 0))
             (ffi-cas-chmod tmp fmode)
             (atomic-fxbox-fetch-add! (CasStore-clone-box store) 1 (memory-order relaxed)))
-           ((and (or (eq? mode 'auto) (eq? mode 'hardlink))
+           ((and (not writable?)
+                 (or (eq? mode 'auto) (eq? mode 'hardlink))
                  (fx= (ffi-cas-link bp tmp) 0))
             ;; Blob is already read-only (0444/0555); do NOT chmod a hardlinked inode to writable!
             (atomic-fxbox-fetch-add! (CasStore-link-box store) 1 (memory-order relaxed)))
@@ -1397,10 +1405,132 @@ END-C
 
 ;; Single authoritative executable per-module (`.c`, `.o`) AND Merkle `___LINKER_INFO`
 ;; link-stub (`<bin>__exe_.o`) CAS hook shared by `:std/make` and `:std/make/compiler-graph`.
+;; Model 71 (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
+;; Atomically synthesize a canonical GCC/Clang-compatible Makefile depfile on CAS hit
+;; so downstream `gsc-depfile-headers-fresh?` and `resolve-exe-shared-stage` verify
+;; header freshness cleanly without recompiling.
+(def (cas-escape-dep-path s)
+  (let ((out (open-output-string))
+        (n (string-length s)))
+    (let lp ((i 0))
+      (if (fx>= i n)
+        (get-output-string out)
+        (let ((c (string-ref s i)))
+          (cond
+           ((eqv? c #\space) (write-char #\\ out) (write-char #\space out))
+           ((eqv? c #\$) (write-char #\$ out) (write-char #\$ out))
+           (else (write-char c out)))
+          (lp (fx1+ i)))))))
+
+(def (cas-write-cc-depfile! depfile-dest o-dest c-dest headers)
+  (when (and (string? depfile-dest) (pair? headers))
+    (let* ((dir (path-directory depfile-dest))
+           (_ (when (and (> (string-length dir) 0) (not (file-exists? dir)))
+                (with-catch
+                 (lambda (exn)
+                   (unless (file-exists? dir) (raise exn)))
+                 (lambda () (create-directory* dir)))))
+           (tmp (cas-next-tmp-path (if (> (string-length dir) 0) dir ".") "dep"))
+           (done? #f))
+      (unwind-protect
+        (begin
+          (call-with-output-file tmp
+            (lambda (port)
+              (display (cas-escape-dep-path o-dest) port)
+              (display ": " port)
+              (display (cas-escape-dep-path c-dest) port)
+              (for-each
+                (lambda (h)
+                  (display " " port)
+                  (display (cas-escape-dep-path h) port))
+                headers)
+              (newline port)))
+          (rename-file tmp depfile-dest)
+          (set! done? #t))
+        (unless done?
+          (cas-safe-unlink! tmp))))))
+
+(def (cas-default-pure-headers)
+  (let* ((home (or (getenv "GERBIL_BUILD_PREFIX" #f) (gerbil-home)))
+         (gh (and (string? home) (path-expand "include/gambit.h" home))))
+    (if (and gh (file-exists? gh))
+      (list (path-normalize gh))
+      '())))
+
+;; Model 71 (`inv_DynStageNamespaceAndOptIsolation`):
+;; Canonical SHA-256 of a compiler-emitted `.scm` file that normalizes ONLY the
+;; non-deterministic `(define <mod>::timestamp <digits>)` header form (Model 32)
+;; so unchanged modules hit CAS deterministically across clean `rm -rf lib` rebuilds.
+(def (cas-scm-canonical-sha256 bytes)
+  (let* ((len (u8vector-length bytes))
+         (marker (string->utf8 "::timestamp"))
+         (mlen (u8vector-length marker))
+         (def-marker (string->utf8 "(define "))
+         (dlen (u8vector-length def-marker))
+         (scan-limit (fxmin len 1024))
+         (pos (let outer ((i 0))
+                (if (fx> (fx+ i mlen) scan-limit)
+                  #f
+                  (if (let inner ((j 0))
+                        (cond
+                         ((fx= j mlen) #t)
+                         ((fx= (u8vector-ref bytes (fx+ i j)) (u8vector-ref marker j))
+                          (inner (fx1+ j)))
+                         (else #f)))
+                    i
+                    (outer (fx1+ i)))))))
+    (if (not pos)
+      (hex-encode (cas-sha256-bytes bytes))
+      ;; Confirm preceding `(define <sym>` on the same form and `<ws><digits>)` after `::timestamp`
+      (let* ((has-define?
+              (let back ((i (fx- pos 1)))
+                (cond
+                 ((fx< i 0) #f)
+                 ((let ((b (u8vector-ref bytes i)))
+                    (or (fx= b 10) (fx= b 13) (fx= b 41)))
+                  #f)
+                 ((fx= (u8vector-ref bytes i) 40) ;; '('
+                  (and (fx<= (fx+ i dlen) pos)
+                       (let chk ((j 0))
+                         (cond
+                          ((fx= j dlen) #t)
+                          ((fx= (u8vector-ref bytes (fx+ i j)) (u8vector-ref def-marker j))
+                           (chk (fx1+ j)))
+                          (else #f)))))
+                 (else (back (fx- i 1))))))
+             (after (fx+ pos mlen))
+             (dstart (and has-define?
+                          (let skip ((i after))
+                            (if (fx>= i len)
+                              #f
+                              (let ((b (u8vector-ref bytes i)))
+                                (if (or (fx= b 32) (fx= b 10) (fx= b 13) (fx= b 9))
+                                  (skip (fx1+ i))
+                                  (and (fx> i after) i)))))))
+             (dend (and dstart
+                        (let digits ((i dstart))
+                          (if (fx>= i len)
+                            #f
+                            (let ((b (u8vector-ref bytes i)))
+                              (cond
+                               ((and (fx>= b 48) (fx<= b 57)) (digits (fx1+ i)))
+                               ((and (fx> i dstart) (fx= b 41)) i)
+                               (else #f))))))))
+        (if (not dend)
+          (hex-encode (cas-sha256-bytes bytes))
+          (let* ((prefix-len dstart)
+                 (suffix-len (fx- len dend))
+                 (norm (make-u8vector (fx+ prefix-len 1 suffix-len))))
+            (subu8vector-move! bytes 0 prefix-len norm 0)
+            (u8vector-set! norm prefix-len 48) ;; ASCII '0'
+            (subu8vector-move! bytes dend len norm (fx+ prefix-len 1))
+            (hex-encode (cas-sha256-bytes norm))))))))
+
 ;; Returns a 5-element vector `#(lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)`
-;; compatible with `compile-executable-module/separate` (`exe-obj-cache:`):
-;;   - `lookup-fn`:       `(scm ref gsc-link-opts cc-sig c-dest o-dest) -> boolean`
-;;   - `commit-fn`:       `(scm ref gsc-link-opts cc-sig c-path o-path) -> void`
+;; compatible with `compile-executable-module/separate` (`exe-obj-cache:`) and
+;; Model-71 unified library-stage CAS (`current-dynamic-stage-cas-hook`):
+;;   - `lookup-fn`:       `(scm ref gsc-link-opts cc-sig c-dest o-dest [depfile-dest writable?]) -> boolean`
+;;   - `commit-fn`:       `(scm ref gsc-link-opts cc-sig c-path o-path [depfile]) -> void`
 ;;   - `batch-lookup-fn`: `(entries gsc-link-opts cc-sig) -> list-of boolean`
 ;;   - `link-lookup-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest) -> boolean`
 ;;   - `link-commit-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path) -> void`
@@ -1424,7 +1554,7 @@ END-C
     (def (classify-and-key scm ref gsc-link-opts cc-sig)
       (let* ((abs-scm (path-normalize (path-expand scm)))
              (bytes (read-file-u8vector abs-scm))
-             (scm-dig (hex-encode (cas-sha256-bytes bytes))))
+             (scm-dig (cas-scm-canonical-sha256 bytes)))
         (if (cas-scm-has-c-ffi? bytes)
           (values #t (hash-sexp-key (list 'gerbil-exe-ffi-deps-v1
                                           abi-sig ref scm-dig
@@ -1434,16 +1564,29 @@ END-C
                                           gsc-link-opts cc-sig))))))
     (def (ffi-full-key base-k header-pairs)
       (hash-sexp-key (list 'gerbil-exe-ffi-obj-cas-v1 base-k header-pairs)))
-    (def (materialize-obj-pair! man c-dest o-dest)
-      (let* ((outs (CasManifest-outputs man))
-             (c-entry (car outs))
-             (o-entry (cadr outs)))
-        ;; Zero-copy APFS clonefile(2) / read-only link(2) into isolated private dir
-        (cas-materialize-file! cas (vector-ref c-entry 1) c-dest executable?: #f mode: 'auto)
-        (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
-        (when on-hit! (on-hit!))
-        #t))
-    (def (lookup-ffi base-k c-dest o-dest)
+    (def (materialize-obj-pair! man c-dest o-dest (depfile-dest #f) (writable? #f) (headers #f))
+      (if (and depfile-dest (not (pair? headers)))
+        (begin
+          (when on-miss! (on-miss!))
+          #f)
+        (let* ((outs (CasManifest-outputs man))
+               (c-entry (car outs))
+               (o-entry (cadr outs)))
+          ;; Zero-copy APFS clonefile(2) (or writable copy on non-APFS when writable?)
+          (cas-materialize-file! cas (vector-ref c-entry 1) c-dest
+                                 executable?: #f mode: 'auto writable?: writable?)
+          (cas-materialize-file! cas (vector-ref o-entry 1) o-dest
+                                 executable?: #f mode: 'auto writable?: writable?)
+          (when writable?
+            ;; Causal mtime refresh: mtime(scm) <= mtime(c-dest) <= mtime(o-dest)
+            ;; and mtime(headers) <= mtime(o-dest).
+            (file-last-access-and-modification-times-set! c-dest)
+            (file-last-access-and-modification-times-set! o-dest))
+          (when (and depfile-dest (pair? headers))
+            (cas-write-cc-depfile! depfile-dest o-dest c-dest headers))
+          (when on-hit! (on-hit!))
+          #t)))
+    (def (lookup-ffi base-k c-dest o-dest (depfile-dest #f) (writable? #f))
       (let ((deps-man (cas-lookup-manifest cas base-k lease: lease)))
         (if (not (and deps-man (fx= (length (CasManifest-outputs deps-man)) 1)))
           (begin
@@ -1476,7 +1619,7 @@ END-C
                   (let* ((full-k (ffi-full-key base-k (reverse pairs)))
                          (man (cas-lookup-manifest cas full-k lease: lease)))
                     (if (and man (fx= (length (CasManifest-outputs man)) 2))
-                      (materialize-obj-pair! man c-dest o-dest)
+                      (materialize-obj-pair! man c-dest o-dest depfile-dest writable? headers)
                       (begin
                         (when on-miss! (on-miss!))
                         #f)))
@@ -1496,13 +1639,14 @@ END-C
                       (begin
                         (when on-miss! (on-miss!))
                         #f))))))))))
-    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest)
+    (def (lookup-fn scm ref gsc-link-opts cc-sig c-dest o-dest (depfile-dest #f) (writable? #f))
       (let-values (((ffi? k) (classify-and-key scm ref gsc-link-opts cc-sig)))
         (if ffi?
-          (lookup-ffi k c-dest o-dest)
+          (lookup-ffi k c-dest o-dest depfile-dest writable?)
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 2))
-              (materialize-obj-pair! man c-dest o-dest)
+              (materialize-obj-pair! man c-dest o-dest depfile-dest writable?
+                                     (and depfile-dest (cas-default-pure-headers)))
               (begin
                 (when on-miss! (on-miss!))
                 #f))))))

@@ -84,6 +84,8 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-bundle-libdir
   (make-parameter #f))
+(def current-dynamic-stage-cas-hook
+  (make-parameter #f))
 
 ;; quote-syntax lifts
 (def current-compile-lift

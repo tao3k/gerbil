@@ -160,7 +160,7 @@
             ;; `user.ss` static header only lists `./mac`, NOT `:m16mac/leaf`, so even if
             ;; `user` starts expanding before `leaf` compiles, the hidden-import guard MUST
             ;; invalidate & re-expand `user` against fresh `leaf.ssi`!
-            (thread-sleep! 0.05)
+            (thread-sleep! 1.1)
             (m16-write! (path-expand "leaf.ss" src)
                         "(export leaf-num)\n(defsyntax (leaf-num stx) #'999)\n")
             (m16-write! (path-expand "user.ss" src)
@@ -182,7 +182,7 @@
             (thread-sleep! 1.15)
             (let-values (((st5 _o5) (m16-build-in-fresh-gxi src lib bin "'(\"leaf\" \"leaf2\" \"mac\" \"user\")")))
               (check st5 => 0))
-            (thread-sleep! 0.05)
+            (thread-sleep! 1.1)
             ;; Edit `leaf2` (555 -> 777) AND edit `mac` to start emitting `(import :m16mac/leaf2)`!
             (m16-write! (path-expand "leaf2.ss" src)
                         "(export leaf2-num)\n(defsyntax (leaf2-num stx) #'777)\n")

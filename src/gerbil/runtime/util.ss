@@ -413,10 +413,18 @@ namespace: #f
       (unless (eq? (file-type path) 'directory)
         (abort! (raise-contract-violation-error "Path component is not a directory"
                                                 value: path))))
-     (perms
-      (create-directory [path: path permissions: perms]))
      (else
-      (create-directory path))))
+      (with-exception-catcher
+       (lambda (e)
+         (if (and (file-exists-exception? e)
+                  (file-exists? path)
+                  (eq? (file-type path) 'directory))
+           (void)
+           (raise e)))
+       (lambda ()
+         (if perms
+           (create-directory [path: path permissions: perms])
+           (create-directory path)))))))
 
   (unless (file-exists? dir)
     (let lp ((start 0))
