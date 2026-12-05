@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; B3_ContentAddressedStore: Atomic Content-Addressed Build/Test Artifact Store
+;;; ContentAddressedStore: Atomic Content-Addressed Build/Test Artifact Store
 ;;; with APFS clonefile / Read-Only Hardlink Materialization & Lease-Protected LRU GC
 ;;;
 ;;; Implements Model 35 (cas_atomic_commit_and_gc.qnt):
@@ -70,7 +70,8 @@
   cas-default-exe-abi-sig
   cas-make-exe-obj-cache-hook
   cas-stage0-non-hermetic?
-  cas-make-stage0-cache-hook)
+  cas-make-stage0-cache-hook
+  cas-make-bundle-link-cache-hook)
 
 ;;;----------------------------------------------------------------------------
 ;;; Native POSIX/APFS Materialization Primitives (clonefile, link, chmod)
@@ -2049,3 +2050,143 @@ END-C
                                           (cons (cons rel nf) rel-pairs)
                                           (if (> mt max-out-mt) mt max-out-mt)))))))))))))))
     (vector stage0-lookup-fn stage0-commit-fn)))
+
+;;;----------------------------------------------------------------------------
+;;; Unified Package Bundle Link CAS (Model 73: unified_bundle_link_cas.qnt)
+
+;; Returns a 2-element vector `#(bundle-lookup-fn bundle-commit-fn)` sharing the
+;; caller's single `CasStore` and `CasLease`:
+;;   - `bundle-lookup-fn`:
+;;       `(libdir-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts dest-path) -> boolean`
+;;   - `bundle-commit-fn`:
+;;       `(libdir-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts bundle-path) -> void`
+;; where `compiled-pairs` is an ordered list of `#(rel stage-c-path stage-o-path)`.
+(def (cas-make-bundle-link-cache-hook (cas :- CasStore) lease
+                                      abi: (abi #f)
+                                      on-hit: (on-hit! #f)
+                                      on-miss: (on-miss! #f)
+                                      workers: (workers 8))
+  (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
+    (def (hash-sexp-key obj)
+      (hex-encode
+       (cas-sha256-bytes
+        (string->utf8
+         (call-with-output-string (lambda (p) (write obj p)))))))
+    (def (ld-static-lib-digests final-ld-opts)
+      ;; Collect any `-L<dir>` / `-L <dir>` search dirs and digest referenced
+      ;; local `.a`/`.o` archives or static `lib<name>.a` inputs.
+      (let* ((l-dirs
+              (let lp ((fs final-ld-opts) (acc '()))
+                (cond
+                 ((null? fs) (reverse acc))
+                 ((and (string? (car fs)) (equal? (car fs) "-L") (pair? (cdr fs)) (string? (cadr fs)))
+                  (lp (cddr fs) (cons (cadr fs) acc)))
+                 ((and (string? (car fs)) (fx> (string-length (car fs)) 2) (string-prefix? "-L" (car fs)))
+                  (lp (cdr fs) (cons (substring (car fs) 2 (string-length (car fs))) acc)))
+                 (else (lp (cdr fs) acc)))))
+             (seen (make-hash-table))
+             (acc '())
+             (max-mt 0.0))
+        (def (record-file! p)
+          (when (and (string? p) (file-exists? p) (eq? (file-type p) 'regular))
+            (let ((np (path-normalize (path-expand p))))
+              (unless (hash-get seen np)
+                (hash-put! seen np #t)
+                (let ((mt (time->seconds (file-info-last-modification-time (file-info np #t))))
+                      (dig (cas-file-sha256-memo np)))
+                  (when (> mt max-mt) (set! max-mt mt))
+                  (set! acc (cons (cons np dig) acc)))))))
+        (for-each
+          (lambda (f)
+            (when (string? f)
+              (cond
+               ((and (or (string-suffix? ".a" f) (string-suffix? ".o" f))
+                     (file-exists? f))
+                (record-file! f))
+               ((and (fx> (string-length f) 2) (string-prefix? "-l" f))
+                (let ((libname (string-append "lib" (substring f 2 (string-length f)) ".a")))
+                  (for-each
+                    (lambda (d)
+                      (let ((cand (path-expand libname d)))
+                        (when (file-exists? cand)
+                          (record-file! cand))))
+                    l-dirs))))))
+          final-ld-opts)
+        (values (reverse acc) max-mt)))
+    (def (digest-compiled-entry item)
+      (with-catch
+       (lambda (e)
+         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+           #f
+           (raise e)))
+       (lambda ()
+         (let ((rel (vector-ref item 0))
+               (c-path (vector-ref item 1))
+               (o-path (vector-ref item 2)))
+           (and (file-exists? c-path)
+                (file-exists? o-path)
+                (let ((li-dig (cas-extract-c-linker-info c-path)))
+                  (and li-dig
+                       (let ((o-dig (cas-file-sha256-memo o-path))
+                             (c-mt (time->seconds (file-info-last-modification-time (file-info c-path #t))))
+                             (o-mt (time->seconds (file-info-last-modification-time (file-info o-path #t)))))
+                         (vector rel o-dig li-dig (if (> c-mt o-mt) c-mt o-mt))))))))))
+    (def (compute-bundle-key libdir-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts)
+      (with-catch
+       (lambda (e)
+         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+           (values #f 0.0)
+           (raise e)))
+       (lambda ()
+         (let ((digested
+                (if (and (fx> workers 1) (fx> (length compiled-pairs) 8))
+                  (parallel-map digest-compiled-entry compiled-pairs
+                                workers: (min workers (length compiled-pairs)))
+                  (map digest-compiled-entry compiled-pairs))))
+           (if (not (andmap vector? digested))
+             (values #f 0.0)
+             (let-values (((static-libs ld-mt) (ld-static-lib-digests final-ld-opts)))
+               (let* ((max-mt ld-mt)
+                      (obj-sigs
+                       (map (lambda (v)
+                              (let ((mt (vector-ref v 3)))
+                                (when (> mt max-mt) (set! max-mt mt)))
+                              (list (vector-ref v 0) (vector-ref v 1) (vector-ref v 2)))
+                            digested)))
+                 (values
+                  (hash-sexp-key
+                   (list 'gerbil-pkg-bundle-cas-v1
+                         abi-sig libdir-tag (and shared? #t) gambit-libdir dyn-cc-opts
+                         rows obj-sigs final-ld-opts static-libs))
+                  max-mt))))))))
+    (def (bundle-lookup-fn libdir-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts dest-path)
+      (let-values (((k _max-mt)
+                    (compute-bundle-key libdir-tag shared? gambit-libdir dyn-cc-opts
+                                        rows compiled-pairs final-ld-opts)))
+        (if (not k)
+          (begin (when on-miss! (on-miss!)) #f)
+          (let ((man (cas-lookup-manifest cas k lease: lease)))
+            (if (and man (fx= (length (CasManifest-outputs man)) 1))
+              (let ((dig (vector-ref (car (CasManifest-outputs man)) 1)))
+                ;; Model 73 (`inv_BundleAtomicFreshInodeWritableAndCausalMtime`):
+                ;; Atomic tmp+rename to fresh writable COW inode + causal mtime stamp.
+                (cas-materialize-file! cas dig dest-path
+                                       executable?: #f mode: 'auto writable?: #t)
+                (file-last-access-and-modification-times-set! dest-path)
+                (when on-hit! (on-hit!))
+                #t)
+              (begin (when on-miss! (on-miss!)) #f))))))
+    (def (bundle-commit-fn libdir-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts bundle-path)
+      (when (file-exists? bundle-path)
+        (let-values (((k max-in-mt)
+                      (compute-bundle-key libdir-tag shared? gambit-libdir dyn-cc-opts
+                                          rows compiled-pairs final-ld-opts)))
+          (when k
+            (let ((out-mt (time->seconds (file-info-last-modification-time (file-info bundle-path #t)))))
+              ;; Model 73 (`inv_BundleNoMidLinkInputRaceCommit`): refuse commit on mid-link race.
+              (when (<= max-in-mt out-mt)
+                (cas-publish-manifest! cas k
+                                       (list (cons "libgerbil-bundle.o1" bundle-path))
+                                       meta: (list kind: 'pkg-bundle tag: libdir-tag)
+                                       lease: lease)))))))
+    (vector bundle-lookup-fn bundle-commit-fn)))
