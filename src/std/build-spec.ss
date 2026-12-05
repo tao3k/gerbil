@@ -163,6 +163,12 @@
     (gxc: "sync/barrier" ,@(include-gambit-sharp))
     (gxc: "sync/wg" ,@(include-gambit-sharp))
 
+    "struct/rbtree"
+    "hash/ordinal"
+    "algorithm/graph"
+    "algorithm/scc"
+    "algorithm/witness"
+
     "make"
 
     "test/base"
@@ -182,7 +188,6 @@
     "struct/option"
     "struct/queue"
     "struct/pqueue"
-    "struct/rbtree"
     "struct/dag"
 
     "cli/getopt"

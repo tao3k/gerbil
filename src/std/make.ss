@@ -25,7 +25,9 @@
         :std/list/list-builder
         :std/list/plist
         :std/string/path
-        :std/iter)
+        :std/iter
+        :std/algorithm/graph
+        :std/algorithm/scc)
 (export make
         make-clean
         build-directory-bundle!
@@ -145,46 +147,28 @@
         (loop (fx- n 1))))))
 
 (def (compute-critical-path-weights ids src-paths pre-deps)
-  (let ((id-set (make-hash-table-eq))
-        (dependents (make-hash-table-eq))
-        (sizes (make-hash-table-eq))
-        (memo (make-hash-table-eq))
-        (visiting (make-hash-table-eq)))
-    (for-each
-      (lambda (id)
-        (hash-put! id-set id #t)
-        (let* ((f (hash-get src-paths id))
-               (sz (if (and (string? f) (file-exists? f))
-                     (with-catch (lambda (_) 1)
-                       (lambda () (max 1 (file-info-size (file-info f #t)))))
-                     1)))
-          (hash-put! sizes id sz)))
-      ids)
-    (for-each
-      (lambda (id)
-        (for-each
-          (lambda (dep)
-            (when (and (not (eq? dep id)) (hash-get id-set dep))
-              (hash-put! dependents dep (cons id (hash-ref dependents dep '())))))
-          (hash-ref pre-deps id '())))
-      ids)
-    (letrec ((cp
-              (lambda (u)
-                (or (hash-get memo u)
-                    (if (hash-get visiting u)
-                      (hash-ref sizes u 1)
-                      (begin
-                        (hash-put! visiting u #t)
-                        (let ((best-child
-                               (foldl (lambda (v acc) (max acc (cp v)))
-                                      0
-                                      (hash-ref dependents u '()))))
-                          (hash-remove! visiting u)
-                          (let ((w (+ (hash-ref sizes u 1) best-child)))
-                            (hash-put! memo u w)
-                            w))))))))
-      (for-each cp ids)
-      memo)))
+  (let ((memo (make-hash-table-eq)))
+    (when (pair? ids)
+      (let* ((g (make-compact-graph ids (lambda (id) (hash-ref pre-deps id '()))))
+             (scc (compact-graph-scc g))
+             (n (compact-graph-node-count g))
+             (wvec (make-vector n 1)))
+        (let lp ((u 0))
+          (when (fx< u n)
+            (let* ((id (compact-graph-key g u))
+                   (f (hash-get src-paths id))
+                   (sz (if (and (string? f) (file-exists? f))
+                         (with-catch (lambda (_) 1)
+                           (lambda () (max 1 (file-info-size (file-info f #t)))))
+                         1)))
+              (vector-set! wvec u sz))
+            (lp (fx1+ u))))
+        (let ((cp (scc-critical-path-weights scc wvec)))
+          (let lp ((u 0))
+            (when (fx< u n)
+              (hash-put! memo (compact-graph-key g u) (vector-ref cp u))
+              (lp (fx1+ u)))))))
+    memo))
 
 ;; Model 67 v3: Process-Isolated Bounded-Heap Stage-0 Worker Pool with
 ;; Elastic Work-Conserving Stage-0/Stage-1 Partitioning.
@@ -1772,34 +1756,22 @@ TODO:
             (for-each form! (syntax->list body))))
         (hash-keys seen)))
 
-    ;; Model 67 v5 (`inv_PreWaitGraphAcyclic`): prune any cycle back-edge in advisory
-    ;; `active-pre-deps` via 3-color DFS so coordinator `completion-wait!` is guaranteed
+    ;; Model 67 v5 (`inv_PreWaitGraphAcyclic`) + Model 74 (`compact-graph-scc`):
+    ;; Break intra-SCC cycle edges via exact iterative Tarjan SCC condensation while
+    ;; preserving 100% of cross-SCC dependencies so coordinator `completion-wait!` is
     ;; deadlock-free even under unusual `cond-expand` or package prelude overrides.
     (def (prune-active-pre-deps-cycles! deps-tbl)
-      (let ((color (make-hash-table-eq)))
-        (def (visit! u)
-          (hash-put! color u 1)
-          (let ((clean
-                 (let lp ((ds (hash-ref deps-tbl u [])) (acc []))
-                   (if (null? ds)
-                     (reverse acc)
-                     (let* ((v (car ds))
-                            (c (hash-ref color v 0)))
-                       (cond
-                        ((fx= c 1)
-                         (lp (cdr ds) acc))
-                        ((fx= c 0)
-                         (visit! v)
-                         (lp (cdr ds) (cons v acc)))
-                        (else
-                         (lp (cdr ds) (cons v acc)))))))))
-            (hash-put! deps-tbl u clean)
-            (hash-put! color u 2)))
-        (for-each
-          (lambda (k)
-            (when (fx= (hash-ref color k 0) 0)
-              (visit! k)))
-          (hash-keys deps-tbl))))
+      (let ((keys (hash-keys deps-tbl)))
+        (when (pair? keys)
+          (let* ((g (make-compact-graph keys (lambda (k) (hash-ref deps-tbl k '()))))
+                 (scc (compact-graph-scc g)))
+            (unless (scc-partition-acyclic? scc)
+              (let ((broken (scc-break-cycle-edges scc))
+                    (n (compact-graph-node-count g)))
+                (let lp ((u 0))
+                  (when (fx< u n)
+                    (hash-put! deps-tbl (compact-graph-key g u) (vector-ref broken u))
+                    (lp (fx1+ u))))))))))
 
     ;; Model 58/65 (`inv_ExpandSemBoundedAndDeadlockFree`, `inv_TotalConcurrencyConserved`,
     ;; `inv_PipelineNativeNotStarvedByFrontend`, `inv_WatermarkGcBoundsHeap`):

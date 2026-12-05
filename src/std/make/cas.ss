@@ -1327,6 +1327,54 @@ END-C
               (hash-put! +cas-file-sha256-memo+ abs (vector sz mt dig))))
           dig))))
 
+;; Seed `+cas-file-sha256-memo+` with an already-verified CAS blob digest right after
+;; materialization + causal mtime refresh, eliminating redundant disk reads during
+;; downstream Stage-0 and package bundle link hashing.
+(def (cas-memo-record-file-sha256! path dig)
+  (when (and (string? path) (string? dig))
+    (with-catch
+     (lambda (e)
+       (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+         (void)
+         (raise e)))
+     (lambda ()
+       (let* ((abs (path-normalize (path-expand path)))
+              (fi (file-info abs #t))
+              (sz (file-info-size fi))
+              (mt (time->seconds (file-info-last-modification-time fi))))
+         (with-lock +cas-file-sha256-memo-mx+
+           (lambda ()
+             (hash-put! +cas-file-sha256-memo+ abs (vector sz mt dig)))))))))
+
+(def +cas-linker-info-memo-mx+ (make-mutex 'std/make/cas/linker-info-memo))
+(def +cas-linker-info-memo+ (make-hash-table-string))
+
+(def (cas-extract-c-linker-info-memo path)
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let* ((abs (path-normalize (path-expand path)))
+            (fi (file-info abs #t))
+            (sz (file-info-size fi))
+            (mt (time->seconds (file-info-last-modification-time fi)))
+            (hit (with-lock +cas-linker-info-memo-mx+
+                   (lambda ()
+                     (let ((entry (hash-get +cas-linker-info-memo+ abs)))
+                       (and entry
+                            (eqv? (vector-ref entry 0) sz)
+                            (equal? (vector-ref entry 1) mt)
+                            entry))))))
+       (if hit
+         (vector-ref hit 2)
+         (let ((dig (cas-extract-c-linker-info abs)))
+           (with-lock +cas-linker-info-memo-mx+
+             (lambda ()
+               (hash-put! +cas-linker-info-memo+ abs (vector sz mt dig))))
+           dig))))))
+
 (def (u8vector-find-ascii-from (bv : :u8vector) (needle : :string) (start : :fixnum))
   (let ((n (u8vector-length bv))
         (m (string-length needle)))
@@ -1613,6 +1661,7 @@ END-C
             ;; and mtime(headers) <= mtime(o-dest).
             (file-last-access-and-modification-times-set! c-dest)
             (file-last-access-and-modification-times-set! o-dest))
+          (cas-memo-record-file-sha256! o-dest (vector-ref o-entry 1))
           (when (and depfile-dest (pair? headers))
             (cas-write-cc-depfile! depfile-dest o-dest c-dest headers))
           (when on-hit! (on-hit!))
@@ -1846,25 +1895,44 @@ END-C
                                  abi: (abi #f)
                                  on-hit: (on-hit! #f)
                                  on-miss: (on-miss! #f))
-  (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
+  (let ((abi-sig (or abi (cas-default-exe-abi-sig)))
+        (dep-cache-mx (make-mutex 'std/make/cas/stage0-dep-cache))
+        (dep-cache (make-hash-table-string)))
     (def (hash-sexp-key obj)
       (hex-encode
        (cas-sha256-bytes
         (string->utf8
          (call-with-output-string (lambda (p) (write obj p)))))))
+    (def (invalidate-dep-cache! path)
+      (when (string? path)
+        (with-lock dep-cache-mx
+          (lambda () (hash-remove! dep-cache path)))))
     ;; Returns canonical SHA-256 hex string, or #f if missing, unreadable, or non-hermetic phi-phase.
+    ;; Memoized per-build by already-normalized path to eliminate redundant stat/realpath syscalls
+    ;; across hundreds of downstream modules sharing the same dependency closure.
     (def (dep-file-digest path)
-      (with-catch
-       (lambda (e)
-         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
-           #f
-           (raise e)))
-       (lambda ()
-         (let ((abs-p (path-normalize (path-expand path))))
-           (if (string-suffix? ".scm" abs-p)
-             (let-values (((dig _ffi nh?) (cas-scm-file-info-memo abs-p)))
-               (and (not nh?) dig))
-             (cas-file-sha256-memo abs-p))))))
+      (let ((cached (with-lock dep-cache-mx
+                      (lambda () (hash-get dep-cache path)))))
+        (cond
+         ((string? cached) cached)
+         ((eq? cached 'bad) #f)
+         (else
+          (let ((dig
+                 (with-catch
+                  (lambda (e)
+                    (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                      #f
+                      (raise e)))
+                  (lambda ()
+                    (and (file-exists? path)
+                         (let ((abs-p (path-normalize (path-expand path))))
+                           (if (string-suffix? ".scm" abs-p)
+                             (let-values (((d _ffi nh?) (cas-scm-file-info-memo abs-p)))
+                               (and (not nh?) d))
+                             (cas-file-sha256-memo abs-p))))))))
+            (with-lock dep-cache-mx
+              (lambda () (hash-put! dep-cache path (or dig 'bad))))
+            dig)))))
     (def (base-key libdir srcdir mod-id srcpath gxc-opts-sig)
       (with-catch
        (lambda (e)
@@ -1952,15 +2020,21 @@ END-C
                                     ;; BEFORE returning ('hit . jobs) (`inv_Stage0WritableMaterializeBeforePublishAndJobs`).
                                     (for-each
                                       (lambda (entry)
-                                        (let ((dst (path-expand (vector-ref entry 0) libdir)))
-                                          (cas-materialize-file! cas (vector-ref entry 1) dst
+                                        (let* ((rel (vector-ref entry 0))
+                                               (dig (vector-ref entry 1))
+                                               (dst (path-expand rel libdir)))
+                                          (cas-materialize-file! cas dig dst
                                                                  executable?: #f mode: 'auto writable?: #t)
-                                          (file-last-access-and-modification-times-set! dst)))
+                                          (file-last-access-and-modification-times-set! dst)
+                                          (let ((ndst (path-normalize (path-expand dst))))
+                                            (invalidate-dep-cache! ndst)
+                                            (unless (string-suffix? ".scm" ndst)
+                                              (cas-memo-record-file-sha256! ndst dig)))))
                                       file-entries)
                                     (when on-hit! (on-hit!))
                                     (cons 'hit jobs))))))
                           (let ((p (car fs)))
-                            (if (and (string? p) (file-exists? p))
+                            (if (string? p)
                               (let ((dig (dep-file-digest p)))
                                 (if dig
                                   (lp (cdr fs) (cons (cons p dig) pairs))
@@ -2036,6 +2110,7 @@ END-C
                 (let ((f (car es)))
                   (when (and (string? f) (file-exists? f))
                     (let ((nf (path-normalize (path-expand f))))
+                      (invalidate-dep-cache! nf)
                       (when (string-prefix? norm-lib nf)
                         (let ((rel (substring nf nlib-len (string-length nf))))
                           (when (and (cas-safe-rel-path? rel)
@@ -2125,7 +2200,7 @@ END-C
                (o-path (vector-ref item 2)))
            (and (file-exists? c-path)
                 (file-exists? o-path)
-                (let ((li-dig (cas-extract-c-linker-info c-path)))
+                (let ((li-dig (cas-extract-c-linker-info-memo c-path)))
                   (and li-dig
                        (let ((o-dig (cas-file-sha256-memo o-path))
                              (c-mt (time->seconds (file-info-last-modification-time (file-info c-path #t))))

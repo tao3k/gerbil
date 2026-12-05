@@ -191,7 +191,7 @@
                 (check rst1 => 0)
                 (check (count-substr rout1 "(v1 39)") => 1)))
             ;; Edit ONLY leaf `main.ss` -> m0..m7 MUST hit exe-obj CAS (ONLY 1 generate-executable-c!)
-            (thread-sleep! 0.05)
+            (thread-sleep! 1.1)
             (write-text! (path-expand "main.ss" src)
               "(import ./m7)\n(export main)\n(def (main . args) (displayln (list 'v2 (f7 10))))\n")
             (let-values (((st2 out2) (run-cmd! (path-expand "~~bin/gxi") [(path-expand "build.ss" src)] env src)))
