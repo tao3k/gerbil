@@ -5,6 +5,7 @@
         :std/interface
         :std/io/interface
         :std/iter
+        :std/sync/atomic
         ./interface)
 (export new-query-iterator)
 
@@ -18,12 +19,13 @@
 (implement Iterator query-iterator
   (next!
    (lambda (self)
-     (if self.query
-       (let (result (self.query.fetch!))
-         (if (eof-object? result)
-           (begin
-             (self.query.close)
-             (set! self.query #f)
-             #!eof)
-           (self.query.row)))
-       #!eof))))
+     (let ((q (struct-atomic-ref query-iterator self query acquire)))
+       (if q
+         (let (result (Query-fetch! q))
+           (if (eof-object? result)
+             (let ((claimed (struct-atomic-swap! query-iterator self query #f acquire-release)))
+               (when claimed
+                 (Query-close claimed))
+               #!eof)
+             (Query-row q)))
+         #!eof)))))

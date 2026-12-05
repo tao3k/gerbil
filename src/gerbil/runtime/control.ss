@@ -8,6 +8,23 @@ namespace: #f
 (import "gambit" "util" "table")
 (export #t)
 
+;; Private sentinel for atomic-promise cells (never exposed to user code)
+(def __atomic-promise-pending
+  (list 'atomic-promise-pending))
+
+;; Optional SRFI-226 continuation-barrier hook installed by :std/control.
+;; Fast path checks Gambit's native per-thread ##thread-control-state slot
+;; in a single load with zero allocation when no delimited control is active.
+(def __continuation-barrier-hook #f)
+
+(def (__set-continuation-barrier-hook! (proc :? :procedure))
+  (set! __continuation-barrier-hook proc))
+
+(def (__call-with-runtime-barrier (thunk : :procedure))
+  (if (and __continuation-barrier-hook (##thread-control-state))
+    (__continuation-barrier-hook thunk)
+    (thunk)))
+
 (def (make-promise (thunk : :procedure))
   => :promise
   (:- (##make-delay-promise thunk) :promise))
@@ -15,18 +32,70 @@ namespace: #f
 (def (make-atomic-promise (thunk : :procedure))
   => :promise
   (let ((mx (make-mutex 'promise))
-        (inner (make-promise thunk)))
-    (make-promise
-     (lambda ()
-       (let (once (vector 0))
-         (dynamic-wind
-             (lambda ()
-               (declare (not interrupts-enabled))
-               (unless (##fx= (##vector-cas! once 0 1 0) 0)
-                 (error "Cannot reenter atomic block"))
-               (mutex-lock! mx))
-             (cut ##force-out-of-line inner)
-             (cut mutex-unlock! mx)))))))
+        (cell (vector __atomic-promise-pending))
+        (thunk-box (vector thunk))
+        (p-box (vector #f)))
+    (let ((p
+           (make-promise
+            (lambda ()
+              (let ((cached (__atomic-slot-load cell 0 1)))
+                (if (not (eq? cached __atomic-promise-pending))
+                  cached
+                  (let ((once (vector 0))
+                        (self (##current-thread))
+                        (state (##vector 0)))
+                    (dynamic-wind
+                        (lambda ()
+                          (declare (not interrupts-enabled))
+                          (unless (##fx= (__atomic-fx-cas! once 0 0 1 3) 0)
+                            (error "Cannot reenter atomic block"))
+                          (let ((eh (##current-exception-handler)))
+                            (##vector-set! state 0 0)
+                            (##with-exception-handler
+                             (lambda (e)
+                               (declare (not interrupts-enabled))
+                               (__runtime-mx-unlock-if-held! mx self state)
+                               (eh e))
+                             (lambda ()
+                               (declare (not interrupts-enabled))
+                               (__runtime-mx-lock-into! mx self state)))))
+                        (lambda ()
+                          (let ((v (__atomic-slot-load cell 0 1)))
+                            (if (not (eq? v __atomic-promise-pending))
+                              v
+                              (let* ((fn (##vector-ref thunk-box 0))
+                                     (raw (__call-with-runtime-barrier fn))
+                                     (res (if (##promise? raw)
+                                            (##force-out-of-line raw)
+                                            raw)))
+                                ;; Release-publish `res` directly into Gambit's promise state
+                                ;; slot `pstate[0]` BEFORE `cell[0]`, leaving `pstate[1]`
+                                ;; permanently referencing this wrapper thunk (never #f).
+                                ;;
+                                ;; Gambit's `##force-out-of-line` performs non-atomic writes
+                                ;; `pstate[0] = res; pstate[1] = #f`, which races under SMP
+                                ;; with concurrent `(force p)` readers that observe
+                                ;; `pstate[0] == pstate` and then load `pstate[1] == #f`
+                                ;; and jump to `#f` (SIGSEGV). By release-publishing
+                                ;; `pstate[0] = res` + fence strictly before `cell[0] = res`,
+                                ;; every thread returning to `##force-out-of-line` observes
+                                ;; `pstate[0] != pstate` and skips clearing `pstate[1]`.
+                                ;; Clearing `thunk-box[0] = #f` still releases `thunk` for GC.
+                                (let ((prom (##vector-ref p-box 0)))
+                                  (when prom
+                                    (let ((pstate (##promise-state prom)))
+                                      (__atomic-slot-exchange! pstate 0 res (__memory-order-code release)))))
+                                (__atomic-fence! (__memory-order-code acquire-release))
+                                (__atomic-slot-exchange! cell 0 res (__memory-order-code release))
+                                (__atomic-fence! (__memory-order-code acquire-release))
+                                (##vector-set! thunk-box 0 #f)
+                                res))))
+                        (lambda ()
+                          (declare (not interrupts-enabled))
+                          (__runtime-mx-unlock-if-held! mx self state))))))))))
+      (##vector-set! p-box 0 p)
+      (__atomic-fence! (__memory-order-code release))
+      p)))
 
 (def* call-with-parameters
   (((thunk : :procedure)) (thunk))
@@ -42,32 +111,39 @@ namespace: #f
     (dynamic-wind
         (lambda ()
           (declare (not interrupts-enabled))
-          (unless (##fx= (##vector-cas! once 0 1 0) 0)
+          (unless (##fx= (__atomic-fx-cas! once 0 0 1 3) 0)
             (error "Cannot re-enter unwind protected block")))
-        K fini)))
+        (cut __call-with-runtime-barrier K)
+        fini)))
 
 ;; same as unwind-protect but it does not protect against
 ;; continuation escapes, only raised exceptions.
 ;; use with care, you must be certain that K does not escape.
 ;; Cleanup runs at most once; a cleanup exception supersedes a body exception.
 (def (with-unwind-protect! (K : :procedure) (fini : :procedure))
-  (let (unwinding #f)
-    (let (E (current-exception-handler))
-      (with-exception-handler
-       (lambda (e)
-         ;; Forward under E as well, so its exceptions cannot reenter us.
-         (##with-exception-handler E
-           (lambda ()
-             (unless unwinding
-               (set! unwinding #t)
-               (fini))
-             (E e))))
-       (lambda ()
-         (let (result (K))
-           (unless unwinding
-             (set! unwinding #t)
+  (let ((state (##vector 0))
+        (E (##current-exception-handler)))
+    (##with-exception-handler
+     (lambda (e)
+       (declare (not interrupts-enabled))
+       ;; Forward under E as well, so its exceptions cannot reenter us.
+       ;; Atomically claim state 0 -> 1 with zero ___POLL before entering fini
+       ;; under E so async interrupts can neither skip nor duplicate fini.
+       (##with-exception-handler E
+         (lambda ()
+           (declare (not interrupts-enabled))
+           (when (##fx= (##vector-ref state 0) 0)
+             (##vector-set! state 0 1)
              (fini))
-           result))))))
+           (E e))))
+     (lambda ()
+       (let (result (K))
+         (let ()
+           (declare (not interrupts-enabled))
+           (when (##fx= (##vector-ref state 0) 0)
+             (##vector-set! state 0 1)
+             (##with-exception-handler E fini)))
+         result)))))
 
 ;; kwt: #f or a vector as a perfect hash-table for expected keywords
 (def (keyword-dispatch kwt K . all-args)

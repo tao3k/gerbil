@@ -17,48 +17,370 @@ namespace: #f
   ((_ proc inline-rules)
    (begin-annotation (@inline proc) 'inline-rules)))
 
+;;; low level C23 SMP atomics & CPU pause primitives
+;; Memory order codes match Gambit modern-c SRFI-230 / C23 runtime_protocols.h:
+;;   0 = relaxed, 1 = acquire, 2 = release, 3 = acquire-release, 4 = sequentially-consistent
+(defrules __memory-order-code (relaxed acquire release acquire-release sequentially-consistent)
+  ((_ relaxed) 0)
+  ((_ acquire) 1)
+  ((_ release) 2)
+  ((_ acquire-release) 3)
+  ((_ sequentially-consistent) 4))
+
+;; Native C23 release fence macro (single authority in runtime/util.ss) that
+;; dispatches to `__atomic-fence!` once stage1 runtime/util is linked while
+;; remaining safe during single-threaded stage0 boot-gxi bootstrap compilation.
+(defrules __atomic-fence-release! ()
+  ((_)
+   (let ((fn (##global-var-ref (##make-global-var '__atomic-fence!))))
+     (unless (##unbound? fn)
+       (fn (__memory-order-code release))))))
+(cond-expand
+  (,(compilation-target? C)
+   (def (__cpu-relax!)
+     (declare (not interrupts-enabled))
+     (##c-code "___CPU_RELAX(); ___RESULT = ___VOID;"))
+
+   (def (__atomic-fence! code)
+     (declare (not interrupts-enabled))
+     (##c-code "___atomic_fence_order((int)___INT(___ARG1)); ___RESULT = ___VOID;"
+               code))
+
+   (def (__atomic-slot-load vec idx code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_load(___s, (int)___INT(___ARG3));"
+      vec idx code))
+
+   (def (__atomic-slot-exchange! vec idx newval code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_exchange(
+         ___ps, ___ARG1, ___s, ___ARG3, (int)___INT(___ARG4),
+         ___EXT(___gc_write_barrier_slow), ___EXT(___gc_satb_barrier_val));"
+      vec idx newval code))
+
+   (def (__atomic-slot-cas! vec idx expected desired code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_cas(
+         ___ps, ___ARG1, ___s, ___ARG3, ___ARG4, (int)___INT(___ARG5),
+         ___EXT(___gc_write_barrier_slow), ___EXT(___gc_satb_barrier_val));"
+      vec idx expected desired code))
+
+   ;; GC-barriered C23 atomic structure-field operations (slot 0 = type, 1..N = fields)
+   ;; Eliminates ARM64 weak-memory publication races on MOP/interface caches.
+   (def (__atomic-struct-ref obj idx code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tSTRUCTURE), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_load(___s, (int)___INT(___ARG3));"
+      obj idx code))
+
+   (def (__atomic-struct-set! obj idx newval code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tSTRUCTURE), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_exchange(
+         ___ps, ___ARG1, ___s, ___ARG3, (int)___INT(___ARG4),
+         ___EXT(___gc_write_barrier_slow), ___EXT(___gc_satb_barrier_val));"
+      obj idx newval code))
+
+   (def (__atomic-struct-cas! obj idx expected desired code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tSTRUCTURE), ___ARG2);
+       ___RESULT = ___gc_atomic_slot_cas(
+         ___ps, ___ARG1, ___s, ___ARG3, ___ARG4, (int)___INT(___ARG5),
+         ___EXT(___gc_write_barrier_slow), ___EXT(___gc_satb_barrier_val));"
+      obj idx expected desired code))
+
+   (def (__atomic-fx-load vec idx code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_word_load(___CAST(___VOLATILE ___WORD*, ___s), (int)___INT(___ARG3)));"
+      vec idx code))
+
+   (def (__atomic-fx-store! vec idx val code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___atomic_word_store(___CAST(___VOLATILE ___WORD*, ___s),
+                            ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4));
+       ___RESULT = ___VOID;"
+      vec idx val code))
+
+   (def (__atomic-fx-exchange! vec idx val code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_word_exchange(___CAST(___VOLATILE ___WORD*, ___s),
+                                 ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx val code))
+
+   (def (__atomic-fx-cas! vec idx expected desired code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_word_cas(___CAST(___VOLATILE ___WORD*, ___s),
+                            ___CAST(___WORD, ___ARG3),
+                            ___CAST(___WORD, ___ARG4), (int)___INT(___ARG5)));"
+      vec idx expected desired code))
+
+   (def (__atomic-fx-fetch-add! vec idx delta code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_uword_fetch_add(___CAST(___VOLATILE ___WORD*, ___s),
+                                   ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx delta code))
+
+   (def (__atomic-fx-fetch-sub! vec idx delta code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_uword_fetch_sub(___CAST(___VOLATILE ___WORD*, ___s),
+                                   ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx delta code))
+
+   (def (__atomic-fx-fetch-and! vec idx mask code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_uword_fetch_and(___CAST(___VOLATILE ___WORD*, ___s),
+                                   ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx mask code))
+
+   (def (__atomic-fx-fetch-ior! vec idx mask code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_uword_fetch_ior(___CAST(___VOLATILE ___WORD*, ___s),
+                                   ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx mask code))
+
+   (def (__atomic-fx-fetch-xor! vec idx mask code)
+     (declare (not interrupts-enabled))
+     (##c-code
+      "___WORD *___s = ___FXINDX_WORD(___BODY_AS(___ARG1, ___tVECTOR), ___ARG2);
+       ___RESULT = ___CAST(___SCMOBJ,
+         ___atomic_uword_fetch_xor(___CAST(___VOLATILE ___WORD*, ___s),
+                                   ___CAST(___WORD, ___ARG3), (int)___INT(___ARG4)));"
+      vec idx mask code)))
+  (else
+   (def (__cpu-relax!) (void))
+   (def (__atomic-fence! code) (void))
+   (def (__atomic-slot-load vec idx code) (##vector-cas! vec idx #!unbound #!unbound))
+   (def (__atomic-slot-exchange! vec idx newval code)
+     (let loop ((old (##vector-cas! vec idx #!unbound #!unbound)))
+       (let ((prev (##vector-cas! vec idx newval old)))
+         (if (eq? prev old) old (loop prev)))))
+   (def (__atomic-slot-cas! vec idx expected desired code)
+     (##vector-cas! vec idx desired expected))
+   (def (__atomic-struct-ref obj idx code)
+     (##unchecked-structure-ref obj idx #f #f))
+   (def (__atomic-struct-set! obj idx newval code)
+     (let ((old (##unchecked-structure-ref obj idx #f #f)))
+       (##unchecked-structure-set! obj newval idx #f #f)
+       old))
+   (def (__atomic-struct-cas! obj idx expected desired code)
+     (let ((old (##unchecked-structure-ref obj idx #f #f)))
+       (when (eq? old expected)
+         (##unchecked-structure-set! obj desired idx #f #f))
+       old))
+   (def (__atomic-fx-load vec idx code) (##vector-cas! vec idx #!unbound #!unbound))
+   (def (__atomic-fx-store! vec idx val code)
+     (__atomic-slot-exchange! vec idx val code)
+     (void))
+   (def (__atomic-fx-exchange! vec idx val code)
+     (__atomic-slot-exchange! vec idx val code))
+   (def (__atomic-fx-cas! vec idx expected desired code)
+     (##vector-cas! vec idx desired expected))
+   (def (__atomic-fx-fetch-add! vec idx delta code)
+     (##vector-inc! vec idx delta))
+   (def (__atomic-fx-fetch-sub! vec idx delta code)
+     (let loop ((old (##vector-cas! vec idx #!unbound #!unbound)))
+       (let* ((nxt (##fxwrap- old delta))
+              (prev (##vector-cas! vec idx nxt old)))
+         (if (eq? prev old) old (loop prev)))))
+   (def (__atomic-fx-fetch-and! vec idx mask code)
+     (let loop ((old (##vector-cas! vec idx #!unbound #!unbound)))
+       (let* ((nxt (##fxand old mask))
+              (prev (##vector-cas! vec idx nxt old)))
+         (if (eq? prev old) old (loop prev)))))
+   (def (__atomic-fx-fetch-ior! vec idx mask code)
+     (let loop ((old (##vector-cas! vec idx #!unbound #!unbound)))
+       (let* ((nxt (##fxior old mask))
+              (prev (##vector-cas! vec idx nxt old)))
+         (if (eq? prev old) old (loop prev)))))
+   (def (__atomic-fx-fetch-xor! vec idx mask code)
+     (let loop ((old (##vector-cas! vec idx #!unbound #!unbound)))
+       (let* ((nxt (##fxxor old mask))
+              (prev (##vector-cas! vec idx nxt old)))
+         (if (eq? prev old) old (loop prev)))))))
+
 ;;; low level locks
+;; Single-slot atomic owner CAS lock with TTAS acquire-load + CPU relax backoff:
+;; slot 0 holds #f (unlocked) or the owning Gambit thread (##current-thread).
+;; Eliminates the 2-slot non-atomic SMP window where a contender could observe
+;; owner=#f and pass #f to macro-thread-end-condvar.
+(def (__inline-lock-owner-dead? mx owner)
+  (declare (not interrupts-enabled))
+  ;; Re-check mx[0] via atomic RMW strictly AFTER observing owner's termination
+  ;; (macro-thread-end-condvar == #f). A dead thread can never re-acquire mx, so
+  ;; observing mx[0] != owner rules out the SMP TOCTOU race where owner unlocked
+  ;; cleanly and exited before the contender ran this slow-path check.
+  (and (macro-thread? owner)
+       (##not (macro-thread-end-condvar owner))
+       (##eq? (__atomic-slot-cas! mx 0 owner owner 3) owner)))
+
 (defrules __make-inline-lock ()
-  ((_) (vector 0 #f)))
+  ((_) (vector #f)))
+
+;; Interruptible STW-GC safepoint executed strictly when NOT holding any inline lock.
+;; Non-leaf call to ##thread-yield! ensures Gambit emits a real ___POLL checkpoint so
+;; a spinning VP joins STW-GC even when the local run queue is empty and the lock
+;; holder is allocating inside __do-inline-lock! (eliminates AB-BA STW-GC deadlock).
+(def (__inline-safepoint!)
+  (declare (interrupts-enabled))
+  (##thread-yield!))
+
+;; Zero-___POLL uncontended fast-path acquire recording ownership into `held-box`.
+(def (__inline-trylock-into! mx held-box)
+  (declare (not safe) (not interrupts-enabled))
+  (if (and (##not (__atomic-slot-load mx 0 1))
+           (##not (__atomic-slot-cas! mx 0 #f (##current-thread) 1)))
+    (begin
+      (##vector-set! held-box 0 #t)
+      #t)
+    #f))
+
+;; Zero-___POLL bounded TTAS spin burst; returns #t with `held-box[0] = #t` on
+;; acquisition, or #f when the burst expires so caller hits `__inline-safepoint!`.
+(def (__inline-burst-into! mx held-box max-spin)
+  (declare (not safe) (not interrupts-enabled))
+  (let ((self (##current-thread)))
+    (let again ((spin 0))
+      (let ((cur (__atomic-slot-load mx 0 1)))
+        (cond
+         ((##not cur)
+          (let ((owner (__atomic-slot-cas! mx 0 #f self 1)))
+            (if (##not owner)
+              (begin
+                (##vector-set! held-box 0 #t)
+                #t)
+              (if (##fx< spin max-spin)
+                (begin
+                  (__cpu-relax!)
+                  (again (##fx+ spin 1)))
+                (begin
+                  (when (or (##eq? owner self)
+                            (__inline-lock-owner-dead? mx owner))
+                    (##thread-deadlock-action!))
+                  #f)))))
+         ((##fx< spin max-spin)
+          (__cpu-relax!)
+          (cond-expand
+            ((not gerbil-smp)
+             (##thread-yield!)))
+          (again (##fx+ spin 1)))
+         ((or (##eq? cur self)
+              (__inline-lock-owner-dead? mx cur))
+          (##thread-deadlock-action!)
+          #f)
+         (else #f))))))
+
+;; Contended slow path: alternates non-interruptible bursts with unlocked
+;; `__inline-safepoint!` polls; the acquired return path is 100% ___POLL-free.
+(def (__inline-lock-slow! mx held-box max-spin)
+  (declare (not safe) (not interrupts-enabled))
+  (let loop ()
+    (if (__inline-burst-into! mx held-box max-spin)
+      #!void
+      (begin
+        (__inline-safepoint!)
+        (loop)))))
+
+;; Zero-___POLL idempotent release keyed on `held-box`.
+(def (__inline-unlock-if-held! mx held-box)
+  (declare (not safe) (not interrupts-enabled))
+  (when (##vector-ref held-box 0)
+    (##vector-set! held-box 0 #f)
+    (__atomic-slot-cas! mx 0 (##current-thread) #f 2)
+    #!void))
+
+(def (__inline-lock-direct! mx max-spin)
+  (declare (not safe) (not interrupts-enabled))
+  (let ((held-box (##vector #f)))
+    (unless (__inline-trylock-into! mx held-box)
+      (__inline-lock-slow! mx held-box max-spin))))
 
 (defrules __lock-inline! ()
   ((_ mx max-spin)
-   (let ()
-     (declare (not interrupts-enabled))
-     (let again ((spin 0))
-       (cond
-        ((##fx= (##vector-cas! mx 0 1 0) 0)
-         (##vector-set! mx 1 (current-thread)))
-        ((##fx< spin max-spin)
-         (cond-expand
-           ((not gerbil-smp)
-            (##thread-yield!)))
-         (again (##fx+ spin 1)))
-        (else
-         (let (owner (##vector-ref mx 1))
-           (cond
-            ((eq? owner (macro-current-thread))
-             (##thread-deadlock-action!))
-            ((not (macro-thread-end-condvar owner))
-             (##thread-deadlock-action!))
-            (else
-             (##thread-yield!)
-             (again 0)))))))))
+   (__inline-lock-direct! mx max-spin))
   ((_ mx)
-   (__lock-inline! mx 10)))
+   (__inline-lock-direct! mx 10)))
 
 (defrules __unlock-inline! ()
   ((_ mx)
    (let ()
      (declare (not interrupts-enabled))
-     (##vector-set! mx 1 #f)
-     (##vector-cas! mx 0 0 1))))
+     (__atomic-slot-cas! mx 0 (##current-thread) #f 2))))
 
+;; Handler-first atomic-scoped inline lock: prevents both STW-GC AB-BA deadlock
+;; and async ##thread-intr! lock leaks or post-unlock double-unlocks.
 (defrule (__do-inline-lock! lock expr)
-  (begin
-    (__lock-inline! lock)
-    (begin0 expr
-      (__unlock-inline! lock))))
+  (let ((__lock lock)
+        (__held (##vector #f))
+        (__eh (##current-exception-handler)))
+    (##with-exception-handler
+     (lambda (__exn)
+       (declare (not interrupts-enabled))
+       (__inline-unlock-if-held! __lock __held)
+       (__eh __exn))
+     (lambda ()
+       (unless (__inline-trylock-into! __lock __held)
+         (__inline-lock-slow! __lock __held 10))
+       (let ((__res expr))
+         (__inline-unlock-if-held! __lock __held)
+         __res)))))
+
+;;; Async-interrupt-safe runtime owned-mutex & condvar helpers (single source of truth)
+(include "smp-sync-impl.ss")
+
+;; Dynamic-wind mutex guard preserving continuation escape/re-entry while closing
+;; the contended-handoff and pre-frame-push leak windows in `before`.
+(def (__with-dynamic-mutex-lock mx proc)
+  (let ((self (##current-thread))
+        (state (##vector 0)))
+    (dynamic-wind
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (let ((eh (##current-exception-handler)))
+          (##vector-set! state 0 0)
+          (##with-exception-handler
+           (lambda (e)
+             (declare (not interrupts-enabled))
+             (__runtime-mx-unlock-if-held! mx self state)
+             (eh e))
+           (lambda ()
+             (declare (not interrupts-enabled))
+             (__runtime-mx-lock-into! mx self state)))))
+      proc
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (__runtime-mx-unlock-if-held! mx self state)))))
 
 ;;;
 
@@ -91,10 +413,18 @@ namespace: #f
       (unless (eq? (file-type path) 'directory)
         (abort! (raise-contract-violation-error "Path component is not a directory"
                                                 value: path))))
-     (perms
-      (create-directory [path: path permissions: perms]))
      (else
-      (create-directory path))))
+      (with-exception-catcher
+       (lambda (e)
+         (if (and (file-exists-exception? e)
+                  (file-exists? path)
+                  (eq? (file-type path) 'directory))
+           (void)
+           (raise e)))
+       (lambda ()
+         (if perms
+           (create-directory [path: path permissions: perms])
+           (create-directory path)))))))
 
   (unless (file-exists? dir)
     (let lp ((start 0))

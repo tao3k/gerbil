@@ -13,6 +13,14 @@
   ((thread : :thread))               ; the peer actor thread
   final: #t)
 
+;; direct reply peer (zero-router-hop local RPC target resolving a Completion directly)
+(defstruct (DirectReplyPeer Peer)
+  ((callback : :procedure)           ; static (callback target msg) — zero closure alloc
+   (target   : :t)                   ; Completion resolved directly by actor thread
+   (protocol : :string)              ; expected reply protocol for direct send-message!
+   (seqno    : :fixnum))             ; expected reply seqno
+  final: #t)
+
 ;; ensemble-wide actor handles
 (defstruct (Handle Peer)
   ((host  : :string)                 ; the actor host; if empty, implies the local actor host
@@ -60,4 +68,4 @@
   => :boolean
   (and e.options
        e.options.expire
-       (<= e.options.expire (or now (current-time-seconds)))))
+       (<= e.options.expire (or now (##current-time-point)))))

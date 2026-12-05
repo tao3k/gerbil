@@ -84,6 +84,7 @@ namespace: gxc
   (%#provide                 false-method)
   (%#extern                  false-method)
   (%#define-values           true-method)
+  (%#define-runtime          false-method)
   (%#define-syntax           false-method)
   (%#define-alias            false-method)
   (%#declare                 false-method)
@@ -329,7 +330,7 @@ namespace: gxc
           ((%#quote _)
            (lp rest bind (cons (compile-e e) args)))
           (_
-           (let (tmp (make-symbol (gensym '__tmp)))
+           (let (tmp (generate-compiler-temporary '__tmp))
              (lp rest (cons [tmp (compile-e e)] bind) (cons tmp args))))))
        (else body ...)))))
 
@@ -1147,32 +1148,268 @@ namespace: gxc
             ['begin (map (cut list 'load-module <>) (reverse loads)) ...])))))))
 
 ;;; runtime-phi
-(def (generate-runtime-quote-syntax% self stx)
-  (def (add-lift! expr)
-    (set! (box (current-compile-lift))
-      (cons expr (unbox (current-compile-lift)))))
+(defstruct compile-lift-state
+  (marks-gid quotes-gid ctx-table ctx-list mark-list quote-table quote-list extra-lifts)
+  id: gxc#compile-lift-state::t
+  constructor: :init!)
 
-  (def (generate-syntax-quote id marks)
-    ['##structure 'gx#syntax-quote::t
-                  ['quote id]
-                  #f
-                  '(gx#current-expander-context)
-                  marks])
+(defmethod {:init! compile-lift-state}
+  (lambda (self)
+    (struct-instance-init!
+     self
+     #f #f
+     (make-hash-table) []
+     []
+     (make-hash-table) []
+     [])))
+
+(def (compile-lift-state-definitions (state : compile-lift-state))
+  (let* ((marks-gid (compile-lift-state-marks-gid state))
+         (quotes-gid (compile-lift-state-quotes-gid state))
+         (mark-list (reverse (compile-lift-state-mark-list state)))
+         (quote-list (reverse (compile-lift-state-quote-list state)))
+         (extra (reverse (compile-lift-state-extra-lifts state)))
+         (quote-has-ctx? (ormap vector? quote-list))
+         (ctx-list (reverse (compile-lift-state-ctx-list state)))
+         (ctxs-gid (and quote-has-ctx? (pair? ctx-list)
+                        (generate-runtime-temporary #t)))
+         (defs []))
+    (when ctxs-gid
+      (let ((ctx-exprs
+             (map (lambda (c)
+                    (if c
+                      ['gx#import-module ['quote c]]
+                      '(gx#current-expander-context)))
+                  ctx-list)))
+        (set! defs
+          (cons `(define ,ctxs-gid (##vector ,@ctx-exprs)) defs))))
+    (when (pair? mark-list)
+      (let* ((mark-specs (list->vector mark-list))
+             (ctxs-bind
+              (if ctxs-gid
+                `((__ctxs ,ctxs-gid))
+                (let ((ctx-exprs
+                       (map (lambda (c)
+                              (if c
+                                ['gx#import-module ['quote c]]
+                                '(gx#current-expander-context)))
+                            ctx-list)))
+                  `((__ctxs (##vector ,@ctx-exprs)))))))
+        (set! defs
+          (cons
+           `(define ,marks-gid
+              (let (,@ctxs-bind
+                    (__specs (quote ,mark-specs)))
+                (let* ((__n (##vector-length __specs))
+                       (__v (##make-vector __n)))
+                  (let __lp ((__i 0))
+                    (if (##fx< __i __n)
+                      (let ((__e (##vector-ref __specs __i)))
+                        (##vector-set! __v __i
+                          (gx#core-deserialize-mark
+                           (##cdr __e)
+                           (##vector-ref __ctxs (##car __e))))
+                        (__lp (##fx+ __i 1)))
+                      __v)))))
+           defs))))
+    (when (pair? quote-list)
+      (let ((quote-specs (list->vector quote-list)))
+        (set! defs
+          (cons
+           (cond
+            (ctxs-gid
+             (if marks-gid
+               `(define ,quotes-gid
+                  (let ((__ctx (gx#current-expander-context))
+                        (__ctxs ,ctxs-gid)
+                        (__marks ,marks-gid)
+                        (__specs (quote ,quote-specs)))
+                    (let* ((__n (##vector-length __specs))
+                           (__v (##make-vector __n)))
+                      (let __lp ((__i 0))
+                        (if (##fx< __i __n)
+                          (let ((__e (##vector-ref __specs __i)))
+                            (##vector-set! __v __i
+                              (cond
+                               ((##vector? __e)
+                                (##structure gx#syntax-quote::t
+                                             (##vector-ref __e 0) #f
+                                             (##vector-ref __ctxs (##vector-ref __e 1))
+                                             (let __ml ((__r (##vector-ref __e 2)))
+                                               (if (##pair? __r)
+                                                 (##cons (##vector-ref __marks (##car __r))
+                                                         (__ml (##cdr __r)))
+                                                 '()))))
+                               ((##pair? __e)
+                                (##structure gx#syntax-quote::t
+                                             (##car __e) #f __ctx
+                                             (let __ml ((__r (##cdr __e)))
+                                               (if (##pair? __r)
+                                                 (##cons (##vector-ref __marks (##car __r))
+                                                         (__ml (##cdr __r)))
+                                                 '()))))
+                               (else
+                                (##structure gx#syntax-quote::t __e #f __ctx '()))))
+                            (__lp (##fx+ __i 1)))
+                          __v)))))
+               `(define ,quotes-gid
+                  (let ((__ctx (gx#current-expander-context))
+                        (__ctxs ,ctxs-gid)
+                        (__specs (quote ,quote-specs)))
+                    (let* ((__n (##vector-length __specs))
+                           (__v (##make-vector __n)))
+                      (let __lp ((__i 0))
+                        (if (##fx< __i __n)
+                          (let ((__e (##vector-ref __specs __i)))
+                            (##vector-set! __v __i
+                              (if (##vector? __e)
+                                (##structure gx#syntax-quote::t
+                                             (##vector-ref __e 0) #f
+                                             (##vector-ref __ctxs (##vector-ref __e 1))
+                                             '())
+                                (##structure gx#syntax-quote::t __e #f __ctx '())))
+                            (__lp (##fx+ __i 1)))
+                          __v)))))))
+            (marks-gid
+             `(define ,quotes-gid
+                (let ((__ctx (gx#current-expander-context))
+                      (__marks ,marks-gid)
+                      (__specs (quote ,quote-specs)))
+                  (let* ((__n (##vector-length __specs))
+                         (__v (##make-vector __n)))
+                    (let __lp ((__i 0))
+                      (if (##fx< __i __n)
+                        (let ((__e (##vector-ref __specs __i)))
+                          (##vector-set! __v __i
+                            (if (##pair? __e)
+                              (##structure gx#syntax-quote::t
+                                           (##car __e) #f __ctx
+                                           (let __ml ((__r (##cdr __e)))
+                                             (if (##pair? __r)
+                                               (##cons (##vector-ref __marks (##car __r))
+                                                       (__ml (##cdr __r)))
+                                               '())))
+                              (##structure gx#syntax-quote::t __e #f __ctx '())))
+                          (__lp (##fx+ __i 1)))
+                        __v))))))
+            (else
+             `(define ,quotes-gid
+                (let ((__ctx (gx#current-expander-context))
+                      (__specs (quote ,quote-specs)))
+                  (let* ((__n (##vector-length __specs))
+                         (__v (##make-vector __n)))
+                    (let __lp ((__i 0))
+                      (if (##fx< __i __n)
+                        (begin
+                          (##vector-set! __v __i
+                            (##structure gx#syntax-quote::t
+                                         (##vector-ref __specs __i)
+                                         #f __ctx '()))
+                          (__lp (##fx+ __i 1)))
+                        __v)))))))
+           defs))))
+    (append (reverse defs) extra)))
+
+(def (generate-runtime-quote-syntax% self stx)
+  (def lift (current-compile-lift))
+
+  (def (add-lift! expr)
+    (if (compile-lift-state? lift)
+      (set! (compile-lift-state-extra-lifts lift)
+        (cons expr (compile-lift-state-extra-lifts lift)))
+      (set! (box lift)
+        (cons expr (unbox lift)))))
+
+  (def (quote-context-key stxq)
+    (let (ctx (and (syntax-quote? stxq)
+                   (core-context-top (syntax-quote-context stxq))))
+      (if (and ctx (module-context? ctx) (not (eq? ctx (current-expander-context))))
+        (context-ref ctx)
+        #f)))
+
+  (def (generate-syntax-quote stxq id marks)
+    (let* ((ctx-key (quote-context-key stxq))
+           (ctx-expr (if ctx-key
+                       ['gx#import-module ['quote ctx-key]]
+                       '(gx#current-expander-context))))
+      ['##structure 'gx#syntax-quote::t
+                    ['quote id]
+                    #f
+                    ctx-expr
+                    marks]))
+
+  (def (intern-ctx! ctx-key)
+    (let (tbl (compile-lift-state-ctx-table lift))
+      (cond
+       ((hash-get tbl ctx-key))
+       (else
+        (let (idx (hash-length tbl))
+          (hash-put! tbl ctx-key idx)
+          (set! (compile-lift-state-ctx-list lift)
+            (cons ctx-key (compile-lift-state-ctx-list lift)))
+          idx)))))
+
+  (def (intern-mark! mark)
+    (cond
+     ((hash-get (current-compile-marks) mark))
+     (else
+      (unless (compile-lift-state-marks-gid lift)
+        (set! (compile-lift-state-marks-gid lift)
+          (generate-runtime-temporary #t)))
+      (let* ((repr (serialize-mark mark))
+             (ctx (core-context-top (expander-mark-context mark)))
+             (ctx-key (if (eq? ctx (current-expander-context))
+                        #f
+                        (context-ref ctx)))
+             (ctx-idx (intern-ctx! ctx-key))
+             (idx (hash-length (current-compile-marks))))
+        (set! (compile-lift-state-mark-list lift)
+          (cons (cons ctx-idx repr) (compile-lift-state-mark-list lift)))
+        (hash-put! (current-compile-marks) mark idx)
+        idx))))
+
+  (def (intern-quote! stxq spec)
+    (unless (compile-lift-state-quotes-gid lift)
+      (set! (compile-lift-state-quotes-gid lift)
+        (generate-runtime-temporary #t)))
+    (let* ((tbl (compile-lift-state-quote-table lift))
+           (idx (cond
+                 ((hash-get tbl spec))
+                 (else
+                  (let (i (hash-length tbl))
+                    (hash-put! tbl spec i)
+                    (set! (compile-lift-state-quote-list lift)
+                      (cons spec (compile-lift-state-quote-list lift)))
+                    i))))
+           (ref ['##vector-ref (compile-lift-state-quotes-gid lift) idx]))
+      (hash-put! (current-compile-identifiers) stxq ref)
+      ref))
 
   (def (generate-simple stxq)
-    (let ((gid (generate-runtime-temporary #t))
-          (qid (generate-runtime-identifier stxq)))
-      (add-lift! ['define gid (generate-syntax-quote qid '(quote ()))])
-      (hash-put! (current-compile-identifiers) stxq gid)
-      gid))
+    (let ((qid (generate-runtime-identifier stxq))
+          (ctx-key (quote-context-key stxq)))
+      (if (compile-lift-state? lift)
+        (if ctx-key
+          (intern-quote! stxq (vector qid (intern-ctx! ctx-key) '()))
+          (intern-quote! stxq qid))
+        (let (gid (generate-runtime-temporary #t))
+          (add-lift! ['define gid (generate-syntax-quote stxq qid '(quote ()))])
+          (hash-put! (current-compile-identifiers) stxq gid)
+          gid))))
 
   (def (generate-serialized stxq marks)
-    (let* ((mark-refs (map generate-mark marks))
-           (gid (generate-runtime-temporary #t))
-           (qid (generate-runtime-identifier stxq)))
-      (add-lift! ['define gid (generate-syntax-quote qid ['list mark-refs ...])])
-      (hash-put! (current-compile-identifiers) stxq gid)
-      gid))
+    (let ((qid (generate-runtime-identifier stxq))
+          (ctx-key (quote-context-key stxq)))
+      (if (compile-lift-state? lift)
+        (let (mark-idxs (map intern-mark! marks))
+          (if ctx-key
+            (intern-quote! stxq (vector qid (intern-ctx! ctx-key) mark-idxs))
+            (intern-quote! stxq (cons qid mark-idxs))))
+        (let* ((mark-refs (map generate-mark marks))
+               (gid (generate-runtime-temporary #t)))
+          (add-lift! ['define gid (generate-syntax-quote stxq qid ['list mark-refs ...])])
+          (hash-put! (current-compile-identifiers) stxq gid)
+          gid))))
 
   (def (generate-mark mark)
     (cond
@@ -1196,10 +1433,13 @@ namespace: gxc
           (generate-runtime-gensym-reference sym)))
 
     (with ((expander-mark subst ctx phi trace) mark)
-      (let (subs (if subst (hash->list subst) []))
+      (let* ((subs (if subst (hash->list subst) []))
+             (qsubs (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
+                         subs)))
         (cons phi
-              (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
-                   subs)))))
+              (list-sort (lambda (a b)
+                           (string<? (symbol->string (car a)) (symbol->string (car b))))
+                         qsubs)))))
 
   (def (context-ref ctx)
     (if (module-context? (phi-context-super ctx))
@@ -1332,8 +1572,24 @@ namespace: gxc
   (def (make-import-path ctx)
     (generate-meta-import-path ctx context-chain))
 
+  (def (import-spec<? a b)
+    (let ((pa (car a)) (pb (car b)))
+      (if (not (fx= pa pb))
+        (fx< pa pb)
+        (let* ((na (cadr a)) (nb (cadr b))
+               (sa (if (symbol? na) (symbol->string na) (object->string na)))
+               (sb (if (symbol? nb) (symbol->string nb) (object->string nb))))
+          (if (not (string=? sa sb))
+            (string<? sa sb)
+            (let ((spa (caddr a)) (spb (caddr b)))
+              (if (not (fx= spa spb))
+                (fx< spa spb)
+                (let ((sna (cadddr a)) (snb (cadddr b)))
+                  (string<? (if (symbol? sna) (symbol->string sna) (object->string sna))
+                            (if (symbol? snb) (symbol->string snb) (object->string snb)))))))))))
+
   (def (make-import-spec-in ctx in)
-    [spec: (make-import-path ctx) (reverse in) ...])
+    [spec: (make-import-path ctx) (list-sort import-spec<? in) ...])
 
   (meta-state-end-phi! (@ self state))
   (ast-case stx ()
@@ -1394,9 +1650,28 @@ namespace: gxc
   (def (make-import-path ctx)
     (generate-meta-import-path ctx context-chain))
 
+  (def (export-spec<? a b)
+    ;; a, b are (spec: phi key name)
+    (let ((pa (cadr a)) (pb (cadr b)))
+      (if (not (fx= pa pb))
+        (fx< pa pb)
+        (let* ((ka (caddr a)) (kb (caddr b))
+               (ska (if (symbol? ka) (symbol->string ka) (object->string ka)))
+               (skb (if (symbol? kb) (symbol->string kb) (object->string kb))))
+          (if (not (string=? ska skb))
+            (string<? ska skb)
+            (let ((na (cadddr a)) (nb (cadddr b)))
+              (string<? (if (symbol? na) (symbol->string na) (object->string na))
+                        (if (symbol? nb) (symbol->string nb) (object->string nb)))))))))
+
+  (def (flush-specs specs r)
+    (if (null? specs)
+      r
+      (foldl cons r (list-sort export-spec<? specs))))
+
   (ast-case stx ()
     ((_ . body)
-     (let lp ((rest #'body) (r []))
+     (let lp ((rest #'body) (pending-specs []) (r []))
        (match rest
          ([out . rest]
           (match out
@@ -1405,7 +1680,8 @@ namespace: gxc
                  (cons [spec: phi
                               (generate-runtime-identifier-key key)
                               (generate-runtime-identifier-key name)]
-                       r)))
+                       pending-specs)
+                 r))
             ((export-set src phi)
              (let* ((out
                      (if src
@@ -1414,9 +1690,10 @@ namespace: gxc
                           ([path] path)
                           (path (cons in: path)))]
                        #t))
-                    (out (if (fxzero? phi) out [phi: phi out])))
-               (lp rest (cons out r))))))
-         (else ['%#export (reverse r) ...]))))))
+                    (out (if (fxzero? phi) out [phi: phi out]))
+                    (r (flush-specs pending-specs r)))
+               (lp rest [] (cons out r))))))
+         (else ['%#export (reverse (flush-specs pending-specs r)) ...]))))))
 
 (def (generate-meta-provide% self stx)
   (meta-state-end-phi! (@ self state))

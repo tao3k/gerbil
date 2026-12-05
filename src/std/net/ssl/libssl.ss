@@ -78,11 +78,11 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
    return ___FIX(0);
    default: {
    ___processor_state ___ps = ___GET_PSTATE();
-   ___SCMOBJ result = ___EXT(___make_pair)(___ps, ___FIX(last), ___NUL);
-   ___EXT(___release_scmobj)(result);
-   result = ___EXT(___make_pair)(___ps, ___FIX(err), result);
-   ___EXT(___release_scmobj)(result);
-   result = ___EXT(___make_pair)(___ps, ___FIX(r), result);
+   ___SCMOBJ tail = ___EXT(___make_pair)(___ps, ___FIX(last), ___NUL);
+   ___SCMOBJ mid = ___EXT(___make_pair)(___ps, ___FIX(err), tail);
+   ___EXT(___release_scmobj)(tail);
+   ___SCMOBJ result = ___EXT(___make_pair)(___ps, ___FIX(r), mid);
+   ___EXT(___release_scmobj)(mid);
    ___EXT(___release_scmobj)(result);
    return result;
    }
@@ -507,6 +507,7 @@ error:
 
 
 #ifndef ___GERBIL_FFI_RELEASE_PKEY
+#define ___GERBIL_FFI_RELEASE_PKEY
 static ___SCMOBJ ffi_release_EVP_PKEY (void *ptr)
 {
   EVP_PKEY_free ((EVP_PKEY*)ptr);

@@ -1097,18 +1097,33 @@ namespace: #f
 (def (mixin-method-ref (klass : :class) obj (id : :symbol))
   (mixin-find-method (class-type-precedence-list klass) obj id))
 
+(def __class-type-methods-lock (__make-inline-lock))
+(def __class-type-specializer-lock (__make-inline-lock))
+
+;; Named compile-time slot indices for class::t atomic cache fields, verified at load time
+;; against class::t's own slot-vector so layout drift fails immediately instead of silently.
+(defrule (+class-slot-methods+) 11)
+(defrule (+class-slot-specializer+) 12)
+(defrule (+class-slot-interface+) 13)
+
+(let ((sv (&class-type-slot-vector class::t)))
+  (unless (and (eq? (vector-ref sv (+class-slot-methods+)) 'methods)
+               (eq? (vector-ref sv (+class-slot-specializer+)) 'specializer)
+               (eq? (vector-ref sv (+class-slot-interface+)) 'interface))
+    (error "class::t atomic slot layout mismatch")))
+
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
   (def (flush-caches! klass)
-    (when (&class-type-specializer klass)
-      (set! (&class-type-specializer klass) #f)
+    (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+      (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release))
       (when (class-type-sealed? klass)
 	(##unchecked-structure-set! klass (##fxand (##fxnot class-type-flag-sealed) (##type-flags klass))
 				    3 class::t bind-method!)))
     ;; NOTE: we don't drop interface tables to avoid clobbering
     ;;       existing implements declarations, except when
     ;;       rebinding (to support repl development)
-    (when (and rebind? (&class-type-interface klass))
-      (set! (&class-type-interface klass) #f))
+    (when (and rebind? (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire)))
+      (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
 
     ;; subclasses also need to be flushed
     (cond
@@ -1131,12 +1146,14 @@ namespace: #f
 
   (cond
    ((class-type? klass)
-    (let (ht (&class-type-methods klass))
-      (if ht
-        (bind! ht)
-        (let (ht (make-symbolic-table #f 0))
-          (&class-type-methods-set! klass ht)
-          (bind! ht)))))
+    (__do-inline-lock! __class-type-methods-lock
+      (let (ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire)))
+        (if ht
+          (bind! ht)
+          (let (ht (make-symbolic-table #f 0))
+            (bind! ht)
+            (__atomic-struct-set! klass (+class-slot-methods+) ht (__memory-order-code release))
+            (void))))))
    ((##type? klass)
     (bind-method! (__shadow-class klass) id proc rebind?))
    (else
@@ -1158,26 +1175,48 @@ namespace: #f
 (deftable method-specializer-table
   procedure-hash eq?)
 
+;; Model 55 (`inv_RcuMethodSpecializerReadLockFreeAndLinearizable`):
+;; Lock-free RCU copy-on-write snapshot publication for `__method-specializers`.
+;; Readers (`__lookup-method-specializer`) perform a single acquire load with
+;; zero lock contention across SMP cores; writers (`bind-specializer!`) serialize
+;; on `__method-specializers-lock`, clone via `raw-table-copy`, and publish with
+;; release ordering.
 (def __method-specializers
-  (make-method-specializer-table/lock #f 0))
+  (make-method-specializer-table #f 0))
+(def __method-specializers-cell
+  (##vector __method-specializers))
+(def __method-specializers-lock
+  (__make-inline-lock))
 
 ;;; binds a specializer procedure for a method procedure
 (def (bind-specializer! method-proc specializer)
-  (method-specializer-table-set!/lock __method-specializers method-proc specializer))
+  (__do-inline-lock! __method-specializers-lock
+    (let* ((cur (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+           (next (raw-table-copy cur)))
+      (method-specializer-table-set! next method-proc specializer)
+      (__atomic-slot-exchange! __method-specializers-cell 0 next (__memory-order-code release))
+      (set! __method-specializers next)
+      (void))))
 
 (def (__lookup-method-specializer proc)
-  (method-specializer-table-ref/lock __method-specializers proc #f))
+  (let (tbl (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+    (method-specializer-table-ref tbl proc #f)))
 
 ;; Specializes all current class methods in the hierarchy
 ;; returns symbolic table mapping method => specialized procedure
 ;; the result is cached in the class-type specializer slot
 (def (specialize-class (klass : :class))
+  ;; Acquire load pairs with single-winner release publication so concurrent
+  ;; SMP threads never observe a half-populated specialized method table.
   (cond
-   ((&class-type-specializer klass))
+   ((__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire)))
    (else
-    (let (method-table (___specialize-class klass))
-      (set! (&class-type-specializer klass) method-table)
-      method-table))))
+    (let (candidate (___specialize-class klass))
+      (__do-inline-lock! __class-type-specializer-lock
+        (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+            (begin
+              (__atomic-struct-set! klass (+class-slot-specializer+) candidate (__memory-order-code release))
+              candidate)))))))
 
 (def (__specialize-method klass method-table method proc)
   (cond
@@ -1259,8 +1298,16 @@ namespace: #f
 
 ;; shadow classes: these are system class automagically created for builtin types
 ;; to track their methods
+;; Model 53 (`inv_RcuShadowClassPublishBeforeUse`, `inv_ShadowClassCanonicalSingleWinner`,
+;;           `inv_ShadowClassReadLockFree`):
+;; `__shadow-classes-cell` holds an immutable `symbolic-table` snapshot published via
+;; GC-barriered atomic release exchange. Fast-path lookups are 100% lock-free across all
+;; SMP VPs (eliminating global spinlock convoys on `class-of` for Gambit builtin structs),
+;; while rare cold misses serialize copy-on-write publication under `__shadow-classes-lock`.
 (def __shadow-classes
   (make-symbolic-table #f 0))
+(def __shadow-classes-cell
+  (##vector __shadow-classes))
 (def __shadow-classes-lock
   (__make-inline-lock))
 
@@ -1269,6 +1316,21 @@ namespace: #f
     (make-symbol (##type-name type) "::t"))
   (def (shadow-type-name type)
     (##type-name type))
+  (def (lookup-shadow-class type)
+    (let (tbl (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+      (symbolic-table-ref tbl (##type-id type) #f)))
+  (def (intern-shadow-class! type klass)
+    (__do-inline-lock! __shadow-classes-lock
+      (let (cur (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+        (or (symbolic-table-ref cur (##type-id type) #f)
+            (let (next (raw-table-copy cur))
+              (symbolic-table-set! next (##type-id type) klass)
+              (__atomic-slot-exchange! __shadow-classes-cell 0 next (__memory-order-code release))
+              (set! __shadow-classes next)
+              klass)))))
+  ;; Construct shadow classes outside __shadow-classes-lock so exceptions or
+  ;; asynchronous thread-terminate! cannot poison the global lock; single-winner
+  ;; insert-if-absent guarantees one canonical class per type across SMP cores.
   (def (make-shadow-class type precedence-list)
     (let* ((super
             (if (pair? precedence-list)
@@ -1290,35 +1352,23 @@ namespace: #f
               properties ...]           ; properties
              #f                         ; constructor
              )))
-      (symbolic-table-set! __shadow-classes (##type-id type) klass)
-      klass))
+      (intern-shadow-class! type klass)))
 
-  (__lock-inline! __shadow-classes-lock)
-  (cond
-   ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-    => (lambda (klass)
-         (__unlock-inline! __shadow-classes-lock)
-         klass))
-   (else
-    (let loop ((super (##type-super type)) (hierarchy []))
-      (cond
-       ((not super)
-        (let loop ((rest hierarchy) (precedence-list []))
-          (match rest
-            ([type . rest]
-             (cond
-              ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-               => (lambda (klass)
-                    (loop rest (cons klass precedence-list))))
+  (or (lookup-shadow-class type)
+      (let loop ((super (##type-super type)) (hierarchy []))
+        (cond
+         ((not super)
+          (let loop ((rest hierarchy) (precedence-list []))
+            (match rest
+              ([t . rest]
+               (let (klass (or (lookup-shadow-class t)
+                               (make-shadow-class t precedence-list)))
+                 (loop rest (cons klass precedence-list))))
               (else
-               (let (klass (make-shadow-class type precedence-list))
-                 (loop rest (cons klass precedence-list))))))
-            (else
-             (let (klass (make-shadow-class type precedence-list))
-               (__unlock-inline! __shadow-classes-lock)
-               klass)))))
-       (else
-        (loop (##type-super super) (cons super hierarchy))))))))
+               (or (lookup-shadow-class type)
+                   (make-shadow-class type precedence-list))))))
+         (else
+          (loop (##type-super super) (cons super hierarchy)))))))
 
 ;; support for the type-of/class-of operators
 (cond-expand

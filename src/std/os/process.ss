@@ -186,16 +186,19 @@
       (else
        (raise-context-error start-process! "cgroup execution unsupported on this platform"
                             (system-type-string)))))
-  (let ((fds (make-process_fds))
-        (buffer (make-u8vector 8))
-        (owned? #f))
+  (let* ((direct-supported? (and fork-process-device-function process-signal-function #t))
+         (monitored? (or gxexec? (not direct-supported?)))
+         (monitor-helper (if gxexec? helper "~~bin/gxexec"))
+         (fds (make-process_fds))
+         (buffer (make-u8vector 8))
+         (owned? #f))
     (using (self (native-process terminal?: terminal? grace: grace) : native-process)
-      (do-syscall (native-process-prepare! fds (if gxexec? 1 0) (if terminal? 1 0)
+      (do-syscall (native-process-prepare! fds (if monitored? 1 0) (if terminal? 1 0)
                                            (if merged? 1 0) (if pipe-in? 1 0) rows columns))
       (unwind-protect!
         (begin
           (set! self.events (Reader (InputFileIO dev: (native-process-take-device! fds 1 DIRECTION-IN))))
-          (when gxexec?
+          (when monitored?
             (set! self.control (Writer (OutputFileIO dev: (native-process-take-device! fds 0 DIRECTION-OUT)))))
           (alet (input (native-process-take-device! fds 2 DIRECTION-OUT))
             (set! self.input (Writer (OutputFileIO dev: input))))
@@ -208,8 +211,8 @@
             (set! self.errors (Reader (InputFileIO dev: errors))))
           (let* ((cwd (path-expand directory))
                  (executable (path-expand path cwd)))
-            (if gxexec?
-              (let (monitor (path-expand helper))
+            (if monitored?
+              (let (monitor (path-expand monitor-helper))
                 (native-spawn-monitor! fds monitor
                   (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
                                    (number->string (inexact->exact (floor (* grace 1000))))
@@ -246,7 +249,7 @@
     (when self.closed?
       (raise-io-closed Process.signal "process closed"))
     (if self.child
-      (do-syscall (##os-device-process-signal self.child signo))
+      (do-syscall (process-signal-function self.child signo))
       (begin
         (u8vector-s32-native-set! self.command 0 (if group? 2 1))
         (u8vector-s32-native-set! self.command 4 signo)
@@ -261,17 +264,17 @@
    ((and self.child (not self.stopper))
     (if self.observer
       (begin
-        (do-syscall (##os-device-process-signal self.child SIGTERM))
-        (do-syscall (##os-device-process-signal self.child SIGCONT))
+        (do-syscall (process-signal-function self.child SIGTERM))
+        (do-syscall (process-signal-function self.child SIGCONT))
         (set! self.stopper
           (spawn-thread
            (lambda ()
              (unless (thread-join!/error self.observer self.grace #f)
-               (do-syscall (##os-device-process-signal self.child SIGKILL))))
+               (do-syscall (process-signal-function self.child SIGKILL))))
            'process-stop process-thread-group)))
       ;; Construction failed after exec, before an observer could be started.
       (begin
-        (do-syscall (##os-device-process-signal self.child SIGKILL))
+        (do-syscall (process-signal-function self.child SIGKILL))
         (direct-process-exit-thread self.child)))))
   (void))
 

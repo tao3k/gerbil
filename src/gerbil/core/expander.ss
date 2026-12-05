@@ -33,6 +33,7 @@ package: gerbil/core
     make-syntax-pattern syntax-pattern-id syntax-pattern-depth
     syntax-check-splice-targets
     syntax-split-splice
+    core-build-syntax-template
     underscore? ellipsis?
     check-duplicate-identifiers
     ;; core expander -- user api
@@ -54,7 +55,11 @@ package: gerbil/core
     core-expand-expression+1
     import-module eval-module
     core-library-module-path? core-resolve-library-module-path
+    core-resolve-library-module-path/load-path
     core-resolve-module-path
+    core-resolve-imported-module-path
+    core-module-cached? core-module-source-stale?
+    core-module-record-extra-inputs! core-invalidate-module!
     core-quote-syntax
     core-identifier=? core-identifier-key
     core-apply-expander

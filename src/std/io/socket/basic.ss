@@ -8,24 +8,29 @@
         :std/os/sockopt
         :std/net/address/types
         :std/time/timeout
+        :std/sync/atomic
         :std/sync/rwlock
         ./types
         ./sockaddr)
 (export #t)
 
-;; PRECONDITION: caller holds read lock
-;; relinquish read lock before waiting for io
-;; so that another thread can close the socket
+;; PRECONDITION: caller holds read lock on sock.lock.
+;; Snapshot the device io-condvar and timeout deadline while still holding the
+;; read lock, then relinquish the read lock across ##wait-for-io! so another
+;; thread can close or update timeouts on the socket without racing on dev.raw.
 (defsyntax-case do-basic-socket-wait-io! ()
   ((_ sock mode)
    (with-identifiers ((sock.dev   #'sock #'sock ".dev")
                       (sock.timeo #'sock #'sock ".timeo-" #'mode)
                       (sock.lock  #'sock #'sock ".lock")
-                      (wait-io!   #'sock "device-wait-" #'mode "put!"))
-     #'(do-with-rwlock sock.lock
-         (wait-io! sock.dev sock.timeo)
-         rwlock-read-unlock!
-         rwlock-read-lock!))))
+                      (get-ioc    #'sock "__device-" #'mode "put-condvar")
+                      (where      #'sock "__basic-socket-wait-" #'mode "put!"))
+     #'(let ((ioc (get-ioc where sock.dev))
+             (abs-timeo (device-timeout sock.timeo)))
+         (do-with-rwlock sock.lock
+           (##wait-for-io! ioc abs-timeo)
+           rwlock-read-unlock!
+           rwlock-read-lock!)))))
 
 ;; PRECONDITION: caller holds read lock
 (def (__basic-socket-wait-input! (sock :- basic-socket))
@@ -35,24 +40,32 @@
 (def (__basic-socket-wait-output! (sock :- basic-socket))
   (do-basic-socket-wait-io! sock out))
 
+;; Once populated, acquire-load avoids taking a write lock on every query.
 (def (basic-socket-local-address (sock : basic-socket))
   => Address
-  (do-with-write-lock sock.lock
-    (cond
-     (sock.local)
-     (else
-      (let (addr (sockaddr->address (socket-device-getsockname sock.dev)))
-        (set! sock.local addr)
-        addr)))))
+  (let ((cached (struct-atomic-ref basic-socket sock local acquire)))
+    (if cached
+      (:- cached Address)
+      (do-with-write-lock sock.lock
+        (cond
+         (sock.local)
+         (else
+          (let (addr (sockaddr->address (socket-device-getsockname sock.dev)))
+            (struct-atomic-set! basic-socket sock local addr release)
+            addr)))
+        :- Address))))
 
 (def (basic-socket-peer-address (sock : basic-socket))
-  (do-with-write-lock sock.lock
-    (cond
-     (sock.remote)
-     (else
-      (let (addr (sockaddr->address (socket-device-getpeername sock.dev)))
-        (set! sock.remote addr)
-        addr)))))
+  (let ((cached (struct-atomic-ref basic-socket sock remote acquire)))
+    (if cached
+      cached
+      (do-with-write-lock sock.lock
+        (cond
+         (sock.remote)
+         (else
+          (let (addr (sockaddr->address (socket-device-getpeername sock.dev)))
+            (struct-atomic-set! basic-socket sock remote addr release)
+            addr)))))))
 
 (def (basic-socket-getsockopt (sock : basic-socket) (opt : SockOpt))
   (do-with-read-lock sock.lock

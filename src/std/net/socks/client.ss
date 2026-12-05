@@ -9,6 +9,7 @@
         :std/os/sockopt
         :std/net/address
         :std/net/address/types
+        :std/sync/atomic
         :std/time/timeout
         ./interface)
 (export socks4-open
@@ -190,22 +191,26 @@
 
 (defmethod {close socks-server-socket}
   (lambda (self)
-    (when self.sock
-      (self.sock.close)
-      (set! self.sock #f)))
+    (let ((sock (struct-atomic-swap! socks-server-socket self sock #f acquire-release)))
+      (when sock
+        (StreamSocket-close sock)))
+    #!void)
   interface: Closer)
 
 (defsyntax (defserver-dispatch-method stx)
   (syntax-case stx ()
     ((_ (method arg ...) Interface)
      (with-syntax ((self (syntax-local-introduce 'self))
-                   (self.sock.method
+                   (iface-method
                     (syntax-local-introduce
-                     (make-symbol "self.sock." (stx-e #'method)))))
+                     (make-symbol (symbol->string (stx-e #'Interface)) "-" (symbol->string (stx-e #'method))))))
        #'(defmethod {method socks-server-socket}
            (lambda (self arg ...)
-             (self.sock.method arg ...))
-           interface: Socket)))))
+             (let ((sock (struct-atomic-ref socks-server-socket self sock acquire)))
+               (unless sock
+                 (raise-io-closed method "proxy server socket closed"))
+               (iface-method sock arg ...)))
+           interface: Interface)))))
 
 (defserver-dispatch-method (domain) Socket)
 (defserver-dispatch-method (address) Socket)
@@ -222,14 +227,19 @@
 (defrule (defserver-accept-method server-type receive-e)
   (defmethod {accept server-type}
     (lambda (self)
-      (if self.sock
-        (let (peer-address (receive-e self.sock))
-          (using (bsock (&interface-instance-object self.sock) : basic-socket)
-            (set! bsock.remote peer-address))
-          (let (sock self.sock)
-            (set! self.sock #f)
-            sock))
-        (raise-context-error accept "proxy client has already accepted a connection")))
+      (let ((sock (struct-atomic-swap! server-type self sock #f acquire-release)))
+        (if sock
+          (:- (with-catch
+               (lambda (e)
+                 (ignore-errors (StreamSocket-close sock))
+                 (raise e))
+               (lambda ()
+                 (let (peer-address (receive-e sock))
+                   (using (bsock (&interface-instance-object sock) : basic-socket)
+                     (set! bsock.remote peer-address))
+                   sock)))
+              StreamSocket)
+          (raise-context-error accept "proxy client has already accepted a connection"))))
     interface: ServerSocket))
 
 (defserver-accept-method socks4-server-socket socks4-recv-reply)

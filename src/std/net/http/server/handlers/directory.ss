@@ -4,6 +4,7 @@
 (import :std/error
         :std/interface
         :std/io
+        :std/os/error
         ../interface
         ../status
         ./empty
@@ -25,6 +26,15 @@
   => RequestHandler
   (TODO new-directory-listing-handler))
 
+(def +enotdir-message+ (strerror ENOTDIR))
+
+(def (not-found-os-error? e)
+  (or (no-such-file-or-directory-exception? e)
+      (and (os-exception? e)
+           (let ((code (os-exception-code e)))
+             (and (fixnum? code)
+                  (equal? (err-code->string code) +enotdir-message+))))))
+
 (implement RequestHandler
   (directory-handler
    (handle-request!
@@ -38,10 +48,10 @@
             (serve-file index)
             (forbidden))))
       (def (forbidden)
-        (using (handler Forbidden : RequestHandler)
+        (using (handler Forbidden-handler : RequestHandler)
           (handler.handle-request! req res)))
       (def (not-found)
-        (using (handler Not-Found : RequestHandler)
+        (using (handler Not-Found-handler : RequestHandler)
           (handler.handle-request! req res)))
 
       (let (rpath req.url.path)
@@ -51,13 +61,19 @@
           (let* ((subpath (substring rpath (fx1+ (string-length self.rpath)) (string-length rpath)))
                  (target (try (path-normalize subpath #f self.path)
                               (catch (e) #f))))
-            (if target
-              (let (info (file-info target))
+            (let (info (and target
+                            (with-catch
+                             (lambda (e)
+                               (if (not-found-os-error? e)
+                                 #f
+                                 (raise e)))
+                             (lambda () (file-info target)))))
+              (if info
                 (case (file-info-type info)
                   ((regular)
                    (serve-file target))
                   ((directory)
                    (serve-dir target))
                   (else
-                   (forbidden))))
-              (not-found)))))))))
+                   (forbidden)))
+                (not-found))))))))))

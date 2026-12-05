@@ -88,17 +88,20 @@
 (defrules __bio-close-output ()
   ((_ output-buffer __close __drain!)
    (using (bio output-buffer :- basic-output-buffer)
-     (let (exn #f)
-       (unless bio.closed?
-         (set! bio.closed? #t)
-         (with-catch (lambda (e) (set! exn e)) (cut __drain! bio bio.buf bio.whi))
-         (when bio.cached?
-           (buffer-cache.put! bio.buf))
-         (set! bio.buf #f)
-         (__close bio)
+     (when (%bio-try-claim-close! basic-buffer bio)
+       (let ((exn #f)
+             (buf (%bio-take-field! basic-buffer bio buf))
+             (whi bio.whi))
+         (unwind-protect
+           (unwind-protect
+             (when (and buf (fx> whi 0))
+               (with-catch (lambda (e) (set! exn e)) (cut __drain! bio buf whi)))
+             (when (and buf bio.cached?)
+               (buffer-cache.put! buf)))
+           (__close bio))
          (when exn (raise exn))))))
   ((_ output-buffer)
-   (__bio-close-output __bio-output-buffer-close __bio-output-buffer-drain!)))
+   (__bio-close-output output-buffer __bio-output-buffer-close __bio-output-buffer-drain!)))
 
 ;; Ensures room for n bytes at whi and returns the u8vector that holds
 ;; [whi, whi + n), the buffer's buf; the caller writes the bytes there and

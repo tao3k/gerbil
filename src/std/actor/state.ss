@@ -2,14 +2,17 @@
 ;;; © vyzo
 ;;; actor local state
 (import :std/error
+        :gerbil/runtime/util
         ./message
         ./host)
 (export #t)
 
 (defstruct ActorState
-  ((host  :- ActorHost)
-   (peer  :- LocalActor)
-   (seqno :- :integer))
+  ((host         :- ActorHost)
+   (peer         :- LocalActor)
+   (seqno        :- :fixnum)
+   (direct-compl :- :t)
+   (direct-peer  :- :t))
   final: #t
   constructor: :init!)
 
@@ -17,7 +20,9 @@
   (lambda (self)
     (set! self.peer
       (LocalActor (current-thread)))
-    (set! self.seqno 0)))
+    (set! self.seqno 0)
+    (set! self.direct-compl #f)
+    (set! self.direct-peer #f)))
 
 (def (actor-local-state)
   => ActorState
@@ -65,6 +70,6 @@
 (def (actor-next-seqno!)
   => :integer
   (using (state (actor-local-state) : ActorState)
-    (let (seqno state.seqno)
-      (set! state.seqno (1+ seqno))
-      seqno)))
+    (let ((s state.seqno))
+      (set! state.seqno (fx+ s 1))
+      s)))

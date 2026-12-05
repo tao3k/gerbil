@@ -64,7 +64,12 @@ namespace: #f
   read-substring
   write-substring
 
-  object->serial-number)
+  object->serial-number
+
+  ##thread-control-state
+  ##thread-control-state-set!
+  ##continuation-try-rewind-oneshot!
+  ##promise-state)
 
 ;; gambit macros
 (extern
@@ -165,9 +170,18 @@ namespace: #f
   macro-character-port-wchars
   macro-character-port-output-width
   macro-character-port-output-width-set!
+  macro-lock-mutex!
+  macro-unlock-mutex!
+  macro-lock-thread!
+  macro-unlock-thread!
+  macro-btq-owner
+  macro-btq-link!
+  macro-mutex-state-not-abandoned
   macro-mutex-lock!
   macro-mutex-unlock!
   macro-current-thread
-  macro-thread-end-condvar)
+  macro-thread?
+  macro-thread-end-condvar
+  ##thread-abandoned-mutex-action!)
 
 (##void) ;; so that the __0 file exists

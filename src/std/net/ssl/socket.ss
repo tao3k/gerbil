@@ -5,6 +5,7 @@
 (import :std/error
         :std/interface
         :std/iter
+        :std/sync/atomic
         :std/sync/rwlock
         :std/os/device
         :std/io/interface
@@ -17,7 +18,8 @@
 
 (defstruct (ssl-socket stream-socket)
   ((ssl       :- :foreign)  ; SSL*
-   (peer-cert :- :foreign)) ; Maybe X509*
+   (peer-cert :- :foreign)  ; Maybe X509*
+   (ssl-mx    :- :mutex))   ; serializes OpenSSL SSL* I/O under SMP
   final: #t)
 
 (defstruct ssl-socket-reader
@@ -46,6 +48,7 @@
   (using (sslsock (new-instance ssl-socket::t) :- ssl-socket)
     (__copy-struct! sock sslsock)
     (set! sslsock.ssl ssl)
+    (set! sslsock.ssl-mx (make-mutex 'ssl-socket))
     sslsock))
 
 (def (__ssl-socket-from-server-socket (sock :-  basic-server-socket)
@@ -56,41 +59,53 @@
     (set! sslsock.ctx ctx)
     sslsock))
 
+(defrule (do-check-ssl-open where ssl expr rest ...)
+  (if ssl
+    (begin expr rest ...)
+    (raise-io-closed where "ssl socket closed")))
+
 ;; Both close paths must catch inside the write lock, before its exception
 ;; handler unlocks. A dynamic-wind finalizer alone runs too late, or not at all
 ;; in a plain failing thread. Native ownership is independent of device liveness.
+;; Clear `ssl` atomically BEFORE foreign-release! inside unwind-protect
+;; so neither an exception nor an async abort can expose a freed SSL* pointer.
 (defrule (with-ssl-socket-close self body ...)
   (using (socket self :- ssl-socket)
     (let (failure [])
       (do-with-write-lock socket.lock
-        (begin
+        (unwind-protect
           (try (begin body ...) (catch (e) (set! failure [e])))
-          (when socket.ssl
-            (foreign-release! socket.ssl)
-            (set! socket.ssl #f))))
+          (let (ssl (struct-atomic-swap! ssl-socket socket ssl #f sequentially-consistent))
+            (when ssl
+              (ignore-errors (foreign-release! ssl))))))
       (unless (null? failure) (raise (car failure))))))
 
 (def (ssl-socket-shutdown (self : ssl-socket))
   (with-ssl-socket-close self
-    (unless (fx= self.dev.dir 0)
-      (try
-       (let loop ()
-         (let (result (SSL_shutdown self.ssl))
-           (cond
-            ((and (fixnum? result) (fx> result 0)) (void))
-            ((eqv? result SSL_ERROR_WANT_READ)
-             (when (device-wait-input! self.dev self.timeo-in)
-               (loop)))
-            ((eqv? result SSL_ERROR_WANT_WRITE)
-             (when (device-wait-output! self.dev self.timeo-out)
-               (loop))))))
-       (catch (e) (void))))
-    (device-close self.dev DIRECTION-INOUT)))
+    (unwind-protect
+      (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+        (when (and ssl (not (fx= (__device-dir self.dev) 0)))
+          (try
+           (let loop ()
+             (let (result (SSL_shutdown ssl))
+               (cond
+                ((and (fixnum? result) (fx> result 0)) (void))
+                ((eqv? result SSL_ERROR_WANT_READ)
+                 (when (device-wait-input! self.dev self.timeo-in)
+                   (loop)))
+                ((eqv? result SSL_ERROR_WANT_WRITE)
+                 (when (device-wait-output! self.dev self.timeo-out)
+                   (loop))))))
+           (catch (e) (void)))))
+      (device-close self.dev DIRECTION-INOUT))))
 
 (def (ssl-socket-close (self :- ssl-socket))
   (with-ssl-socket-close self
     (device-close self.dev DIRECTION-INOUT)))
 
+;; OpenSSL SSL* objects are not safe for concurrent SSL_read/SSL_write across OS
+;; threads under SMP. Serialize only the nonblocking OpenSSL call under ssl-mx
+;; (always ordered inside self.lock) and release ssl-mx before waiting for I/O.
 (def (ssl-socket-recv (self         : ssl-socket)
                       (output       : :u8vector)
                       (output-start : :fixnum)
@@ -99,20 +114,24 @@
   => :fixnum
   (do-with-read-lock self.lock
     (let loop ()
-      (do-check-device-input ssl-socket-recv self.dev
-        (let (result (SSL_read self.ssl output output-start output-end))
-          (cond
-           ((and (fixnum? result) (fx>= result 0)) result)
-           ((eq? result SSL_ERROR_WANT_READ)
-            (if (__basic-socket-wait-input! self)
-              (loop)
-              (raise-timeout ssl-socket-recv "receive timeout")))
-           ((eq? result SSL_ERROR_WANT_WRITE)
-            (if (__basic-socket-wait-output! self)
-              (loop)
-              (raise-timeout ssl-socket-recv "send timeout")))
-           (else
-            (raise-ssl-error ssl-socket-recv result))))))))
+      (let (result
+            (do-with-lock self.ssl-mx
+              (do-check-device-input ssl-socket-recv self.dev
+                (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+                  (do-check-ssl-open ssl-socket-recv ssl
+                    (SSL_read ssl output output-start output-end))))))
+        (cond
+         ((and (fixnum? result) (fx>= result 0)) result)
+         ((eq? result SSL_ERROR_WANT_READ)
+          (if (__basic-socket-wait-input! self)
+            (loop)
+            (raise-timeout ssl-socket-recv "receive timeout")))
+         ((eq? result SSL_ERROR_WANT_WRITE)
+          (if (__basic-socket-wait-output! self)
+            (loop)
+            (raise-timeout ssl-socket-recv "send timeout")))
+         (else
+          (raise-ssl-error ssl-socket-recv result)))))))
 
 (def (ssl-socket-send (self         : ssl-socket)
                       (input        : :u8vector)
@@ -122,20 +141,24 @@
   => :fixnum
   (do-with-read-lock self.lock
     (let loop ()
-      (do-check-device-output ssl-socket-send self.dev
-        (let (result (SSL_write self.ssl input input-start input-end))
-          (cond
-           ((and (fixnum? result) (fx> result 0)) result)
-           ((eq? result SSL_ERROR_WANT_READ)
-            (if (__basic-socket-wait-input! self)
-              (loop)
-              (raise-timeout ssl-socket-send "receive timeout")))
-           ((eq? result SSL_ERROR_WANT_WRITE)
-            (if (__basic-socket-wait-output! self)
-              (loop)
-              (raise-timeout ssl-socket-send "send timeout")))
-           (else
-            (raise-ssl-error ssl-socket-send result))))))))
+      (let (result
+            (do-with-lock self.ssl-mx
+              (do-check-device-output ssl-socket-send self.dev
+                (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+                  (do-check-ssl-open ssl-socket-send ssl
+                    (SSL_write ssl input input-start input-end))))))
+        (cond
+         ((and (fixnum? result) (fx> result 0)) result)
+         ((eq? result SSL_ERROR_WANT_READ)
+          (if (__basic-socket-wait-input! self)
+            (loop)
+            (raise-timeout ssl-socket-send "receive timeout")))
+         ((eq? result SSL_ERROR_WANT_WRITE)
+          (if (__basic-socket-wait-output! self)
+            (loop)
+            (raise-timeout ssl-socket-send "send timeout")))
+         (else
+          (raise-ssl-error ssl-socket-send result)))))))
 
 (implement
   (Closer
@@ -164,9 +187,11 @@
        (do-with-write-lock self.lock
          (or self.peer-cert
              (do-check-device-input ssl-peer-certificate self.dev
-               (let (cert (SSL_get_peer_certificate self.ssl))
-                 (set! self.peer-cert cert)
-                 cert))))))))
+               (let (ssl (struct-atomic-ref ssl-socket self ssl acquire))
+                 (do-check-ssl-open ssl-peer-certificate ssl
+                   (let (cert (SSL_get_peer_certificate ssl))
+                     (set! self.peer-cert cert)
+                     cert))))))))))
   (Closer
    (ssl-socket-reader
     (close

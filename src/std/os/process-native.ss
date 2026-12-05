@@ -21,7 +21,17 @@
       (raise-os-error start-process! result helper: helper)))
   (void))
 
-(def fork-process-device-function (##os-device-process-fork-function))
+;; Probe Gambit process-device primitives dynamically so Gerbil stays compatible
+;; with Gambit builds that do not yet expose ##os-device-process-fork-function
+;; or ##os-device-process-signal (in which case :std/os/process routes launches
+;; through the gxexec monitor).
+(def fork-process-device-function
+  (let ((fn (##global-var-ref (##make-global-var '##os-device-process-fork-function))))
+    (and (procedure? fn) (fn))))
+
+(def process-signal-function
+  (let ((fn (##global-var-ref (##make-global-var '##os-device-process-signal))))
+    (and (procedure? fn) fn)))
 
 ;; The device records the exit status independently of the three IO streams.
 (def (native-raw-spawn! (fds         : process_fds)

@@ -33,23 +33,31 @@
 
 (def (global-cache-size)
   => :fixnum
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock :- :fixnum
-      (for/fold (r 0) (cache global.caches)
-        (fx+ r (__cache-size cache))))))
+  ;; Snapshot the immutable registry list under global.lock, then iterate
+  ;; without holding the outer spinlock across child cache locks / dispatch.
+  (let ((caches
+         (using (global __global-cache : GlobalCache)
+           (do-with-spin-lock global.lock :- :list
+             global.caches))))
+    (for/fold (r 0) (cache caches)
+      (fx+ r (__cache-size cache)))))
 
 (def (global-cache-flush!)
   => :void
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (for (cache global.caches)
-        (__cache-flush! cache)))))
+  (let ((caches
+         (using (global __global-cache : GlobalCache)
+           (do-with-spin-lock global.lock :- :list
+             global.caches))))
+    (for (cache caches)
+      (__cache-flush! cache))))
 
 (def (global-cache-register! (cache : Cache))
   => :void
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (set! global.caches (cons cache global.caches)))))
+  (let ((cell (cons cache [])))
+    (using (global __global-cache : GlobalCache)
+      (do-with-spin-lock global.lock
+        (##set-cdr! cell global.caches)
+        (set! global.caches cell)))))
 
 ;; object caches
 (def DEFAULT-OBJECT-CACHE-SIZE 128)
@@ -63,31 +71,54 @@
   final: #t)
 
 (def (object-cache-flush! (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
+  => :void
+  (let ((lk cache.lock))
+    (declare (not interrupts-enabled))
+    (spin-lock! lk)
     (set! cache.objects [])
-    (set! cache.size 0)))
+    (set! cache.size 0)
+    (spin-unlock! lk)))
 
 (implement CacheOps ObjectCache
   (size   &ObjectCache-size)
   (flush! __object-cache-flush!))
 
+(def (object-cache-try-get (cache : ObjectCache))
+  (if (null? cache.objects)
+    absent-obj
+    (let ((lk cache.lock))
+      (declare (not interrupts-enabled))
+      (spin-lock! lk)
+      (let (objs cache.objects)
+        (if (null? objs)
+          (begin
+            (spin-unlock! lk)
+            absent-obj)
+          (let (obj (##car objs))
+            (set! cache.objects (##cdr objs))
+            (set! cache.size    (##fx- cache.size 1))
+            (spin-unlock! lk)
+            obj))))))
+
 (def (object-cache-get (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
-    (if (null? cache.objects)
+  (let (cached (object-cache-try-get cache))
+    (if (eq? cached absent-obj)
       (cache.new)
-      (using (p cache.objects :- :pair)
-        (let (obj (car p))
-          (set! cache.objects (cdr p))
-          (set! cache.size    (fx- cache.size 1))
-          obj)))))
+      cached)))
 
 (def (object-cache-put! (cache : ObjectCache) o)
   => :void
-  (do-with-spin-lock cache.lock
-    (when (fx< cache.size cache.max-size)
-      (cache.reset! o)
-      (set! cache.objects (cons o cache.objects))
-      (set! cache.size    (fx+ cache.size 1)))))
+  (when (fx< cache.size cache.max-size)
+    (cache.reset! o)
+    (let ((cell (cons o []))
+          (lk cache.lock))
+      (declare (not interrupts-enabled))
+      (spin-lock! lk)
+      (when (##fx< cache.size cache.max-size)
+        (##set-cdr! cell cache.objects)
+        (set! cache.objects cell)
+        (set! cache.size    (##fx+ cache.size 1)))
+      (spin-unlock! lk))))
 
 (defsyntax-case defobject-cache ()
   ((_ cache name klass new reset! max-size)

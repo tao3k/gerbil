@@ -107,6 +107,13 @@ dependent.  If you invoke the build tool with the `--optimized` and/or
 to `optimized-exe:`, `static-exe:` or `optimized-static-exe:` as
 applicable.  You can also define `GERBIL_BUILD_OPTIMIZED` and
 `GERBIL_BUILD_RELEASE` environment variables, which has the same effect.
+During separate executable compilation, `:std/make` lazily caches per-module and
+executable stub `.c`/`.o` pairs—as well as incremental link-stub (`__exe_.o`)
+objects keyed on the exact `#ifdef ___LINKER_INFO` headers of all linked `.c`
+inputs and `libgerbil_.c`—in `<gerbil-path>/cache/cas` (automatically bypassing
+modules with C-FFI `#include`/`c-declare` directives and `-warnings` links),
+while compiling uncached executable stubs concurrently with `gsc -link` and
+loading HTTP remote-cache clients only on demand.
 
 So to build executables with full program optimization:
 ```shell
@@ -601,6 +608,77 @@ So in order to run your tests, all you have to do is:
 ```
 $ gerbil pkg env gxtest ./...
 ```
+
+## CAS Builds, Hermetic Tests & Workspace Daemon via `defbuild-script`
+
+Every package using `(import :std/build-script)` and `(defbuild-script ...)` automatically gains content-addressed incremental builds, hermetic capability-isolated tests, and a warm workspace daemon with zero changes to existing `build.ss` files:
+
+```bash
+# Content-addressed pipelined build (reuses APFS clonefile CAS across clean rebuilds)
+$ ./build.ss compile --cas
+
+# Transparent read-through (and optional --push-cas write-through) remote CAS mirror (local dir or authenticated HTTP/1.1 REST URL)
+$ ./build.ss compile --cas --remote-cas /path/to/shared-cas
+$ ./build.ss compile --cas --remote-cas http://127.0.0.1:8989 --push-cas --auth-token "$CAS_TOKEN"
+
+# Two-phase concurrent dependency install, deterministic manifest.lock & shared cross-project CAS via native gxpkg
+$ gerbil deps -i                                # concurrent BFS fetch + hybrid workspace CAS build + writes manifest.lock
+$ gerbil deps -i --frozen                       # deterministic CI mode (fails on missing/drifted manifest.lock; skips network if local SHA matches)
+$ gerbil deps -i --remote-cas http://127.0.0.1:8989 --auth-token "$CAS_READ_TOKEN" --no-tags
+$ gerbil build                                  # watch-safe manifest.ss + auto-attach to live daemon or in-process compiler-graph CAS (`--no-daemon`/`--no-cas` opt out)
+$ gerbil pkg build --cas all
+
+# Run a standalone zero-trust HTTP/1.1 Remote CAS server with optional read/write Bearer RBAC
+$ ./build.ss cas serve --host 127.0.0.1 --port 8989 --auth-token "$READ_TOK" --write-token "$CI_WRITE_TOK"
+
+# Build module dependencies and run auto-discovered *-test.ss with capability isolation & pass-only CAS
+$ ./build.ss test
+$ ./build.ss test --no-cache -r math
+
+# Start single-owner warm workspace daemon (exclusive flock + kqueue/inotify speculative pre-warming + 30m idle TTL + 512MB post-GC high-watermark recycle + loopback RPC)
+$ ./build.ss daemon start                     # or: ./build.ss watch
+$ ./build.ss daemon start --max-heap-mb 256   # custom post-GC heap recycle ceiling (0 disables)
+
+# While a daemon is running, `./build.ss compile --cas` and `./build.ss test` automatically
+# attach via loopback RPC (< 1ms on 0-edit / pre-warmed builds; pass `--no-daemon` to bypass).
+$ ./build.ss daemon build-and-test
+$ ./build.ss daemon status
+$ ./build.ss daemon reclaim
+$ ./build.ss daemon stop
+
+# Manage local CAS and zero-trust shared/remote binary cache mirrors
+$ ./build.ss cas stats
+$ ./build.ss cas gc --max-mb 1024
+$ ./build.ss cas push /path/to/shared-cas
+$ ./build.ss cas pull /path/to/shared-cas
+```
+
+Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`):
+
+```scheme
+#!/usr/bin/env gxi
+(import :std/build-script)
+(defbuild-script
+  '("util"
+    (exe: "hello"))
+  cas: #t
+  fixtures: '("testdata"))
+```
+
+### Composable Build & Daemon Libraries (`:std/make/*`)
+
+Underneath `defbuild-script`, the underlying libraries are also directly composable for custom tooling:
+
+- **`:std/hash/ordinal` & `:std/algorithm/{graph,scc,witness}`** (`make-ordinal-index`, `make-patched-index`, `make-compact-graph`, `compact-graph-reverse`, `compact-graph-dirty-cone`, `compact-graph-scc`, `scc-critical-path-weights`, `scc-break-cycle-edges`, `make-witness-tree`, `witness-tree-update`, `witness-tree-diff`, `scc-merkle-digests`): Zero-MOP, GC-friendly flat `u32vector` ordinal hash indexing with persistent Base+Patch snapshots, CSR compact directed graphs with `O(1)` acyclic direction fast-paths, iterative Tarjan SCC condensation, exact condensation critical-path LPT weights, persistent binary Witness Trees (`O(k log N)` incremental updates and diffs), and `O(V + E)` canonical SCC Merkle DAG digests shared across `:std/make`, `:std/make/cas`, and downstream graph/object/Datalog libraries.
+- **`:std/make/vfs`** (`open-snapshot-vfs`, `vfs-observe`, `vfs-advance-epoch!`, `vfs-canonicalize-path`): 16-shard content-addressed file/directory observation with monotonic epochs and Salsa-style durability tiers.
+- **`:std/make/memo`** (`make-memo-engine`, `memo-eval`, `memo-eval-batch`, `memo-need`, `memo-need-all`, `memo-observe-path`): Direct-style incremental memoization built natively on Gambit M:N green threads (`:std/sync/nursery` + `:std/sync/completion`), with single-flight deduplication, parallel fan-out, dynamic cycle detection, Salsa durability tiers, shallow value eviction, and Early Cutoff.
+- **`:std/make/cas` (modularized into `:std/make/cas/{store,remote,stat-index,hooks}`)** (`open-cas-store`, `make-cas-http-remote`, `cas-with-lease`, `cas-lookup-manifest`, `cas-publish-manifest!`, `cas-materialize-manifest!`, `cas-sync-push!`, `cas-sync-pull!`, `cas-gc!`, `cas-file-stat-sig`, `cas-stat-cache-lookup`, `cas-stat-cache-put!`, `cas-stat-cache-flush!`): 16-shard content-addressed artifact store (`store`), lazy-HTTP zero-trust remote sync (`remote`), cross-process nanosecond 7-tuple `(dev, ino, size, mtime_sec, mtime_nsec, ctime_sec, ctime_nsec)` stat-validated digest shards with coarse-filesystem racy-timestamp causal guards and native libc SIMD marker classifiers (`stat-index`), and unified build-stage CAS hooks (`hooks`) providing zero-disk-read manifest-seeded handoff across Stage-0 (`'gerbil-stage0-deps-v1` / `'gerbil-stage0-out-v1` seeding `.scm` canonical digests & C-FFI flags), Stage-1/2 (`'dyn-stage-v1` / `'gerbil-exe-obj-cas-v2` seeding `.o` SHA-256 & `.c` `#ifdef ___LINKER_INFO` digests), and package bundle link CAS (`'gerbil-pkg-bundle-cas-v1` for `libgerbil-bundle.o1`), all sharing a single `CasStore` and `CasLease` lazily enabled by `:std/make` on `>= 4` dirty C-target modules alongside a `WitnessTree` package-level NO-OP snapshot fast-path in `.make-fastpath.db`.
+- **`:std/make/cas-http`** (`start-cas-http-server!`, `stop-cas-http-server!`, `cas-http-server-url`, `cas-http-server-stats`): Zero-trust HTTP/1.1 REST Remote CAS server (`/cas/blobs/<digest>`, `/cas/manifests/<action-key>`) enforcing constant-time Bearer read/write RBAC (`401`/`403`), SHA-256 upload validation (`400`), and anti-dangling manifest checks (`412`).
+- **`:std/make/broker`** (`make-resource-broker`, `broker-host-perf-cores`, `broker-host-total-mem-mb`, `broker-worker-heap-cap-kb`, `broker-worker-gambopt`, `broker-ensure-smp-vps!`, `broker-memo-hooks`, `broker-memo-key-hooks`, `broker-run-process`): Single global CPU + RSS memory-weight admission budget with asymmetric P-core/E-core tier separation (pinning in-process Scheme frontend VPs to P-cores to avoid E-core STW-GC stalls while scaling out-of-process native C compilation across all cores within the memory budget), native per-worker Gambit heap ceilings (`h<KB>`, `l60`, `p1` shared with persistent `gsc -i` compiler workers — which also self-recycle above a 50% post-GC live-heap watermark — while respecting explicit user `GAMBOPT` flags), cross-process POSIX FIFO token-bucket jobserver coordination (`GERBIL_JOBSERVER` shared across `gxtest`, `:std/make`, `compile-executor`, and `broker-run-process` with deadlock-free per-process self-tokens and dynamic critical-path tail token reclamation, plus shared-nothing `p1` persistent `gxtest` workers across all P+E host cores for multi-file runs at `cores >= 3`), and `gxexec: #t` process-group physical `waitpid` drain.
+- **`:std/make/compiler-graph`** (`make-compiler-graph`, `compiler-graph-build!`, `compiler-graph-build-exes!`, `compiler-graph-pkg-digests`, `compiler-graph-advance-epoch!`, `compiler-graph-stats`): Two-phase pipelined Gerbil compiler graph separating `.ssi`/`.ssxi.ss` frontend emission from parallel native `gsc` compilation, with independent `interface-digest` and phase-1 `macro-digest` tracking plus full-binary and per-object (`.c`/`.o`) content-addressed executable CAS (`exe:`, `optimized-exe:`, `static-exe:`).
+- **`:std/make/daemon`** (`open-workspace-daemon`, `workspace-daemon-build!`, `workspace-daemon-test!`, `workspace-daemon-build-and-test!`, `workspace-daemon-poll-watch!`, `workspace-daemon-reclaim-memory!`, `workspace-daemon-start-rpc!`, `workspace-daemon-rpc-request`, `workspace-daemon-try-port`, `workspace-daemon-stop!`): Single-owner workspace daemon guarded by exclusive `flock(2)` (`LOCK_EX`), native kernel file watching (`kqueue` `EVFILT_VNODE` on BSD/macOS and `inotify` on Linux) with event coalescing and overflow full-stat rescan recovery, atomic module + executable (`exe:`) builds with `O(1)` clean-epoch RPC fast-path, post-epoch GC page reclamation + high-watermark self-recycle, active-epoch cancellation/drain, and local loopback S-expression RPC.
+- **`:std/make/workspace`** (`make-workspace-package`, `make-workspace-graph`, `workspace-discover-packages`, `open-discovered-workspace`, `workspace-graph-validate!`, `workspace-graph-topo-layers`, `workspace-graph-build!`, `workspace-graph-test!`, `workspace-graph-advance-epoch!`, `workspace-graph-stats`): Multi-package parallel DAG build and test orchestrator with zero-config `gerbil.pkg`/`build.ss` monorepo discovery, sharing a single global VFS, CAS, and Broker across packages with deterministic Kahn cycle detection, cross-package interface Early Cutoff, and transitive runtime-digest executable CAS. (`gerbil pkg build --cas all` also builds independent topological package layers in parallel.)
+- **Self-Hosting Gerbil Build Pipeline (`./build.sh`, `./install.sh`)**: Runs a conservation-law 3-stage parallel pipeline — isolating multi-module Stage-0 Scheme expansion (`>= 4` dirty C-target `gxc:` specs) into bounded-heap `gxi` worker subprocesses (`GAMBOPT=p1,h<cap>` omitting explicit `l<N>` so Gambit-SMP's native adaptive Immix and MemBalancer remain active alongside its verified `max_heap` concurrent-major trigger cap and thrash circuit breaker, recycling on `64` jobs or post-job live-heap `> min(1 GB, host RAM / 16)`, resolving packaged relative string imports (`"./foo.ss"`, `(export (import: "./foo.ss"))`, `prelude: "./pre.ss"`) via `core-resolve-imported-module-path` to fresh precompiled `.ssi` interfaces on `load-path` to eliminate quadratic source re-expansion, dispatching ready specs via a Critical-Path LPT priority queue `make-priority-workq` over `compute-critical-path-weights`, elastically scaling up to `min(P-cores, cap)` when the native compile queue is idle and yielding back to `ceil(cap/4)` when native jobs are queued, returning `need-deps` for hidden macro imports without discarding warm workers unnecessarily, recovering single-module heap overflows via boosted one-shot retries, and shutting down before native tail drain so parent coordinator RSS stays flat) while governing every Stage-0, Stage-1 adaptive persistent `gsc -i` (`min(cores, P-cores, RAM-GB)` with Gambit native adaptive GC and 25% heap watermark `(##gc)` before 50% live-heap recycle), Stage-2 LPT-weighted (`4x`) `cc`, and `gxtest` slot through a single closed-loop AIMD (with separate hard memory floor `1` and soft CPU-load floor `floor(2*cap/3)`) + memory-weighted + POSIX FIFO jobserver admission governor (`sample-host-pressure!`, `admission-try-acquire!`, `admission-release!` with a slot-0 forward-progress floor) — shares staged `.bundle-obj/<rel>~0.{c,o}` objects (with `-MD -MF` header depfile validation, `opt-sig-v2` flag/toolchain binding, live in-flight `(c-job, obj-job)` DAG chaining, ABI-verified cross-package external precompiled `.bundle-obj/*.o` reuse via `extract-abi-cc-flags` so `exe:` links never recompile prebuilt external dependency packages over package-local `-I`/`-O` differences, `-O0` compilation of Gambit's auto-generated `<bin>__exe_.c` link table via `exe-link-table-cc-opts`, parallel `link-package-bundle` sub-DAG submission depending on `active-dynamic-stage-obj-jobs` so `libgerbil-bundle.o1` linking overlaps concurrently with `exe:` linking, and LPT-weighted fallback jobs) directly between package `libgerbil-bundle.o1` bundles and standalone `exe:` links (skipping duplicate full-package `gsc`/`cc` recompilation and redundant `exe:`-only bundle relinks), memoizes `shell-config` / `pkg-config` queries, uses stat-validated `.make-fastpath.db` (`make-fastpath-db-v2`, including clean `exe:` targets for `zero-thread-clean?` NO-OPs) and selective `libdir`-first incremental module resolution (with concurrent dirty-dependency waiting, macro-generated import re-expansion guards, transitive runtime `static/*.scm` completion/freshness barriers for `exe:` targets, sound `skip-gxc?` relinking when only transitive runtime bodies change, and compiler `-MD -MF` depfile-bound C-FFI object CAS), splits shared bundles into `libgerbil-std.o1` (expander/macro phases) plus a lazy companion `libgerbil-std0.o1` (never `dlopen`'d by `libgerbil.{dylib,so}` tools), executes native `gsc` compilation and bundle updates sequentially in one VM via `build-bundle.ss --after-plan`, records verified freshness stamps (`stdlib.stamp`, `.link-sig`, `libgerbil.stamp`, `lang.stamp`, `tools.stamp`) to skip redundant VMs across all four self-build stages without cross-invalidating `polydactyl`/`tools` artifacts, lazily loads extended CAS/test/daemon modules in `:std/build-script`, caches `libgerbil` topological module order, verifies per-tool AOT binaries (`gxpkg`, `gxtags`, `gxtest`) in one VM, and installs source trees in a single batch `tar` stream with code-signature-safe binary unlinking.
 
 ## Where to go from here
 

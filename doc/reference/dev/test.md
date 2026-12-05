@@ -19,9 +19,19 @@ If you invoke it without arguments it will run all the test files in the current
 You can also explicitly pass files or directories to be run, and if you want to run tests
 in a directory recursively you can append `/...` in the directory.
 
-For instance, the following will recursively run all tests in the current directory:
+For instance, the following will recursively run all tests in the current directory (skipping hidden dot-directories such as `.gerbil` and `.git`, executing pure unit tests in-process inside isolated thread-groups across P-cores to minimize multi-core RSS while automatically isolating tests that use OS-global capabilities such as signals, subprocesses, or `setenv` into bounded worker subprocesses):
 ```
 gerbil test ./...
+```
+
+When a warm resident workspace daemon (`./build.ss daemon start`) is running in the current workspace, default `gerbil test` / `gxtest` automatically probes `(ping)` and attaches via loopback RPC (`--no-daemon` or explicit flags such as `--no-cache`, `--isolate`, `-r`, `-D`, `--remote-cas` bypass the daemon cleanly). For cross-machine CI/developer test caching, pass `--remote-cas` (local directory or Bearer-authenticated HTTP/1.1 REST CAS mirror) and `--auth-token` for verified pass-only read-through hits, plus `--push-cas` in CI to write-through passing receipts using relocatable workspace-relative keys:
+
+```sh
+# CI: write-through passing test receipts to shared HTTP CAS
+gerbil test --remote-cas http://127.0.0.1:8989 --push-cas --auth-token "$CAS_WRITE_TOK" ./...
+
+# Developer: zero-execution verified read-through from another checkout directory
+gerbil test --remote-cas http://127.0.0.1:8989 --auth-token "$CAS_READ_TOK" ./...
 ```
 
 Use `--isolate` to run each test module in a fresh subprocess. This releases its
@@ -32,7 +42,12 @@ gerbil test --isolate ./...
 ```
 
 Use `--parallel N` to run up to N test module subprocesses concurrently. It implies
-isolation; N must be a positive integer. For example, to use up to four cores:
+isolation; N must be a positive integer. Pure Scheme modules reuse persistent worker
+subprocesses (which self-recycle after major GC if heap exceeds half of the per-worker
+`GAMBOPT` cap or if a module leaves lingering background threads), while modules that
+directly or transitively use native C-FFI (`:std/ffi`, `:std/foreign`, `*/ffi`, `*/csrc/*`,
+`begin-ffi`, `c-lambda`) or OS-process-global capabilities always execute in a fresh
+isolated subprocess. For example, to use up to four cores:
 
 ```sh
 gerbil test --parallel 4 ./...
@@ -121,6 +136,30 @@ cleaning up...
 OK
 $ echo $?
 0
+```
+
+## Hermetic Capability-Isolated Testing (`./build.ss test` & `:std/make/test-engine`)
+
+Packages using `defbuild-script` (`:std/build-script`) can run hermetic, content-addressed tests directly with `./build.ss test` (powered by `:std/make/test-engine`, `:std/make/compiler-graph`, `:std/make/cas`, and `:std/make/broker`):
+
+```sh
+./build.ss test
+./build.ss test --no-cache --filter mylib
+```
+
+- **Automatic capability isolation**: Statically scans each test and its transitive in-package imports. Tests importing OS-process-global capabilities (`:std/os/signal`, `:std/os/process`, `:std/os/fd`, `:std/foreign`, `:std/misc/process`, `:gerbil/compiler`, `:std/make`) automatically run in an isolated OS subprocess via `broker-run-process` with a whitelisted environment and dedicated `TMPDIR`. Pure tests run in isolated thread groups with timeout and orphan-thread quarantine.
+- **Pass-only CAS receipts**: Only passing verdicts (`'pass`) are published to `:std/make/cas`; failing, crashing, or timed-out tests are never cached and always re-execute. Test Merkle keys bind runtime ABI, full transitive runtime (`~0`) module action keys, declared fixture files/directories, isolation mode, and whitelisted environment variables.
+
+```scheme
+(import :std/make/compiler-graph
+        :std/make/test-engine)
+
+(def cg (make-compiler-graph srcdir: "src" libdir: "lib" specs: '("mylib")))
+(def eng (make-hermetic-test-engine
+          specs: (list (make-test-spec 'mylib-test file: "mylib-test.ss" srcdir: "src"))
+          compiler-graph: cg))
+
+(hermetic-test-run! eng)
 ```
 
 ## The standard testing library

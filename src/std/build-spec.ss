@@ -35,9 +35,21 @@
     "string/symbol"
 
     "cache"
-    "sync/rwlock"
+    "sync/atomic"
+    "sync/concurrent"
+    "control/state"
+    "control/prompt"
+    "control/marks"
+    "control/effect"
+    "control/generator"
+    "control/api"
+    "control"
+    (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
+    (gxc: "sync/rwlock" ,@(include-gambit-sharp))
     "sync/spinlock"
     "sync/threads"
+    (gxc: "sync/nursery" ,@(include-gambit-sharp))
+    (gxc: "sync/semaphore" ,@(include-gambit-sharp))
 
     "net/address/types"
     "net/address/parser"
@@ -60,8 +72,8 @@
     "os/time"
     "os/sockaddr"
     (gxc: "os/socket" "-cc-options" "-D _GNU_SOURCE")
-    "os/sockopt"
-    "os/hostname"
+    (gxc: "os/sockopt" "-cc-options" "-D _GNU_SOURCE")
+    (gxc: "os/hostname" "-cc-options" "-D _GNU_SOURCE")
     "os/pid"
     (gxc: "os/pty" (extra-inputs: ("os/pty-native.h"))
           "-cc-options" "-D_GNU_SOURCE"
@@ -74,6 +86,7 @@
     (gxc: "os/signal-test-support" (extra-inputs: ("os/signal.ss")))
     ,@(cond-expand
         (linux '("os/signalfd"))
+        (darwin '((gxc: "os/kqueue" "-cc-options" "-Wno-deprecated-declarations")))
         (bsd '("os/kqueue"))
         (else '()))
     "os/signal-handler"
@@ -145,13 +158,30 @@
     (gxc: "time/date" "-cc-options" "-D _GNU_SOURCE")
 
     "sync/atom"
-    "sync/channel"
-    "sync/completion"
-    "sync/barrier"
-    "sync/wg"
+    (gxc: "sync/channel" ,@(include-gambit-sharp))
+    (gxc: "sync/completion" ,@(include-gambit-sharp))
+    (gxc: "sync/barrier" ,@(include-gambit-sharp))
+    (gxc: "sync/wg" ,@(include-gambit-sharp))
 
+    "struct/rbtree"
+    "hash/ordinal"
+    "algorithm/graph"
+    "algorithm/scc"
+    "algorithm/witness"
+
+    "make/build/settings"
+    "make/build/stage0-pool"
+    "make/build/fastpath"
+    "make/build/bundle"
+    "make/build/targets"
+    "make/build/deps"
+    "make/build/plan"
+    "make/build/worker"
+    "make/build/coordinator"
+    "make/build/prepare"
+    "make/build/runner"
+    "make/build/engine"
     "make"
-    "build-script"
 
     "test/base"
     "test/unit"
@@ -170,7 +200,6 @@
     "struct/option"
     "struct/queue"
     "struct/pqueue"
-    "struct/rbtree"
     "struct/dag"
 
     "cli/getopt"
@@ -328,7 +357,7 @@
     "net/http/server/handlers/closure"
     "net/http/server/mux/static"
     "net/http/server/request"
-    "net/http/server/server"
+    (gxc: "net/http/server/server" ,@(include-gambit-sharp))
     "net/http/server/api"
     "net/http/server"
 
@@ -346,7 +375,7 @@
     "db/db"
     "db/cache"
     "db/schema"
-    "db/connpool"
+    (gxc: "db/connpool" ,@(include-gambit-sharp))
     "db/query"
     "db/postgresql-driver"
     "db/postgresql"
@@ -356,6 +385,7 @@
     "actor/state"
     (gxc: "actor/interaction" ,@(include-gambit-sharp))
     "actor/proto"
+    (gxc: "actor/nursery" ,@(include-gambit-sharp))
     "actor/serde"
     "actor/api"
     "actor"
@@ -451,4 +481,19 @@
     "text/markup/tal/compiler"
     "text/markup/tal/runtime"
     "text/markup/tal"
+
+    "make/cas/store"
+    "make/cas/remote"
+    "make/cas/stat-index"
+    "make/cas/hooks"
+    "make/cas"
+    "make/vfs"
+    "make/memo"
+    "make/cas-http"
+    "make/broker"
+    "make/compiler-graph"
+    "make/test-engine"
+    "make/workspace"
+    "make/daemon"
+    "build-script"
     ))

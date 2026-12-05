@@ -6,6 +6,7 @@
         :std/interface
         :std/net/address/types
         :std/os/sockopt
+        :std/sync/atomic
         :std/time/timeout
         :std/crypto/random
         ./interface)
@@ -88,9 +89,10 @@
    (else
     (raise-bad-argument message "message data; u8vector or string" data))))
 
+;; Acquire-load `closed?` so concurrent close on another VP is immediately visible to send/recv.
 (defmethod {send websocket}
   (lambda (self msg)
-    (when self.closed?
+    (when (struct-atomic-ref websocket self closed? acquire)
       (raise-io-closed send "websocket has been closed" self))
     (let* ((data (message-data msg))
            (len (u8vector-length data)))
@@ -104,8 +106,8 @@
 
 (defmethod {recv websocket}
   (lambda (self)
-    (when self.closed?
-      (raise-io-closed send "websocket has been closed" self))
+    (when (struct-atomic-ref websocket self closed? acquire)
+      (raise-io-closed recv "websocket has been closed" self))
 
     (let* (((values data typ fin) (read-frame self.reader self.max-frame-size))
            (partial? (fx= fin 0)))
@@ -220,9 +222,7 @@
 ;; Closer interface implementation
 (defmethod {close websocket}
   (lambda (self)
-    (unless self.closed?
-      (set! self.closed? #t)
-
+    (when (##not (struct-atomic-cas! websocket self closed? #f #t sequentially-consistent))
       ;; Note we don't do the graceful shutdown part of the spec for good reason
       ;; - it is borderline useless
       ;; - it is hard to implement correctly
@@ -232,9 +232,13 @@
       ;; - and honestly, it is not needed.
       ;; What we do instead is pass the "close" message to the user and let them
       ;; handle it as they see fit.
-      ;; Here, we just close the socket.
-      (self.reader.close)
-      (self.writer.close)))
+      ;; Close reader, writer, and underlying socket inside unwind-protect so an
+      ;; error on one half-close can never leak the socket file descriptor.
+      (unwind-protect
+        (ignore-errors (self.reader.close))
+        (unwind-protect
+          (ignore-errors (self.writer.close))
+          (ignore-errors (self.sock.close))))))
   interface: Closer)
 
 ;;; NetworkTimeout interface implementation passthrough
