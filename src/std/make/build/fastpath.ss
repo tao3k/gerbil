@@ -42,7 +42,8 @@
   fastpath-get-exe-deps/db
   fastpath-put-exe-deps/db!
   fastpath-read-ssi-deps/db
-  fastpath-collect-source-includes/db)
+  fastpath-collect-source-includes/db
+  fastpath-seed-includes/db!)
 
 ;; Order specs by declared consumer count AND return the extracted per-module
 ;; import/export/prelude hint table in a SINGLE parallel `core-read-module` pass
@@ -686,4 +687,25 @@
                 (hash-put! (make-fastpath-db-new-inc db) src-path rec)
                 (set! (make-fastpath-db-dirty? db) #t)))))
         (values includes lang-reader-id)))))
+
+;; Seed `fp-db` include cache from a verified whole-package snapshot hit so an
+;; immediate post-CAS NO-OP skips re-reading source files (Model 76).
+(def (fastpath-seed-includes/db! db inc-alist)
+  (when (and db (pair? inc-alist))
+    (let ((now (make-fastpath-db-now db)))
+      (with-lock (make-fastpath-db-mx db)
+        (lambda ()
+          (for-each
+            (lambda (entry)
+              (when (and (pair? entry) (string? (car entry)) (pair? (cdr entry)))
+                (let* ((src (car entry))
+                       (pair (cdr entry))
+                       (incs (car pair))
+                       (st (and (list? incs) (null? incs) (fastpath-file-stat src))))
+                  (when (and st (fastpath-stat-stable? st now))
+                    (hash-put! (make-fastpath-db-new-inc db)
+                               src
+                               (vector (vector-ref st 0) (vector-ref st 1) pair))
+                    (set! (make-fastpath-db-dirty? db) #t)))))
+            inc-alist))))))
 

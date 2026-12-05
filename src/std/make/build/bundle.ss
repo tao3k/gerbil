@@ -142,7 +142,7 @@
                  (gsc (or (getenv "GERBIL_GSC" #f) default-gambit-gsc))
                  (gcc (or (getenv "GERBIL_GCC" #f)
                           (getenv "CC" #f)
-                          (cond-expand (visualc "cl") (else "gcc"))))
+                          (if (os-visualc?) "cl" "gcc")))
                  (gambit-libdir (path-expand "lib" (gerbil-home)))
                  (gambit-sharp (path-expand "_gambit#.scm" gambit-libdir))
                  (include-sharp (string-append "(include " (object->string gambit-sharp) ")"))
@@ -150,7 +150,7 @@
                   (if (gerbil-runtime-smp?)
                     ["-e" "(define-cond-expand-feature|enable-smp|)" "-e" include-sharp]
                     ["-e" include-sharp]))
-                 (dyn-cc-opts (cond-expand (visualc "-D___DYNAMIC") (else "-O0 -D___DYNAMIC -fPIC")))
+                 (dyn-cc-opts (if (os-visualc?) "-D___DYNAMIC" "-O0 -D___DYNAMIC -fPIC"))
                  (rels (map (lambda (e) (vector-ref e 0)) compiled-entries))
                  (disk-entries (filter (lambda (e) (vector-ref e 1)) compiled-entries))
                  (digest-tbl (make-hash-table))
@@ -259,14 +259,15 @@
                         (lambda (port)
                           (for-each (lambda (o) (display o port) (newline port)) rel-os)))
                       (bundle-invoke gcc
-                                     [(cond-expand (darwin ["-bundle" "-Wl,-S"])
-                                                   (linux ["-shared" "-Wl,--strip-debug"])
-                                                   (else ["-shared"])) ...
+                                     [(cond
+                                       ((os-darwin?) ["-bundle" "-Wl,-S"])
+                                       ((os-linux?) ["-shared" "-Wl,--strip-debug"])
+                                       (else ["-shared"])) ...
                                       (if shared?
-                                        [(string-append (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
+                                        [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
                                                         gambit-libdir)
                                          "-L" gambit-libdir]
-                                        (cond-expand (darwin ["-undefined" "dynamic_lookup"]) (else []))) ...
+                                        (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
                                       "-o" tmp-out
                                       (string-append "@" rsp-file)
                                       final-ld-opts ...]))

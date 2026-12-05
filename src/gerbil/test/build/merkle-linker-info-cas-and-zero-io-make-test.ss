@@ -150,7 +150,7 @@
                  (dst-o  (path-expand "dst_link.o" tmp)))
             (unwind-protect
               (begin
-                (check (vector-length hook) => 5)
+                (check (vector-length hook) => 7)
                 (write-text! base-c "#ifdef ___LINKER_INFO\n; base v1\n(409008 (C) \"base\" () () () () () () () () ())\n#else\nint b1;\n#endif\n")
                 (write-text! mod-c1 "#ifdef ___LINKER_INFO\n; mod\n(409008 (C) \"m\" (\"m\") () ((\"m\")) (\"f\") () (\"m#\") (\"f\") (\"+\") ())\n#else\nint m1;\n#endif\n")
                 (write-text! mod-c2 "#ifdef ___LINKER_INFO\n; mod\n(409008 (C) \"m\" (\"m\") () ((\"m\")) (\"f\" \"g\") () (\"m#\") (\"f\" \"g\") (\"+\") ())\n#else\nint m2;\n#endif\n")

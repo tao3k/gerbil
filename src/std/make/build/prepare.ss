@@ -23,7 +23,9 @@
         bs-order-active-specs
         bs-populate-stage0-active-graph!
         bs-activate-stage0-and-cas!
-        bs-prepare-execution-schedule!)
+        bs-prepare-execution-schedule!
+        bs-try-pkg-snapshot-hit!
+        bs-publish-pkg-snapshot!)
 
 ;; Resolve the shared package bundle directory for C builds outside
 ;; GERBIL_BUILD_PREFIX and outside the system `(gerbil-home)/lib`.
@@ -256,3 +258,224 @@
         (map (lambda (pair) (bs-module-id bs (car pair))) ordered-pairs)
         active-src-paths
         (BuildState-active-pre-deps bs)))))
+
+;;;----------------------------------------------------------------------------
+;;; Model 76: Whole-Package Coalesced Merkle Snapshot CAS Integration
+
+(def (bs-spec-snapshot-eligible? spec)
+  (or (string? spec)
+      (and (pair? spec)
+           (memq (car spec) '(gxc: exe: optimized-exe:)))))
+
+(def (bs-pkg-snapshot-eligible? (bs :- BuildState) buildspec spec-count)
+  (let ((settings (BuildState-settings bs)))
+    (and (BuildState-pkg-bundle-dir bs)
+         (not (settings-force settings))
+         (eq? (settings-target settings) 'C)
+         (not (getenv "GERBIL_BUILD_PREFIX" #f))
+         (not (settings-full-program-optimization settings))
+         (fx>= spec-count +stage0-pool-min-dirty+)
+         (let ((gp (gerbil-path)))
+           (and (string? gp) (fx> (string-length gp) 0)))
+         (andmap bs-spec-snapshot-eligible? buildspec))))
+
+(def (bs-extract-spec-ld-opts buildspec)
+  (let ((acc '()))
+    (for-each
+      (lambda (spec)
+        (when (pair? spec)
+          (let lp ((xs (cdr spec)))
+            (cond
+             ((null? xs) (void))
+             ((and (string? (car xs))
+                   (equal? (car xs) "-ld-options")
+                   (pair? (cdr xs))
+                   (string? (cadr xs)))
+              (for-each (lambda (tok)
+                          (when (fx> (string-length tok) 0)
+                            (set! acc (cons tok acc))))
+                        (string-split (cadr xs) #\space))
+              (lp (cddr xs)))
+             (else (lp (cdr xs)))))))
+      buildspec)
+    (reverse acc)))
+
+(def (bs-canonical-pkg-snapshot-sig (bs :- BuildState) buildspec)
+  (let ((settings (BuildState-settings bs)))
+    (list 'pkg-snap-spec-v1
+          (settings-prefix settings)
+          (settings-optimize settings)
+          (settings-debug settings)
+          (settings-build-release settings)
+          (settings-build-optimized settings)
+          (enable-shared?)
+          buildspec)))
+
+(def (bs-pkg-snapshot-recipe-id (bs :- BuildState) canonical-spec-sig)
+  (let* ((settings (BuildState-settings bs))
+         (srcdir (path-normalize (path-expand (settings-srcdir settings))))
+         (h (equal?-hash (list srcdir canonical-spec-sig))))
+    (string-append "pkg-" (number->string (abs h) 16))))
+
+;; Probe Whole-Package Coalesced Merkle Snapshot CAS before running any per-module
+;; dependency graph scan, Stage-0 pool, nursery, or bundle link (Model 76).
+;; Captures the pre-build `libdir`/`bindir` baseline so even on a miss, `bs-publish-pkg-snapshot!`
+;; diffs cleanly against pre-existing shared-`libdir` packages.
+(def (bs-try-pkg-snapshot-hit! (bs :- BuildState) buildspec spec-count local-dirty-count)
+  (and (fx= local-dirty-count spec-count)
+       (bs-pkg-snapshot-eligible? bs buildspec spec-count)
+       (let* ((settings (BuildState-settings bs))
+              (snap-hook (make-ensure-pkg-snapshot-cache! settings)))
+         (and snap-hook
+              (let* ((libdir (BuildState-libdir bs))
+                     (bindir (settings-bindir settings))
+                     (baseline ((vector-ref snap-hook 0) libdir bindir))
+                     (canon-sig (bs-canonical-pkg-snapshot-sig bs buildspec))
+                     (recipe-id (bs-pkg-snapshot-recipe-id bs canon-sig))
+                     (src-paths (map (lambda (sp) (spec-file sp settings)) buildspec))
+                     (ld-opts (bs-extract-spec-ld-opts buildspec)))
+                (set! (BuildState-pkg-snap-hook bs) snap-hook)
+                (set! (BuildState-pkg-snap-baseline bs) baseline)
+                (set! (BuildState-pkg-snap-meta bs)
+                  (vector recipe-id canon-sig src-paths ld-opts))
+                (let ((hit ((vector-ref snap-hook 1)
+                            recipe-id canon-sig src-paths ld-opts libdir bindir baseline)))
+                  (if (and (pair? hit) (car hit))
+                    (begin
+                      (fastpath-seed-includes/db! (BuildState-fp-db bs) (cdr hit))
+                      #t)
+                    #f)))))))
+
+;; Collect all transitive external `GERBIL_LOADPATH` dependency files outside
+;; `libdir` and `(gerbil-home)/lib`, plus all Scheme `(include ...)` files,
+;; `gerbil.pkg`, `extra-inputs`, and `#lang` reader files, then publish ONE
+;; Whole-Package Coalesced Snapshot Manifest into CAS (Model 76).
+(def (bs-publish-pkg-snapshot! (bs :- BuildState) buildspec)
+  (let ((snap-hook (BuildState-pkg-snap-hook bs))
+        (baseline (BuildState-pkg-snap-baseline bs))
+        (meta (BuildState-pkg-snap-meta bs)))
+    (when (and snap-hook baseline meta)
+      (let* ((settings (BuildState-settings bs))
+             (libdir (BuildState-libdir bs))
+             (bindir (settings-bindir settings))
+             (fp-db (BuildState-fp-db bs))
+             (norm-lib (path-expand "" (path-normalize (path-expand libdir))))
+             (home-lib (with-catch (lambda (_) "")
+                         (lambda ()
+                           (path-expand "" (path-normalize (path-expand "lib" (gerbil-home)))))))
+             (load-p (BuildState-lib-load-path bs))
+             (inc-paths '())
+             (inc-alist '())
+             (ext-paths '())
+             (visited-ids (make-hash-table-eq))
+             (bfs-queue '())
+             (pkg-ids (make-hash-table-eq)))
+        (for-each
+          (lambda (sp)
+            (hash-put! pkg-ids (bs-module-id bs sp) #t))
+          buildspec)
+        ;; 1. Collect includes, extra-dep-files (gerbil.pkg, extra-inputs, #lang),
+        ;;    and direct `.ssi` import IDs for every spec in `buildspec`.
+        (for-each
+          (lambda (sp)
+            (let ((srcf (spec-file sp settings)))
+              (when (and (string? srcf) (file-exists? srcf))
+                (when (equal? (path-extension srcf) ".ss")
+                  (let-values (((incs lrid) (fastpath-collect-source-includes/db fp-db srcf)))
+                    (when (list? incs)
+                      (set! inc-alist (cons (cons srcf (cons incs lrid)) inc-alist))
+                      (for-each (lambda (ip) (set! inc-paths (cons ip inc-paths))) incs))))
+                (let-values (((extra-ids extra-files) (bs-stage0-extra-dep-files bs sp srcf)))
+                  (for-each
+                    (lambda (ef)
+                      (let ((nef (path-normalize (path-expand ef))))
+                        (unless (or (string-prefix? norm-lib nef)
+                                    (and (fx> (string-length home-lib) 0)
+                                         (string-prefix? home-lib nef)))
+                          (set! ext-paths (cons nef ext-paths)))))
+                    extra-files)
+                  (for-each
+                    (lambda (eid)
+                      (unless (or (hash-get pkg-ids eid) (hash-get visited-ids eid))
+                        (hash-put! visited-ids eid #t)
+                        (set! bfs-queue (cons eid bfs-queue))))
+                    extra-ids))
+                (alet (ssi (spec-ssi-path sp settings))
+                  (let ((deps (fastpath-read-ssi-deps/db fp-db ssi)))
+                    (when (pair? deps)
+                      (for-each
+                        (lambda (did)
+                          (when (and (symbol? did)
+                                     (not (hash-get pkg-ids did))
+                                     (not (hash-get visited-ids did)))
+                            (hash-put! visited-ids did #t)
+                            (set! bfs-queue (cons did bfs-queue))))
+                        (cons (car deps) (cdr deps)))))))))
+          buildspec)
+        ;; 2. Transitive BFS over external `GERBIL_LOADPATH` modules (outside `libdir`
+        ;;    and outside `(gerbil-home)/lib`) so runtime body edits in upstream
+        ;;    workspace packages always invalidate downstream snapshots!
+        (let bfs ((q bfs-queue))
+          (unless (null? q)
+            (let* ((did (car q))
+                   (rest (cdr q))
+                   (rssi (with-catch (lambda (_) #f)
+                           (lambda ()
+                             (core-resolve-library-module-path/load-path
+                              (library-symbol did) load-p)))))
+              (if (and rssi (file-exists? rssi))
+                (let ((nrssi (path-normalize (path-expand rssi))))
+                  (if (or (string-prefix? norm-lib nrssi)
+                          (and (fx> (string-length home-lib) 0)
+                               (string-prefix? home-lib nrssi)))
+                    (bfs rest)
+                    (begin
+                      (set! ext-paths (cons nrssi ext-paths))
+                      (when (string-suffix? ".ssi" nrssi)
+                        (let* ((base (path-strip-extension nrssi))
+                               (ssxi (string-append base ".ssxi.ss"))
+                               (ph0 (string-append base "~0.scm")))
+                          (when (file-exists? ssxi) (set! ext-paths (cons ssxi ext-paths)))
+                          (when (file-exists? ph0) (set! ext-paths (cons ph0 ext-paths)))
+                          (let plp ((k 1))
+                            (let ((ph (string-append base "~" (number->string k) ".scm")))
+                              (when (file-exists? ph)
+                                (set! ext-paths (cons ph ext-paths))
+                                (plp (fx1+ k)))))
+                          (let* ((st-rel (string-append "static/"
+                                                        (string-join (string-split (symbol->string did) #\/) "__")
+                                                        ".scm")))
+                            (let lp-st ((dirs load-p))
+                              (when (pair? dirs)
+                                (let ((cand (path-expand st-rel (car dirs))))
+                                  (if (file-exists? cand)
+                                    (let ((nst (path-normalize (path-expand cand))))
+                                      (unless (or (string-prefix? norm-lib nst)
+                                                  (and (fx> (string-length home-lib) 0)
+                                                       (string-prefix? home-lib nst)))
+                                        (set! ext-paths (cons nst ext-paths))))
+                                    (lp-st (cdr dirs)))))))
+                          (let ((sub-deps (fastpath-read-ssi-deps/db fp-db nrssi)))
+                            (when (pair? sub-deps)
+                              (for-each
+                                (lambda (sd)
+                                  (when (and (symbol? sd)
+                                             (not (hash-get pkg-ids sd))
+                                             (not (hash-get visited-ids sd)))
+                                    (hash-put! visited-ids sd #t)
+                                    (set! rest (cons sd rest))))
+                                (cons (car sub-deps) (cdr sub-deps)))))))
+                      (bfs rest))))
+                (bfs rest)))))
+        ;; 3. Publish single Whole-Package Coalesced Snapshot Manifest + recipe
+        ((vector-ref snap-hook 2)
+         (vector-ref meta 0)
+         (vector-ref meta 1)
+         (vector-ref meta 2)
+         inc-paths
+         inc-alist
+         ext-paths
+         (vector-ref meta 3)
+         libdir
+         bindir
+         baseline)))))

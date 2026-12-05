@@ -486,6 +486,7 @@
     "make/cas/remote"
     "make/cas/stat-index"
     "make/cas/hooks"
+    "make/cas/snapshot"
     "make/cas"
     "make/vfs"
     "make/memo"

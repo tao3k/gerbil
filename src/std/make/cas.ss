@@ -6,7 +6,8 @@
 (import :std/make/cas/store
         :std/make/cas/remote
         :std/make/cas/stat-index
-        :std/make/cas/hooks)
+        :std/make/cas/hooks
+        :std/make/cas/snapshot)
 (export
   CasDigestMismatchError CasDigestMismatchError?
   CasMissingBlobError CasMissingBlobError?
@@ -54,6 +55,9 @@
   cas-stage0-non-hermetic?
   cas-make-stage0-cache-hook
   cas-make-bundle-link-cache-hook
+  cas-make-pkg-snapshot-hook
+  pkg-snapshot-cas-stats
+  pkg-snapshot-reset-stats!
   cas-file-stat-sig
   cas-stat-cache-lookup
   cas-stat-cache-put!

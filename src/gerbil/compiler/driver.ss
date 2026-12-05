@@ -607,6 +607,12 @@ namespace: gxc
                (link-commit (and (vector? obj-cache)
                                  (fx>= (vector-length obj-cache) 5)
                                  (vector-ref obj-cache 4)))
+               (exe-link-lookup (and (vector? obj-cache)
+                                     (fx>= (vector-length obj-cache) 7)
+                                     (vector-ref obj-cache 5)))
+               (exe-link-commit (and (vector? obj-cache)
+                                     (fx>= (vector-length obj-cache) 7)
+                                     (vector-ref obj-cache 6)))
                ;; Model 59 (`inv_ZeroStaleOrTornExeObjHit`): bind exact Gambit CC/CFLAGS
                ;; config (`gambuild-obj-config`) into `obj-cc-sig` so compiler/flag shifts
                ;; always invalidate cached `.o` objects.
@@ -716,17 +722,25 @@ namespace: gxc
           (def (link-executable)
             (unwind-protect
               (begin
-                (invoke (gerbil-gcc)
-                        ["-w" "-o" output-bin
-                         plan-o ...
-                         output-o output_-o
-                         (if shared-libgerbil? [] libgerbil-o) ...
-                         output-ld-opts ...
-                         rpaths ...
-                         "-L" gerbil-libdir
-                         (if shared-libgerbil? ["-lgerbil"] []) ...
-                         "-lgambit"
-                         (if shared-libgerbil? [] libgerbil-ld-opts) ...])
+                (let ((all-objs
+                       [plan-o ...
+                        output-o output_-o
+                        (if shared-libgerbil? [] libgerbil-o) ...])
+                      (all-ld-flags
+                       [output-ld-opts ...
+                        rpaths ...
+                        "-L" gerbil-libdir
+                        (if shared-libgerbil? ["-lgerbil"] []) ...
+                        "-lgambit"
+                        (if shared-libgerbil? [] libgerbil-ld-opts) ...]))
+                  ;; Model 76 (`inv_ExeLinkCasExactAndSound`):
+                  ;; Probe final linked executable CAS before invoking native `gcc`/`ld`.
+                  (unless (and exe-link-lookup
+                               (exe-link-lookup (gerbil-gcc) all-objs all-ld-flags output-bin))
+                    (invoke (gerbil-gcc)
+                            ["-w" "-o" output-bin all-objs ... all-ld-flags ...])
+                    (when exe-link-commit
+                      (exe-link-commit (gerbil-gcc) all-objs all-ld-flags output-bin))))
                 ;; Model 61 (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
                 ;; `file-exists?` because link-stub CAS hits materialize `output_-o`
                 ;; directly without creating `output_-c`.

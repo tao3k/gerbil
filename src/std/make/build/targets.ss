@@ -19,6 +19,7 @@
   make-ensure-exe-obj-cache!
   make-ensure-stage0-cache!
   make-ensure-bundle-link-cache!
+  make-ensure-pkg-snapshot-cache!
   make-release-exe-cas!
   make-clean
   build
@@ -79,17 +80,21 @@
                                         (rel-lease (eval 'std/make/cas/store#cas-release-lease!))
                                         (mk-hook (eval 'std/make/cas/hooks#cas-make-exe-obj-cache-hook))
                                         (mk-s0-hook (eval 'std/make/cas/hooks#cas-make-stage0-cache-hook))
-                                        (mk-bundle-hook (eval 'std/make/cas/hooks#cas-make-bundle-link-cache-hook)))
+                                        (mk-bundle-hook (eval 'std/make/cas/hooks#cas-make-bundle-link-cache-hook))
+                                        (mk-snap-hook (eval 'std/make/cas/snapshot#cas-make-pkg-snapshot-hook)))
                                     (let* ((cas (open-cas cas-root))
                                            (lease (acq-lease cas))
                                            (workers (max 1 (min (settings-parallelize settings)
                                                                 (available-perf-cores))))
                                            (h (mk-hook cas lease workers: workers))
                                            (s0 (mk-s0-hook cas lease))
-                                           (bh (mk-bundle-hook cas lease workers: workers)))
+                                           (bh (mk-bundle-hook cas lease workers: workers))
+                                           (sh (mk-snap-hook cas lease workers: workers)))
                                       (vector-set! st 3 (lambda () (rel-lease cas lease)))
                                       (vector-set! st 4 s0)
                                       (vector-set! st 5 bh)
+                                      (when (fx>= (vector-length st) 7)
+                                        (vector-set! st 6 sh))
                                       h))))))))
                    (vector-set! st 2 hook)
                    hook))))))))
@@ -105,6 +110,13 @@
     (and st
          (make-ensure-exe-obj-cache! settings)
          (vector-ref st 5))))
+
+(def (make-ensure-pkg-snapshot-cache! settings)
+  (let ((st (current-make-exe-cas-state)))
+    (and st
+         (fx>= (vector-length st) 7)
+         (make-ensure-exe-obj-cache! settings)
+         (vector-ref st 6))))
 
 (def (make-release-exe-cas! st)
   (when st

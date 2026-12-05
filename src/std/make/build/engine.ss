@@ -23,7 +23,7 @@
 
 (def (make buildspec . rest)
   (def settings (apply make-settings rest))
-  (def exe-cas-st (vector (make-mutex 'make/exe-cas) #f #f #f #f #f))
+  (def exe-cas-st (vector (make-mutex 'make/exe-cas) #f #f #f #f #f #f))
   (unwind-protect
     (parameterize ((current-make-exe-cas-state exe-cas-st))
       (with-catch
@@ -59,16 +59,22 @@
           (let-values (((active-specs zero-thread-clean?)
                         (bs-plan-selective-build bs pre-info spec-count local-dirty-count)))
             (unwind-protect
-              (begin
-                (unless zero-thread-clean?
-                  (let-values (((ordered-pairs pre-scanned-hints)
-                                (bs-order-active-specs bs buildspec active-specs local-dirty-count)))
-                    (let ((orig-load-path (load-path)))
-                      (let-values (((use-stage0-pool? dyn-cas-hook)
-                                    (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path)))
-                        (bs-execute-build-session! bs ordered-pairs active-specs spec-count
-                                                   use-stage0-pool? dyn-cas-hook orig-load-path)))))
-                (save-make-fastpath-db! fp-db libdir)
-                (bs-finalize-package-bundle! bs))
+              (if zero-thread-clean?
+                (begin
+                  (save-make-fastpath-db! fp-db libdir)
+                  (bs-finalize-package-bundle! bs))
+                (if (bs-try-pkg-snapshot-hit! bs buildspec spec-count local-dirty-count)
+                  (save-make-fastpath-db! fp-db libdir)
+                  (begin
+                    (let-values (((ordered-pairs pre-scanned-hints)
+                                  (bs-order-active-specs bs buildspec active-specs local-dirty-count)))
+                      (let ((orig-load-path (load-path)))
+                        (let-values (((use-stage0-pool? dyn-cas-hook)
+                                      (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path)))
+                          (bs-execute-build-session! bs ordered-pairs active-specs spec-count
+                                                     use-stage0-pool? dyn-cas-hook orig-load-path))))
+                    (save-make-fastpath-db! fp-db libdir)
+                    (bs-finalize-package-bundle! bs)
+                    (bs-publish-pkg-snapshot! bs buildspec))))
               (when pkg-bundle-dir
                 (gsc-worker-pool-shutdown!)))))))))

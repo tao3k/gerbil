@@ -50,6 +50,9 @@
   BuildState-stage0-pool BuildState-stage0-pool-set!
   BuildState-stage0-cas-hook BuildState-stage0-cas-hook-set!
   BuildState-bundle-cas-hook BuildState-bundle-cas-hook-set!
+  BuildState-pkg-snap-hook BuildState-pkg-snap-hook-set!
+  BuildState-pkg-snap-baseline BuildState-pkg-snap-baseline-set!
+  BuildState-pkg-snap-meta BuildState-pkg-snap-meta-set!
   BuildState-stage0-active-ids-list BuildState-stage0-active-ids-list-set!
   BuildState-stage0-non-exe-ids BuildState-stage0-non-exe-ids-set!
   BuildState-stage0-worker-load-path BuildState-stage0-worker-load-path-set!
@@ -126,7 +129,10 @@
    rebuilt-any?
    rebuilt-bundle-any?
    bundle-linked-in-dag?
-   built-count)
+   built-count
+   pkg-snap-hook
+   pkg-snap-baseline
+   pkg-snap-meta)
   final: #t)
 
 (def (make-build-state settings libdir fp-db pkg-bundle-dir)
@@ -199,7 +205,10 @@
      #f                            ; rebuilt-any?
      #f                            ; rebuilt-bundle-any?
      #f                            ; bundle-linked-in-dag?
-     0)))                          ; built-count
+     0                             ; built-count
+     #f                            ; pkg-snap-hook
+     #f                            ; pkg-snap-baseline
+     #f)))                         ; pkg-snap-meta
 
 (def (bs-module-id (bs :- BuildState) spec)
   (let* ((settings (BuildState-settings bs))

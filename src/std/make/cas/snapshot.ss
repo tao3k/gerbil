@@ -1,0 +1,491 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; Whole-Package Coalesced Merkle Snapshot CAS (`:std/make/cas/snapshot`, Model 76):
+;;;   - Materializes an entire package's `lib/` + `libgerbil-bundle.o1` + `bin/exe`
+;;;     artifacts in O(1) manifest lookup when all sources, includes, external
+;;;     `GERBIL_LOADPATH` dependencies, C-FFI `.d` headers, native static/shared
+;;;     libraries, and shared-`libdir` pre-existing baselines match.
+;;;   - Shares the caller's single `CasStore`, `CasLease`, and Model 75 nanosecond
+;;;     7-tuple stat-validated digest index (`:std/make/cas/stat-index`).
+
+(import :std/encoding/hex
+        :std/error
+        :std/string/path
+        :std/sync/nursery
+        :std/algorithm/witness
+        :std/make/cas/store
+        :std/make/cas/stat-index)
+(export
+  cas-make-pkg-snapshot-hook
+  pkg-snapshot-cas-stats
+  pkg-snapshot-reset-stats!)
+
+(def +pkg-snap-stats-mx+ (make-mutex 'std/make/cas/pkg-snap-stats))
+(def +pkg-snap-hits+ 0)
+(def +pkg-snap-misses+ 0)
+(def +pkg-snap-publishes+ 0)
+(def +pkg-snap-rollbacks+ 0)
+
+(def (pkg-snapshot-reset-stats!)
+  (with-lock +pkg-snap-stats-mx+
+    (lambda ()
+      (set! +pkg-snap-hits+ 0)
+      (set! +pkg-snap-misses+ 0)
+      (set! +pkg-snap-publishes+ 0)
+      (set! +pkg-snap-rollbacks+ 0))))
+
+(def (pkg-snapshot-cas-stats)
+  (with-lock +pkg-snap-stats-mx+
+    (lambda ()
+      (vector +pkg-snap-hits+ +pkg-snap-misses+ +pkg-snap-publishes+ +pkg-snap-rollbacks+))))
+
+(def (snap-inc-hit!)
+  (with-lock +pkg-snap-stats-mx+ (lambda () (set! +pkg-snap-hits+ (fx1+ +pkg-snap-hits+)))))
+(def (snap-inc-miss!)
+  (with-lock +pkg-snap-stats-mx+ (lambda () (set! +pkg-snap-misses+ (fx1+ +pkg-snap-misses+)))))
+(def (snap-inc-publish!)
+  (with-lock +pkg-snap-stats-mx+ (lambda () (set! +pkg-snap-publishes+ (fx1+ +pkg-snap-publishes+)))))
+(def (snap-inc-rollback!)
+  (with-lock +pkg-snap-stats-mx+ (lambda () (set! +pkg-snap-rollbacks+ (fx1+ +pkg-snap-rollbacks+)))))
+
+(def (snap-hash-sexp obj)
+  (hex-encode
+   (cas-sha256-bytes
+    (string->utf8
+     (call-with-output-string (lambda (p) (write obj p)))))))
+
+(def (snap-skip-name? name)
+  (or (equal? name ".make-fastpath.db")
+      (string-prefix? ".make-fastpath.db." name)
+      (string-suffix? ".tmp" name)
+      (string-suffix? ".objects" name)
+      (and (fx> (string-length name) 0)
+           (eqv? (string-ref name 0) #\.)
+           (not (equal? name ".bundle-obj")))))
+
+;; Recursively scan a directory (`libdir` or `bindir`) and return a hash-table
+;; mapping safe relative paths to `#(abs-path stat-sig)`.
+(def (snap-scan-dir root-dir (recursive? #t))
+  (let ((tbl (make-hash-table-string)))
+    (when (and (string? root-dir) (file-exists? root-dir) (eq? (file-type root-dir) 'directory))
+      (let ((norm-root (path-normalize (path-expand root-dir))))
+        (let loop ((queue (list (cons "" norm-root))))
+          (unless (null? queue)
+            (let* ((item (car queue))
+                   (rel-prefix (car item))
+                   (cur-dir (cdr item))
+                   (entries (with-catch (lambda (_) '())
+                              (lambda () (directory-files [path: cur-dir ignore-hidden: 'dot-and-dot-dot]))))
+                   (next-q (cdr queue)))
+              (for-each
+                (lambda (name)
+                  (unless (snap-skip-name? name)
+                    (let* ((full (path-expand name cur-dir))
+                           (rel (if (fx= (string-length rel-prefix) 0)
+                                  name
+                                  (string-append rel-prefix "/" name)))
+                           (ft (with-catch (lambda (_) #f) (lambda () (file-type full)))))
+                      (cond
+                       ((and recursive? (eq? ft 'directory))
+                        (set! next-q (cons (cons rel full) next-q)))
+                       ((eq? ft 'regular)
+                        (when (cas-safe-rel-path? rel)
+                          (let ((sig (cas-file-stat-sig full)))
+                            (when sig
+                              (hash-put! tbl rel (vector full sig))))))))))
+                entries)
+              (loop next-q))))))
+    tbl))
+
+(def (snap-baseline-file-relevant? rel)
+  (or (string-suffix? ".ssi" rel)
+      (string-suffix? ".ssxi.ss" rel)
+      (string-suffix? ".scm" rel)
+      (string-suffix? ".o" rel)
+      (string-suffix? ".c" rel)))
+
+;; Capture pre-build `libdir` and `bindir` baselines.
+;; Returns `#(lib-tbl bin-tbl pre-lib-sig)` where `pre-lib-sig` is `'empty` when
+;; `libdir` has zero pre-existing relevant artifacts, or a sorted list of
+;; `(rel . sha256)` pairs hashed via Model 75's 7-tuple stat-index.
+(def (snap-capture-baseline libdir bindir cas workers)
+  (let* ((lib-tbl (snap-scan-dir libdir #t))
+         (bin-tbl (if (and (string? bindir) (not (equal? bindir libdir)))
+                    (snap-scan-dir bindir #f)
+                    (make-hash-table-string)))
+         (rel-items
+          (let ((acc '()))
+            (hash-for-each
+              (lambda (rel v)
+                (when (snap-baseline-file-relevant? rel)
+                  (set! acc (cons (cons rel (vector-ref v 0)) acc))))
+              lib-tbl)
+            (list-sort (lambda (a b) (string<? (car a) (car b))) acc)))
+         (pre-lib-sig
+          (if (null? rel-items)
+            'empty
+            (let* ((digest-one
+                    (lambda (pr)
+                      (with-catch
+                       (lambda (e)
+                         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                           #f
+                           (raise e)))
+                       (lambda ()
+                         (cons (car pr) (cas-file-sha256-memo (cdr pr) cas))))))
+                   (res (if (and (fx> workers 1) (fx> (length rel-items) 8))
+                          (parallel-map digest-one rel-items
+                                        workers: (min workers (length rel-items)))
+                          (map digest-one rel-items))))
+              (if (andmap pair? res) res #f)))))
+    (vector lib-tbl bin-tbl pre-lib-sig)))
+
+(def (snap-dedupe-sorted-strings xs)
+  (let ((seen (make-hash-table-string))
+        (acc '()))
+    (for-each
+      (lambda (s)
+        (when (and (string? s) (fx> (string-length s) 0))
+          (let ((ns (path-normalize (path-expand s))))
+            (unless (hash-get seen ns)
+              (hash-put! seen ns #t)
+              (set! acc (cons ns acc))))))
+      xs)
+    (list-sort string<? acc)))
+
+;; Returns `(values key max-in-mt src-digs)` or `(values #f 0.0 #f)`.
+(def (snap-compute-key cas abi-sig canonical-spec-sig
+                       src-paths inc-paths ext-paths hdr-paths ld-opts
+                       pre-lib-sig workers)
+  (if (not pre-lib-sig)
+    (values #f 0.0 #f)
+    (with-catch
+     (lambda (e)
+       (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+         (values #f 0.0 #f)
+         (raise e)))
+     (lambda ()
+       (let* ((hash-src-one
+               (lambda (p)
+                 (and (file-exists? p)
+                      (let-values (((dig nh?) (cas-src-file-info-memo p cas)))
+                        (and (not nh?)
+                             (vector p dig
+                                     (time->seconds
+                                      (file-info-last-modification-time (file-info p #t)))))))))
+              (hash-dep-one
+               (lambda (p)
+                 (and (file-exists? p)
+                      (if (cas-stage0-phi-scm-path? p)
+                        (let-values (((dig _ffi nh?) (cas-scm-file-info-memo p cas)))
+                          (and (not nh?)
+                               (vector p dig
+                                       (time->seconds
+                                        (file-info-last-modification-time (file-info p #t))))))
+                        (vector p (cas-file-sha256-memo p cas)
+                                (time->seconds
+                                 (file-info-last-modification-time (file-info p #t))))))))
+              (par-or-seq
+               (lambda (fn xs)
+                 (if (and (fx> workers 1) (fx> (length xs) 8))
+                   (parallel-map fn xs workers: (min workers (length xs)))
+                   (map fn xs))))
+              (src-res (par-or-seq hash-src-one src-paths)))
+         (if (not (andmap vector? src-res))
+           (values #f 0.0 #f)
+           (let ((inc-res (par-or-seq hash-dep-one inc-paths))
+                 (ext-res (par-or-seq hash-dep-one ext-paths))
+                 (hdr-res (par-or-seq hash-dep-one hdr-paths)))
+             (if (not (and (andmap vector? inc-res)
+                           (andmap vector? ext-res)
+                           (andmap vector? hdr-res)))
+               (values #f 0.0 #f)
+               (let-values (((nlib-digs nlib-mt) (cas-resolve-ld-native-libs ld-opts cas #t)))
+                 (let ((max-mt nlib-mt))
+                   (def (extract-pairs vs)
+                     (map (lambda (v)
+                            (let ((mt (vector-ref v 2)))
+                              (when (> mt max-mt) (set! max-mt mt)))
+                            (cons (vector-ref v 0) (vector-ref v 1)))
+                          vs))
+                   (let* ((src-digs (extract-pairs src-res))
+                          (inc-digs (extract-pairs inc-res))
+                          (ext-digs (extract-pairs ext-res))
+                          (hdr-digs (extract-pairs hdr-res))
+                          ;; Fold component Merkle root using `:std/algorithm/witness`
+                          (merkle-mix
+                           (witness-tree-root-digest
+                            (make-witness-tree
+                             (vector (equal?-hash abi-sig)
+                                     (equal?-hash canonical-spec-sig)
+                                     (equal?-hash src-digs)
+                                     (equal?-hash inc-digs)
+                                     (equal?-hash ext-digs)
+                                     (equal?-hash hdr-digs)
+                                     (equal?-hash nlib-digs)
+                                     (equal?-hash pre-lib-sig)))))
+                          (full-key
+                           (snap-hash-sexp
+                            (list 'gerbil-pkg-snapshot-v1
+                                  abi-sig canonical-spec-sig merkle-mix
+                                  src-digs inc-digs ext-digs hdr-digs
+                                  nlib-digs pre-lib-sig))))
+                     (values full-key max-mt src-digs))))))))))))
+
+(def (snap-recipe-path cas recipe-id)
+  (let ((dir (path-expand "pkg-snapshots" (cas-store-root cas))))
+    (unless (file-exists? dir)
+      (create-directory* dir))
+    (path-expand (string-append recipe-id ".sexp") dir)))
+
+(def (snap-write-recipe-atomic! cas recipe-id data)
+  (let* ((dest (snap-recipe-path cas recipe-id))
+         (tmp (path-expand
+               (string-append "snap-recipe-" (number->string (##os-getpid)) "-" recipe-id ".tmp")
+               (CasStore-tmp-dir cas))))
+    (unwind-protect
+      (begin
+        (call-with-output-file [path: tmp create: 'maybe truncate: #t]
+          (lambda (p) (write data p) (newline p)))
+        (rename-file tmp dest #t))
+      (when (file-exists? tmp)
+        (with-catch void (lambda () (delete-file tmp)))))))
+
+(def (snap-read-recipe cas recipe-id)
+  (let ((p (snap-recipe-path cas recipe-id)))
+    (and (file-exists? p)
+         (with-catch
+          (lambda (e)
+            (if (or (os-exception? e)
+                    (no-such-file-or-directory-exception? e)
+                    (datum-parsing-exception? e))
+              #f
+              (raise e)))
+          (lambda ()
+            (let ((d (call-with-input-file p read)))
+              (and (pair? d)
+                   (eq? (car d) 'gerbil-pkg-snapshot-recipe-v1)
+                   d)))))))
+
+;; Returns a 3-element vector `#(capture-baseline-fn probe-fn publish-fn)` sharing
+;; the caller's single `CasStore` and `CasLease`:
+;;   - `capture-baseline-fn`: `(libdir bindir) -> baseline`
+;;   - `probe-fn`:
+;;       `(recipe-id canonical-spec-sig src-paths ld-opts libdir bindir baseline)
+;;         -> #f | (cons #t inc-alist)`
+;;   - `publish-fn`:
+;;       `(recipe-id canonical-spec-sig src-paths inc-paths inc-alist ext-paths ld-opts
+;;         libdir bindir baseline pre-src-digs) -> boolean`
+(def (cas-make-pkg-snapshot-hook (cas :- CasStore) lease
+                                 abi: (abi #f)
+                                 workers: (workers 8))
+  (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
+    (def (capture-baseline-fn libdir bindir)
+      (snap-capture-baseline libdir bindir cas workers))
+
+    (def (probe-fn recipe-id canonical-spec-sig src-paths-in ld-opts libdir bindir baseline)
+      (let* ((recipe (snap-read-recipe cas recipe-id))
+             (pre-lib-sig (and (vector? baseline) (vector-ref baseline 2))))
+        (if (not (and recipe pre-lib-sig))
+          (begin (snap-inc-miss!) #f)
+          (let* ((rec-inc (cas-plist-ref (cdr recipe) inc-paths: '()))
+                 (rec-inc-alist (cas-plist-ref (cdr recipe) inc-alist: '()))
+                 (rec-ext (cas-plist-ref (cdr recipe) ext-paths: '()))
+                 (rec-hdr (cas-plist-ref (cdr recipe) hdr-paths: '()))
+                 (src-paths (snap-dedupe-sorted-strings src-paths-in)))
+            (let-values (((key _max-mt _src-digs)
+                          (snap-compute-key cas abi-sig canonical-spec-sig
+                                            src-paths rec-inc rec-ext rec-hdr ld-opts
+                                            pre-lib-sig workers)))
+              (if (not key)
+                (begin (snap-inc-miss!) #f)
+                (let ((man (cas-lookup-manifest cas key lease: lease)))
+                  (if (not (and man (pair? (CasManifest-outputs man))))
+                    (begin (snap-inc-miss!) #f)
+                    (let* ((outs (CasManifest-outputs man))
+                           ;; Model 76 (`inv_CorruptSnapshotRollsBackCleanly`):
+                           ;; Pre-verify EVERY output path & blob exists in CAS BEFORE writing!
+                           (plan
+                            (let lp ((es outs) (acc '()))
+                              (if (null? es)
+                                (reverse acc)
+                                (let* ((e (car es))
+                                       (tag-rel (vector-ref e 0))
+                                       (dig (vector-ref e 1)))
+                                  (and (string? tag-rel)
+                                       (fx> (string-length tag-rel) 2)
+                                       (let* ((pfx (substring tag-rel 0 2))
+                                              (rel (substring tag-rel 2 (string-length tag-rel))))
+                                         (and (cas-safe-rel-path? rel)
+                                              (cas-has-blob? cas dig)
+                                              (cond
+                                               ((equal? pfx "L/")
+                                                (lp (cdr es)
+                                                    (cons (vector (path-expand rel libdir)
+                                                                  dig #f #t)
+                                                          acc)))
+                                               ((equal? pfx "B/")
+                                                (lp (cdr es)
+                                                    (cons (vector (path-expand rel bindir)
+                                                                  dig #f #t)
+                                                          acc)))
+                                               ((equal? pfx "X/")
+                                                (lp (cdr es)
+                                                    (cons (vector (path-expand rel bindir)
+                                                                  dig #t #t)
+                                                          acc)))
+                                               (else #f))))))))))
+                      (if (not plan)
+                        (begin (snap-inc-rollback!) (snap-inc-miss!) #f)
+                        (let ((written-mx (make-mutex 'std/make/cas/snap-mat))
+                              (written '())
+                              (failed? #f))
+                          (def (mat-one item)
+                            (let ((dest (vector-ref item 0))
+                                  (dig (vector-ref item 1))
+                                  (exec? (vector-ref item 2))
+                                  (writable? (vector-ref item 3)))
+                              (with-catch
+                               (lambda (_)
+                                 (with-lock written-mx (lambda () (set! failed? #t)))
+                                 #f)
+                               (lambda ()
+                                 (cas-materialize-file! cas dig dest
+                                                        executable?: exec?
+                                                        mode: 'auto
+                                                        writable?: writable?)
+                                 (when (or exec? writable?)
+                                   (file-last-access-and-modification-times-set! dest))
+                                 (with-lock written-mx
+                                   (lambda () (set! written (cons dest written))))
+                                 #t))))
+                          (if (and (fx> workers 1) (fx> (length plan) 8))
+                            (parallel-map mat-one plan workers: (min workers (length plan)))
+                            (for-each mat-one plan))
+                          (if failed?
+                            (begin
+                              ;; Atomic rollback on mid-materialization failure!
+                              (for-each
+                                (lambda (p)
+                                  (when (file-exists? p)
+                                    (with-catch void (lambda () (delete-file p)))))
+                                written)
+                              (snap-inc-rollback!)
+                              (snap-inc-miss!)
+                              #f)
+                            (begin
+                              (snap-inc-hit!)
+                              (cons #t rec-inc-alist))))))))))))))
+
+    (def (publish-fn recipe-id canonical-spec-sig src-paths-in inc-paths-in inc-alist
+                     ext-paths-in ld-opts libdir bindir baseline)
+      (let ((pre-lib-tbl (and (vector? baseline) (vector-ref baseline 0)))
+            (pre-bin-tbl (and (vector? baseline) (vector-ref baseline 1)))
+            (pre-lib-sig (and (vector? baseline) (vector-ref baseline 2))))
+        (and pre-lib-tbl pre-bin-tbl pre-lib-sig
+             (let* ((post-lib-tbl (snap-scan-dir libdir #t))
+                    (post-bin-tbl (if (and (string? bindir) (not (equal? bindir libdir)))
+                                    (snap-scan-dir bindir #f)
+                                    (make-hash-table-string)))
+                    (out-entries '())
+                    (hdr-paths-acc '())
+                    (min-out-mt #f)
+                    (valid-outs? #t))
+               ;; Diff `libdir`: collect newly created or modified files + verify
+               ;; phi-phase hermeticity + fail-closed C-FFI `.d` depfile completeness!
+               (hash-for-each
+                 (lambda (rel post-v)
+                   (when valid-outs?
+                     (let ((pre-v (hash-get pre-lib-tbl rel)))
+                       (when (or (not pre-v)
+                                 (not (equal? (vector-ref pre-v 1) (vector-ref post-v 1))))
+                         (let* ((abs-f (vector-ref post-v 0))
+                                (mt (time->seconds
+                                     (file-info-last-modification-time (file-info abs-f #t)))))
+                           (when (or (not min-out-mt) (< mt min-out-mt))
+                             (set! min-out-mt mt))
+                           ;; Check phi-phase (`~1.scm`+) hermeticity on emitted phase files
+                           (when (cas-stage0-phi-scm-path? abs-f)
+                             (let-values (((_d _ffi nh?) (cas-scm-file-info-memo abs-f cas)))
+                               (when nh? (set! valid-outs? #f))))
+                           ;; Fail-closed C-FFI header completeness on emitted `~0.scm`
+                           (when (and valid-outs?
+                                      (string-suffix? "~0.scm" rel)
+                                      (not (string-prefix? "static/" rel)))
+                             (let-values (((_d ffi? _nh) (cas-scm-file-info-memo abs-f cas)))
+                               (when ffi?
+                                 (let* ((stem (substring rel 0 (- (string-length rel) 4)))
+                                        (d-file (path-expand
+                                                 (string-append ".bundle-obj/" stem ".d")
+                                                 libdir)))
+                                   (if (file-exists? d-file)
+                                     (let ((hdrs (cas-parse-cc-depfile
+                                                  d-file
+                                                  (string-append (path-strip-extension d-file) ".c"))))
+                                       (if (pair? hdrs)
+                                         (set! hdr-paths-acc (append hdrs hdr-paths-acc))
+                                         (set! valid-outs? #f)))
+                                     (set! valid-outs? #f))))))
+                           ;; Also collect any `.bundle-obj/*.d` depfiles directly
+                           (when (and valid-outs?
+                                      (string-prefix? ".bundle-obj/" rel)
+                                      (string-suffix? ".d" rel))
+                             (let ((hdrs (cas-parse-cc-depfile
+                                          abs-f
+                                          (string-append (path-strip-extension abs-f) ".c"))))
+                               (when (pair? hdrs)
+                                 (set! hdr-paths-acc (append hdrs hdr-paths-acc)))))
+                           (when valid-outs?
+                             (set! out-entries
+                               (cons (cons (string-append "L/" rel) abs-f) out-entries))))))))
+                 post-lib-tbl)
+               ;; Diff `bindir`: collect newly created or modified executables
+               (when valid-outs?
+                 (hash-for-each
+                   (lambda (rel post-v)
+                     (let ((pre-v (hash-get pre-bin-tbl rel)))
+                       (when (or (not pre-v)
+                                 (not (equal? (vector-ref pre-v 1) (vector-ref post-v 1))))
+                         (let* ((abs-f (vector-ref post-v 0))
+                                (exec? (fx= (ffi-cas-is-executable abs-f) 1))
+                                (mt (time->seconds
+                                     (file-info-last-modification-time (file-info abs-f #t)))))
+                           (when (or (not min-out-mt) (< mt min-out-mt))
+                             (set! min-out-mt mt))
+                           (set! out-entries
+                             (cons (cons (string-append (if exec? "X/" "B/") rel) abs-f)
+                                   out-entries))))))
+                   post-bin-tbl))
+               (and valid-outs?
+                    (pair? out-entries)
+                    min-out-mt
+                    (let ((src-paths (snap-dedupe-sorted-strings src-paths-in))
+                          (inc-paths (snap-dedupe-sorted-strings inc-paths-in))
+                          (ext-paths (snap-dedupe-sorted-strings ext-paths-in))
+                          (hdr-paths (snap-dedupe-sorted-strings hdr-paths-acc)))
+                      (let-values (((key max-in-mt _src-digs)
+                                    (snap-compute-key cas abi-sig canonical-spec-sig
+                                                      src-paths inc-paths ext-paths hdr-paths ld-opts
+                                                      pre-lib-sig workers)))
+                        ;; Model 76 (`inv_SnapshotEntriesExactAndHermetic`):
+                        ;; Refuse commit on mid-build race (`max-in-mt > min-out-mt`).
+                        (and key
+                             (<= max-in-mt min-out-mt)
+                             (let ((sorted-outs
+                                    (list-sort (lambda (a b) (string<? (car a) (car b))) out-entries)))
+                               ;; Publish outputs manifest FIRST, recipe index SECOND!
+                               (cas-publish-manifest! cas key sorted-outs
+                                                      meta: (list kind: 'pkg-snapshot
+                                                                  recipe: recipe-id)
+                                                      lease: lease)
+                               (snap-write-recipe-atomic!
+                                cas recipe-id
+                                (list 'gerbil-pkg-snapshot-recipe-v1
+                                      inc-paths: inc-paths
+                                      inc-alist: inc-alist
+                                      ext-paths: ext-paths
+                                      hdr-paths: hdr-paths))
+                               (snap-inc-publish!)
+                               #t)))))))))
+
+    (vector capture-baseline-fn probe-fn publish-fn)))

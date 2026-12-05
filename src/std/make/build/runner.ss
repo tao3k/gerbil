@@ -16,6 +16,7 @@
         :std/make/build/settings
         :std/make/build/stage0-pool
         :std/make/build/bundle
+        :std/make/build/targets
         :std/make/build/deps
         :std/make/build/worker
         :std/make/build/coordinator
@@ -93,9 +94,16 @@
 (def (bs-finalize-package-bundle! bs)
   (when (and (not (BuildState-bundle-linked-in-dag? bs))
              (bs-bundle-link-needed? bs))
-    (build-directory-bundle! (BuildState-pkg-bundle-dir bs) #t
-                             (BuildState-bundle-cas-hook bs)
-                             (settings-force (BuildState-settings bs)))))
+    (let* ((settings (BuildState-settings bs))
+           (bh (or (BuildState-bundle-cas-hook bs)
+                   (and (eq? (settings-target settings) 'C)
+                        (not (getenv "GERBIL_BUILD_PREFIX" #f))
+                        (let ((gp (gerbil-path)))
+                          (and (string? gp) (fx> (string-length gp) 0)))
+                        (make-ensure-bundle-link-cache! settings)))))
+      (build-directory-bundle! (BuildState-pkg-bundle-dir bs) #t
+                               bh
+                               (settings-force settings)))))
 
 ;; Execute an active build session under the dynamic-stage CAS hook and
 ;; jobserver root: schedule -> nursery pipeline -> teardown -> parallel DAG drain.

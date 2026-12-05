@@ -1542,6 +1542,9 @@ package: gerbil/core
     gerbil-home
     gerbil-path
     gerbil-runtime-smp?
+    os-darwin?
+    os-linux?
+    os-visualc?
     __DEBUG
 
     ;; :gerbil/runtime/c3

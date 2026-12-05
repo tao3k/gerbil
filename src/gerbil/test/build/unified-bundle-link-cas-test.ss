@@ -97,12 +97,18 @@
                     (check st => 0)
                     (check (bcas-trim-eol out) => "616"))
 
-                  ;; 2. Clean rebuild (`rm -rf lib bin`) -> 100% Stage-0 + Stage-1/2 + Bundle Link CAS hit!
+                  ;; 2. Clean rebuild (`rm -rf lib bin`) -> 0 Stage-0 runs & 0 native bundle links
+                  ;;    (served by Whole-Package Snapshot CAS or Bundle Link CAS)!
                   (thread-sleep! 1.1)
                   (bcas-rm-rf lib)
                   (bcas-rm-rf bin)
                   (make specs srcdir: src libdir: lib bindir: bin optimize: #t parallelize: 4)
                   (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
+                  (check (vector-ref (bundle-link-cas-stats) 2) => 0)
+                  (check (file-exists? bundle) => #t)
+                  ;; 2b. Deleting `libgerbil-bundle.o1` alone directly exercises Bundle Link CAS hit `#(1 0 0)`!
+                  (delete-file bundle)
+                  (make specs srcdir: src libdir: lib bindir: bin optimize: #t parallelize: 4)
                   (check (bundle-link-cas-stats) => #(1 0 0))
                   (check (file-exists? bundle) => #t)
                   ;; Writable 0644 COW clone & causal mtime >= .scm mtime

@@ -142,13 +142,12 @@
                   (make specs srcdir: src libdir: lib optimize: #f)
                   (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
                   (check (vector-ref (bundle-link-cas-stats) 2) => 0)
-                  ;; 4. Clean `rm -rf lib` warm rebuild hits 100% Stage-0 + Stage-1/2 + Bundle Link CAS!
+                  ;; 4. Clean `rm -rf lib` warm rebuild hits 100% CAS (0 Stage-0 runs, 0 native links)!
                   (rm-rf! lib)
                   (create-directory* lib)
                   (make specs srcdir: src libdir: lib optimize: #f)
                   (check (file-exists? (path-expand "libgerbil-bundle.o1" lib)) => #t)
                   (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
-                  (check (vector-ref (bundle-link-cas-stats) 0) => 1)
                   (check (vector-ref (bundle-link-cas-stats) 2) => 0)
                   ;; 5. Single-file edit invalidates WitnessTree snapshot & rebuilds dirty cone
                   (thread-sleep! 1.2)

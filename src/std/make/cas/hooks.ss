@@ -15,14 +15,17 @@
   cas-make-stage0-cache-hook
   cas-make-bundle-link-cache-hook)
 
-;; Returns a 5-element vector `#(lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)`
+;; Returns a 7-element vector:
+;;   `#(lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn exe-link-lookup-fn exe-link-commit-fn)`
 ;; compatible with `compile-executable-module/separate` (`exe-obj-cache:`) and
 ;; Model-71 unified library-stage CAS (`current-dynamic-stage-cas-hook`):
-;;   - `lookup-fn`:       `(scm ref gsc-link-opts cc-sig c-dest o-dest [depfile-dest writable?]) -> boolean`
-;;   - `commit-fn`:       `(scm ref gsc-link-opts cc-sig c-path o-path [depfile]) -> void`
-;;   - `batch-lookup-fn`: `(entries gsc-link-opts cc-sig) -> list-of boolean`
-;;   - `link-lookup-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest) -> boolean`
-;;   - `link-commit-fn`:  `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path) -> void`
+;;   - `lookup-fn`:          `(scm ref gsc-link-opts cc-sig c-dest o-dest [depfile-dest writable?]) -> boolean`
+;;   - `commit-fn`:          `(scm ref gsc-link-opts cc-sig c-path o-path [depfile]) -> void`
+;;   - `batch-lookup-fn`:    `(entries gsc-link-opts cc-sig) -> list-of boolean`
+;;   - `link-lookup-fn`:     `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest) -> boolean`
+;;   - `link-commit-fn`:     `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path) -> void`
+;;   - `exe-link-lookup-fn`: `(gcc-path obj-paths ld-flags dest-bin) -> boolean` (Model 76)
+;;   - `exe-link-commit-fn`: `(gcc-path obj-paths ld-flags bin-path) -> void`    (Model 76)
 (def (cas-make-exe-obj-cache-hook (cas :- CasStore) lease
                                   abi: (abi #f)
                                   on-hit: (on-hit! #f)
@@ -30,6 +33,8 @@
                                   on-bypass: (on-bypass! #f)
                                   on-link-hit: (on-link-hit! #f)
                                   on-link-miss: (on-link-miss! #f)
+                                  on-exe-link-hit: (on-exe-link-hit! #f)
+                                  on-exe-link-miss: (on-exe-link-miss! #f)
                                   workers: (workers 8))
   (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
     (def (hash-sexp-key obj)
@@ -242,7 +247,66 @@
                                  (list (cons "link.o" o-path))
                                  meta: (list kind: 'exe-link-obj ref: stub-ref)
                                  lease: lease))))
-    (vector lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)))
+    ;; Model 76 (`inv_ExeLinkCasExactAndSound`, `inv_ExeMaterializedExecutableAndCausal`):
+    ;; Final linked executable CAS keyed by gcc path, ordered object SHA-256 digests,
+    ;; linker flags, and resolved static/shared native libraries (`.a`/`.o`/`.dylib`/`.so`).
+    (def (exe-link-key-and-mt gcc-path obj-paths ld-flags)
+      (with-catch
+       (lambda (e)
+         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+           (values #f 0.0)
+           (raise e)))
+       (lambda ()
+         (let* ((digest-one
+                 (lambda (p)
+                   (and (string? p) (file-exists? p)
+                        (let ((np (path-normalize (path-expand p))))
+                          (cons (cas-file-sha256-memo np cas)
+                                (time->seconds (file-info-last-modification-time (file-info np #t))))))))
+                (obj-res
+                 (if (and (fx> workers 1) (fx> (length obj-paths) 8))
+                   (parallel-map digest-one obj-paths workers: (min workers (length obj-paths)))
+                   (map digest-one obj-paths))))
+           (if (not (andmap pair? obj-res))
+             (values #f 0.0)
+             (let-values (((native-libs nlib-mt) (cas-resolve-ld-native-libs ld-flags cas #t)))
+               (let* ((max-mt nlib-mt)
+                      (obj-digs
+                       (map (lambda (pr)
+                              (when (> (cdr pr) max-mt) (set! max-mt (cdr pr)))
+                              (car pr))
+                            obj-res)))
+                 (values
+                  (hash-sexp-key
+                   (list 'gerbil-exe-link-cas-v1
+                         abi-sig gcc-path obj-digs ld-flags native-libs))
+                  max-mt))))))))
+    (def (exe-link-lookup-fn gcc-path obj-paths ld-flags dest-bin)
+      (let-values (((k _mt) (exe-link-key-and-mt gcc-path obj-paths ld-flags)))
+        (if (not k)
+          (begin (when on-exe-link-miss! (on-exe-link-miss!)) #f)
+          (let ((man (cas-lookup-manifest cas k lease: lease)))
+            (if (and man (fx= (length (CasManifest-outputs man)) 1))
+              (let ((dig (vector-ref (car (CasManifest-outputs man)) 1)))
+                (cas-materialize-file! cas dig dest-bin
+                                       executable?: #t mode: 'auto writable?: #t)
+                (file-last-access-and-modification-times-set! dest-bin)
+                (when on-exe-link-hit! (on-exe-link-hit!))
+                #t)
+              (begin (when on-exe-link-miss! (on-exe-link-miss!)) #f))))))
+    (def (exe-link-commit-fn gcc-path obj-paths ld-flags bin-path)
+      (when (file-exists? bin-path)
+        (let-values (((k max-in-mt) (exe-link-key-and-mt gcc-path obj-paths ld-flags)))
+          (when k
+            (let ((out-mt (time->seconds (file-info-last-modification-time (file-info bin-path #t)))))
+              ;; Mid-link race guard: refuse commit if any object or native lib changed after link.
+              (when (<= max-in-mt out-mt)
+                (cas-publish-manifest! cas k
+                                       (list (cons (path-strip-directory bin-path) bin-path))
+                                       meta: (list kind: 'exe-link-bin)
+                                       lease: lease)))))))
+    (vector lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn
+            exe-link-lookup-fn exe-link-commit-fn)))
 
 
 ;; Returns a 2-element vector `#(stage0-lookup-fn stage0-commit-fn)` sharing the
@@ -534,46 +598,7 @@
         (string->utf8
          (call-with-output-string (lambda (p) (write obj p)))))))
     (def (ld-static-lib-digests final-ld-opts)
-      ;; Collect any `-L<dir>` / `-L <dir>` search dirs and digest referenced
-      ;; local `.a`/`.o` archives or static `lib<name>.a` inputs.
-      (let* ((l-dirs
-              (let lp ((fs final-ld-opts) (acc '()))
-                (cond
-                 ((null? fs) (reverse acc))
-                 ((and (string? (car fs)) (equal? (car fs) "-L") (pair? (cdr fs)) (string? (cadr fs)))
-                  (lp (cddr fs) (cons (cadr fs) acc)))
-                 ((and (string? (car fs)) (fx> (string-length (car fs)) 2) (string-prefix? "-L" (car fs)))
-                  (lp (cdr fs) (cons (substring (car fs) 2 (string-length (car fs))) acc)))
-                 (else (lp (cdr fs) acc)))))
-             (seen (make-hash-table))
-             (acc '())
-             (max-mt 0.0))
-        (def (record-file! p)
-          (when (and (string? p) (file-exists? p) (eq? (file-type p) 'regular))
-            (let ((np (path-normalize (path-expand p))))
-              (unless (hash-get seen np)
-                (hash-put! seen np #t)
-                (let ((mt (time->seconds (file-info-last-modification-time (file-info np #t))))
-                      (dig (cas-file-sha256-memo np cas)))
-                  (when (> mt max-mt) (set! max-mt mt))
-                  (set! acc (cons (cons np dig) acc)))))))
-        (for-each
-          (lambda (f)
-            (when (string? f)
-              (cond
-               ((and (or (string-suffix? ".a" f) (string-suffix? ".o" f))
-                     (file-exists? f))
-                (record-file! f))
-               ((and (fx> (string-length f) 2) (string-prefix? "-l" f))
-                (let ((libname (string-append "lib" (substring f 2 (string-length f)) ".a")))
-                  (for-each
-                    (lambda (d)
-                      (let ((cand (path-expand libname d)))
-                        (when (file-exists? cand)
-                          (record-file! cand))))
-                    l-dirs))))))
-          final-ld-opts)
-        (values (reverse acc) max-mt)))
+      (cas-resolve-ld-native-libs final-ld-opts cas #t))
     (def (digest-compiled-entry item)
       (with-catch
        (lambda (e)
