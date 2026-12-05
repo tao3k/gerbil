@@ -16,7 +16,7 @@ namespace: gxc
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
-        parse-cc-depfile
+        parse-cc-depfile extract-abi-cc-flags
         builtin-static-rel? bundle-only-gerbil-rel?
         call-with-compilation-output read-compilation-output execute-compilation-output
         current-compilation-output)
@@ -507,10 +507,24 @@ namespace: gxc
            (exe-obj-sig      (and allow-shared-stage?
                                   (gsc-dynamic-obj-sig exe-cc-opts gsc-link-opts exe-cc-cfg)))
            (parallel-mode?   (and (current-compile-parallel) #t))
+           ;; Model 69 (M35): Identify the executable's own package `libdir` so
+           ;; `resolve-exe-shared-stage` enforces strict `(cc, link, cc-cfg)` matching
+           ;; on same-package & entry modules while allowing ABI-verified precompiled
+           ;; `.bundle-obj/*.o` reuse for external library packages in other `libdir`s.
+           (own-libdir
+            (let ((cur-bl (current-compile-bundle-libdir)))
+              (if (and (string? cur-bl) (file-exists? cur-bl))
+                (path-expand "" (path-normalize (path-expand cur-bl)))
+                (let* ((sdir (path-strip-trailing-directory-separator (path-directory src-bin-scm)))
+                       (pdir (and (equal? (path-strip-directory sdir) "static")
+                                  (path-directory sdir))))
+                  (and pdir (file-exists? pdir)
+                       (path-expand "" (path-normalize pdir)))))))
            (shared-hits
             (map (lambda (pair)
                    (resolve-exe-shared-stage (car pair) (cdr pair) exe-obj-sig
-                                             allow-shared-stage? parallel-mode?))
+                                             allow-shared-stage? parallel-mode?
+                                             own-libdir (eq? (car pair) ctx)))
                  src-all-pairs))
            (rpaths
             (if (gerbil-enable-shared?)
@@ -1347,6 +1361,36 @@ namespace: gxc
 (def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
   (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
 
+;; Model 69 (M35): Extract ABI-affecting C compiler flags from a normalized cc-sig
+;; so cross-package external precompiled `.bundle-obj/*.o` reuse rejects ABI mismatches
+;; (`-fsanitize*`, `-m32`/`-m64`, `-arch`/`-target`, `-fabi-*`, `-fshort-enums`,
+;; `-fpack-struct*`, `-D___DEBUG*`, `-D___ENABLE_*`, `-U___*`) while ignoring
+;; package-local `-I<dir>`, `-O0`/`-O1`/`-O2`, and `-D___SINGLE_HOST_LIMIT=*`.
+(def (extract-abi-cc-flags cc-sig)
+  (def (abi-flag? flag)
+    (and (string? flag)
+         (or (string-prefix? "-fsanitize" flag)
+             (equal? flag "-m32")
+             (equal? flag "-m64")
+             (string-prefix? "-fabi-" flag)
+             (equal? flag "-fshort-enums")
+             (string-prefix? "-fpack-struct" flag)
+             (string-prefix? "-D___DEBUG" flag)
+             (string-prefix? "-D___ENABLE_" flag)
+             (string-prefix? "-U___" flag))))
+  (if (not (list? cc-sig))
+    cc-sig
+    (let loop ((rest cc-sig) (acc []))
+      (match rest
+        ([] (list-sort string<? acc))
+        ([flag val . tail]
+         (if (and (string? flag) (string? val)
+                  (or (equal? flag "-arch") (equal? flag "-target")))
+           (loop tail (cons (string-append flag "=" val) acc))
+           (loop (cons val tail) (if (abi-flag? flag) (cons flag acc) acc))))
+        ([flag]
+         (loop [] (if (abi-flag? flag) (cons flag acc) acc)))))))
+
 ;; Model 63/66 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleSrcOrHeaderReuse`):
 ;; Single canonical GCC/Clang `-MD -MF` Makefile depfile parser shared by `driver.ss`
 ;; and `:std/make/cas` (Rule 4d). Returns a deduplicated list of normalized absolute
@@ -1449,12 +1493,18 @@ namespace: gxc
 
 (register-compile-executor-cleanup! clear-active-dynamic-stage-jobs!)
 
-;; Model 66 (`inv_ZeroTornStageRead`, `inv_FlagAndStaticLinkSound`,
-;; `inv_NoStaleSrcOrHeaderReuse`, `inv_PreloadRefMatchesLinkedObject`):
+;; Model 66/69 (`inv_ZeroTornStageRead`, `inv_FlagAndStaticLinkSound`,
+;; `inv_NoStaleSrcOrHeaderReuse`, `inv_PreloadRefMatchesLinkedObject`,
+;; `inv_ExternalPkgRejectsAbiOrLinkOrCfgMismatch`, `inv_ExternalPkgReusesValidPrecompiledStage`):
 ;; Resolve whether `dep-ctx` / `scm` can safely reuse its staged `.bundle-obj`
 ;; `.c`/`.o` either via an in-flight executor handle or verified on-disk object.
+;; Same-package (`own-libdir`), entry (`entry-ctx?`), and `inflight` modules require
+;; exact `(saved-cc, saved-link, saved-cc-cfg)` match; precompiled external library
+;; packages (`libdir != own-libdir`) match on `(saved-link, saved-cc-cfg, abi-cc-flags)`
+;; so executable links reuse prebuilt external `.bundle-obj/*.o` without recompiling.
 ;; Returns `#(mode stage-c stage-o mod-ref c-job-or-#f obj-job-or-#f)` or `#f`.
-(def (resolve-exe-shared-stage dep-ctx scm exe-obj-sig allow-shared? parallel?)
+(def (resolve-exe-shared-stage dep-ctx scm exe-obj-sig allow-shared? parallel?
+                               (own-libdir #f) (entry-ctx? #f))
   (and allow-shared?
        exe-obj-sig
        (let* ((static-dir (path-strip-trailing-directory-separator (path-directory scm)))
@@ -1493,22 +1543,34 @@ namespace: gxc
                        (vector 'inflight stage-c stage-o (vector-ref inflight 3)
                                (vector-ref inflight 1) (vector-ref inflight 2))))
                  (else
-                  (and (file-exists? runtime-scm)
-                       (file-exists? stage-c)
-                       (file-exists? stage-o)
-                       (file-exists? stage-opt-sig)
-                       (not (file-newer? scm stage-c))
-                       (not (file-newer? runtime-scm stage-c))
-                       (not (file-newer? stage-c stage-o))
-                       (files-byte-equal? scm runtime-scm)
-                       (gsc-depfile-headers-fresh? stage-d stage-c stage-o)
-                       (let ((saved (with-catch (lambda (_) #f)
-                                      (lambda () (call-with-input-file stage-opt-sig read)))))
-                         (match saved
-                           (['opt-sig-v2 saved-cc _saved-ld saved-link saved-cc-cfg]
-                            (equal? (list saved-cc saved-link saved-cc-cfg) exe-obj-sig))
-                           (else #f)))
-                       (vector 'ondisk stage-c stage-o mod-ref #f #f)))))))))
+                  (let ((external-pkg?
+                         (and (not entry-ctx?)
+                              (string? own-libdir)
+                              (not (equal? libdir own-libdir)))))
+                    (and (file-exists? runtime-scm)
+                         (file-exists? stage-c)
+                         (file-exists? stage-o)
+                         (file-exists? stage-opt-sig)
+                         (not (file-newer? scm stage-c))
+                         (not (file-newer? runtime-scm stage-c))
+                         (not (file-newer? stage-c stage-o))
+                         (files-byte-equal? scm runtime-scm)
+                         (gsc-depfile-headers-fresh? stage-d stage-c stage-o)
+                         (let ((saved (with-catch (lambda (_) #f)
+                                        (lambda () (call-with-input-file stage-opt-sig read)))))
+                           (match saved
+                             (['opt-sig-v2 saved-cc _saved-ld saved-link saved-cc-cfg]
+                              (or (equal? (list saved-cc saved-link saved-cc-cfg) exe-obj-sig)
+                                  (and external-pkg?
+                                       (pair? exe-obj-sig)
+                                       (pair? (cdr exe-obj-sig))
+                                       (pair? (cddr exe-obj-sig))
+                                       (equal? saved-link (cadr exe-obj-sig))
+                                       (equal? saved-cc-cfg (caddr exe-obj-sig))
+                                       (equal? (extract-abi-cc-flags saved-cc)
+                                               (extract-abi-cc-flags (car exe-obj-sig))))))
+                             (else #f)))
+                         (vector 'ondisk stage-c stage-o mod-ref #f #f))))))))))
 
 ;; Verify that existing ~0.scm, static/<mod>.scm, compile-options signature,
 ;; and native .c/.o (or .o1) outputs are all present and fresh before allowing
@@ -1999,15 +2061,16 @@ namespace: gxc
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
 
-;; Model 47/65 (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`):
-;; Scale persistent `gsc -i` worker pool adaptively to `ceil(cores/2)` bounded by host
-;; P-cores and host RAM (1 worker per GB RAM floor) — zero arbitrary hardcoded `min 4`
-;; ceiling — keeping Stage 1 Scheme->C ahead of Stage 2 C compilation without RSS bloat.
+;; Model 47/65/69 (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`,
+;; `inv_GscPoolBoundedByPCoresAndRam`):
+;; Scale persistent `gsc -i` worker pool adaptively to `min(cores, P-cores, RAM-GB)`
+;; under the unified AIMD + memory-weighted + POSIX FIFO admission governor (removing
+;; the artificial `ceil(cores/2)` throttle that stalled Stage-1 Scheme->C bursts).
 (def (gsc-worker-pool-cap)
   (let* ((c (max 1 (available-build-cores)))
          (p (max 1 (available-perf-cores)))
          (mem-cap (max 1 (quotient (available-host-mem-mb) 1024))))
-    (max 1 (min (quotient (fx+ c 1) 2) p mem-cap))))
+    (max 1 (min c p mem-cap))))
 
 (def (gsc-worker-pool-active-count)
   (with-lock +gsc-worker-pool-mx+
@@ -2081,16 +2144,19 @@ namespace: gxc
    "                    (set! ##interaction-cte saved-cte)"
    "                    (current-directory saved-dir)"
    "                    (current-readtable saved-rt)))))"
-   "          (##gc)"
-   "          (let* ((ps (##process-statistics))"
-   "                 (heap (max (f64vector-ref ps 15) (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))"
+   "          (let* ((ps0 (##process-statistics))"
+   "                 (h0 (max (f64vector-ref ps0 15) (+ (f64vector-ref ps0 17) (f64vector-ref ps0 19))))"
    "                 (cap (##get-max-heap))"
-   "                 (limit (if (> cap 0) (* 0.5 cap) 268435456.0))"
-   "                 (recycle? (> heap limit)))"
-   "            (write (list (quote gerbil-gsc-reply) seq status (get-output-string diag-port) recycle?) proto-out)"
-   "            (newline proto-out)"
-   "            (force-output proto-out)"
-   "            (if (not recycle?) (loop))))))))"))
+   "                 (gc-thresh (if (> cap 0) (* 0.25 cap) 134217728.0)))"
+   "            (when (> h0 gc-thresh) (##gc))"
+   "            (let* ((ps (##process-statistics))"
+   "                   (heap (max (f64vector-ref ps 15) (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))"
+   "                   (limit (if (> cap 0) (* 0.5 cap) 268435456.0))"
+   "                   (recycle? (> heap limit)))"
+   "              (write (list (quote gerbil-gsc-reply) seq status (get-output-string diag-port) recycle?) proto-out)"
+   "              (newline proto-out)"
+   "              (force-output proto-out)"
+   "              (if (not recycle?) (loop)))))))))"))
 
 (def (gsc-worker-close! w)
   (let ((should-close?
@@ -2183,7 +2249,7 @@ namespace: gxc
                  (spawned? #f))
              (unwind-protect
                (let* ((worker-env (env-with-worker-gambopt
-                                   environment 60 (worker-heap-cap-kb cap)))
+                                   environment #f (worker-heap-cap-kb cap)))
                       (proc (open-process
                              [path: program
                               ;; Pin each persistent gsc -i worker to 1 OS processor with native
@@ -2283,7 +2349,7 @@ namespace: gxc
 ;; worker failure, or compiler errors (preserving exact native diagnostics).
 (def (gsc-compile-to-c program args (environment #f))
   (def (fallback-invoke!)
-    (let ((bounded-env (env-with-worker-gambopt environment 60 #f)))
+    (let ((bounded-env (env-with-worker-gambopt environment #f #f)))
       (invoke program args environment: bounded-env)))
   (let (parsed (parse-gsc-compile-to-c-args args))
     (if (not parsed)

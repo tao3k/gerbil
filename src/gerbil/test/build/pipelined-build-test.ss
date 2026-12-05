@@ -89,7 +89,7 @@
             (setenv "GERBIL_BUILD_CORES" "1")
             (check (gsc-worker-pool-cap) => 1)
             (setenv "GERBIL_BUILD_CORES" (number->string p))
-            (check (gsc-worker-pool-cap) => (max 1 (min (quotient (+ p 1) 2) p m)))
+            (check (gsc-worker-pool-cap) => (max 1 (min p m)))
             (setenv "GERBIL_BUILD_CORES" (number->string (* 2 p)))
             (check (gsc-worker-pool-cap) => (max 1 (min p m)))
             (when (and (>= p 6) (>= m 6))
