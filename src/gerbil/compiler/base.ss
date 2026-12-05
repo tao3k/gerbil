@@ -815,28 +815,28 @@ namespace: gxc
 
 ;; Unified closed-loop AIMD + memory-weighted + POSIX FIFO jobserver admission.
 ;; Returns `#f` when caller should back off, or reservation vector `#(used-fifo? mem-mb implicit?)`.
-;; Every process owns 1 GNU-Make implicit self-token (`__admission-implicit-held?`); any
-;; worker may claim it whenever no other thread in this process holds it, guaranteeing
-;; deadlock-free forward progress even when a parent jobserver FIFO has 0 free tokens.
+;; Every process reserves its 1 GNU-Make implicit self-token (`__admission-implicit-held?`)
+;; exclusively for `slot-index <= 0` (worker 0 forward-progress lane), preventing any
+;; `slot-index >= 1` worker from stealing the self-token and causing a `PEAK=2` double-issue
+;; race when the parent FIFO has 0 free tokens.
 (def (admission-try-acquire! slot-index configured-cap (mem-mb 128))
   (let ((m (if (and (fixnum? mem-mb) (fx> mem-mb 0)) mem-mb 64)))
     (let ((fast-tok
-           (with-lock __admission-mx
-             (lambda ()
-               (cond
-                ((not __admission-implicit-held?)
-                 (set! __admission-implicit-held? #t)
-                 (set! __admission-active-slots (fx1+ __admission-active-slots))
-                 (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                 (vector #f m #t))
-                ((fx<= slot-index 0)
-                 (set! __admission-active-slots (fx1+ __admission-active-slots))
-                 (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                 (vector #f m #f))
-                (else #f))))))
+           (and (fx<= slot-index 0)
+                (with-lock __admission-mx
+                  (lambda ()
+                    (if (not __admission-implicit-held?)
+                      (begin
+                        (set! __admission-implicit-held? #t)
+                        (set! __admission-active-slots (fx1+ __admission-active-slots))
+                        (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                        (vector #f m #t))
+                      (begin
+                        (set! __admission-active-slots (fx1+ __admission-active-slots))
+                        (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                        (vector #f m #f))))))))
       (or fast-tok
-          ;; Implicit self-token is already held by another thread in this process:
-          ;; enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
+          ;; `slot-index >= 1`: enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
           (let ((allowed?
                  (with-lock __admission-mx
                    (lambda ()

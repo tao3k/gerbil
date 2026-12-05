@@ -95,7 +95,7 @@
       (path-expand "cache/cas" (gerbil-path))))
 
 (def (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? (cli-auth-token #f))
-  (let ((open-cas (bs-resolve ':std/make/cas 'std/make/cas#open-cas-store))
+  (let ((open-cas (bs-resolve ':std/make/cas 'std/make/cas/store#open-cas-store))
         (rem (or cli-remote-dir (pgetq remote-cas: keys)))
         (wt? (or cli-push? (and (pgetq write-through-cas: keys) #t)))
         (tok (or cli-auth-token (pgetq auth-token: keys))))
@@ -297,7 +297,7 @@
           (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
             (let* ((libdir (bs-default-libdir legacy-keys))
                    (cas (if no-cache?
-                          (let ((open-cas (bs-resolve ':std/make/cas 'std/make/cas#open-cas-store))
+                          (let ((open-cas (bs-resolve ':std/make/cas 'std/make/cas/store#open-cas-store))
                                 (pid (bs-resolve ':std/os/pid 'std/os/pid#getpid)))
                             (open-cas
                              (path-expand
@@ -430,26 +430,26 @@
          (error "Unexpected daemon command" subargs)))))
 
   (def (run-cas subargs)
-    (let* ((open-cas (bs-resolve ':std/make/cas 'std/make/cas#open-cas-store))
+    (let* ((open-cas (bs-resolve ':std/make/cas 'std/make/cas/store#open-cas-store))
            (cas (open-cas (bs-default-cas-dir keys #f))))
       (match subargs
         ((or [] ["stats"])
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-stats) cas)))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/store#cas-stats) cas)))
         (["gc"]
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-gc!) cas)))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/store#cas-gc!) cas)))
         (["gc" "--max-mb" mb-str]
          (let ((mb (string->number mb-str)))
            (unless (and mb (>= mb 0))
              (error "Invalid --max-mb value" mb-str))
-           (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-gc!) cas max-bytes: (* mb 1024 1024)))))
+           (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/store#cas-gc!) cas max-bytes: (* mb 1024 1024)))))
         (["push" remote-dir]
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-sync-push!) cas remote-dir auth-token: (pgetq auth-token: keys))))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/remote#cas-sync-push!) cas remote-dir auth-token: (pgetq auth-token: keys))))
         (["push" remote-dir "--auth-token" tok]
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-sync-push!) cas remote-dir auth-token: tok)))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/remote#cas-sync-push!) cas remote-dir auth-token: tok)))
         (["pull" remote-dir]
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-sync-pull!) cas remote-dir auth-token: (pgetq auth-token: keys))))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/remote#cas-sync-pull!) cas remote-dir auth-token: (pgetq auth-token: keys))))
         (["pull" remote-dir "--auth-token" tok]
-         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas#cas-sync-pull!) cas remote-dir auth-token: tok)))
+         (pretty-print ((bs-resolve ':std/make/cas 'std/make/cas/remote#cas-sync-pull!) cas remote-dir auth-token: tok)))
         (["serve" . opts]
          (let lp ((rest opts) (host "127.0.0.1") (port 8989) (atok #f) (wtok #f))
            (match rest
