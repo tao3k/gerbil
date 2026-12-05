@@ -721,7 +721,7 @@ namespace: gx
                  path)))
     (core-resolve-path path (or (stx-source stx-path) rel))))
 
-;; Model 68 (M34): Resolve string-imported dependency paths (`(import "./foo.ss")`,
+;; Model 68: Resolve string-imported dependency paths (`(import "./foo.ss")`,
 ;; `(export (import: "./foo.ss"))`, `prelude: "./pre.ss"`) to their precompiled
 ;; `.ssi` in `(load-path)` when `(current-expander-compiling?)` is active, the
 ;; module belongs to a named package, is not currently expanding or cached as raw

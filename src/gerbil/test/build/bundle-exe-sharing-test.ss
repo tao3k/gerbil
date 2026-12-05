@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Semantic Gate 3 test for Model 66 (M32):
+;;; Semantic Gate 3 test for Model 66 (bundle-to-exe object sharing):
 ;;; Unified package bundle-stage `.c`/`.o` sharing & live-DAG `exe:` linking:
 ;;;   1. Single-command cold `libs + 2 exes` build chains `prepare-link` onto in-flight
 ;;;      `c-job`s and `link-executable` onto in-flight `obj-job`s, emits `opt-sig-v2` + `.d`
@@ -53,7 +53,7 @@
   (test-suite "unified bundle-stage and exe object sharing (Model 66)"
 
     (test-case "parse-cc-depfile canonical delegation matches cas-parse-cc-depfile"
-      (let* ((tmp (create-temporary-directory [path: "/tmp/gerbil-m32-dep" permissions: #o700])))
+      (let* ((tmp (create-temporary-directory [path: "/tmp/gerbil-bshare-dep" permissions: #o700])))
         (unwind-protect
           (let* ((c-file (path-expand "mod.c" tmp))
                  (h1 (path-expand "a.h" tmp))
@@ -76,7 +76,7 @@
             (delete-file-or-directory tmp #t)))))
 
     (test-case "live-DAG single-build sharing, on-disk reuse, header invalidation, and flag fallback"
-      (let* ((tmp (create-temporary-directory [path: "/tmp/gerbil-m32-share" permissions: #o700]))
+      (let* ((tmp (create-temporary-directory [path: "/tmp/gerbil-bshare-exe" permissions: #o700]))
              (src (path-expand "src" tmp))
              (inc (path-expand "inc" tmp))
              (lib (path-expand "lib" tmp))
@@ -89,13 +89,13 @@
             (create-directory* inc)
             (create-directory* lib)
             (create-directory* bin)
-            (write-text! (path-expand "gerbil.pkg" src) "(package: m32pkg)\n")
+            (write-text! (path-expand "gerbil.pkg" src) "(package: sharepkg)\n")
             (write-text! (path-expand "local_mul.h" inc)
-                         "static int m32_mul(int x) { return x * 7; }\n")
+                         "static int local_mul(int x) { return x * 7; }\n")
             (write-text! (path-expand "base.ss" src)
                          "(export base-val)\n(def (base-val x) (+ x 10))\n")
             (write-text! (path-expand "ffi.ss" src)
-                         "(import \"./base\")\n(export ffi-calc)\n(extern c-m32-mul)\n(begin-foreign\n  (namespace (\"m32pkg/ffi#\" c-m32-mul))\n  (c-declare \"#include \\\"local_mul.h\\\"\")\n  (define c-m32-mul (c-lambda (int) int \"m32_mul\")))\n(def (ffi-calc x) (c-m32-mul (base-val x)))\n")
+                         "(import \"./base\")\n(export ffi-calc)\n(extern c-local-mul)\n(begin-foreign\n  (namespace (\"sharepkg/ffi#\" c-local-mul))\n  (c-declare \"#include \\\"local_mul.h\\\"\")\n  (define c-local-mul (c-lambda (int) int \"local_mul\")))\n(def (ffi-calc x) (c-local-mul (base-val x)))\n")
             (write-text! (path-expand "app1.ss" src)
                          "(import \"./ffi\")\n(export main)\n(def (main . _) (displayln \"APP1=\" (ffi-calc 3)))\n")
             (write-text! (path-expand "app2.ss" src)
@@ -116,10 +116,10 @@
                          (app2-bin (path-expand "app2" bin))
                          (app1-stub (path-expand "app1__exe.scm" bin))
                          (bundle (path-expand "libgerbil-bundle.o1" lib))
-                         (base-o (path-expand ".bundle-obj/m32pkg/base~0.o" lib))
-                         (ffi-o  (path-expand ".bundle-obj/m32pkg/ffi~0.o" lib))
-                         (ffi-d  (path-expand ".bundle-obj/m32pkg/ffi~0.d" lib))
-                         (ffi-sig (path-expand ".bundle-obj/m32pkg/ffi~0.opt-sig" lib)))
+                         (base-o (path-expand ".bundle-obj/sharepkg/base~0.o" lib))
+                         (ffi-o  (path-expand ".bundle-obj/sharepkg/ffi~0.o" lib))
+                         (ffi-d  (path-expand ".bundle-obj/sharepkg/ffi~0.d" lib))
+                         (ffi-sig (path-expand ".bundle-obj/sharepkg/ffi~0.opt-sig" lib)))
                     ;; Shared bundle stage files intact & valid opt-sig-v2 + depfile
                     (check (file-exists? bundle) => #t)
                     (check (file-exists? base-o) => #t)
@@ -162,7 +162,7 @@
                     ;; 4. Unlisted C FFI header edit invalidates .d depfile fail-closed
                     (thread-sleep! 1.1)
                     (write-text! (path-expand "local_mul.h" inc)
-                                 "static int m32_mul(int x) { return x * 11; }\n")
+                                 "static int local_mul(int x) { return x * 11; }\n")
                     (delete-file app1-bin)
                     (make `((exe: "app1" bin: "app1" "-cc-options" ,cc-opt))
                           srcdir: src libdir: lib bindir: bin optimize: #t parallelize: cores)

@@ -1446,7 +1446,7 @@
                     acc
                     (cons (string-append (car entry) "=" (cdr entry)) acc)))))
       (if clamp-env?
-        ;; Model 64 (M30): When the POSIX FIFO jobserver is active, pass `GERBIL_BUILD_CORES=<cores>`
+        ;; Model 64: When the POSIX FIFO jobserver is active, pass `GERBIL_BUILD_CORES=<cores>`
         ;; (instead of statically crippling children to `1`) so children stay at 1 self-token while
         ;; sibling slots are busy, and dynamically reclaim freed tokens to parallelize critical-path tails!
         (cons* (string-append "GERBIL_BUILD_CORES="
@@ -1572,7 +1572,7 @@
                   (let loop ()
                     (let (file (call-dispatcher dispatcher 'next-job))
                       (when file
-                        ;; Model 64 (M30): Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
+                        ;; Model 64: Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
                         ;; token per test and release immediately on exit so critical-path tails burst!
                         (jobserver-with-token slot-id
                           (lambda ()
@@ -1809,7 +1809,7 @@
           (force-output))
         0)
       (if (and (fx>= cores 3) (fx> (length uncached) 2))
-        ;; Model 64 (M30): Shared-Nothing `p1` Persistent Pool + POSIX FIFO Jobserver.
+        ;; Model 64: Shared-Nothing `p1` Persistent Pool + POSIX FIFO Jobserver.
         ;; At `cores >= 3` and `n > 2`, bypass single-VM Gambit SMP STW-GC barriers and
         ;; P-core caps by running all suites across shared-nothing `p1` persistent worker
         ;; processes on ALL host cores (P+E), while Tier-B `fresh-proc` tests (FFI/signal/

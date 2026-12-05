@@ -1,10 +1,10 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; B8_WorkspaceGraph: Multi-Package Parallel DAG & Cross-Package Early Cutoff over B1-B6
+;;; WorkspaceGraph: Multi-Package Parallel DAG & Cross-Package Early Cutoff
 ;;;   - ONE shared B1_SnapshotVFS           (:std/make/vfs)
 ;;;   - ONE shared B3_ContentAddressedStore (:std/make/cas)
 ;;;   - ONE shared B4_SMPResourceBroker     (:std/make/broker)  -- zero P x C oversubscription!
-;;;   - Per-package B5_MultiPhaseCompilerGraph + B6_HermeticTestEngine orchestrated via B2 Memo!
+;;;   - Per-package CompilerGraph + TestEngine orchestrated via MemoEngine!
 ;;;
 ;;; Implements Model 40 (workspace_pkg_dag_and_exe_cas.qnt):
 ;;;   - inv_PkgDepsCompletedBeforeBuild:                Upstream dep packages finish before dependents
@@ -12,7 +12,7 @@
 ;;;   - inv_CrossPkgEarlyCutoffSound:                   Library dependents cut off on upstream pkg-iface
 ;;;                                                     digest; interface/macro edits rebuild dependents
 ;;;   - inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags: Executables incorporate upstream pkg-runtime digests
-;;;   - inv_GlobalBrokerBudgetRespectedAcrossPkgs:      All concurrent packages share ONE global B4 Broker
+;;;   - inv_GlobalBrokerBudgetRespectedAcrossPkgs:      All concurrent packages share ONE global ResourceBroker
 ;;;   - inv_FailedPkgBlocksDependentsNoPartialPublish:  Failed upstream package blocks all dependents
 
 (import :gerbil/expander
@@ -223,7 +223,7 @@
     (let* ((dep-iface-keys (map (lambda (d) (cons 'pkg-iface d)) deps))
            (dep-ifaces (if (null? dep-iface-keys) '() (memo-need-all dep-iface-keys)))
            (_src-digs (wg-observe-pkg-sources wg pkg))
-           ;; Build this package's modules via its B5 CompilerGraph (sharing global VFS/CAS/Broker!)
+           ;; Build this package's modules via its CompilerGraph (sharing global VFS/CAS/Broker!)
            (mod-results (if (pair? (WorkspacePackage-module-specs pkg))
                           (compiler-graph-build! cg)
                           '())))
@@ -371,7 +371,7 @@
       (workspace-graph-validate! wg)
       wg)))
 
-;; Build all packages (or `target-pkg-ids`) in parallel topological order over ONE global B4 Broker!
+;; Build all packages (or `target-pkg-ids`) in parallel topological order over ONE global ResourceBroker!
 (def (workspace-graph-build! (wg :- WorkspaceGraph) (target-pkg-ids #f))
   (workspace-graph-validate! wg)
   (let* ((ids (or target-pkg-ids (WorkspaceGraph-pkg-order wg)))
@@ -385,7 +385,7 @@
       (set-load-path! saved-lp))))
 
 ;; Reload any ~0.scm modules whose action-key changed across epochs so pure in-process
-;; cross-package tests inside a warm B7 Monorepo Daemon never run stale dlopen .o1 code!
+;; cross-package tests inside a warm WorkspaceDaemon never run stale dlopen .o1 code!
 (def (wg-reload-changed-runtime-modules! (wg :- WorkspaceGraph) built-results)
   (let ((libdir (WorkspaceGraph-libdir wg))
         (seen (WorkspaceGraph-mod-keys-seen wg))
@@ -435,7 +435,7 @@
     (filter (lambda (id) (hash-get seen id)) (WorkspaceGraph-pkg-order wg))))
 
 ;; Build dependencies and run hermetic tests across all packages (or `target-pkg-ids`)
-;; IN PARALLEL over ONE global B4 Broker, binding each package's transitive runtime digest
+;; IN PARALLEL over ONE global ResourceBroker, binding each package's transitive runtime digest
 ;; into its test CAS key (Model 43 inv_CrossPkgTestKeyIncludesTransitiveRuntime)!
 (def (workspace-graph-test! (wg :- WorkspaceGraph) (target-pkg-ids #f))
   (let* ((ids (or target-pkg-ids (WorkspaceGraph-pkg-order wg)))
@@ -585,7 +585,7 @@
 ;; Statically inspect `build.ss` for a literal `(defbuild-script '(...) keys ...)`.
 ;; Returns `(values mod-specs exe-specs keys pure-static?)` where `pure-static?` is `#t`
 ;; ONLY when `build.ss` contains a standard literal `defbuild-script` with ZERO custom
-;; non-module/non-exe build steps (safe for zero-subprocess in-process B8 execution!).
+;; non-module/non-exe build steps (safe for zero-subprocess in-process WorkspaceGraph execution!).
 (def (workspace-parse-build-script-static pkg-dir)
   (let ((bs (path-expand "build.ss" pkg-dir)))
     (if (not (file-exists? bs))
@@ -717,7 +717,7 @@
      (reverse raw-pkgs))))
 
 ;; Zero-config monorepo loader: discovers all Gerbil packages under `root`, constructs
-;; a single shared B1/B3/B4 WorkspaceGraph, and validates acyclicity immediately!
+;; a single shared VFS/CAS/Broker WorkspaceGraph, and validates acyclicity immediately!
 (def (open-discovered-workspace root: root
                                 dirs: (dirs #f)
                                 libdir: (libdir #f)

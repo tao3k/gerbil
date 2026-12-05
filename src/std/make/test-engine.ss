@@ -8,7 +8,7 @@
 ;;;   - B5_MultiPhaseCompilerGraph (:std/make/compiler-graph) transitive runtime-body dependency binding
 ;;;
 ;;; Implements Model 37 (hermetic_test_action_and_sandbox.qnt):
-;;;   - inv_NeverCacheFailure:        Non-passing verdicts ('fail/'crash/'timeout) NEVER enter B3 CAS.
+;;;   - inv_NeverCacheFailure:        Non-passing verdicts ('fail/'crash/'timeout) NEVER enter CAS.
 ;;;   - inv_FixtureAndAbiDigestSound: Merkle key binds runtime ABI, full transitive runtime (~0) module
 ;;;                                   action-keys (NOT .ssi interface-only!), declared fixtures,
 ;;;                                   isolation mode, and whitelisted env values.
@@ -610,7 +610,7 @@
           (te-rm-rf! sandbox))))))
 
 ;; Execute an OS-global-capability or explicitly isolated test in a hermetic OS
-;; subprocess via B4 `broker-run-process` (`gxexec: #t` + physical `waitpid` drain
+;; subprocess via `broker-run-process` (`gxexec: #t` + physical `waitpid` drain
 ;; + strictly whitelisted environment + dedicated scratch TMPDIR).
 (def (te-run-process-test! (eng :- HermeticTestEngine) (spec :- TestSpec) action-key env-pairs)
   (let* ((t0 (now-ms))
@@ -689,7 +689,7 @@
       (proc lease)
       (cas-with-lease (HermeticTestEngine-cas eng) proc))))
 
-;; First-class Memo test action rule over B1-B5 (Model 37 & Model 43).
+;; First-class Memo test action rule over VFS/Memo/CAS/Broker/CompilerGraph (Model 37 & Model 43).
 (def (te-run-test-rule (eng :- HermeticTestEngine) test-id (extra-dep-digest ""))
   (let* ((spec (or (hash-get (HermeticTestEngine-specs-by-id eng) test-id)
                    (error "unknown test id in HermeticTestEngine" test-id)))
@@ -853,14 +853,14 @@
 
 ;; Cooperatively cancel all currently running leaf user-test thread-groups WITHOUT
 ;; terminating MemoEngine/Broker carrier threads, so every carrier unwind-protect
-;; releases its B4 CPU credit and B3 CAS lease cleanly!
+;; releases its broker CPU credit and CAS lease cleanly!
 (def (hermetic-test-cancel-active! (eng :- HermeticTestEngine))
   (atomic-fxbox-set! (HermeticTestEngine-cancel-box eng) 1 (memory-order release))
   (let ((tgs (with-lock (HermeticTestEngine-active-tgs-mx eng)
                (lambda () (hash-keys (HermeticTestEngine-active-tgs eng))))))
     (for-each te-kill-thread-group! tgs)))
 
-;; Run all tests (or a subset `target-ids`) concurrently under B4 Broker's unified budget!
+;; Run all tests (or a subset `target-ids`) concurrently under ResourceBroker's unified budget!
 ;; IMPORTANT: Never serves stale failed verdicts from Memo across runs — if a previous
 ;; in-epoch run failed, we advance epoch automatically so failed tests always re-run!
 (def (hermetic-test-run! (eng :- HermeticTestEngine)
@@ -875,7 +875,7 @@
          (need-lp? (and libdir (not (and (pair? saved-lp) (equal? (car saved-lp) libdir)))))
          (mod-tbl (make-hash-table-eq)))
     ;; 1. If attached to a CompilerGraph, build the deduplicated union of needed modules
-    ;;    ONCE via B5's pipelined wave before launching tests (zero nested broker deadlock!).
+    ;;    ONCE via CompilerGraph's pipelined wave before launching tests (zero nested broker deadlock!).
     (when cg
       (let ((needed-set (make-hash-table-eq)))
         (for-each

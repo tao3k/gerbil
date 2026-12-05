@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; B5_MultiPhaseCompilerGraph: Multi-Phase Gerbil Compiler Graph over B1-B4
+;;; Multi-Phase Gerbil Compiler Graph over SnapshotVFS, MemoEngine, CasStore, and ResourceBroker
 ;;;   - B1_SnapshotVFS         (:std/make/vfs)    epoch-stamped content digests & includes
 ;;;   - B2_EffectMemoEngine    (:std/make/memo)   direct-style Memo + parallel memo-need-all + Early Cutoff
 ;;;   - B3_ContentAddressedStore (:std/make/cas)  Merkle ActionManifest + APFS clonefile zero-copy hits
@@ -16,7 +16,7 @@
 ;;;   - inv_NoStaleIncludeCasHit:     Recursively observes static (include ...) & extra-inputs
 ;;;   - inv_NoWrongMacroCutoff:       phi>=1 macro edits change macro-digest & re-expand consumers
 ;;;   - inv_NoPartialManifestPublish: Runs compile-module synchronously (parallel: #f inside
-;;;                                   B4-managed concurrency) so all .ssi/.ssxi/~*.o1 complete
+;;;                                   broker-managed concurrency) so all .ssi/.ssxi/~*.o1 complete
 ;;;                                   BEFORE atomic CAS manifest publication
 
 (import :gerbil/compiler
@@ -600,7 +600,7 @@
             (FrontendBuildResult-has-macro? fe))))
 
 ;; Parallel Native Backend Leaf Rule `(vector 'gsc-job mod-id idx)`:
-;; Executes a single runtime `.scm -> .o1` job under B4 Broker's global CPU budget.
+;; Executes a single runtime `.scm -> .o1` job under ResourceBroker's global CPU budget.
 (def (cg-gsc-job-rule (cg :- CompilerGraph) mod-id idx)
   (let* ((fe (memo-need (cons 'frontend mod-id)))
          (jobs (FrontendBuildResult-backend-jobs fe)))
@@ -750,7 +750,7 @@
         (unless (file-exists? dir)
           (create-directory* dir))))))
 
-;; Build all modules (or a subset of `target-ids`) in a Two-Phase Pipelined wave over B1-B4!
+;; Build all modules (or a subset of `target-ids`) in a Two-Phase Pipelined wave over VFS/Memo/CAS/Broker!
 (def (compiler-graph-build! (cg :- CompilerGraph) (target-ids #f))
   (gerbil-load-expander!)
   ;; Model 47 (`inv_SchemeFrontendWithinPCores`): align Gambit SMP VPs to P-cores!
@@ -820,7 +820,7 @@
   (mod-name       ; string (e.g. "hello")
    bin-path       ; canonical output binary path
    action-key     ; hex SHA-256 Model-40 executable action key
-   cas-hit?)      ; boolean (#t if zero-copy clonefile materialized from B3 CAS!)
+   cas-hit?)      ; boolean (#t if zero-copy clonefile materialized from CAS!)
   final: #t)
 
 (def (cg-parse-exe-spec spec)
@@ -895,7 +895,7 @@
 
 ;; Model 40 (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
 ;; Build & content-address executable specs (`exe:`, `optimized-exe:`, `static-exe:`,
-;; `optimized-static-exe:`) into `bindir` using B3 APFS clonefile CAS + B4 Broker!
+;; `optimized-static-exe:`) into `bindir` using APFS clonefile CAS + ResourceBroker!
 (def (compiler-graph-build-exes! (cg :- CompilerGraph)
                                  exe-specs
                                  bindir: bindir

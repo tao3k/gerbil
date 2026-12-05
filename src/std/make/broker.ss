@@ -556,7 +556,7 @@
         (t0 (* 1000.0 (time->seconds (current-time)))))
     (unwind-protect
       (begin
-        ;; Model 64 (M30): Gate concurrent OS subprocesses across nested brokers via
+        ;; Model 64: Gate concurrent OS subprocesses across nested brokers via
         ;; the global POSIX FIFO jobserver. The 1st active subprocess claims the
         ;; process's implicit self-token (`phys-self-busy` CAS 0->1, zero deadlock);
         ;; 2nd+ concurrent subprocesses acquire a FIFO token and return it strictly

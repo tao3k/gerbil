@@ -13,7 +13,7 @@
 ;;;   - Parallel dependency fan-out (`memo-need-all` & `memo-eval-batch`) via native `with-nursery`
 ;;;     with structured fail-fast cancellation and zero leaked waiters (`inv_ZeroLeakedWaiters`).
 ;;;   - Capacity delegation (`on-suspend` / `on-resume` / `on-slice` / `on-key-slice`) releases the
-;;;     calling green thread's `B4` CPU/RSS lease before awaiting a dependency and re-acquires on
+;;;     calling green thread's broker CPU/RSS lease before awaiting a dependency and re-acquires on
 ;;;     resume (`inv_NativeCapacityDelegationBalanced`), preventing nested starvation at `max-cpu=1`.
 
 (import :std/error
@@ -444,7 +444,7 @@
                 ((cycle)     (raise (make-memo-cycle-error arg1)))
                 ((cancelled) (raise (make-memo-cancelled-error epoch)))
                 ((wait)
-                 ;; Release held B4 credit while native Gambit green thread parks on `Completion`!
+                 ;; Release held broker credit while native Gambit green thread parks on `Completion`!
                  (let ((comp arg1)
                        (wtok arg2))
                    (unwind-protect
@@ -501,7 +501,7 @@
                (set! done? #t)
                (completion-try-post! comp 'ok)
                (values val dig dur))
-             ;; Step B: Recompute rule inside B4 credit slice with fresh thread-local recording context
+             ;; Step B: Recompute rule inside broker credit slice with fresh thread-local recording context
              (let* ((rec-box    (box #t))
                     (trace-box  (box '()))
                     (dur-box    (box +vfs-durability-high+))
@@ -603,7 +603,7 @@
         (begin
           (memo-record-dep! ctx key dig dur)
           val)
-        ;; Release caller's held B4 CPU credit before evaluating/awaiting dependency!
+        ;; Release caller's held broker CPU credit before evaluating/awaiting dependency!
         (let-values (((val dig dur)
                       (memo-with-suspended sess
                         (lambda ()
@@ -719,7 +719,7 @@
      (make-hash-table-eq)
      (make-atomic-fxbox 0))))
 
-;; Register an idempotent resource-release thunk (e.g. B4 BrokerLease) with the active
+;; Register an idempotent resource-release thunk (e.g. BrokerLease) with the active
 ;; outer `MemoSession` so even if Gambit's `thread-group-kill!` skips a sibling's
 ;; `unwind-protect`, the parent session deterministically reclaims the resource.
 ;; Returns `'closed` if the session is already closed, `#t` if registered, `#f` outside memo.

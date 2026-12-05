@@ -508,7 +508,7 @@ namespace: gxc
            (exe-obj-sig      (and allow-shared-stage?
                                   (gsc-dynamic-obj-sig exe-cc-opts gsc-link-opts exe-cc-cfg)))
            (parallel-mode?   (and (current-compile-parallel) #t))
-           ;; Model 69 (M35): Identify the executable's own package `libdir` so
+           ;; Model 69: Identify the executable's own package `libdir` so
            ;; `resolve-exe-shared-stage` enforces strict `(cc, link, cc-cfg)` matching
            ;; on same-package & entry modules while allowing ABI-verified precompiled
            ;; `.bundle-obj/*.o` reuse for external library packages in other `libdir`s.
@@ -706,7 +706,7 @@ namespace: gxc
                 (invoke (gerbil-gsc)
                         ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c]))))
           (def (compile-and-commit-link-stub-obj)
-            ;; Model 70 (M36): compile Gambit auto-generated link-table `output_-c` with `-O0`
+            ;; Model 70: compile Gambit auto-generated link-table `output_-c` with `-O0`
             ;; (via `link-table? = #t`), preserving all ABI flags while eliminating 9s+ `-O2` tail.
             (unless link-hit?
               (compile-obj #f output_-c #f #t)
@@ -1368,14 +1368,14 @@ namespace: gxc
 (def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
   (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
 
-;; Model 70 (M36): Append `-O0` strictly for Gambit's auto-generated link-table
+;; Model 70: Append `-O0` strictly for Gambit's auto-generated link-table
 ;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
 (def (exe-link-table-cc-opts cc-opts)
   (cond-expand
     (visualc cc-opts)
     (else (append cc-opts ["-cc-options" "-O0"]))))
 
-;; Model 69 (M35): Extract ABI-affecting C compiler flags from a normalized cc-sig
+;; Model 69: Extract ABI-affecting C compiler flags from a normalized cc-sig
 ;; so cross-package external precompiled `.bundle-obj/*.o` reuse rejects ABI mismatches
 ;; (`-fsanitize*`, `-m32`/`-m64`, `-arch`/`-target`, `-fabi-*`, `-fshort-enums`,
 ;; `-fpack-struct*`, `-D___DEBUG*`, `-D___ENABLE_*`, `-U___*`) while ignoring
@@ -1505,7 +1505,7 @@ namespace: gxc
   (with-driver-mutex
    (set! +active-dynamic-stage-jobs+ (make-hash-table))))
 
-;; Model 70 (M36): Snapshot all live `obj-job` handles in `+active-dynamic-stage-jobs+`
+;; Model 70: Snapshot all live `obj-job` handles in `+active-dynamic-stage-jobs+`
 ;; targeting `<libdir>/.bundle-obj/` on the active compile-executor so `link-package-bundle`
 ;; can depend strictly on library `.o` jobs and overlap concurrently with `exe:` linking.
 (def (active-dynamic-stage-obj-jobs libdir-in)
@@ -2766,7 +2766,7 @@ namespace: gxc
 ;; skip linking redundant standalone .o1 images; loader.ss resolves them directly
 ;; from libgerbil-std.o1 / libgerbil-bundle.o1 with zero disk SHA-256 reads while
 ;; still honoring any manual standalone gxc disk .oN override.
-;; Model 65 (M31): Decouple dynamic module native compilation into two independent
+;; Model 65: Decouple dynamic module native compilation into two independent
 ;; DAG stages (`generate-module-c` -> `compile-module-object`) so Stage 1 persistent
 ;; `gsc -i` workers immediately release their pool & jobserver slots upon `.c` emission
 ;; and Stage 2 `cc` jobs are scheduled by LPT (`4x` weight) across all P+E cores.

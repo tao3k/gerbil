@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; M35 Gate 3 semantic tests (Model 69):
+;;; Gate 3 semantic tests (Model 69: cross-package exe stage reuse & P-core gsc pool):
 ;;;   1. Cross-package external precompiled `.bundle-obj/*.o` stage reuse during
 ;;;      `exe:` linking (`resolve-exe-shared-stage`, `extract-abi-cc-flags`):
 ;;;        - External package compiled with package-local `-O0` / `-D___SINGLE_HOST_LIMIT=512`
@@ -19,18 +19,18 @@
 
 (export cross-pkg-exe-stage-test)
 
-(def (m35-write-file path content)
+(def (extstage-write-file path content)
   (create-directory* (path-directory path))
   (call-with-output-file path (lambda (p) (display content p))))
 
-(def (m35-rm-rf dir)
+(def (extstage-rm-rf dir)
   (when (file-exists? dir)
     (let ((p (open-process [path: "rm" arguments: ["-rf" dir]
                             stdin-redirection: #f stdout-redirection: #f stderr-redirection: #f])))
       (process-status p)
       (close-port p))))
 
-(def (m35-run-bin bin env)
+(def (extstage-run-bin bin env)
   (let* ((p (open-process [path: bin arguments: [] environment: env
                            stdin-redirection: #f stdout-redirection: #t stderr-redirection: #f]))
          (out (read-line p))
@@ -40,14 +40,14 @@
       (error "binary failed" bin st))
     out))
 
-(def (m35-capture-stdout thunk)
+(def (extstage-capture-stdout thunk)
   (let ((sp (open-output-string)))
     (parameterize ((current-output-port sp))
       (thunk))
     (get-output-string sp)))
 
 (def cross-pkg-exe-stage-test
-  (test-suite "M35 cross-package external exe stage reuse & P-core gsc pool"
+  (test-suite "cross-package external exe stage reuse & P-core gsc pool"
 
     (test-case "extract-abi-cc-flags ignores package-local -I/-O flags and captures ABI flags"
       (check (extract-abi-cc-flags '("-O0" "-D___SINGLE_HOST_LIMIT=512")) => '())
@@ -75,7 +75,7 @@
             (setenv "GERBIL_BUILD_CORES")))))
 
     (test-case "exe reuses precompiled external package .bundle-obj despite differing -O/-I flags and rejects debug mismatch"
-      (let* ((tmp (string-append "/tmp/gerbil-m35-extstage-" (number->string (##os-getpid))))
+      (let* ((tmp (string-append "/tmp/gerbil-extstage-" (number->string (##os-getpid))))
              (ext-src (path-expand "ext-src" tmp))
              (ext-lib (path-expand "ext-lib" tmp))
              (app-src (path-expand "app-src" tmp))
@@ -89,7 +89,7 @@
                                          (get-environment-variables))))))
         (unwind-protect
           (begin
-            (m35-rm-rf tmp)
+            (extstage-rm-rf tmp)
             (create-directory* ext-src)
             (create-directory* ext-lib)
             (create-directory* app-src)
@@ -98,57 +98,57 @@
             (create-directory* inc-dir)
 
             ;; 1. Build external dependency package with `-O0 -D___SINGLE_HOST_LIMIT=512`
-            (m35-write-file (path-expand "gerbil.pkg" ext-src) "(package: m35ext)\n")
-            (m35-write-file (path-expand "math.ss" ext-src)
+            (extstage-write-file (path-expand "gerbil.pkg" ext-src) "(package: extpkg)\n")
+            (extstage-write-file (path-expand "math.ss" ext-src)
               "(export ext-calc)\n(def (ext-calc x) (+ (* x 3) 7))\n")
-            (m35-write-file (path-expand "util.ss" ext-src)
-              "(import :m35ext/math)\n(export ext-run)\n(def (ext-run x) (+ (ext-calc x) 5))\n")
+            (extstage-write-file (path-expand "util.ss" ext-src)
+              "(import :extpkg/math)\n(export ext-run)\n(def (ext-run x) (+ (ext-calc x) 5))\n")
 
             (make '((gxc: "math" "-cc-options" "-O0 -D___SINGLE_HOST_LIMIT=512")
                     (gxc: "util" "-cc-options" "-O0 -D___SINGLE_HOST_LIMIT=512"))
                   srcdir: ext-src libdir: ext-lib
-                  prefix: "m35ext" optimize: #t static: #t
+                  prefix: "extpkg" optimize: #t static: #t
                   parallelize: 4 verbose: #f)
 
             ;; Verify external .bundle-obj stage artifacts exist
-            (check (file-exists? (path-expand ".bundle-obj/m35ext/math~0.o" ext-lib)) => #t)
-            (check (file-exists? (path-expand ".bundle-obj/m35ext/util~0.o" ext-lib)) => #t)
+            (check (file-exists? (path-expand ".bundle-obj/extpkg/math~0.o" ext-lib)) => #t)
+            (check (file-exists? (path-expand ".bundle-obj/extpkg/util~0.o" ext-lib)) => #t)
 
             ;; 2. Build consumer package + exe with DIFFERENT package-local `-I<inc-dir>` flags
-            (m35-write-file (path-expand "gerbil.pkg" app-src) "(package: m35app)\n")
-            (m35-write-file (path-expand "helper.ss" app-src)
-              "(import :m35ext/util)\n(export app-val)\n(def (app-val x) (+ (ext-run x) 10))\n")
-            (m35-write-file (path-expand "main.ss" app-src)
-              "(import :m35app/helper)\n(export main)\n(def (main) (displayln (app-val 10)))\n")
+            (extstage-write-file (path-expand "gerbil.pkg" app-src) "(package: apppkg)\n")
+            (extstage-write-file (path-expand "helper.ss" app-src)
+              "(import :extpkg/util)\n(export app-val)\n(def (app-val x) (+ (ext-run x) 10))\n")
+            (extstage-write-file (path-expand "main.ss" app-src)
+              "(import :apppkg/helper)\n(export main)\n(def (main) (displayln (app-val 10)))\n")
 
             (set-load-path! (cons app-lib (cons ext-lib orig-lp)))
             (let* ((app-cc (string-append "-I" inc-dir " -D___SINGLE_HOST_LIMIT=512"))
                    (out1
-                    (m35-capture-stdout
+                    (extstage-capture-stdout
                       (lambda ()
                         (make `((gxc: "helper" "-cc-options" ,app-cc)
-                                (exe: "main" bin: "m35-app" "-cc-options" ,app-cc))
+                                (exe: "main" bin: "extstage-app" "-cc-options" ,app-cc))
                               srcdir: app-src libdir: app-lib bindir: app-bin
-                              prefix: "m35app" optimize: #t static: #t
+                              prefix: "apppkg" optimize: #t static: #t
                               parallelize: 4 verbose: #f)))))
               ;; Binary works: (10*3 + 7) + 5 + 10 = 52
-              (check (m35-run-bin (path-expand "m35-app" app-bin) run-env) => "52")
+              (check (extstage-run-bin (path-expand "extstage-app" app-bin) run-env) => "52")
               ;; External package modules MUST NOT be recompiled by exe fallback!
-              (check (string-contains out1 "m35ext__math.c") => #f)
-              (check (string-contains out1 "m35ext__util.c") => #f))
+              (check (string-contains out1 "extpkg__math.c") => #f)
+              (check (string-contains out1 "extpkg__util.c") => #f))
 
             ;; 3. Fail-closed check: debug: 'src changes gsc-link-opts => MUST NOT reuse release ext stage!
             (let* ((app-cc (string-append "-I" inc-dir " -D___SINGLE_HOST_LIMIT=512"))
                    (out-dbg
-                    (m35-capture-stdout
+                    (extstage-capture-stdout
                       (lambda ()
-                        (make `((exe: "main" bin: "m35-app-dbg" "-cc-options" ,app-cc))
+                        (make `((exe: "main" bin: "extstage-app-dbg" "-cc-options" ,app-cc))
                               srcdir: app-src libdir: app-lib bindir: app-bin
-                              prefix: "m35app" optimize: #t debug: 'src static: #t
+                              prefix: "apppkg" optimize: #t debug: 'src static: #t
                               parallelize: 4 verbose: #f)))))
-              (check (m35-run-bin (path-expand "m35-app-dbg" app-bin) run-env) => "52")
-              (check (integer? (string-contains out-dbg "m35ext__math.c")) => #t)
-              (check (integer? (string-contains out-dbg "m35ext__util.c")) => #t)))
+              (check (extstage-run-bin (path-expand "extstage-app-dbg" app-bin) run-env) => "52")
+              (check (integer? (string-contains out-dbg "extpkg__math.c")) => #t)
+              (check (integer? (string-contains out-dbg "extpkg__util.c")) => #t)))
           (begin
             (set-load-path! orig-lp)
-            (m35-rm-rf tmp)))))))
+            (extstage-rm-rf tmp)))))))

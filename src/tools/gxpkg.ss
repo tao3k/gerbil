@@ -296,7 +296,7 @@
    (when (pair? pkgs)
      ;; Model 44 + Model 45 Two-Phase Concurrent Install with `manifest.lock`:
      ;;   Phase 1: Concurrent BFS fetch with single-flight diamond dedup & lockfile pinning (`pkg-fetch-graph!`)
-     ;;   Phase 2: Kahn topological parallel build with hybrid B8 in-process CAS (`pkg-build-graph!`)
+     ;;   Phase 2: Kahn topological parallel build with hybrid in-process WorkspaceGraph CAS (`pkg-build-graph!`)
      (let ((fetched (pkg-fetch-graph! pkgs)))
        (when (pair? fetched)
          (pkg-build-graph! fetched)
@@ -496,7 +496,7 @@
               (dep-specs (apply append (map (lambda (p) (pgetq depend: (pkg-plist p) [])) targets)))
               (fetched (if (pair? dep-specs) (pkg-fetch-graph! dep-specs) '()))
               (to-build (remove-duplicates (append fetched targets))))
-         ;; rebuild packages in parallel topological layers with hybrid B8 CAS!
+         ;; rebuild packages in parallel topological layers with hybrid WorkspaceGraph CAS!
          (pkg-build-graph! to-build)
          (pkg-maybe-write-project-lock! to-build)
          (unless (pkg-no-tags?)
@@ -1049,9 +1049,9 @@
 ;; Model 44 Phase 2 (`inv_AllTransitiveDepsFetchedBeforeTopoBuild`, `inv_UpstreamDepBuiltBeforeDependent`):
 ;; Build a set of installed packages in Kahn topological layers.
 ;; Standard `defbuild-script` packages execute IN-PROCESS inside ONE shared `B8_WorkspaceGraph`
-;; (shared B1 VFS, shared cross-project B3 CAS + optional authenticated HTTP remote mirror,
-;; single global B4 Broker, ZERO `gxi` subprocess cold-start overhead!).
-;; Any package with a custom dynamic `build.ss` seamlessly falls back to a B4-brokered subprocess.
+;; (shared SnapshotVFS, shared cross-project CAS + optional authenticated HTTP remote mirror,
+;; single global ResourceBroker, ZERO `gxi` subprocess cold-start overhead!).
+;; Any package with a custom dynamic `build.ss` seamlessly falls back to a brokered subprocess.
 (def (pkg-build-graph! pkgs)
   (with-pkg-build-env
    (let* ((todo (filter (lambda (p) (not (eq? (pkg-build-env-status p) 'built)))
@@ -1117,7 +1117,7 @@
                 release: (or rel? (and (pgetq release: keys) #t)))))
 
            (if all-static?
-             ;; Fast path: ALL packages are pure static defbuild-script -> ONE unified B8 WorkspaceGraph!
+             ;; Fast path: ALL packages are pure static defbuild-script -> ONE unified WorkspaceGraph!
              (let ((in-set (make-hash-table)))
                (for-each (lambda (p)
                            (displayln "... build (CAS) " p)
@@ -1135,7 +1135,7 @@
                  (workspace-graph-build! wg))
                (for-each (lambda (p) (pkg-build-env-status-set! p 'built)) todo))
              ;; Hybrid path: walk Kahn layers strictly in topological order; static pkgs in each
-             ;; layer share in-process B8 VFS/CAS/Broker, dynamic pkgs run via B4-brokered subprocess!
+             ;; layer share in-process VFS/CAS/Broker, dynamic pkgs run via brokered subprocess!
              (for-each
               (lambda (layer)
                 (let* ((st-pkgs (filter (lambda (p) (hash-get static-info p)) layer))
@@ -1209,7 +1209,7 @@
                  (['error . msg]
                   (error "daemon build failed" msg))
                  (_ (error "unexpected daemon reply" reply)))))
-            ;; Fast-Path 2: Zero-subprocess in-process B5 CompilerGraph + shared CAS!
+            ;; Fast-Path 2: Zero-subprocess in-process CompilerGraph + shared CAS!
             ((and (pkg-build-cas?) pure? (or (pair? mods) (pair? exes)))
              (let* ((srcdir (if (pgetq srcdir: keys)
                               (path-expand (pgetq srcdir: keys) cwd)

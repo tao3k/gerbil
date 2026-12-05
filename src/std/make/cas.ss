@@ -68,7 +68,9 @@
   cas-scm-has-c-ffi?
   cas-parse-cc-depfile
   cas-default-exe-abi-sig
-  cas-make-exe-obj-cache-hook)
+  cas-make-exe-obj-cache-hook
+  cas-stage0-non-hermetic?
+  cas-make-stage0-cache-hook)
 
 ;;;----------------------------------------------------------------------------
 ;;; Native POSIX/APFS Materialization Primitives (clonefile, link, chmod)
@@ -1526,6 +1528,36 @@ END-C
             (subu8vector-move! bytes dend len norm (fx+ prefix-len 1))
             (hex-encode (cas-sha256-bytes norm))))))))
 
+;; Stat-validated `(abs-path, size, mtime) -> #(canonical-sha256 has-c-ffi? phi-non-hermetic?)`
+;; memo shared across Stage-0 CAS and Stage-1/2 CAS so large `.scm` artifacts (e.g. 35 MB
+;; generated shader bundles) are read, classified, and hashed at most once per build.
+(def +cas-scm-info-memo-mx+ (make-mutex 'std/make/cas/scm-info-memo))
+(def +cas-scm-info-memo+ (make-hash-table-string))
+
+(def (cas-scm-file-info-memo path)
+  (let* ((abs (path-normalize (path-expand path)))
+         (fi (file-info abs #t))
+         (sz (file-info-size fi))
+         (mt (time->seconds (file-info-last-modification-time fi)))
+         (hit (with-lock +cas-scm-info-memo-mx+
+                (lambda ()
+                  (let ((entry (hash-get +cas-scm-info-memo+ abs)))
+                    (and entry
+                         (eqv? (vector-ref entry 0) sz)
+                         (equal? (vector-ref entry 1) mt)
+                         entry))))))
+    (if hit
+      (values (vector-ref hit 2) (vector-ref hit 3) (vector-ref hit 4))
+      (let* ((bytes (read-file-u8vector abs))
+             (dig (cas-scm-canonical-sha256 bytes))
+             (ffi? (cas-scm-has-c-ffi? bytes))
+             (nh? (and (cas-stage0-phi-scm-path? abs)
+                       (cas-stage0-non-hermetic? bytes #f))))
+        (with-lock +cas-scm-info-memo-mx+
+          (lambda ()
+            (hash-put! +cas-scm-info-memo+ abs (vector sz mt dig ffi? nh?))))
+        (values dig ffi? nh?)))))
+
 ;; Returns a 5-element vector `#(lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)`
 ;; compatible with `compile-executable-module/separate` (`exe-obj-cache:`) and
 ;; Model-71 unified library-stage CAS (`current-dynamic-stage-cas-hook`):
@@ -1552,10 +1584,8 @@ END-C
     ;;   - Pure Scheme: `(values #f direct-key)` (`gerbil-exe-obj-cas-v2`)
     ;;   - C-FFI form:  `(values #t base-key)`   (`gerbil-exe-ffi-deps-v1`)
     (def (classify-and-key scm ref gsc-link-opts cc-sig)
-      (let* ((abs-scm (path-normalize (path-expand scm)))
-             (bytes (read-file-u8vector abs-scm))
-             (scm-dig (cas-scm-canonical-sha256 bytes)))
-        (if (cas-scm-has-c-ffi? bytes)
+      (let-values (((scm-dig ffi? _nh) (cas-scm-file-info-memo scm)))
+        (if ffi?
           (values #t (hash-sexp-key (list 'gerbil-exe-ffi-deps-v1
                                           abi-sig ref scm-dig
                                           gsc-link-opts cc-sig)))
@@ -1747,3 +1777,275 @@ END-C
                                  meta: (list kind: 'exe-link-obj ref: stub-ref)
                                  lease: lease))))
     (vector lookup-fn commit-fn batch-lookup-fn link-lookup-fn link-commit-fn)))
+
+;;;----------------------------------------------------------------------------
+;;; Model 72: Unified Stage-0 Frontend Content-Addressed Cache
+
+(def +cas-stage0-syntax-markers+
+  '("begin-syntax" "defsyntax" "defmacro" "define-syntax"))
+
+(def +cas-stage0-io-markers+
+  '("open-input-file" "call-with-input-file" "read-file-string"
+    "read-file-u8vector" "read-file-lines" "directory-files"
+    "open-process" "getenv" "current-time"))
+
+(def (cas-u8vector-contains-any? bv needles)
+  (let lp ((ns needles))
+    (and (pair? ns)
+         (or (and (u8vector-find-ascii-from bv (car ns) 0) #t)
+             (lp (cdr ns))))))
+
+;; Fail-closed compile-time hermeticity check (`inv_Stage0NonHermeticAndForceBypass`):
+;; - When `src-mode?` is `#t` (.ss source), flags files containing BOTH a
+;;   compile-time syntax form AND a filesystem/env/time IO primitive.
+;; - When `src-mode?` is `#f` (compiled `~1.scm`/`~2.scm` macro phase), flags any
+;;   IO/env/time primitive since all forms execute at compile time.
+(def (cas-stage0-non-hermetic? bytes (src-mode? #t))
+  (and (u8vector? bytes)
+       (if src-mode?
+         (and (cas-u8vector-contains-any? bytes +cas-stage0-syntax-markers+)
+              (cas-u8vector-contains-any? bytes +cas-stage0-io-markers+))
+         (cas-u8vector-contains-any? bytes +cas-stage0-io-markers+))))
+
+(def (cas-stage0-phi-scm-path? path)
+  (and (string? path)
+       (string-suffix? ".scm" path)
+       (let* ((base (path-strip-extension (path-strip-directory path)))
+              (ti (string-rindex base #\~)))
+         (and ti
+              (let ((suffix (substring base (fx1+ ti) (string-length base))))
+                (and (fx> (string-length suffix) 0)
+                     (let ((n (string->number suffix)))
+                       (and (fixnum? n) (fx> n 0)))))))))
+
+(def (cas-stage0-phase-scm-path? path)
+  (and (string? path)
+       (string-suffix? ".scm" path)
+       (let* ((base (path-strip-extension (path-strip-directory path)))
+              (ti (string-rindex base #\~)))
+         (and ti
+              (let ((suffix (substring base (fx1+ ti) (string-length base))))
+                (and (fx> (string-length suffix) 0)
+                     (let ((n (string->number suffix)))
+                       (and (fixnum? n) (fx>= n 0)))))))))
+
+(def (cas-safe-rel-path? rel)
+  (and (string? rel)
+       (fx> (string-length rel) 0)
+       (not (eqv? (string-ref rel 0) #\/))
+       (not (string-contains rel ".."))))
+
+;; Returns a 2-element vector `#(stage0-lookup-fn stage0-commit-fn)` sharing the
+;; caller's `CasStore` and `CasLease` (Model 72):
+;;   - `stage0-lookup-fn`: `(libdir srcdir mod-id srcpath gxc-opts-sig active-tbl completed-tbl)`
+;;       -> `'miss` | `(cons 'need-deps missing-ids)` | `(cons 'hit jobs)`
+;;   - `stage0-commit-fn`: `(libdir srcdir mod-id srcpath gxc-opts-sig dep-ids dep-files emitted-files jobs)`
+;;       -> void
+(def (cas-make-stage0-cache-hook (cas :- CasStore) lease
+                                 abi: (abi #f)
+                                 on-hit: (on-hit! #f)
+                                 on-miss: (on-miss! #f))
+  (let ((abi-sig (or abi (cas-default-exe-abi-sig))))
+    (def (hash-sexp-key obj)
+      (hex-encode
+       (cas-sha256-bytes
+        (string->utf8
+         (call-with-output-string (lambda (p) (write obj p)))))))
+    ;; Returns canonical SHA-256 hex string, or #f if missing, unreadable, or non-hermetic phi-phase.
+    (def (dep-file-digest path)
+      (with-catch
+       (lambda (e)
+         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+           #f
+           (raise e)))
+       (lambda ()
+         (let ((abs-p (path-normalize (path-expand path))))
+           (if (string-suffix? ".scm" abs-p)
+             (let-values (((dig _ffi nh?) (cas-scm-file-info-memo abs-p)))
+               (and (not nh?) dig))
+             (cas-file-sha256-memo abs-p))))))
+    (def (base-key libdir srcdir mod-id srcpath gxc-opts-sig)
+      (with-catch
+       (lambda (e)
+         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+           #f
+           (raise e)))
+       (lambda ()
+         (and (file-exists? srcpath)
+              (let ((bytes (read-file-u8vector srcpath)))
+                (and (not (cas-stage0-non-hermetic? bytes #t))
+                     (let ((src-dig (hex-encode (cas-sha256-bytes bytes))))
+                       (hash-sexp-key
+                        (list 'gerbil-stage0-deps-v1
+                              abi-sig libdir srcdir mod-id src-dig gxc-opts-sig)))))))))
+    (def (stage0-lookup-fn libdir srcdir mod-id srcpath gxc-opts-sig active-tbl completed-tbl)
+      (let ((bk (base-key libdir srcdir mod-id srcpath gxc-opts-sig)))
+        (if (not bk)
+          (begin (when on-miss! (on-miss!)) 'miss)
+          (let ((deps-man (cas-lookup-manifest cas bk lease: lease)))
+            (if (not (and deps-man (fx= (length (CasManifest-outputs deps-man)) 1)))
+              (begin (when on-miss! (on-miss!)) 'miss)
+              (let* ((deps-dig (vector-ref (car (CasManifest-outputs deps-man)) 1))
+                     (deps-data (with-catch
+                                 (lambda (e)
+                                   (if (or (os-exception? e)
+                                           (no-such-file-or-directory-exception? e)
+                                           (datum-parsing-exception? e))
+                                     #f
+                                     (raise e)))
+                                 (lambda ()
+                                   (let ((bv (cas-get-bytes cas deps-dig verify?: #f)))
+                                     (call-with-input-string (utf8->string bv) read)))))
+                     (valid? (and (pair? deps-data)
+                                  (eq? (car deps-data) 'gerbil-stage0-deps-v1)
+                                  (fx= (length deps-data) 3)
+                                  (list? (cadr deps-data))
+                                  (list? (caddr deps-data)))))
+                (if (not valid?)
+                  (begin (when on-miss! (on-miss!)) 'miss)
+                  (let* ((dep-ids (cadr deps-data))
+                         (dep-files (caddr deps-data))
+                         ;; Model 72 (`inv_Stage0WaitActiveDepsBeforeLookup`):
+                         ;; Check active in-buildspec deps BEFORE hashing any dep file!
+                         (missing
+                          (if active-tbl
+                            (filter (lambda (d)
+                                      (and (hash-get active-tbl d)
+                                           (not (and completed-tbl (hash-get completed-tbl d)))))
+                                    dep-ids)
+                            '())))
+                    (if (pair? missing)
+                      (cons 'need-deps missing)
+                      (let lp ((fs dep-files) (pairs '()))
+                        (if (null? fs)
+                          (let* ((full-k (hash-sexp-key (list 'gerbil-stage0-out-v1 bk (reverse pairs))))
+                                 (out-man (cas-lookup-manifest cas full-k lease: lease)))
+                            (if (not (and out-man (fx>= (length (CasManifest-outputs out-man)) 2)))
+                              (begin (when on-miss! (on-miss!)) 'miss)
+                              (let* ((outs (CasManifest-outputs out-man))
+                                     (jobs-entry (car outs))
+                                     (file-entries (cdr outs))
+                                     (jobs-data
+                                      (and (equal? (vector-ref jobs-entry 0) "__stage0_jobs__.sexp")
+                                           (with-catch
+                                            (lambda (e)
+                                              (if (or (os-exception? e)
+                                                      (no-such-file-or-directory-exception? e)
+                                                      (datum-parsing-exception? e))
+                                                #f
+                                                (raise e)))
+                                            (lambda ()
+                                              (let ((bv (cas-get-bytes cas (vector-ref jobs-entry 1) verify?: #f)))
+                                                (call-with-input-string (utf8->string bv) read))))))
+                                     (jobs (and (pair? jobs-data)
+                                                (eq? (car jobs-data) 'gerbil-stage0-jobs-v1)
+                                                (pair? (cdr jobs-data))
+                                                (list? (cadr jobs-data))
+                                                (cadr jobs-data))))
+                                (if (not (and jobs
+                                              (andmap (lambda (e) (cas-safe-rel-path? (vector-ref e 0)))
+                                                      file-entries)))
+                                  (begin (when on-miss! (on-miss!)) 'miss)
+                                  (begin
+                                    ;; Materialize ALL Stage-0 outputs writable with causal mtimes
+                                    ;; BEFORE returning ('hit . jobs) (`inv_Stage0WritableMaterializeBeforePublishAndJobs`).
+                                    (for-each
+                                      (lambda (entry)
+                                        (let ((dst (path-expand (vector-ref entry 0) libdir)))
+                                          (cas-materialize-file! cas (vector-ref entry 1) dst
+                                                                 executable?: #f mode: 'auto writable?: #t)
+                                          (file-last-access-and-modification-times-set! dst)))
+                                      file-entries)
+                                    (when on-hit! (on-hit!))
+                                    (cons 'hit jobs))))))
+                          (let ((p (car fs)))
+                            (if (and (string? p) (file-exists? p))
+                              (let ((dig (dep-file-digest p)))
+                                (if dig
+                                  (lp (cdr fs) (cons (cons p dig) pairs))
+                                  (begin (when on-miss! (on-miss!)) 'miss)))
+                              (begin (when on-miss! (on-miss!)) 'miss))))))))))))))
+    (def (stage0-commit-fn libdir srcdir mod-id srcpath gxc-opts-sig dep-ids dep-files emitted-files jobs)
+      (let ((bk (base-key libdir srcdir mod-id srcpath gxc-opts-sig)))
+        (when (and bk (pair? emitted-files) (list? jobs))
+          (let* ((norm-lib (path-expand "" (path-normalize (path-expand libdir))))
+                 (nlib-len (string-length norm-lib))
+                 (job-inputs (make-hash-table)))
+            (for-each
+              (lambda (j)
+                (when (and (list? j) (fx>= (length j) 2) (string? (cadr j)) (file-exists? (cadr j)))
+                  (hash-put! job-inputs (path-normalize (path-expand (cadr j))) #t)))
+              jobs)
+            ;; Verify all emitted files exist under libdir, are hermetic, and were not
+            ;; truncated by Model 32 `rt-cutoff?` (every non-static phase `~N.scm` must be in `jobs`).
+            (let check-outs ((es emitted-files) (rel-pairs '()) (max-out-mt 0.0))
+              (if (null? es)
+                (when (pair? rel-pairs)
+                  (let* ((src-mt (time->seconds (file-info-last-modification-time (file-info srcpath #t))))
+                         (uniq-ids (let ((seen (make-hash-table-eq)) (acc '()))
+                                     (for-each (lambda (d)
+                                                 (when (and (symbol? d) (not (hash-get seen d)))
+                                                   (hash-put! seen d #t)
+                                                   (set! acc (cons d acc))))
+                                               dep-ids)
+                                     (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b))) acc)))
+                         (uniq-files (let ((seen (make-hash-table)) (acc '()))
+                                       (for-each (lambda (f)
+                                                   (when (and (string? f) (file-exists? f))
+                                                     (let ((nf (path-normalize (path-expand f))))
+                                                       (unless (hash-get seen nf)
+                                                         (hash-put! seen nf #t)
+                                                         (set! acc (cons nf acc))))))
+                                                 dep-files)
+                                       (list-sort string<? acc))))
+                    ;; Model 72 (`inv_Stage0NoMidExpandInputRaceCommit`): refuse commit if source raced
+                    (when (<= src-mt max-out-mt)
+                      (let check-deps ((fs uniq-files) (pairs '()))
+                        (if (null? fs)
+                          (let* ((full-k (hash-sexp-key (list 'gerbil-stage0-out-v1 bk (reverse pairs))))
+                                 (jobs-bytes
+                                  (string->utf8
+                                   (call-with-output-string
+                                    (lambda (p) (write (list 'gerbil-stage0-jobs-v1 jobs) p) (newline p)))))
+                                 (jobs-dig (cas-put-bytes! cas jobs-bytes lease: lease))
+                                 (deps-bytes
+                                  (string->utf8
+                                   (call-with-output-string
+                                    (lambda (p) (write (list 'gerbil-stage0-deps-v1 uniq-ids uniq-files) p) (newline p)))))
+                                 (deps-dig (cas-put-bytes! cas deps-bytes lease: lease)))
+                            ;; Publish outputs FIRST, deps index SECOND (zero dangling manifests!)
+                            (cas-publish-manifest!
+                             cas full-k
+                             (cons (vector "__stage0_jobs__.sexp" jobs-dig (u8vector-length jobs-bytes) #f)
+                                   (reverse rel-pairs))
+                             meta: (list kind: 'stage0-out id: mod-id)
+                             lease: lease)
+                            (cas-publish-manifest!
+                             cas bk
+                             (list (vector "deps.sexp" deps-dig (u8vector-length deps-bytes) #f))
+                             meta: (list kind: 'stage0-deps id: mod-id)
+                             lease: lease))
+                          (let ((p (car fs)))
+                            (when (file-exists? p)
+                              (let ((mt (time->seconds (file-info-last-modification-time (file-info p #t)))))
+                                (when (<= mt max-out-mt)
+                                  (let ((dig (dep-file-digest p)))
+                                    (when dig
+                                      (check-deps (cdr fs) (cons (cons p dig) pairs)))))))))))))
+                (let ((f (car es)))
+                  (when (and (string? f) (file-exists? f))
+                    (let ((nf (path-normalize (path-expand f))))
+                      (when (string-prefix? norm-lib nf)
+                        (let ((rel (substring nf nlib-len (string-length nf))))
+                          (when (and (cas-safe-rel-path? rel)
+                                     (or (string-prefix? "static/" rel)
+                                         (not (cas-stage0-phase-scm-path? nf))
+                                         (hash-get job-inputs nf))
+                                     (or (not (cas-stage0-phi-scm-path? nf))
+                                         (let-values (((_d _f nh?) (cas-scm-file-info-memo nf)))
+                                           (not nh?))))
+                            (let ((mt (time->seconds (file-info-last-modification-time (file-info nf #t)))))
+                              (check-outs (cdr es)
+                                          (cons (cons rel nf) rel-pairs)
+                                          (if (> mt max-out-mt) mt max-out-mt)))))))))))))))
+    (vector stage0-lookup-fn stage0-commit-fn)))

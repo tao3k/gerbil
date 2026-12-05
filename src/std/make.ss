@@ -59,7 +59,7 @@
           cand
           default-gerbil-gxi))))
 
-;; Model 68 (M34): Critical-Path LPT Priority Ready-Queue (`make-priority-workq`)
+;; Model 68: Critical-Path LPT Priority Ready-Queue (`make-priority-workq`)
 ;; and Transitive Critical-Path Weight Estimator (`compute-critical-path-weights`).
 ;; Pops ready modules by max `cp(u) = size(u) + max_{v in dependents(u)} cp(v)`
 ;; so heavy tail modules and their prerequisite chains launch at `t = 0`.
@@ -185,12 +185,12 @@
       (for-each cp ids)
       memo)))
 
-;; Model 67 v3 (M33): Process-Isolated Bounded-Heap Stage-0 Worker Pool with
+;; Model 67 v3: Process-Isolated Bounded-Heap Stage-0 Worker Pool with
 ;; Elastic Work-Conserving Stage-0/Stage-1 Partitioning.
 ;; Expands & emits `.ssi`/`.ssxi.ss`/`~N.scm`/`static/*.scm` inside isolated `gxi`
 ;; subprocesses pinned to `GAMBOPT=p1,l50,h<cap-KB>` using native `current-compilation-output`,
 ;; then hands emitted `.scm` jobs back to the coordinator's single `compile-executor`
-;; (preserving M31 2-stage DAG + M32 live-DAG `exe:` sharing). Workers recycle on
+;; (preserving 2-stage DAG + live-DAG `exe:` sharing). Workers recycle on
 ;; `max-jobs` (64) or live-heap > 40% of `max-heap` (before Gambit's copying-GC cliff),
 ;; returning 100% of physical pages to OS while keeping warm `.ssi` caches intact.
 (def +stage0-worker-max-jobs+ 64)
@@ -214,13 +214,19 @@
 (def +stage0-worker-loop-expr+
   (string-append
    "(import :gerbil/expander :gerbil/compiler :gerbil/compiler/base) "
-   "(let ((out-port (current-output-port))) "
+   "(let ((out-port (current-output-port)) "
+   "      (home-lib (path-expand \"\" (path-normalize (path-expand \"lib\" (gerbil-home)))))) "
    "  (define (strip-nest id) "
    "    (let* ((s (symbol->string id)) (len (string-length s))) "
    "      (let lp ((i 0)) "
    "        (cond ((fx>= i len) id) "
    "              ((eqv? (string-ref s i) #\\~) (string->symbol (substring s 0 i))) "
    "              (else (lp (fx1+ i))))))) "
+   "  (define (ctx-path-str ctx) "
+   "    (let ((mp (and (module-context? ctx) (module-context-path ctx)))) "
+   "      (cond ((string? mp) mp) "
+   "            ((and (pair? mp) (string? (car mp))) (car mp)) "
+   "            (else #f)))) "
    "  (define (collect-deps mod self-id) "
    "    (let ((seen (make-hash-table-eq)) (acc (quote ())) (ss-paths (quote ()))) "
    "      (define (add! in) "
@@ -231,8 +237,8 @@
    "              (let ((top (strip-nest did))) "
    "                (when (and (not (eq? top self-id)) (not (hash-get seen top))) "
    "                  (hash-put! seen top #t) (set! acc (cons top acc)) "
-   "                  (let ((p (and (module-context? in) (module-context-path in)))) "
-   "                    (when (and (string? p) (string-suffix? \".ss\" p)) "
+   "                  (let ((p (ctx-path-str in))) "
+   "                    (when (and p (string-suffix? \".ss\" p)) "
    "                      (set! ss-paths (cons p ss-paths))))))))) "
    "         ((module-import? in) (add! (module-import-source in))) "
    "         ((module-export? in) (add! (module-export-context in))) "
@@ -240,6 +246,53 @@
    "      (let ((pre (core-context-prelude mod))) (when pre (add! pre))) "
    "      (for-each add! (module-context-import mod)) "
    "      (cons acc ss-paths))) "
+   "  (define (collect-transitive-cas-deps mod self-id srcpath) "
+   "    (let ((visited (make-hash-table-eq)) (dep-ids (make-hash-table-eq)) (dep-files (make-hash-table))) "
+   "      (define (add-file! p) "
+   "        (when (and (string? p) (file-exists? p)) "
+   "          (let ((np (path-normalize (path-expand p)))) "
+   "            (unless (string-prefix? home-lib np) "
+   "              (hash-put! dep-files np #t))))) "
+   "      (define (add-fps! np) "
+   "        (let ((fps (hash-get gx#__module-source-fingerprints np))) "
+   "          (when (list? fps) "
+   "            (for-each (lambda (e) (when (pair? e) (add-file! (car e)))) fps)))) "
+   "      (define (visit-ctx! c) "
+   "        (when (and c (not (hash-get visited c))) "
+   "          (hash-put! visited c #t) "
+   "          (let ((did (expander-context-id c))) "
+   "            (when did "
+   "              (let ((top (strip-nest did))) "
+   "                (unless (eq? top self-id) "
+   "                  (hash-put! dep-ids top #t) "
+   "                  (let ((p (ctx-path-str c))) "
+   "                    (when (and p (file-exists? p)) "
+   "                      (let ((np (path-normalize (path-expand p)))) "
+   "                        (unless (string-prefix? home-lib np) "
+   "                          (hash-put! dep-files np #t) "
+   "                          (add-fps! np) "
+   "                          (when (string-suffix? \".ssi\" np) "
+   "                            (let* ((base (path-strip-extension np)) "
+   "                                   (ssxi (string-append base \".ssxi.ss\"))) "
+   "                              (when (file-exists? ssxi) (hash-put! dep-files ssxi #t)) "
+   "                              (let ((ph0 (string-append base \"~0.scm\"))) "
+   "                                (when (file-exists? ph0) (hash-put! dep-files ph0 #t))) "
+   "                              (let lp ((k 1)) "
+   "                                (let ((ph (string-append base \"~\" (number->string k) \".scm\"))) "
+   "                                  (when (file-exists? ph) "
+   "                                    (hash-put! dep-files ph #t) "
+   "                                    (lp (fx1+ k))))))))))))))) "
+   "          (let ((pre (core-context-prelude c))) (when pre (visit! pre))) "
+   "          (when (module-context? c) (for-each visit! (module-context-import c))))) "
+   "      (define (visit! in) "
+   "        (cond "
+   "         ((or (module-context? in) (prelude-context? in)) (visit-ctx! in)) "
+   "         ((module-import? in) (visit! (module-import-source in))) "
+   "         ((module-export? in) (visit! (module-export-context in))) "
+   "         ((import-set? in) (visit! (import-set-source in))))) "
+   "      (visit-ctx! mod) "
+   "      (add-fps! (path-normalize (path-expand srcpath))) "
+   "      (cons (hash-keys dep-ids) (hash-keys dep-files)))) "
    "  (define (over-watermark? recycle-bytes) "
    "    (let* ((ps (##process-statistics)) "
    "           (live (max (f64vector-ref ps 15) (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))) "
@@ -308,15 +361,18 @@
    "                                     (make-hash-table) (quote ()) (make-hash-table)))) "
    "                     (parameterize ((current-compilation-output co)) "
    "                       (compile-module srcpath gxc-opts)) "
-   "                     (with-catch void (lambda () (core-invalidate-module! srcpath))) "
-   "                     (for-each (lambda (p) (with-catch void (lambda () (core-invalidate-module! p)))) dep-ss-paths) "
-   "                     (let* ((raw (reverse (vector-ref co 2))) "
+   "                     (let* ((cas-deps (collect-transitive-cas-deps mod eid srcpath)) "
+   "                            (raw (reverse (vector-ref co 2))) "
    "                            (jobs (map (lambda (e) "
    "                                         (list (list-ref e 0) (list-ref e 2) "
    "                                               (list-ref e 3) (list-ref e 4))) "
    "                                       raw)) "
+   "                            (emitted (hash-keys (vector-ref co 1))) "
    "                            (rec? (over-watermark? recycle-bytes))) "
-   "                       (write (list (quote __STAGE0_REPLY__) seq (quote ok) jobs rec?) out-port) "
+   "                       (with-catch void (lambda () (core-invalidate-module! srcpath))) "
+   "                       (for-each (lambda (p) (with-catch void (lambda () (core-invalidate-module! p)))) dep-ss-paths) "
+   "                       (write (list (quote __STAGE0_REPLY__) seq (quote ok) jobs rec? "
+   "                                    (car cas-deps) (cdr cas-deps) emitted) out-port) "
    "                       (newline out-port) (force-output out-port))))))))) "
    "        (loop)))))"))
 
@@ -735,16 +791,25 @@ TODO:
                                         (open-cas (eval 'std/make/cas#open-cas-store))
                                         (acq-lease (eval 'std/make/cas#cas-acquire-lease!))
                                         (rel-lease (eval 'std/make/cas#cas-release-lease!))
-                                        (mk-hook (eval 'std/make/cas#cas-make-exe-obj-cache-hook)))
+                                        (mk-hook (eval 'std/make/cas#cas-make-exe-obj-cache-hook))
+                                        (mk-s0-hook (eval 'std/make/cas#cas-make-stage0-cache-hook)))
                                     (let* ((cas (open-cas cas-root))
                                            (lease (acq-lease cas))
                                            (workers (max 1 (min (settings-parallelize settings)
                                                                 (available-perf-cores))))
-                                           (h (mk-hook cas lease workers: workers)))
+                                           (h (mk-hook cas lease workers: workers))
+                                           (s0 (mk-s0-hook cas lease)))
                                       (vector-set! st 3 (lambda () (rel-lease cas lease)))
+                                      (vector-set! st 4 s0)
                                       h))))))))
                    (vector-set! st 2 hook)
                    hook))))))))
+
+(def (make-ensure-stage0-cache! settings)
+  (let ((st (current-make-exe-cas-state)))
+    (and st
+         (make-ensure-exe-obj-cache! settings)
+         (vector-ref st 4))))
 
 (def (make-release-exe-cas! st)
   (when st
@@ -758,7 +823,7 @@ TODO:
 
 (def (make buildspec . rest)
   (def settings (apply make-settings rest))
-  (def exe-cas-st (vector (make-mutex 'make/exe-cas) #f #f #f))
+  (def exe-cas-st (vector (make-mutex 'make/exe-cas) #f #f #f #f))
   (unwind-protect
     (parameterize ((current-make-exe-cas-state exe-cas-st))
       (with-catch
@@ -1390,7 +1455,7 @@ TODO:
     ;;               changed content since their cached expansion
     (def pre-cached (make-hash-table-eq))
     (def stale-ids (make-hash-table-eq))
-    ;; Model 68 (M34): critical-path LPT priority ready-queue replacing FIFO channel
+    ;; Model 68: critical-path LPT priority ready-queue replacing FIFO channel
     (def workq (make-priority-workq))
     (def cp-weights (make-hash-table-eq))
     ;; the build workers
@@ -1590,6 +1655,7 @@ TODO:
     ;; `active-ids` is pre-marked completed; every active spec is marked completed only
     ;; AFTER its compile finishes and its `.ssi` cache entry is invalidated).
     (def completed-mx (make-mutex 'make/completed))
+    (def late-reload-mx (make-mutex 'make/late-reload))
     (def completed-ids (make-hash-table-eq))
     (def active-id-set #f)
     (def active-pre-deps (make-hash-table-eq))
@@ -1597,6 +1663,7 @@ TODO:
     (def active-src-paths (make-hash-table-eq))
     (def libdir-first? #f)
     (def stage0-pool #f)
+    (def stage0-cas-hook #f)
     (def stage0-active-ids-list [])
     (def stage0-non-exe-ids [])
     (def stage0-worker-load-path [])
@@ -1749,9 +1816,64 @@ TODO:
       (with-lock stage0-busy-mx
         (lambda ()
           (set! stage0-busy-count (fxmax 0 (fx1- stage0-busy-count))))))
+    (def (stage0-extra-dep-files spec srcpath)
+      (let ((files [])
+            (ids [])
+            (norm-srcdir (path-expand "" (path-normalize stage0-abs-srcdir))))
+        ;; Collect any `gerbil.pkg` from srcpath's directory up to srcdir
+        (let pkg-lp ((dir (path-expand "" (path-normalize (path-directory srcpath)))))
+          (let ((gp (path-expand "gerbil.pkg" dir)))
+            (when (file-exists? gp)
+              (set! files (cons gp files))))
+          (when (and (string-prefix? norm-srcdir dir)
+                     (fx> (string-length dir) (string-length norm-srcdir)))
+            (let ((parent (path-expand "" (path-normalize (path-directory (path-strip-trailing-directory-separator dir))))))
+              (unless (equal? parent dir)
+                (pkg-lp parent)))))
+        ;; Collect explicit `extra-inputs` from buildspec
+        (for-each
+          (lambda (inp)
+            (when (and (string? inp) (file-exists? inp))
+              (set! files (cons inp files))))
+          (spec-inputs spec settings))
+        ;; Collect `#lang` reader module `.ssi` / `.ssxi.ss` / `~N.scm` if present
+        (when (and (equal? (path-extension srcpath) ".ss") (file-exists? srcpath))
+          (let ((lang-info (call-with-input-file srcpath port-read-lang-module)))
+            (when (pair? lang-info)
+              (let ((rids (or (lang-reader-dep-ids (cdr lang-info)) [(cdr lang-info)])))
+                (for-each
+                  (lambda (rid)
+                    (let ((top (module-strip-nesting rid)))
+                      (set! ids (cons top ids))
+                      (let ((rssi (with-catch false
+                                    (lambda ()
+                                      (core-resolve-library-module-path/load-path
+                                       (library-symbol rid) lib-load-path)))))
+                        (when (and rssi (file-exists? rssi))
+                          (set! files (cons rssi files))
+                          (when (string-suffix? ".ssi" rssi)
+                            (let* ((base (path-strip-extension rssi))
+                                   (ssxi (string-append base ".ssxi.ss")))
+                              (when (file-exists? ssxi) (set! files (cons ssxi files)))
+                              (let ((ph0 (string-append base "~0.scm")))
+                                (when (file-exists? ph0) (set! files (cons ph0 files))))
+                              (let lp ((k 1))
+                                (let ((ph (string-append base "~" (number->string k) ".scm")))
+                                  (when (file-exists? ph)
+                                    (set! files (cons ph files))
+                                    (lp (fx1+ k)))))))))))
+                  rids)))))
+        (values ids files)))
+
     (def (stage0-compile-spec-once! spec id worker-idx)
       (let-values (((modf gsc-opts) (stage0-spec-modf-and-opts spec)))
         (let* ((srcpath (path-expand (source-path modf ".ss" settings)))
+               (norm-libdir (path-expand "" (path-normalize (path-expand (settings-libdir settings)))))
+               (gxc-opts-sig (list (settings-target settings)
+                                   (settings-optimize settings)
+                                   (settings-debug settings)
+                                   #t
+                                   gsc-opts))
                (gxc-opts
                 [invoke-gsc: #t
                  target: (settings-target settings)
@@ -1764,51 +1886,83 @@ TODO:
                  parallel: #f
                  (when/list gsc-opts [gsc-options: gsc-opts]) ...])
                (run-once! (vector-ref stage0-pool 0))
-               (est-mem-mb (fxmax 128 (fxmin 512 (fxquotient (vector-ref stage0-pool 2) 4096)))))
-          (let loop ((boosted? #f))
-            (stage0-acquire-elastic-slot!)
-            (let ((reply
-                   (unwind-protect
-                     (jobserver-with-token
-                      worker-idx
-                      (lambda ()
-                        (run-once! stage0-abs-srcdir
-                                   pkg-bundle-dir
-                                   stage0-worker-load-path
-                                   srcpath
-                                   gxc-opts
-                                   stage0-active-ids-list
-                                   (hash-keys (snapshot-completed-ids))
-                                   boosted?))
-                      est-mem-mb)
-                     (stage0-release-elastic-slot!))))
-              (cond
-               ((and (pair? reply) (eq? (car reply) 'ok))
-                (message "... compile " modf)
-                (with-lock +stage0-stats-mx+
-                  (lambda () (set! +stage0-last-runs+ (fx1+ +stage0-last-runs+))))
-                (for-each
-                  (lambda (entry)
-                    (gsc-submit-dynamic-file-jobs! (list-ref entry 0)
-                                                   (list-ref entry 1)
-                                                   (list-ref entry 2)
-                                                   (list-ref entry 3)))
-                  (cadr reply))
-                'done)
-               ((and (pair? reply) (eq? (car reply) 'need-deps))
-                (with-lock +stage0-stats-mx+
-                  (lambda () (set! +stage0-last-need-deps+ (fx1+ +stage0-last-need-deps+))))
-                (cons 'need-deps (cadr reply)))
-               ((and (pair? reply) (eq? (car reply) 'err))
-                (error (cadr reply)))
-               (else
-                (if (not boosted?)
-                  (begin
-                    (with-lock +stage0-stats-mx+
-                      (lambda () (set! +stage0-last-overflow-retries+
-                                       (fx1+ +stage0-last-overflow-retries+))))
-                    (loop #t))
-                  (error "Stage-0 isolated worker exited abnormally" modf)))))))))
+               (est-mem-mb (fxmax 128 (fxmin 512 (fxquotient (vector-ref stage0-pool 2) 4096))))
+               ;; Model 72 (`inv_Stage0HitZeroWorkerSpawnAndSingleLease`,
+               ;; `inv_Stage0WaitActiveDepsBeforeLookup`, `inv_Stage0NonHermeticAndForceBypass`):
+               ;; Probe unified Stage-0 CAS BEFORE acquiring/spawning any isolated `gxi` worker.
+               (s0-hit
+                (and stage0-cas-hook
+                     (not (settings-force settings))
+                     ((vector-ref stage0-cas-hook 0)
+                      norm-libdir stage0-abs-srcdir id srcpath gxc-opts-sig
+                      active-id-set (snapshot-completed-ids)))))
+          (cond
+           ((and (pair? s0-hit) (eq? (car s0-hit) 'need-deps))
+            s0-hit)
+           ((and (pair? s0-hit) (eq? (car s0-hit) 'hit))
+            (message "... compile " modf)
+            (for-each
+              (lambda (entry)
+                (gsc-submit-dynamic-file-jobs! (list-ref entry 0)
+                                               (list-ref entry 1)
+                                               (list-ref entry 2)
+                                               (list-ref entry 3)))
+              (cdr s0-hit))
+            'done)
+           (else
+            (let loop ((boosted? #f))
+              (stage0-acquire-elastic-slot!)
+              (let ((reply
+                     (unwind-protect
+                       (jobserver-with-token
+                        worker-idx
+                        (lambda ()
+                          (run-once! stage0-abs-srcdir
+                                     pkg-bundle-dir
+                                     stage0-worker-load-path
+                                     srcpath
+                                     gxc-opts
+                                     stage0-active-ids-list
+                                     (hash-keys (snapshot-completed-ids))
+                                     boosted?))
+                        est-mem-mb)
+                       (stage0-release-elastic-slot!))))
+                (cond
+                 ((and (pair? reply) (eq? (car reply) 'ok))
+                  (message "... compile " modf)
+                  (with-lock +stage0-stats-mx+
+                    (lambda () (set! +stage0-last-runs+ (fx1+ +stage0-last-runs+))))
+                  (let ((jobs (cadr reply)))
+                    (for-each
+                      (lambda (entry)
+                        (gsc-submit-dynamic-file-jobs! (list-ref entry 0)
+                                                       (list-ref entry 1)
+                                                       (list-ref entry 2)
+                                                       (list-ref entry 3)))
+                      jobs)
+                    (when (and stage0-cas-hook (fx>= (length reply) 6))
+                      (let-values (((extra-ids extra-files) (stage0-extra-dep-files spec srcpath)))
+                        ((vector-ref stage0-cas-hook 1)
+                         norm-libdir stage0-abs-srcdir id srcpath gxc-opts-sig
+                         (append (list-ref reply 3) extra-ids)
+                         (append (list-ref reply 4) extra-files)
+                         (list-ref reply 5)
+                         jobs))))
+                  'done)
+                 ((and (pair? reply) (eq? (car reply) 'need-deps))
+                  (with-lock +stage0-stats-mx+
+                    (lambda () (set! +stage0-last-need-deps+ (fx1+ +stage0-last-need-deps+))))
+                  (cons 'need-deps (cadr reply)))
+                 ((and (pair? reply) (eq? (car reply) 'err))
+                  (error (cadr reply)))
+                 (else
+                  (if (not boosted?)
+                    (begin
+                      (with-lock +stage0-stats-mx+
+                        (lambda () (set! +stage0-last-overflow-retries+
+                                         (fx1+ +stage0-last-overflow-retries+))))
+                      (loop #t))
+                    (error "Stage-0 isolated worker exited abnormally" modf)))))))))))
     (def (build-worker worker-idx)
       (let work-loop ()
         (let ((item (workq-get! workq)))
@@ -2159,20 +2313,34 @@ TODO:
                                                (not (hash-get pre-done d))))
                                         discovered-deps)))
                            (unless (null? late-deps)
-                             (for-each
-                               (lambda (d)
-                                 (alet (d-ssi (hash-get active-ssi-paths d))
-                                   (when (core-module-cached? d-ssi)
-                                     (core-invalidate-module! d-ssi)))
-                                 ;; Evict BOTH `d-ssi` and `d-src` (clearing stale `:pkg/mod` keys)
-                                 ;; and re-evaluate fresh phi=+1 syntax directly from source!
-                                 (alet (d-src (hash-get active-src-paths d))
-                                   (when (and (equal? (path-extension d-src) ".ss")
-                                              (file-exists? d-src))
-                                     (when (core-module-cached? d-src)
-                                       (core-invalidate-module! d-src))
-                                     (import-module d-src #f #t))))
-                               late-deps)
+                             (with-lock late-reload-mx
+                               (lambda ()
+                                 (for-each
+                                   (lambda (d)
+                                     (alet (d-ssi (hash-get active-ssi-paths d))
+                                       (when (core-module-cached? d-ssi)
+                                         (core-invalidate-module! d-ssi))
+                                       ;; Reload any already-loaded syntax phases (`~1.scm`, `~2.scm`, ...)
+                                       ;; so stale bundle/cached macro bindings cannot survive re-expansion.
+                                       (let ((base (path-strip-extension d-ssi))
+                                             (d-str (symbol->string d)))
+                                         (let ph-lp ((k 1))
+                                           (let ((ph-scm (string-append base "~" (number->string k) ".scm")))
+                                             (when (file-exists? ph-scm)
+                                               (let* ((ph-mod (string-append d-str "~" (number->string k)))
+                                                      (res (reload-module! ph-mod)))
+                                                 (unless (and (string? res) (equal? (path-extension res) ".scm"))
+                                                   (load ph-scm)))
+                                               (ph-lp (fx1+ k)))))))
+                                     ;; Evict BOTH `d-ssi` and `d-src` (clearing stale `:pkg/mod` keys)
+                                     ;; and re-evaluate fresh phi=+1 syntax directly from source!
+                                     (alet (d-src (hash-get active-src-paths d))
+                                       (when (and (equal? (path-extension d-src) ".ss")
+                                                  (file-exists? d-src))
+                                         (when (core-module-cached? d-src)
+                                           (core-invalidate-module! d-src))
+                                         (import-module d-src #f #t))))
+                                   late-deps)))
                              (when (member ext '(".ss" ".ssi"))
                                (core-invalidate-module! file))
                              (set! mod (bounded-import-module file #f #f))
@@ -2561,7 +2729,9 @@ TODO:
                                                        (not (equal? p (settings-srcdir settings)))
                                                        (not (equal? p stage0-abs-srcdir))))
                                                 orig-load-path))))
-                      (set! stage0-pool (make-stage0-worker-pool stage0-worker-count))))
+                      (set! stage0-pool (make-stage0-worker-pool stage0-worker-count))
+                      (when use-dyn-stage-cas?
+                        (set! stage0-cas-hook (make-ensure-stage0-cache! settings)))))
                   (parameterize ((current-dynamic-stage-cas-hook dyn-cas-hook))
                     (jobserver-with-root build-worker-count
                       (lambda ()
@@ -2572,7 +2742,7 @@ TODO:
                             (prune-active-pre-deps-cycles! active-pre-deps)
                             (set! libdir-first? #t)
                             (set-load-path! (cons libdir (filter (lambda (p) (not (equal? p libdir))) orig-load-path))))
-                          ;; Model 68 (M34): compute transitive critical-path LPT weights over the
+                          ;; Model 68: compute transitive critical-path LPT weights over the
                           ;; pruned active DAG so heavy modules and their prerequisites start first.
                           (for-each
                             (lambda (pair)
@@ -2615,7 +2785,7 @@ TODO:
                             (set! libdir-first? #f)
                             (set-load-path! orig-load-path))))
                       ;; Drain parallel gsc compile jobs AFTER Stage-0 pool has returned all
-                      ;; frontend RAM to the OS. Model 70 (M36): when building in parallel with
+                      ;; frontend RAM to the OS. Model 70: when building in parallel with
                       ;; a package bundle, submit `link-package-bundle` into `compile-executor`
                       ;; depending strictly on live library `.bundle-obj/*.o` jobs so bundle
                       ;; linking overlaps concurrently with `exe:` linking!

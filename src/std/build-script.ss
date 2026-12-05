@@ -3,7 +3,7 @@
 ;;; package build script template
 ;;;
 ;;; Extended with unified SMP incremental build, hermetic testing, and
-;;; warm workspace daemon support (B1-B7: :std/make/{cas,compiler-graph,test-engine,daemon})
+;;; warm workspace daemon support (:std/make/{cas,compiler-graph,test-engine,daemon})
 ;;; while preserving 100% backward compatibility with every existing `defbuild-script`.
 
 (import :gerbil/expander
@@ -12,7 +12,7 @@
 (export defbuild-script build-main)
 
 ;; Model 51 (`inv_LazyBuildScriptSemanticEquivalence`):
-;; Resolve extended B1-B7 build/test/CAS/daemon modules lazily via native Gerbil
+;; Resolve extended build/test/CAS/daemon modules lazily via native Gerbil
 ;; `import-module` ONLY when `--cas`/`test`/`daemon`/`watch`/`cas` is actually
 ;; invoked, eliminating ~0.8-1.3s of eager HTTPD/SSL/kqueue/CAS startup overhead
 ;; on plain `./build.ss` (`make`), `clean`, `spec`, and `meta` invocations.
@@ -23,7 +23,7 @@
 (def +bs-extended-keys+
   '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
 
-;; Strip B1-B7 extension keywords before forwarding legacy keys to `:std/make`.
+;; Strip extended build/test/CAS/daemon keywords before forwarding legacy keys to `:std/make`.
 (def (bs-strip-extended-keys plist)
   (let lp ((rest plist) (acc '()))
     (match rest

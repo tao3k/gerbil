@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; M33 Gate 3 semantic test (Model 67):
+;;; Gate 3 semantic test (Model 67: bounded-heap Stage-0 pool & AIMD admission):
 ;;;   1. Closed-loop AIMD CPU/load & memory-weighted admission governor with
 ;;;      slot-0 forward-progress floor and exact-once FIFO token conservation.
 ;;;   2. Process-isolated bounded-heap Stage-0 worker pool (`make-stage0-worker-pool`)
@@ -24,7 +24,7 @@
                  jobserver-release!))
 (export bounded-stage0-pressure-admission-test)
 
-(def (m33-trim-eol s)
+(def (s0test-trim-eol s)
   (let lp ((n (string-length s)))
     (if (and (fx> n 0)
              (let ((c (string-ref s (fx1- n))))
@@ -32,7 +32,7 @@
       (lp (fx1- n))
       (substring s 0 n))))
 
-(def (m33-run-bin bin env)
+(def (s0test-run-bin bin env)
   (let* ((p (open-process [path: bin
                            arguments: []
                            environment: env
@@ -45,24 +45,24 @@
                 (begin
                   (with-catch void (lambda () (process-status p)))
                   (with-catch void (lambda () (close-port p)))))))
-    (m33-trim-eol out)))
+    (s0test-trim-eol out)))
 
-(def (m33-write-file path content)
+(def (s0test-write-file path content)
   (create-directory* (path-directory path))
   (call-with-output-file [path: path create: 'maybe truncate: #t]
     (lambda (p) (display content p))))
 
-(def (m33-rm-rf path)
+(def (s0test-rm-rf path)
   (when (file-exists? path)
     (if (eq? (file-type path) 'directory)
       (begin
-        (for-each (lambda (e) (m33-rm-rf (path-expand e path)))
+        (for-each (lambda (e) (s0test-rm-rf (path-expand e path)))
                   (directory-files [path: path ignore-hidden: 'dot-and-dot-dot]))
         (delete-directory path))
       (delete-file path))))
 
 (def bounded-stage0-pressure-admission-test
-  (test-suite "M33 bounded-heap Stage-0 worker pool & closed-loop AIMD pressure admission"
+  (test-suite "bounded-heap Stage-0 worker pool & closed-loop AIMD pressure admission"
 
     (test-case "AIMD multiplicative decrease, additive recovery, memory-weighted rejection, and slot-0 forward progress"
       (let ((cur-sample (vector 1.0 20000 32000)))
@@ -139,35 +139,39 @@
     (test-case "Process-isolated bounded-heap Stage-0 worker pool with hidden macro dep and live-DAG exe"
       (let* ((tmp-root (or (getenv "TMPDIR" #f) "/tmp"))
              (tmp (create-temporary-directory
-                   [path: (path-expand "m33-stage0-pool-test" tmp-root) permissions: #o700]))
+                   [path: (path-expand "stage0-pool-test" tmp-root) permissions: #o700]))
              (src (path-expand "src" tmp))
+             (gp  (path-expand "gp" tmp))
              (lib (path-expand "lib" tmp))
              (bin (path-expand "bin" tmp))
              (orig-lp (load-path))
+             (orig-gp (getenv "GERBIL_PATH" #f))
              (run-env (map (lambda (e) (string-append (car e) "=" (cdr e)))
                            (get-environment-variables))))
         (unwind-protect
           (begin
             (create-directory* src)
+            (create-directory* gp)
             (create-directory* lib)
             (create-directory* bin)
+            (setenv "GERBIL_PATH" gp)
             ;; Package declares a custom prelude (`pkg-pre`) whose own helper (`pre-helper`)
             ;; explicitly overrides `prelude: :gerbil/core` (the exact `gebril-yuanxu` DAG
             ;; pattern: `core-read-module` + `prune-active-pre-deps-cycles!` must never deadlock!).
-            (m33-write-file (path-expand "gerbil.pkg" src)
-              "(package: m33pkg prelude: :m33pkg/pkg-pre)\n")
-            (m33-write-file (path-expand "pre-helper.ss" src)
+            (s0test-write-file (path-expand "gerbil.pkg" src)
+              "(package: stage0pkg prelude: :stage0pkg/pkg-pre)\n")
+            (s0test-write-file (path-expand "pre-helper.ss" src)
               "prelude: :gerbil/core\n(export helper-tag)\n(def (helper-tag) 0)\n")
-            (m33-write-file (path-expand "pkg-pre.ss" src)
-              "prelude: :gerbil/core\n(import :gerbil/core :m33pkg/pre-helper)\n(export (import: :gerbil/core) (import: :m33pkg/pre-helper))\n")
-            (m33-write-file (path-expand "base.ss" src)
+            (s0test-write-file (path-expand "pkg-pre.ss" src)
+              "prelude: :gerbil/core\n(import :gerbil/core :stage0pkg/pre-helper)\n(export (import: :gerbil/core) (import: :stage0pkg/pre-helper))\n")
+            (s0test-write-file (path-expand "base.ss" src)
               "(export base-val)\n(def (base-val) (+ 10 (helper-tag)))\n")
-            (m33-write-file (path-expand "hidden-dep.ss" src)
-              "(import :m33pkg/base)\n(export hidden-val)\n(def (hidden-val) (+ (base-val) 7))\n")
+            (s0test-write-file (path-expand "hidden-dep.ss" src)
+              "(import :stage0pkg/base)\n(export hidden-val)\n(def (hidden-val) (+ (base-val) 7))\n")
             ;; Macro with optimized `begin-syntax` helper (exercises warm Stage-0 worker
             ;; post-compile `.ss` eviction so compiled `~1.scm` `__0` helpers are always loaded!)
-            ;; AND expands into a hidden import of :m33pkg/hidden-dep not visible in consumer's syntax
-            (m33-write-file (path-expand "mac.ss" src)
+            ;; AND expands into a hidden import of :stage0pkg/hidden-dep not visible in consumer's syntax
+            (s0test-write-file (path-expand "mac.ss" src)
               (string-append
                "(export def-hidden-user)\n"
                "(begin-syntax\n"
@@ -177,33 +181,33 @@
                "    ((_ name)\n"
                "     (with-syntax ((hv (make-hv-id #'name)))\n"
                "       #'(begin\n"
-               "           (import :m33pkg/hidden-dep)\n"
+               "           (import :stage0pkg/hidden-dep)\n"
                "           (def (name) (hv)))))))\n"))
             ;; String relative import ("base.ss") and symbol relative import (./base)
             ;; must both be pre-resolved by `spec-active-import-hints` without triggering
             ;; unnecessary Stage-0 `need-deps` retries!
-            (m33-write-file (path-expand "w1.ss" src)
+            (s0test-write-file (path-expand "w1.ss" src)
               "(import \"base.ss\")\n(export w1-val)\n(def (w1-val) (+ (base-val) 1))\n")
-            (m33-write-file (path-expand "w2.ss" src)
+            (s0test-write-file (path-expand "w2.ss" src)
               "(import ./base)\n(export w2-val)\n(def (w2-val) (+ (base-val) 2))\n")
-            (m33-write-file (path-expand "consumer.ss" src)
-              "(import :m33pkg/mac)\n(export consumer-val)\n(def-hidden-user consumer-val)\n")
-            (m33-write-file (path-expand "app.ss" src)
+            (s0test-write-file (path-expand "consumer.ss" src)
+              "(import :stage0pkg/mac)\n(export consumer-val)\n(def-hidden-user consumer-val)\n")
+            (s0test-write-file (path-expand "app.ss" src)
               (string-append
-               "(import :m33pkg/consumer :m33pkg/w1 :m33pkg/w2)\n"
+               "(import :stage0pkg/consumer :stage0pkg/w1 :stage0pkg/w2)\n"
                "(export main)\n"
                "(def (main . _)\n"
                "  (displayln (+ (consumer-val) (w1-val) (w2-val))))\n"))
 
             (let ((spec '("consumer" "mac" "hidden-dep" "w1" "w2" "base" "pkg-pre" "pre-helper"
-                          (exe: "app" bin: "m33-app"))))
+                          (exe: "app" bin: "stage0-app"))))
               (set-load-path! (cons lib orig-lp))
               (check (compile-executor-pending-count) => 0)
               ;; 8 dirty gxc: modules (including pkg-prelude override) + exe: in parallel ->
               ;; engages Process-Isolated Bounded-Heap Stage-0 Worker Pool automatically!
               (make spec
                     srcdir: src libdir: lib bindir: bin
-                    prefix: "m33pkg" optimize: #t static: #t
+                    prefix: "stage0pkg" optimize: #t static: #t
                     parallelize: 4 verbose: #f)
               (check (compile-executor-pending-count) => 0)
               (let ((stats (stage0-worker-pool-stats)))
@@ -212,20 +216,23 @@
                 (check (>= (vector-ref stats 0) 8) => #t)
                 (check (<= (vector-ref stats 3) 2) => #t))
               (check (file-exists? (path-expand "libgerbil-bundle.o1" lib)) => #t)
-              (check (m33-run-bin (path-expand "m33-app" bin) run-env) => "40")
+              (check (s0test-run-bin (path-expand "stage0-app" bin) run-env) => "40")
 
               ;; Incremental edit to hidden-dep.ss must propagate cleanly to consumer & exe
               (thread-sleep! 1.1)
-              (m33-write-file (path-expand "hidden-dep.ss" src)
-                "(import :m33pkg/base)\n(export hidden-val)\n(def (hidden-val) (+ (base-val) 17))\n")
+              (s0test-write-file (path-expand "hidden-dep.ss" src)
+                "(import :stage0pkg/base)\n(export hidden-val)\n(def (hidden-val) (+ (base-val) 17))\n")
               (make spec
                     srcdir: src libdir: lib bindir: bin
-                    prefix: "m33pkg" optimize: #t static: #t
+                    prefix: "stage0pkg" optimize: #t static: #t
                     parallelize: 4 verbose: #f)
-              (check (m33-run-bin (path-expand "m33-app" bin) run-env) => "50")))
+              (check (s0test-run-bin (path-expand "stage0-app" bin) run-env) => "50")))
           (begin
+            (if orig-gp
+              (setenv "GERBIL_PATH" orig-gp)
+              (setenv "GERBIL_PATH"))
             (set-load-path! orig-lp)
-            (m33-rm-rf tmp)))))
+            (s0test-rm-rf tmp)))))
 
     (test-case "Gambit max_heap GC-thrashing circuit breaker fails fast with recoverable Heap overflow"
       (let* ((gsc (or (getenv "GERBIL_GSC" #f)

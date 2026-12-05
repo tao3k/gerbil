@@ -487,7 +487,7 @@ namespace: gxc
          (gopt (worker-gambopt existing live-ratio max-heap-kb)))
     (cons (string-append "GAMBOPT=" gopt) filtered)))
 
-;; Model 64 (M30): Cross-Process POSIX FIFO Token-Bucket Jobserver (GNU Make / Cargo protocol).
+;; Model 64: Cross-Process POSIX FIFO Token-Bucket Jobserver (GNU Make / Cargo protocol).
 ;; Single canonical implementation shared across `compile-executor`, `:std/make`,
 ;; `:std/make/broker`, and `gxtest` (Rule 4d — zero C-FFI, 100% native Gambit FIFO I/O).
 ;;
@@ -568,7 +568,7 @@ namespace: gxc
            (lambda ()
              (write-u8 43 p))))))))
 
-;; Model 67 (M33): Native OS Pressure Telemetry & Memory-/Load-Weighted Closed-Loop
+;; Model 67: Native OS Pressure Telemetry & Memory-/Load-Weighted Closed-Loop
 ;; AIMD Admission Governor (single canonical implementation shared across
 ;; `compile-executor`, `:std/make` Stage-0 worker pool, and `gxtest` — Rule 4d).
 ;;
@@ -726,6 +726,7 @@ namespace: gxc
 (def __admission-mx (make-mutex 'gerbil/admission))
 (def __admission-eff-cap #f)
 (def __admission-active-slots 0)
+(def __admission-implicit-held? #f)
 (def __admission-reserved-mem-mb 0)
 (def __admission-last-aimd-ts 0.0)
 (def __admission-last-avail-mb #f)
@@ -736,6 +737,7 @@ namespace: gxc
     (lambda ()
       (set! __admission-eff-cap #f)
       (set! __admission-active-slots 0)
+      (set! __admission-implicit-held? #f)
       (set! __admission-reserved-mem-mb 0)
       (set! __admission-last-aimd-ts 0.0)
       (set! __admission-last-avail-mb #f)
@@ -812,65 +814,72 @@ namespace: gxc
       (else 128))))
 
 ;; Unified closed-loop AIMD + memory-weighted + POSIX FIFO jobserver admission.
-;; Returns `#f` when caller should back off, or reservation vector `#(used-fifo? mem-mb)`.
+;; Returns `#f` when caller should back off, or reservation vector `#(used-fifo? mem-mb implicit?)`.
+;; Every process owns 1 GNU-Make implicit self-token (`__admission-implicit-held?`); any
+;; worker may claim it whenever no other thread in this process holds it, guaranteeing
+;; deadlock-free forward progress even when a parent jobserver FIFO has 0 free tokens.
 (def (admission-try-acquire! slot-index configured-cap (mem-mb 128))
   (let ((m (if (and (fixnum? mem-mb) (fx> mem-mb 0)) mem-mb 64)))
-    (if (fx<= slot-index 0)
-      ;; Slot 0: implicit self-token forward-progress floor (NEVER blocks, NEVER touches FIFO).
-      (with-lock __admission-mx
-        (lambda ()
-          (set! __admission-active-slots (fx1+ __admission-active-slots))
-          (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-          (vector #f m)))
-      ;; Slot >= 1: check AIMD concurrency cap & memory budget before touching FIFO token.
-      (let ((allowed?
-             (with-lock __admission-mx
-               (lambda ()
-                 (if (fxzero? __admission-active-slots)
-                   ;; Forward-progress floor when no slot is active in this process.
-                   #t
-                   (let-values (((eff avail-mb total-mb)
-                                 (admission-aimd-update-locked! configured-cap)))
-                     (let* ((mem-low (fxmax 512 (fxquotient total-mb 6)))
-                            (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
-                       (and (fx< __admission-active-slots eff)
-                            (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget)))))))))
-        (and allowed?
-             (let ((js-on? (jobserver-active?)))
-               (if (and js-on? (not (jobserver-try-acquire!)))
-                 #f
-                 (let ((committed?
-                        (with-lock __admission-mx
-                          (lambda ()
-                            (if (fxzero? __admission-active-slots)
-                              (begin
-                                (set! __admission-active-slots (fx1+ __admission-active-slots))
-                                (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                                #t)
-                              (let* ((eff (or __admission-eff-cap (fxmax 1 configured-cap)))
-                                     (avail-mb (or __admission-last-avail-mb (available-host-mem-mb)))
-                                     (total-mb (or __admission-last-total-mb (available-host-mem-mb)))
-                                     (mem-low (fxmax 512 (fxquotient total-mb 6)))
-                                     (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
-                                (if (and (fx< __admission-active-slots eff)
-                                         (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))
-                                  (begin
-                                    (set! __admission-active-slots (fx1+ __admission-active-slots))
-                                    (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                                    #t)
-                                  #f)))))))
-                   (if committed?
-                     (vector js-on? m)
-                     (begin
-                       (when js-on? (jobserver-release!))
-                       #f))))))))))
+    (let ((fast-tok
+           (with-lock __admission-mx
+             (lambda ()
+               (cond
+                ((not __admission-implicit-held?)
+                 (set! __admission-implicit-held? #t)
+                 (set! __admission-active-slots (fx1+ __admission-active-slots))
+                 (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                 (vector #f m #t))
+                ((fx<= slot-index 0)
+                 (set! __admission-active-slots (fx1+ __admission-active-slots))
+                 (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                 (vector #f m #f))
+                (else #f))))))
+      (or fast-tok
+          ;; Implicit self-token is already held by another thread in this process:
+          ;; enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
+          (let ((allowed?
+                 (with-lock __admission-mx
+                   (lambda ()
+                     (let-values (((eff avail-mb total-mb)
+                                   (admission-aimd-update-locked! configured-cap)))
+                       (let* ((mem-low (fxmax 512 (fxquotient total-mb 6)))
+                              (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
+                         (and (fx< __admission-active-slots eff)
+                              (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))))))))
+            (and allowed?
+                 (let ((js-on? (jobserver-active?)))
+                   (if (and js-on? (not (jobserver-try-acquire!)))
+                     #f
+                     (let ((committed?
+                            (with-lock __admission-mx
+                              (lambda ()
+                                (let* ((eff (or __admission-eff-cap (fxmax 1 configured-cap)))
+                                       (avail-mb (or __admission-last-avail-mb (available-host-mem-mb)))
+                                       (total-mb (or __admission-last-total-mb (available-host-mem-mb)))
+                                       (mem-low (fxmax 512 (fxquotient total-mb 6)))
+                                       (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
+                                  (if (and (fx< __admission-active-slots eff)
+                                           (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))
+                                    (begin
+                                      (set! __admission-active-slots (fx1+ __admission-active-slots))
+                                      (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                                      #t)
+                                    #f))))))
+                       (if committed?
+                         (vector js-on? m #f)
+                         (begin
+                           (when js-on? (jobserver-release!))
+                           #f)))))))))))
 
 (def (admission-release! token)
   (when (vector? token)
     (let ((used-fifo? (vector-ref token 0))
-          (m (vector-ref token 1)))
+          (m (vector-ref token 1))
+          (implicit? (and (fx>= (vector-length token) 3) (vector-ref token 2))))
       (with-lock __admission-mx
         (lambda ()
+          (when implicit?
+            (set! __admission-implicit-held? #f))
           (when (fx> __admission-active-slots 0)
             (set! __admission-active-slots (fx1- __admission-active-slots)))
           (set! __admission-reserved-mem-mb
@@ -1215,7 +1224,7 @@ namespace: gxc
             (compile-job-est-mem-mb (compile-job-record-name best) best-w)
             128)))))
 
-  ;; Model 64/67 (M30/M33): Worker 0 ALWAYS runs on the process's implicit self-token
+  ;; Model 64/67: Worker 0 ALWAYS runs on the process's implicit self-token
   ;; (forward-progress floor, zero deadlock) while accounting its live slot & memory weight.
   ;; Workers `index >= 1` acquire a unified AIMD + memory-weighted + POSIX FIFO admission
   ;; reservation ONLY when ready work exists and release exact-once in `unwind-protect`.

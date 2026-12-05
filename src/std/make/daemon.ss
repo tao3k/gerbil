@@ -194,7 +194,7 @@
 ;;   2. Explicit Major GC (##gc), triggering Gambit-SMP's formally verified madvise
 ;;      drained-fromspace & dead-Immix-section physical OS page return;
 ;;   3. Post-GC high-watermark check: if permanent dlopen/symbol heap exceeds max-heap-bytes,
-;;      request graceful quiescent self-recycle (durable B3 CAS preserves 100% of artifacts!).
+;;      request graceful quiescent self-recycle (durable CAS preserves 100% of artifacts!).
 (def (workspace-daemon-reclaim-memory! (d :- WorkspaceDaemon)
                                        min-age: (min-age 2))
   (let* ((cg (WorkspaceDaemon-compiler-graph d))
@@ -440,9 +440,9 @@
             (thread-group->thread-list tg)))
 
 ;; Cancel any currently running epoch COOPERATIVELY first (terminating only leaf user-test
-;; thread-groups so MemoEngine/Broker carrier threads unwind cleanly and release all B4 CPU
-;; credits & B3 CAS leases without leaking!) and physically wait until BOTH its thread-group
-;; AND all B4 Broker physical OS child processes (`broker-physical-running == 0`) have drained!
+;; thread-groups so MemoEngine/Broker carrier threads unwind cleanly and release all broker CPU
+;; credits & CAS leases without leaking!) and physically wait until BOTH its thread-group
+;; AND all ResourceBroker physical OS child processes (`broker-physical-running == 0`) have drained!
 (def (workspace-daemon-cancel-active! (d :- WorkspaceDaemon))
   (atomic-fxbox-set! (WorkspaceDaemon-cancel-box d) 1 (memory-order release))
   (let ((tg (unbox (WorkspaceDaemon-active-tg-box d)))
@@ -464,7 +464,7 @@
       (when (and (eq? joined 'timeout) tg)
         (wd-kill-thread-group! tg)
         (when th (with-catch void (lambda () (thread-join! th 1.0 'timeout))))))
-    ;; Wait for B4 Broker physical OS child processes (gsc/clang/gxtest) to finish waitpid drain!
+    ;; Wait for ResourceBroker physical OS child processes (gsc/clang/gxtest) to finish waitpid drain!
     (let ((broker (WorkspaceDaemon-broker d)))
       (let loop ((iters 0))
         (when (and (fx> (broker-physical-running broker) 0) (fx< iters 500))

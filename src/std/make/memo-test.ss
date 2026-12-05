@@ -38,9 +38,9 @@
     (delete-directory dir)))
 
 (def memo-test
-  (test-suite "test :std/make/vfs & :std/make/memo (M1 one-shot SMP Memo/DICE)"
+  (test-suite "test :std/make/vfs & :std/make/memo (one-shot SMP Memo/DICE)"
 
-    (test-case "B1 SnapshotVFS: epoch immutability, ENOENT, dir digest & 1s race-window guard"
+    (test-case "SnapshotVFS: epoch immutability, ENOENT, dir digest & 1s race-window guard"
       (let* ((tmp (make-temp-dir "gerbil-vfs-test"))
              (db  (path-expand "digest-db.v1" tmp))
              (f1  (path-expand "a.ss" tmp))
@@ -73,7 +73,7 @@
                                     (VfsObservation-digest dir2))) => #t))))
           (cleanup-dir! tmp))))
 
-    (test-case "B2 EffectMemoEngine: single-flight diamond DAG & multi-VP one-shot suspension"
+    (test-case "EffectMemoEngine: single-flight diamond DAG & multi-VP one-shot suspension"
       (let* ((tmp (make-temp-dir "gerbil-memo-diamond"))
              (f-leaf (path-expand "leaf.ss" tmp))
              (susp-cnt (make-atomic-fxbox 0))
@@ -114,7 +114,7 @@
                      => (atomic-fxbox-ref res-cnt (memory-order acquire)))))
           (cleanup-dir! tmp))))
 
-    (test-case "B2 Verifying Traces, Early Cutoff, Backdating, ENOENT & Fail-Closed Impure"
+    (test-case "Verifying Traces, Early Cutoff, Backdating, ENOENT & Fail-Closed Impure"
       (let* ((tmp (make-temp-dir "gerbil-memo-cutoff"))
              (f-dep (path-expand "dep.ss" tmp))
              (f-shadow (path-expand "shadow.ss" tmp))
@@ -234,7 +234,7 @@
                 (check (pgetq value-present?: (memo-entry-stats eng 'app)) => #t))))
           (cleanup-dir! tmp))))
 
-    (test-case "B2 Dynamic Cycle Detection (ancestor chain & concurrent cross-VP root race)"
+    (test-case "Dynamic Cycle Detection (ancestor chain & concurrent cross-VP root race)"
       (let* ((vfs (open-snapshot-vfs))
              (eng (make-memo-engine
                    vfs
@@ -254,7 +254,7 @@
         (check-exception (memo-eval-batch eng '(x y)) MemoCycleError?)
         (check (memo-engine-live-waiter-count eng) => 0)))
 
-    (test-case "B2 Error propagation & Nursery cancellation drain (zero leaked waiters)"
+    (test-case "Error propagation & Nursery cancellation drain (zero leaked waiters)"
       (let* ((vfs (open-snapshot-vfs))
              (eng (make-memo-engine
                    vfs
@@ -269,7 +269,7 @@
         (check-exception (memo-eval-batch eng roots) Exception?)
         (check (memo-engine-live-waiter-count eng) => 0)))
 
-    (test-case "B2 Parallel memo-need-all fan-out, fast-path hit, cycle & fail-fast drain"
+    (test-case "Parallel memo-need-all fan-out, fast-path hit, cycle & fail-fast drain"
       (let* ((vfs (open-snapshot-vfs))
              (eng (make-memo-engine
                    vfs
