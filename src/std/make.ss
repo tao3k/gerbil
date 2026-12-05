@@ -1726,6 +1726,7 @@ TODO:
     ;; the build worker itself
     (def rebuilt-any? #f)
     (def rebuilt-bundle-any? #f)
+    (def bundle-linked-in-dag? #f)
     (def built-count 0)
     (def (stage0-acquire-elastic-slot!)
       (let loop ()
@@ -2595,14 +2596,31 @@ TODO:
                             (set! libdir-first? #f)
                             (set-load-path! orig-load-path))))
                       ;; Drain parallel gsc compile jobs AFTER Stage-0 pool has returned all
-                      ;; frontend RAM to the OS and BEFORE linking the shared package bundle.
+                      ;; frontend RAM to the OS. Model 70 (M36): when building in parallel with
+                      ;; a package bundle, submit `link-package-bundle` into `compile-executor`
+                      ;; depending strictly on live library `.bundle-obj/*.o` jobs so bundle
+                      ;; linking overlaps concurrently with `exe:` linking!
                       (when (> (settings-parallelize settings) 1)
+                        (when (and pkg-bundle-dir
+                                   (or rebuilt-bundle-any?
+                                       bundle-stale?
+                                       (not (file-exists? pkg-bundle-path))))
+                          (let ((lib-obj-deps (active-dynamic-stage-obj-jobs pkg-bundle-dir)))
+                            (when (or (pair? lib-obj-deps)
+                                      (> (compile-executor-pending-count) 0))
+                              (add-compile-job!
+                               (lambda ()
+                                 (build-directory-bundle! pkg-bundle-dir #f)
+                                 (set! bundle-linked-in-dag? #t))
+                               `(link-package-bundle ,pkg-bundle-dir)
+                               lib-obj-deps
+                               0))))
                         (execute-pending-compile-jobs!)))))))
             (save-make-fastpath-db! fp-db libdir)
-            ;; Link the shared package bundle when any non-exe spec was rebuilt, any
-            ;; staged object / pure loader is newer than the existing bundle, or
-            ;; the bundle does not exist yet (skipping redundant relinks on exe-only builds).
+            ;; Link the shared package bundle when not already published in parallel DAG
+            ;; (serial builds or clean-module stale-bundle relinks).
             (when (and pkg-bundle-dir
+                       (not bundle-linked-in-dag?)
                        (or rebuilt-bundle-any?
                            bundle-stale?
                            (not (file-exists? pkg-bundle-path))))
@@ -2673,7 +2691,7 @@ TODO:
 
 ;; Link staged dynamic objects and pure manifest loaders under <libdir> into
 ;; <libdir>/libgerbil-bundle.o1 whenever at least one bundleable module exists.
-(def (build-directory-bundle! libdir-in)
+(def (build-directory-bundle! libdir-in (shutdown-gsc-pool? #t))
   (let* ((libdir (path-expand "" (path-normalize (path-expand libdir-in))))
          (stage-dir (path-expand ".bundle-obj" libdir)))
     (let ((entries [])
@@ -2832,7 +2850,8 @@ TODO:
                                 (path-expand link-c stage-dir)
                                 (path-expand link-o stage-dir)
                                 rsp-file tmp-out))
-                (gsc-worker-pool-shutdown!)))))))))
+                (when shutdown-gsc-pool?
+                  (gsc-worker-pool-shutdown!))))))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps.

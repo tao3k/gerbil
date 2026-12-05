@@ -806,7 +806,7 @@ namespace: gxc
        (fxmax 128 (fxmin 3072 (fx+ 128 (fxquotient w 8192)))))
       ((generate-module-c generate-executable-c compile-file)
        (fxmax 64 (fxmin 512 (fx+ 64 (fxquotient w 8192)))))
-      ((link-executable prepare-link) 256)
+      ((link-executable prepare-link link-package-bundle) 256)
       (else 128))))
 
 ;; Unified closed-loop AIMD + memory-weighted + POSIX FIFO jobserver admission.

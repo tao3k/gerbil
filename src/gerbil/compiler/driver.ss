@@ -16,7 +16,8 @@ namespace: gxc
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
-        parse-cc-depfile extract-abi-cc-flags
+        parse-cc-depfile extract-abi-cc-flags exe-link-table-cc-opts
+        active-dynamic-stage-obj-jobs
         builtin-static-rel? bundle-only-gerbil-rel?
         call-with-compilation-output read-compilation-output execute-compilation-output
         current-compilation-output)
@@ -536,7 +537,7 @@ namespace: gxc
            (builtin-modules
             (remove-duplicates (executable-builtin-modules ctx deps))))
 
-      (def (compile-obj scm-path c-path (depfile #f))
+      (def (compile-obj scm-path c-path (depfile #f) (link-table? #f))
         (let (o-path (replace-extension c-path compiler-obj-suffix))
           (let* ((lock (string-append o-path ".lock"))
                  (locked #f)
@@ -559,7 +560,10 @@ namespace: gxc
               (when (or (not (file-exists? o-path))
                         (not scm-path)
                         (file-newer? scm-path o-path))
-                (let (gsc-cc-opts (gsc-cc-options static: #f))
+                (let* ((raw-cc-opts (gsc-cc-options static: #f))
+                       (gsc-cc-opts (if link-table?
+                                      (exe-link-table-cc-opts raw-cc-opts)
+                                      raw-cc-opts)))
                   (gsc-compile-object (gerbil-gsc)
                                       c-path
                                       [gsc-cc-opts ... gsc-static-opts ...]
@@ -663,6 +667,7 @@ namespace: gxc
                 (and obj-lookup
                      (obj-lookup output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)
                      #t))
+               (link-obj-cc-sig (and obj-cc-sig (list 'link-o0 obj-cc-sig)))
                (link-hit? #f))
           (def (generate-c entry)
             (match entry
@@ -692,7 +697,7 @@ namespace: gxc
             (if (and shared-libgerbil?
                      link-lookup
                      (link-lookup libgerbil_-c plan-c output-c stub-ref
-                                  gsc-link-opts obj-cc-sig output_-o))
+                                  gsc-link-opts link-obj-cc-sig output_-o))
               (set! link-hit? #t)
               (if shared-libgerbil?
                 (invoke (gerbil-gsc)
@@ -701,11 +706,13 @@ namespace: gxc
                 (invoke (gerbil-gsc)
                         ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c]))))
           (def (compile-and-commit-link-stub-obj)
+            ;; Model 70 (M36): compile Gambit auto-generated link-table `output_-c` with `-O0`
+            ;; (via `link-table? = #t`), preserving all ABI flags while eliminating 9s+ `-O2` tail.
             (unless link-hit?
-              (compile-obj #f output_-c)
+              (compile-obj #f output_-c #f #t)
               (when (and shared-libgerbil? link-commit)
                 (link-commit libgerbil_-c plan-c output-c stub-ref
-                             gsc-link-opts obj-cc-sig output_-o))))
+                             gsc-link-opts link-obj-cc-sig output_-o))))
           (def (link-executable)
             (unwind-protect
               (begin
@@ -1361,6 +1368,13 @@ namespace: gxc
 (def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
   (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
 
+;; Model 70 (M36): Append `-O0` strictly for Gambit's auto-generated link-table
+;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
+(def (exe-link-table-cc-opts cc-opts)
+  (cond-expand
+    (visualc cc-opts)
+    (else (append cc-opts ["-cc-options" "-O0"]))))
+
 ;; Model 69 (M35): Extract ABI-affecting C compiler flags from a normalized cc-sig
 ;; so cross-package external precompiled `.bundle-obj/*.o` reuse rejects ABI mismatches
 ;; (`-fsanitize*`, `-m32`/`-m64`, `-arch`/`-target`, `-fabi-*`, `-fshort-enums`,
@@ -1490,6 +1504,26 @@ namespace: gxc
 (def (clear-active-dynamic-stage-jobs!)
   (with-driver-mutex
    (set! +active-dynamic-stage-jobs+ (make-hash-table))))
+
+;; Model 70 (M36): Snapshot all live `obj-job` handles in `+active-dynamic-stage-jobs+`
+;; targeting `<libdir>/.bundle-obj/` on the active compile-executor so `link-package-bundle`
+;; can depend strictly on library `.o` jobs and overlap concurrently with `exe:` linking.
+(def (active-dynamic-stage-obj-jobs libdir-in)
+  (let* ((libdir (path-expand "" (path-normalize (path-expand libdir-in))))
+         (stage-prefix (path-expand "" (path-expand ".bundle-obj" libdir)))
+         (cur-exec (current-or-open-compile-executor))
+         (jobs []))
+    (with-driver-mutex
+     (hash-for-each
+      (lambda (stage-c entry)
+        (when (and (string? stage-c)
+                   (string-prefix? stage-prefix stage-c)
+                   (eq? (vector-ref entry 0) cur-exec))
+          (let ((obj-job (vector-ref entry 2)))
+            (when obj-job
+              (set! jobs (cons obj-job jobs))))))
+      +active-dynamic-stage-jobs+))
+    jobs))
 
 (register-compile-executor-cleanup! clear-active-dynamic-stage-jobs!)
 
