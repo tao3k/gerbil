@@ -28,51 +28,93 @@ package: gerbil/core/contract
 
 (module ClassMetaState
   (export #t)
-  (def __class-meta-mutex (make-mutex 'core/class-meta)))
+  (def __class-meta-mutex (make-mutex 'core/class-meta))
+  (def __class-meta-cpl-cell (vector (make-hash-table-symbolic)))
+  (def __class-meta-methods-cell (vector (make-hash-table-symbolic)))
+
+  ;; Use runtime Acquire/Release cell ops when linked; fall back to SeqCst
+  ;; vector-cas! during early bootstrap before runtime/util exports them.
+  (def __cm-cell-load
+    (let ((fn (##global-var-ref (##make-global-var '__cow-cell-load))))
+      (if (procedure? fn)
+        fn
+        (lambda (cell)
+          (vector-cas! cell 0 #!unbound #!unbound)))))
+
+  (def __cm-cell-store!
+    (let ((fn (##global-var-ref (##make-global-var '__cow-cell-store!))))
+      (if (procedure? fn)
+        fn
+        (lambda (cell val)
+          (let lp ()
+            (let ((cur (vector-cas! cell 0 #!unbound #!unbound)))
+              (unless (eq? (vector-cas! cell 0 val cur) cur)
+                (lp))))))))
+
+  ;; Caller must hold `__class-meta-mutex`.
+  (def (__cm-symbolic-cow-put! cell key val)
+    (let* ((cur (__cm-cell-load cell))
+           (nxt (make-hash-table-symbolic size: (fx+ (hash-length cur) 1))))
+      (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
+      (hash-put! nxt key val)
+      (__cm-cell-store! cell nxt)
+      nxt)))
 
 (module ClassMeta
   (export #t (import: ClassMetaState))
   (import ClassMetaState (phi: +1 ClassMetaState) "../expander" "../mop" MOP-2 MOP-3)
   (def (!class-precedence-list klass)
-    (or (with-lock __class-meta-mutex
-          (lambda () (!class-type-precedence-list klass)))
-        (let* (((values precedence-list base-struct)
-                (c4-linearize [] (!class-type-super klass)
-                              get-precedence-list:
-                              (lambda (klass-id)
-                                (cons klass-id (!class-precedence-list (syntax-local-value klass-id))))
-                              struct:
-                              (lambda (klass-id)
-                                (!class-type-struct? (syntax-local-value klass-id)))
-                              eq: free-identifier=?
-                              get-name: stx-e))
-               (precedence-list
-                (cond
-                 ((memq (!class-type-id klass) '(t object class))
-                  precedence-list)
-                 ((member ':object precedence-list free-identifier=?)
-                  precedence-list)
-                 ((!class-type-system? klass)
-                  (if (member ':t precedence-list free-identifier=?)
-                    precedence-list
-                    (append precedence-list [(core-quote-syntax ':t)])))
-                 (else
-                  (let loop ((tail precedence-list) (head []))
-                    (match tail
-                      ([hd . rest]
-                       (if (free-identifier=? hd ':t)
-                         (foldl cons (cons (core-quote-syntax ':object) tail) head)
-                         (loop rest (cons hd head))))
-                      (else
-                       (foldl cons [(core-quote-syntax ':object)
-                                    (core-quote-syntax ':t)]
-                              head))))))))
-          (with-lock __class-meta-mutex
-            (lambda ()
-              (or (!class-type-precedence-list klass)
-                  (begin
-                    (set! (!class-type-precedence-list klass) precedence-list)
-                    precedence-list)))))))
+    (let* ((id (!class-type-id klass))
+           (fast (and (symbol? id)
+                      (hash-get (__cm-cell-load __class-meta-cpl-cell) id))))
+      (if (and fast (eq? (car fast) klass))
+        (cdr fast)
+        (or (with-lock __class-meta-mutex
+              (lambda ()
+                (let ((existing (!class-type-precedence-list klass)))
+                  (when (and existing (symbol? id))
+                    (__cm-symbolic-cow-put! __class-meta-cpl-cell id (cons klass existing)))
+                  existing)))
+            (let* (((values precedence-list base-struct)
+                    (c4-linearize [] (!class-type-super klass)
+                                  get-precedence-list:
+                                  (lambda (klass-id)
+                                    (cons klass-id (!class-precedence-list (syntax-local-value klass-id))))
+                                  struct:
+                                  (lambda (klass-id)
+                                    (!class-type-struct? (syntax-local-value klass-id)))
+                                  eq: free-identifier=?
+                                  get-name: stx-e))
+                   (precedence-list
+                    (cond
+                     ((memq id '(t object class))
+                      precedence-list)
+                     ((member ':object precedence-list free-identifier=?)
+                      precedence-list)
+                     ((!class-type-system? klass)
+                      (if (member ':t precedence-list free-identifier=?)
+                        precedence-list
+                        (append precedence-list [(core-quote-syntax ':t)])))
+                     (else
+                      (let loop ((tail precedence-list) (head []))
+                        (match tail
+                          ([hd . rest]
+                           (if (free-identifier=? hd ':t)
+                             (foldl cons (cons (core-quote-syntax ':object) tail) head)
+                             (loop rest (cons hd head))))
+                          (else
+                           (foldl cons [(core-quote-syntax ':object)
+                                        (core-quote-syntax ':t)]
+                                  head))))))))
+              (with-lock __class-meta-mutex
+                (lambda ()
+                  (let ((cpl (or (!class-type-precedence-list klass)
+                                 (begin
+                                   (set! (!class-type-precedence-list klass) precedence-list)
+                                   precedence-list))))
+                    (when (symbol? id)
+                      (__cm-symbolic-cow-put! __class-meta-cpl-cell id (cons klass cpl)))
+                    cpl))))))))
 
   (defmethod {precedence-list class-type-info}
     !class-precedence-list)
@@ -82,24 +124,41 @@ package: gerbil/core/contract
       (with-lock __class-meta-mutex
         (lambda ()
           (or (meta-object-methods meta)
-              (let (tab (make-hash-table-eq))
+              (let (tab (make-hash-table-symbolic))
                 (set! (meta-object-methods meta) tab)
                 tab)))))
 
     (def (meta-object-method-put! meta method proc)
       (with-lock __class-meta-mutex
         (lambda ()
-          (let (tab (or (meta-object-methods meta)
-                        (let (tab (make-hash-table-eq))
-                          (set! (meta-object-methods meta) tab)
-                          tab)))
-            (hash-put! tab method proc))))))
+          (let* ((cur (meta-object-methods meta))
+                 (nxt (make-hash-table-symbolic
+                       size: (if cur (fx+ (hash-length cur) 1) 4))))
+            (when cur
+              (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur))
+            (hash-put! nxt method proc)
+            (set! (meta-object-methods meta) nxt)
+            (when (class-type-info? meta)
+              (let ((id (!class-type-id meta)))
+                (when (symbol? id)
+                  (__cm-symbolic-cow-put! __class-meta-methods-cell id (cons meta nxt))))))))))
 
   (def (meta-object-method-ref meta method)
-    (with-lock __class-meta-mutex
-      (lambda ()
-        (alet (tab (meta-object-methods meta))
-          (hash-get tab method)))))
+    (let ((id (and (class-type-info? meta) (!class-type-id meta))))
+      (if (and (symbol? id) (symbol? method))
+        (let ((fast (hash-get (__cm-cell-load __class-meta-methods-cell) id)))
+          (if (and fast (eq? (car fast) meta))
+            (hash-get (cdr fast) method)
+            (with-lock __class-meta-mutex
+              (lambda ()
+                (let ((tab (meta-object-methods meta)))
+                  (when tab
+                    (__cm-symbolic-cow-put! __class-meta-methods-cell id (cons meta tab)))
+                  (and tab (hash-get tab method)))))))
+        (with-lock __class-meta-mutex
+          (lambda ()
+            (alet (tab (meta-object-methods meta))
+              (hash-get tab method)))))))
 
   (def (get-meta-object-method meta method)
     (or (meta-object-method-ref meta method)

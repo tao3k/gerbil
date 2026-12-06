@@ -10,7 +10,8 @@
         :gerbil/runtime/syntax
         :gerbil/runtime/init
         :gerbil/runtime/loader
-        (phi: -1 (only-in :gerbil/core/contract make-dispatch-rule)))
+        (phi: -1 (only-in :gerbil/core/contract make-dispatch-rule))
+        (phi: -1 (only-in :gerbil/core/contract/class-meta !class-precedence-list __class-meta-cpl-cell)))
 (export compiler-specializer-test
         compiler-safety-test
         compiler-typed-test
@@ -1081,7 +1082,67 @@
                 (check (hash-get s-after norm) => 'absent)
                 (check (eq? s-after __shared-bundles) => #t)))
             (when (file-exists? tmp-dir)
-              (delete-file-or-directory tmp-dir #t))))))))
+              (delete-file-or-directory tmp-dir #t))))))
+    (test-case "wait-free CoW loader __modules-ready-cell and __modstate-ready-cell"
+      (let ((msnap (##vector-ref __modules-ready-cell 0)))
+        (check (hash-table? msnap) => #t)
+        (check (hash-get msnap "gerbil/runtime/util") => 'builtin)
+        ;; Never publish transient 'loading or error tuples into ready cell
+        (check-exception (load-module "nonexistent/module/for/cow/test") true)
+        (check (hash-key? (##vector-ref __modules-ready-cell 0) "nonexistent/module/for/cow/test") => #f)
+        ;; CoW remove clones cleanly without mutating old snapshot
+        (let* ((cell (vector (make-hash-table-string)))
+               (s1 (__string-table-cow-put! cell "demo/a" "/tmp/a.o1"))
+               (s2 (__string-table-cow-remove! cell "demo/a")))
+          (check (hash-get s1 "demo/a") => "/tmp/a.o1")
+          (check (hash-key? s2 "demo/a") => #f)
+          (check (eq? s1 s2) => #f)))
+      ;; __modstate-ready-cell stores id -> (ctx . result) and checks pointer eq?
+      (let* ((ctx (gx#import-module ':gerbil/runtime/util #f #t))
+             (_ (__eval-import ctx))
+             (rsnap (##vector-ref __modstate-ready-cell 0))
+             (entry (hash-get rsnap (gx#expander-context-id ctx))))
+        (check (pair? entry) => #t)
+        (check (eq? (car entry) ctx) => #t)))
+    (test-case "wait-free CoW class-meta precedence list snapshot"
+      (let* ((kinfo (gx#syntax-local-value (gx#core-quote-syntax ':fixnum)))
+             (cpl (!class-precedence-list kinfo))
+             (entry (hash-get (##vector-ref __class-meta-cpl-cell 0) 'fixnum)))
+        (check (pair? cpl) => #t)
+        (check (pair? entry) => #t)
+        (check (eq? (car entry) kinfo) => #t)
+        (check (eq? (cdr entry) cpl) => #t)))
+    (test-case "lifted -O case-lambda and opt-lambda not-interrupts-enabled dispatch propagation"
+      (let* ((tmp (create-temporary-directory))
+             (src (path-expand "lifted_nointr.ss" tmp))
+             (out (path-expand "lifted_nointr~0.scm" tmp)))
+        (unwind-protect
+          (begin
+            (call-with-output-file src
+              (lambda (p)
+                (display
+                 "(export f-opt f-case f-mixed)\n(def (f-opt (x : :fixnum) (y : :fixnum := 2)) => :fixnum (declare (not interrupts-enabled)) (fx+ x y))\n(def f-case (case-lambda ((x) (declare (not interrupts-enabled)) (fx+ x 1)) ((x y) (declare (not interrupts-enabled)) (fx+ x y))))\n(def f-mixed (case-lambda ((x) (declare (not interrupts-enabled)) (fx+ x 1)) ((x y) (fx+ x y))))\n"
+                 p)))
+            (compile-module src [output-dir: tmp invoke-gsc: #f optimize: #t])
+            (let* ((forms (call-with-input-file out read-all))
+                   (defs (make-hash-table-eq)))
+              (let walk ((e forms))
+                (when (pair? e)
+                  (if (and (eq? (car e) 'define) (pair? (cdr e)) (symbol? (cadr e)) (pair? (cddr e)))
+                    (hash-put! defs (cadr e) (caddr e))
+                    (begin (walk (car e)) (walk (cdr e))))))
+              (let ((has-nointr?
+                     (lambda (sym)
+                       (let ((lam (hash-get defs sym)))
+                         (and (pair? lam) (eq? (car lam) 'lambda)
+                              (pair? (cddr lam))
+                              (equal? (caddr lam) '(declare (not interrupts-enabled))))))))
+                (check (has-nointr? 'lifted_nointr#f-opt) => #t)
+                (check (has-nointr? 'lifted_nointr#__f-opt) => #t)
+                (check (has-nointr? 'lifted_nointr#f-case) => #t)
+                (check (has-nointr? 'lifted_nointr#f-mixed) => #f))))
+          (when (file-exists? tmp)
+            (delete-file-or-directory tmp #t)))))))
 
 (def compiler-builtins-test
   (test-suite "compiler builtins support"
@@ -1168,7 +1229,7 @@
               (check (< (- (##current-time-point) t0) 2.5) => #t))
             (check (unbox dep-ran) => 0))))
 
-    (test-case "M22: rest-arg kw-lambda method specializer and 12-VP atomic specializer invocation"
+    (test-case "rest-arg kw-lambda method specializer and 12-VP atomic specializer invocation"
       (let* ((tmp (create-temporary-directory))
              (libdir (path-expand "lib" tmp))
              (src (path-expand "m22spec.ss" tmp))
@@ -1217,7 +1278,7 @@ END
             (when (file-exists? tmp)
               (delete-file-or-directory tmp #t))))))
 
-    (test-case "M23: setf-macro, :ratnum/contract/kw-default fixes, import-set-template phase & 80-arm optimize-match"
+    (test-case "setf-macro, :ratnum/contract/kw-default fixes, import-set-template phase & 80-arm optimize-match"
       (let* ((tmp (create-temporary-directory))
              (libdir (path-expand "lib" tmp))
              (mod-c (path-expand "m23-c.ss" tmp))
@@ -1319,7 +1380,7 @@ END
             (set-load-path! saved-lp)
             (when (file-exists? tmp)
               (delete-file-or-directory tmp #t))))))
-    (test-case "M24: valid-module-id?, case compound datums, nested letrec O(D), optimizer soundness"
+    (test-case "valid-module-id?, case compound datums, nested letrec O(D), optimizer soundness"
       ;; valid-module-id? rejects path traversal characters in inline submodule id
       (check-exception
        (core-expand '(module |../escape| (export #t) (def x 1)))
@@ -1390,7 +1451,7 @@ END
             (when (file-exists? tmp)
               (delete-file-or-directory tmp #t))))))
 
-    (test-case "M25: mutated letrec* widening, shadowed values, coalesce-boolean, MI slots & := #f"
+    (test-case "mutated letrec* widening, shadowed values, coalesce-boolean, MI slots & := #f"
       (let* ((tmp (make-temporary-file-name "gxc-m25"))
              (srcdir (path-expand "src" tmp))
              (libdir (path-expand "lib" tmp))

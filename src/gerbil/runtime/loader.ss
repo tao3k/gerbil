@@ -9,6 +9,7 @@ namespace: #f
 (import "gambit" "util" "control" "hash" "thread" "system")
 
 (def __modules (make-hash-table))
+(def __modules-ready-cell (vector (make-hash-table-string))) ; CoW snapshot: loaded modpath -> 'builtin | loaded-path
 (def __load-mx (make-mutex 'loader))
 (def __load-cv (make-condition-variable 'loader))
 (def __load-path-mx (make-mutex 'load-path))
@@ -38,7 +39,7 @@ namespace: #f
 (def __bundle-file-matches?-cell (vector #f))
 (def __load-scheme-cell (vector load))
 (def __norm-dir-mx (make-mutex 'norm-dir))
-(def __norm-dir-cell (vector (make-hash-table))) ; CoW snapshot: absolute dir -> normalized dir
+(def __norm-dir-cell (vector (make-hash-table-string))) ; CoW snapshot: absolute dir -> normalized dir
 
 ;; Caller must hold the writer mutex associated with `cell`.
 ;; Clones into a fresh immutable string raw-table and release-publishes it.
@@ -48,6 +49,35 @@ namespace: #f
     (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
     (hash-put! nxt key val)
     (__atomic-slot-exchange! cell 0 nxt (__memory-order-code release))
+    nxt))
+
+;; Caller must hold the writer mutex associated with `cell`.
+;; Clones without `key` into a fresh immutable string raw-table and release-publishes it.
+(def (__string-table-cow-remove! cell key)
+  (let ((cur (__atomic-slot-load cell 0 (__memory-order-code acquire))))
+    (if (hash-key? cur key)
+      (let* ((len (hash-length cur))
+             (nxt (make-hash-table-string size: (if (fx> len 1) (fx1- len) 1))))
+        (hash-for-each
+         (lambda (k v)
+           (unless (equal? k key)
+             (hash-put! nxt k v)))
+         cur)
+        (__atomic-slot-exchange! cell 0 nxt (__memory-order-code release))
+        nxt)
+      cur)))
+
+;; Caller must hold `__load-mx`. Publishes all builtin module entries in one batch snapshot.
+(def (__modules-ready-publish-builtins! mods)
+  (let* ((cur (__atomic-slot-load __modules-ready-cell 0 (__memory-order-code acquire)))
+         (nxt (make-hash-table-string size: (fx+ (hash-length cur) (fx* 2 (length mods))))))
+    (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
+    (for-each
+     (lambda (mod)
+       (hash-put! nxt mod 'builtin)
+       (hash-put! nxt (string-append mod "~0") 'builtin))
+     mods)
+    (__atomic-slot-exchange! __modules-ready-cell 0 nxt (__memory-order-code release))
     nxt))
 
 (def (__file-mtime path)
@@ -79,10 +109,7 @@ namespace: #f
                 (lambda ()
                   (let ((cur (__atomic-slot-load __norm-dir-cell 0 (__memory-order-code acquire))))
                     (unless (hash-key? cur dir)
-                      (let ((nxt (make-hash-table)))
-                        (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
-                        (hash-put! nxt dir norm)
-                        (__atomic-slot-exchange! __norm-dir-cell 0 nxt (__memory-order-code release)))))))
+                      (__string-table-cow-put! __norm-dir-cell dir norm)))))
               norm)))
       ;; Relative load-path entry: always resolve against the current working directory.
       (__normalize-dir-path expanded))))
@@ -90,7 +117,7 @@ namespace: #f
 (def (__clear-norm-dir-cache!)
   (with-lock __norm-dir-mx
     (lambda ()
-      (__atomic-slot-exchange! __norm-dir-cell 0 (make-hash-table) (__memory-order-code release)))))
+      (__atomic-slot-exchange! __norm-dir-cell 0 (make-hash-table-string) (__memory-order-code release)))))
 
 (def (__set-bundle-file-matches?! fn)
   (__atomic-slot-exchange! __bundle-file-matches?-cell 0 fn (__memory-order-code release))
@@ -354,7 +381,11 @@ namespace: #f
   (__clear-norm-dir-cache!))
 
 (def (load-module (modpath : :string))
-  (let loop ()
+  (let ((fast (hash-get (__atomic-slot-load __modules-ready-cell 0 (__memory-order-code acquire))
+                        modpath)))
+    (if fast
+      fast
+      (let loop ()
     ;; Install the outer single-flight handler BEFORE acquiring __load-mx and
     ;; BEFORE publishing 'loading, so neither I/O errors nor async interrupts can
     ;; leak __load-mx or strand peer waiters on 'loading / __load-cv.
@@ -379,6 +410,8 @@ namespace: #f
                               ((##vector-ref done-box 0)
                                (let ((lp (##vector-ref done-box 1)))
                                  (hash-put! __modules modpath lp)
+                                 (when (or (eq? lp 'builtin) (string? lp))
+                                   (__string-table-cow-put! __modules-ready-cell modpath lp))
                                  (unless (hash-get __load-order modpath)
                                    (hash-put! __load-order modpath __load-order-next)
                                    (set! __load-order-next (1+ __load-order-next)))))
@@ -468,6 +501,8 @@ namespace: #f
                              __load-mx
                              (lambda ()
                                (hash-put! __modules modpath loaded-path)
+                               (when (or (eq? loaded-path 'builtin) (string? loaded-path))
+                                 (__string-table-cow-put! __modules-ready-cell modpath loaded-path))
                                (hash-remove! __load-owners modpath)
                                (unless (hash-get __load-order modpath)
                                  (hash-put! __load-order modpath __load-order-next)
@@ -492,7 +527,7 @@ namespace: #f
           ((cycle) (error "cyclic module load" modpath))
           ((error) (raise (cdr res)))
           ((not-found) (error "module not found" modpath))
-          ((unexpected) (error "inernal error; unexpected loading state" (cdr res))))))))
+          ((unexpected) (error "inernal error; unexpected loading state" (cdr res))))))))))
 
 (def (reload-module! (modpath : :string))
   (let loop ()
@@ -582,6 +617,7 @@ namespace: #f
                            (if (equal? cur st)
                              (begin
                                (hash-remove! __modules modpath)
+                               (__string-table-cow-remove! __modules-ready-cell modpath)
                                (__runtime-mx-unlock-if-held! __load-mx self state)
                                #t)
                              (begin

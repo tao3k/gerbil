@@ -432,6 +432,53 @@ namespace: gxc
        (current-compile-decls (append decls (current-compile-decls)))
        ['declare decls ...]))))
 
+(def +nointr-procs-key+ (gensym 'nointr-procs))
+
+(def (decl-not-interrupts-enabled? d)
+  (and (pair? d)
+       (eq? (car d) 'declare)
+       (find (lambda (x) (equal? x '(not interrupts-enabled))) (cdr d))
+       #t))
+
+(def (lambda-body-not-interrupts-enabled? body)
+  (let lp ((rest body))
+    (and (pair? rest)
+         (pair? (car rest))
+         (eq? (caar rest) 'declare)
+         (or (decl-not-interrupts-enabled? (car rest))
+             (lp (cdr rest))))))
+
+(def (compiled-lambda-not-interrupts-enabled? expr)
+  (match expr
+    (['lambda _ . body]
+     (lambda-body-not-interrupts-enabled? body))
+    (['begin . forms]
+     (let lp ((rest forms) (seen-decl? #f))
+       (match rest
+         ([last]
+          (or (compiled-lambda-not-interrupts-enabled? last)
+              (and seen-decl? (pair? last) (eq? (car last) 'lambda))))
+         ([hd . tl]
+          (lp tl (or seen-decl? (decl-not-interrupts-enabled? hd))))
+         (else #f))))
+    (else #f)))
+
+(def (nointr-procs-record! eid expr)
+  (when (and (symbol? eid) (compiled-lambda-not-interrupts-enabled? expr))
+    (let ((rt (current-compile-runtime-names)))
+      (when rt
+        (let ((ht (or (hash-get rt +nointr-procs-key+)
+                      (let ((t (make-hash-table-symbolic)))
+                        (hash-put! rt +nointr-procs-key+ t)
+                        t))))
+          (hash-put! ht eid #t))))))
+
+(def (nointr-proc-symbol? sym)
+  (and (symbol? sym)
+       (let* ((rt (current-compile-runtime-names))
+              (ht (and rt (hash-get rt +nointr-procs-key+))))
+         (and ht (hash-key? ht sym)))))
+
 (def (generate-runtime-define-values% self stx)
   (ast-case stx ()
     ((_ hd expr)
@@ -439,10 +486,12 @@ namespace: gxc
        ((#f)
         (compile-e self #'expr))
        ((id)
-        (let (eid (generate-runtime-binding-id #'id))
+        (let ((eid (generate-runtime-binding-id #'id)))
           (alet (lambda-expr (apply-find-lambda-expression #'expr))
             (hash-put! (current-compile-runtime-names) lambda-expr eid))
-          ['define eid (compile-e self #'expr)]))
+          (let ((compiled (compile-e self #'expr)))
+            (nointr-procs-record! eid compiled)
+            ['define eid compiled])))
        (_
         (let* ((tmp (generate-runtime-temporary #t))
                (body
@@ -618,21 +667,12 @@ namespace: gxc
               (generate-runtime-lambda-form self hd body))))
       [condition ['apply dispatch args]]))
 
-  (def (decl-not-interrupts-enabled? d)
-    (and (pair? d)
-         (eq? (car d) 'declare)
-         (find (lambda (x) (equal? x '(not interrupts-enabled))) (cdr d))
-         #t))
-
   (def (clause-not-interrupts-enabled? clause)
     (match clause
       ([_ ['apply ['lambda _ . body] _]]
-       (let lp ((rest body))
-         (and (pair? rest)
-              (pair? (car rest))
-              (eq? (caar rest) 'declare)
-              (or (decl-not-interrupts-enabled? (car rest))
-                  (lp (cdr rest))))))
+       (lambda-body-not-interrupts-enabled? body))
+      ([_ ['apply rator _]]
+       (nointr-proc-symbol? rator))
       (else #f)))
 
   (ast-case stx ()

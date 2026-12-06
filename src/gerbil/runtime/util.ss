@@ -244,6 +244,13 @@ namespace: #f
               (prev (##vector-cas! vec idx nxt old)))
          (if (eq? prev old) old (loop prev)))))))
 
+;; Wait-free Acquire load and Release store on single-slot CoW snapshot vectors.
+(def (__cow-cell-load cell)
+  (__atomic-slot-load cell 0 (__memory-order-code acquire)))
+
+(def (__cow-cell-store! cell val)
+  (__atomic-slot-exchange! cell 0 val (__memory-order-code release)))
+
 ;;; low level locks
 ;; Single-slot atomic owner CAS lock with TTAS acquire-load + CPU relax backoff:
 ;; slot 0 holds #f (unlocked) or the owning Gambit thread (##current-thread).

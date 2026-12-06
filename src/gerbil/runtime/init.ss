@@ -122,9 +122,21 @@ namespace: #f
   (__compile (gx#core-compile-top-syntax stx)))
 
 (def __modstate (make-hash-table-eq))
+(def __modstate-ready-cell (vector (make-hash-table-symbolic))) ; CoW snapshot: ctx-id -> (ctx . result)
 (def __modstate-mx (make-mutex 'import))
 (def __modstate-cv (make-condition-variable 'import))
 (def __modstate-wait-for (make-hash-table-eq)) ; waiting-thread -> owner-thread
+
+;; Caller must hold `__modstate-mx`. Publishes `id -> (cons ctx result)` into an
+;; immutable symbolic raw-table snapshot (zero GC lazy rehash on concurrent readers).
+(def (__modstate-ready-publish! ctx result)
+  (let ((id (gx#expander-context-id ctx)))
+    (when (symbol? id)
+      (let* ((cur (__atomic-slot-load __modstate-ready-cell 0 (__memory-order-code acquire)))
+             (nxt (make-hash-table-symbolic size: (fx+ (hash-length cur) 1))))
+        (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
+        (hash-put! nxt id (cons ctx result))
+        (__atomic-slot-exchange! __modstate-ready-cell 0 nxt (__memory-order-code release))))))
 
 (def (__modstate-cycle? self owner)
   (let lp ((cur owner) (seen []))
@@ -171,7 +183,13 @@ namespace: #f
       (error "Unexpected import" in))))
 
   (def (eval1 ctx)
-    (let loop ()
+    (let* ((id (gx#expander-context-id ctx))
+           (entry (and (symbol? id)
+                       (hash-get (__atomic-slot-load __modstate-ready-cell 0 (__memory-order-code acquire))
+                                 id))))
+      (if (and entry (eq? (##car entry) ctx))
+        (##cdr entry)
+        (let loop ()
       (let ((claimed (##vector #f))
             (done-box (##vector #f #f)) ; #(completed? result)
             (eh (##current-exception-handler)))
@@ -190,7 +208,9 @@ namespace: #f
                              (cond
                               ((##vector-ref done-box 0)
                                ;; Completed right before async interrupt; publish real result.
-                               (hash-put! __modstate ctx (list 'ready (##vector-ref done-box 1))))
+                               (let ((r (##vector-ref done-box 1)))
+                                 (hash-put! __modstate ctx (list 'ready r))
+                                 (__modstate-ready-publish! ctx r)))
                               ((terminated-thread-exception? exn)
                                ;; Do not poison __modstate permanently on async thread termination.
                                (hash-remove! __modstate ctx))
@@ -268,6 +288,7 @@ namespace: #f
                          __modstate-mx
                          (lambda ()
                            (hash-put! __modstate ctx (list 'ready result))
+                           (__modstate-ready-publish! ctx result)
                            (##vector-set! claimed 0 #f)
                            (__runtime-cv-broadcast! __modstate-cv)))
                         (cons 'ready result))
@@ -277,7 +298,7 @@ namespace: #f
             ((retry) (loop))
             ((cycle) (error "cyclic module import" (gx#expander-context-id ctx)))
             ((error) (raise (cdr res)))
-            ((unexpected) (error "internal error; unexpected module state" (cdr res))))))))
+            ((unexpected) (error "internal error; unexpected module state" (cdr res))))))))))
 
   (if (pair? in)
     (for-each (lambda (in) (import1 in 0)) in)
@@ -347,7 +368,8 @@ namespace: #f
                 (lambda (mod)
                   (hash-put! __modules mod 'builtin)
                   (hash-put! __modules (string-append mod "~0") 'builtin))
-                builtin-modules)))
+                builtin-modules)
+              (__modules-ready-publish-builtins! builtin-modules)))
 
           ;; set the interrupt-handler
           (current-user-interrupt-handler __interrupt-handler)
