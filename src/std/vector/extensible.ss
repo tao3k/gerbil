@@ -16,7 +16,7 @@
         (rename: ExtensibleU8Vector-set-fill-pointer! ExtensibleU8Vector-fill-pointer-set!)
 
         make-ExtensibleBitVector ExtensibleBitVector? ExtensibleBitVector-fill-pointer
-        bits->ExtensibleBitVector ExtensibleBitVector->bits
+        bits->ExtensibleBitVector ExtensibleBitVector->bits ExtensibleBitVector->u8vector
         ExtensibleBitVector-set? ExtensibleBitVector-ref ExtensibleBitVector-set!
         ExtensibleBitVector-ref-set! ExtensibleBitVector-extend! ExtensibleBitVector-push!
         (rename: ExtensibleBitVector-set-fill-pointer! ExtensibleBitVector-fill-pointer-set!))
@@ -309,6 +309,9 @@
          (begin
            (__ExtensibleBitVector-set! e i x)
            i))))
+
+(def (ExtensibleBitVector->u8vector (e : ExtensibleBitVector)) => :u8vector
+  (subu8vector e.bits 0 (n-bits->n-u8 e.fill-pointer)))
 
 (def (ExtensibleBitVector->bits (e : ExtensibleBitVector)) => :integer
   (let (l e.fill-pointer)

@@ -2,6 +2,7 @@
 
 (import
   :std/iter
+  :std/sync/barrier
   :std/vector/extensible
   :std/number/misc
   :std/number/prime
@@ -136,7 +137,7 @@
       (checks 341531 1050535501 350269456337 55245642489451 7999252175582851 585226005592931977
               (expt 2 64) 318665857834031151167461 3317044064679887385961981))
 
-    (test-case "M21: small-n miller-rabin edges and SMP concurrent sieve/prime?/pi stress"
+    (test-case "small-n miller-rabin edges and SMP concurrent sieve/prime?/pi stress"
       (check (prime?/miller-rabin 0) => #f)
       (check (prime?/miller-rabin 1) => #f)
       (check (prime?/miller-rabin 2) => #t)
@@ -154,5 +155,60 @@
                         (check (prime? 100000000000000000041) => #f)
                         'ok)))))
         (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers))
-      ;; M24: next-prime-above handles n < 7 accurately
-      (check (map next-prime-above '(1 2 3 4 5 6 7)) => '(2 3 5 5 7 7 11)))))
+      ;; next-prime-above handles n < 7 accurately
+      (check (map next-prime-above '(1 2 3 4 5 6 7)) => '(2 3 5 5 7 7 11)))
+
+    (test-case "wait-free CoW snapshot immutability, zero-copy reuse, and 12-thread stress"
+      (erathostenes-sieve 1000)
+      (let* ((snap0 (vector-ref __prime-cell 0))
+             (pvec0 (%PrimeSnapshot-primes-vec snap0))
+             (plen0 (%PrimeSnapshot-primes-len snap0))
+             (sbits0 (%PrimeSnapshot-sieve-bits snap0))
+             (slen0 (%PrimeSnapshot-sieve-len snap0))
+             (pivec0 (%PrimeSnapshot-pi-vec snap0))
+             (pilen0 (%PrimeSnapshot-pi-len snap0))
+             (pvec0-copy (vector-copy pvec0))
+             (sbits0-copy (u8vector-copy sbits0))
+             (pivec0-copy (vector-copy pivec0)))
+        ;; Growing only pi-cache within existing sieve reuses primes-vec and sieve-bits verbatim.
+        (check (pi-function 500) => 95)
+        (let ((snap1 (vector-ref __prime-cell 0)))
+          (check (eq? (%PrimeSnapshot-primes-vec snap1) pvec0) => #t)
+          (check (eq? (%PrimeSnapshot-sieve-bits snap1) sbits0) => #t)
+          (check (eq? (%PrimeSnapshot-pi-vec snap1) pivec0) => #f)
+          (check (equal? pivec0 pivec0-copy) => #t)
+          (check (vector-length pivec0) => pilen0))
+        ;; Growing sieve beyond 1000 leaves pinned snap0 backing buffers completely untouched.
+        (erathostenes-sieve 4000)
+        (check (equal? pvec0 pvec0-copy) => #t)
+        (check (vector-length pvec0) => plen0)
+        (check (equal? sbits0 sbits0-copy) => #t)
+        (check (%PrimeSnapshot-sieve-len snap0) => slen0))
+      ;; 12 barrier-synchronized threads mixing concurrent growth and wait-free reads.
+      (let* ((nthreads 12)
+             (bar (make-barrier (fx1+ nthreads)))
+             (workers
+              (for/collect (tid (in-range nthreads))
+                (spawn
+                  (lambda ()
+                    (barrier-post! bar)
+                    (barrier-wait! bar)
+                    (when (fx< tid 4)
+                      (erathostenes-sieve (fx+ 4500 (fx* tid 500)))
+                      (pi-function (fx+ 600 (fx* tid 150))))
+                    (for (i (in-range 200))
+                      (let ((k (fx1+ (fxmodulo (fx+ i tid) 500))))
+                        (check (prime? (nth-prime k)) => #t)))
+                    (check (prime?/sieve 7919) => #t)
+                    (check (prime?/sieve 7921) => #f)
+                    (check (sieve-prime? 997) => #t)
+                    (check (sieve-prime? 999) => #f)
+                    (check (>= (sieve-end) 4000) => #t)
+                    (check (>= (largest-sieve-prime) 3989) => #t)
+                    (check (factor 360360) => '(2 2 2 3 3 5 7 11 13))
+                    (check (factor 999983) => '(999983))
+                    (check (vector-length (compute-prime-wheel '(2 3 5))) => 30)
+                    'ok)))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers)))))

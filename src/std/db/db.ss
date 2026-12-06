@@ -5,47 +5,52 @@
         :std/interface
         :std/io/interface
         :std/iter
+        :std/sync/atomic
         ./interface)
 (export new-db)
 
-(defclass database
-  ((driver :- Driver)
-   (begin  :- Statement)
-   (commit :- Statement)
-   (abort  :- Statement)
-   (mx     :- :mutex))
+;; Immutable atomic snapshot of the open driver and cached transaction statements.
+;; Readers take a single wait-free acquire load; writers serialize under `database.mx`
+;; and release-publish a fresh `%DbSnap` (or `+closed-db-snap+` on close).
+(defstruct %DbSnap (driver begin commit abort)
+  final: #t)
+
+(def +closed-db-snap+ (%DbSnap #f #f #f #f))
+
+(defstruct database
+  ((mx   :- :mutex)
+   (snap :- %DbSnap))
   final: #t
   transparent: #f)
 
 (def (new-db (driver : Driver))
   => DB
-  (DB (database driver: driver mx: (make-mutex 'database))))
+  (DB (database (make-mutex 'database) (%DbSnap driver #f #f #f))))
+
+(defrule (%db-snapshot self)
+  (:- (struct-atomic-ref database self snap acquire) %DbSnap))
 
 (def (db-close (self : database))
-  (let ((driver #f)
-        (begin-stmt #f)
-        (commit-stmt #f)
-        (abort-stmt #f))
+  (let ((old +closed-db-snap+))
     (do-with-lock self.mx
-      (set! driver self.driver)
-      (set! begin-stmt self.begin)
-      (set! commit-stmt self.commit)
-      (set! abort-stmt self.abort)
-      (set! self.driver #f)
-      (set! self.begin #f)
-      (set! self.commit #f)
-      (set! self.abort #f))
-    (when begin-stmt
-      (ignore-errors (Closer-close begin-stmt)))
-    (when commit-stmt
-      (ignore-errors (Closer-close commit-stmt)))
-    (when abort-stmt
-      (ignore-errors (Closer-close abort-stmt)))
-    (when driver
-      (report-errors (Closer-close driver)))))
+      (set! old (%db-snapshot self))
+      (when (&%DbSnap-driver old)
+        (struct-atomic-set! database self snap +closed-db-snap+ release)))
+    (let ((driver (&%DbSnap-driver old))
+          (begin-stmt (&%DbSnap-begin old))
+          (commit-stmt (&%DbSnap-commit old))
+          (abort-stmt (&%DbSnap-abort old)))
+      (when begin-stmt
+        (ignore-errors (Closer-close begin-stmt)))
+      (when commit-stmt
+        (ignore-errors (Closer-close commit-stmt)))
+      (when abort-stmt
+        (ignore-errors (Closer-close abort-stmt)))
+      (when driver
+        (report-errors (Closer-close driver))))))
 
 (defrule (snapshot-driver! where self)
-  (let ((driver (do-with-lock (database-mx self) (database-driver self))))
+  (let ((driver (&%DbSnap-driver (%db-snapshot self))))
     (unless driver
       (raise-contract-violation where "db has been closed"))
     (:- driver Driver)))
@@ -86,49 +91,51 @@
       (when q (ignore-errors (Query-close q)))
       (ignore-errors (Statement-close stmt))))))
 
-(defrule (db-txn-do where self sql getf)
-  (let ((driver #f)
-        (cached #f))
-    (do-with-lock (database-mx self)
-      (set! driver (database-driver self))
-      (set! cached (getf self)))
+(defrule (db-txn-do where self sql getf rebuild)
+  (let* ((snap (%db-snapshot self))
+         (driver (&%DbSnap-driver snap))
+         (cached (getf snap)))
     (unless driver
       (raise-contract-violation where "db has been closed"))
     (if cached
-      (Statement-exec! cached)
-      (let ((stmt (Driver-prepare driver sql))
+      (Statement-exec! (:- cached Statement))
+      (let ((stmt (Driver-prepare (:- driver Driver) sql))
             (use-stmt #f)
             (close-extra? #f)
             (closed? #f))
         (do-with-lock (database-mx self)
-          (cond
-           ((not (database-driver self))
-            (set! closed? #t)
-            (set! close-extra? #t))
-           ((getf self)
-            => (lambda (existing)
-                 (set! use-stmt existing)
-                 (set! close-extra? #t)))
-           (else
-            (set! (getf self) stmt)
-            (set! use-stmt stmt))))
+          (let ((cur (%db-snapshot self)))
+            (cond
+             ((not (&%DbSnap-driver cur))
+              (set! closed? #t)
+              (set! close-extra? #t))
+             ((getf cur)
+              => (lambda (existing)
+                   (set! use-stmt existing)
+                   (set! close-extra? #t)))
+             (else
+              (struct-atomic-set! database self snap (rebuild cur stmt) release)
+              (set! use-stmt stmt)))))
         (when close-extra?
           (ignore-errors (Statement-close stmt)))
         (when closed?
           (raise-contract-violation where "db has been closed"))
-        (Statement-exec! use-stmt)))))
+        (Statement-exec! (:- use-stmt Statement))))))
 
 (def (db-begin! (self : database))
   => :void
-  (db-txn-do db-begin! self "BEGIN TRANSACTION" database-begin))
+  (db-txn-do db-begin! self "BEGIN TRANSACTION" &%DbSnap-begin
+             (lambda (s st) (%DbSnap (&%DbSnap-driver s) st (&%DbSnap-commit s) (&%DbSnap-abort s)))))
 
 (def (db-commit! (self : database))
   => :void
-  (db-txn-do db-commit! self "COMMIT" database-commit))
+  (db-txn-do db-commit! self "COMMIT" &%DbSnap-commit
+             (lambda (s st) (%DbSnap (&%DbSnap-driver s) (&%DbSnap-begin s) st (&%DbSnap-abort s)))))
 
 (def (db-abort! (self : database))
   => :void
-  (db-txn-do db-abort! self "ROLLBACK" database-abort))
+  (db-txn-do db-abort! self "ROLLBACK" &%DbSnap-abort
+             (lambda (s st) (%DbSnap (&%DbSnap-driver s) (&%DbSnap-begin s) (&%DbSnap-commit s) st))))
 
 (implement
   (Closer

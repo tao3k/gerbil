@@ -103,7 +103,7 @@
     (set! self.complete complete)))
 
 ;; Validate command/connection liveness and return a single acquire snapshot
-;; of the driver handle so callers never re-read conn.driver after validation (Model 62).
+;; of the driver handle so callers never re-read conn.driver after validation.
 (defrule (check-command! cmd-in where)
   (using (cmd cmd-in :- postgresql-command)
     (let ((conn cmd.conn))
@@ -171,8 +171,10 @@
 
 (defmethod {:init! catalog}
   (lambda (self . mixin)
-    (let ((s (make-hash-table-eq))
-          (d (make-hash-table-eq)))
+    ;; Use value-hashed `eqv` raw-tables for numeric OIDs so wait-free readers
+    ;; avoid STW-GC lazy rehash checks.
+    (let ((s (make-hash-table-eqv))
+          (d (make-hash-table-eqv)))
       (for-each
         (lambda (m)
           (let ((ms (%catalog-snapshot m)))

@@ -5,7 +5,7 @@
 ;; 1. The Genuine Sieve of Erathostenes
 ;; See the paper by Melissa E. O'Neill: https://www.cs.hmc.edu/~oneill/papers/Sieve-JFP.pdf
 ;; The algorithm will scale up to around 1e8 using a few GiB of memory.
-;; NB: This code maintains global tables and is generally not thread-safe.
+;; NB: Global prime, sieve, and pi tables publish immutable CoW snapshots for SMP-safe reads.
 
 ;; 2. Miller-Rabin probabilistic primality test, and deterministic variants for small enough numbers
 ;; https://en.wikipedia.org/wiki/Miller%E2%80%93Rabin_primality_test
@@ -14,22 +14,25 @@
 
 (import
   :gerbil/runtime/thread
+  (only-in :gerbil/runtime/util __cow-cell-load __cow-cell-store!)
   :std/iter
   (only-in :std/error raise-bad-argument check-argument)
   (only-in :std/vector/extensible
            ExtensibleVector-ref ExtensibleVector-ref-set!
            ExtensibleVector-push! extend-ExtensibleVector!
            ExtensibleVector-fill-pointer ExtensibleVector-fill-pointer-set!
-           list->ExtensibleVector ExtensibleVector->list
+           list->ExtensibleVector ExtensibleVector->list ExtensibleVector->vector
            make-ExtensibleBitVector ExtensibleBitVector-ref
            ExtensibleBitVector-fill-pointer ExtensibleBitVector-fill-pointer-set!
-           ExtensibleBitVector-set? ExtensibleBitVector-set!)
+           ExtensibleBitVector-set? ExtensibleBitVector-set!
+           ExtensibleBitVector->u8vector)
   (only-in :std/list/list reduce)
   (only-in :std/list/list-builder with-list-builder)
   (only-in :std/number/misc uint? positive-integer? mult-mod expt-mod pre-increment! half ceiling-align
            factor-out-powers-of-2 least-integer))
 
-;; Serializes reads and growth of global mutable sieve/prime/pi tables under SMP.
+;; Serializes growth of global mutable sieve/prime/pi tables under SMP;
+;; readers perform wait-free acquire loads from `__prime-cell`.
 (def __prime-mx (make-mutex 'prime))
 (def __prime-rng-seed-mx (make-mutex 'prime-rng-seed))
 
@@ -49,12 +52,68 @@
 ;; Note that this ExtensibleVector must contain all the primes already in the prime-sieve below.
 (def primes (list->ExtensibleVector '(0 2 3 5 7 11 13)))
 
+;; sieve: 1 if the number is prime, 0 if composite. Must be initialized to 1 beyond the fill-pointer.
+(def prime-sieve (make-ExtensibleBitVector #u8(#x6E) 8))
+
+;; (pi-function n) is the number of positive prime integers no greater than n
+(def pi-cache (list->ExtensibleVector '(0 0 1 2 2 3 3 4 4 4 4)))
+
+;; Immutable CoW snapshot of `primes`, `prime-sieve`, and `pi-cache`.
+;; Published backing vectors/u8vectors are never mutated in place.
+(defstruct %PrimeSnapshot
+  ((primes-vec :- :vector)
+   (primes-len :- :fixnum)
+   (sieve-bits :- :u8vector)
+   (sieve-len  :- :fixnum)
+   (pi-vec     :- :vector)
+   (pi-len     :- :fixnum))
+  final: #t)
+
+(def __prime-cell
+  (let ((plen (ExtensibleVector-fill-pointer primes))
+        (slen (ExtensibleBitVector-fill-pointer prime-sieve))
+        (cplen (ExtensibleVector-fill-pointer pi-cache)))
+    (vector (%PrimeSnapshot (ExtensibleVector->vector primes) plen
+                            (ExtensibleBitVector->u8vector prime-sieve) slen
+                            (ExtensibleVector->vector pi-cache) cplen))))
+
+(defrule (%prime-snapshot)
+  (:- (__cow-cell-load __prime-cell) %PrimeSnapshot))
+
+;; Caller holds `__prime-mx`. Copies only fields whose fill-pointer grew.
+(def (%publish-prime-snapshot!)
+  (let* ((cur (%prime-snapshot))
+         (plen (ExtensibleVector-fill-pointer primes))
+         (slen (ExtensibleBitVector-fill-pointer prime-sieve))
+         (cplen (ExtensibleVector-fill-pointer pi-cache))
+         (p-grew? (fx> plen (&%PrimeSnapshot-primes-len cur)))
+         (s-grew? (fx> slen (&%PrimeSnapshot-sieve-len cur)))
+         (c-grew? (fx> cplen (&%PrimeSnapshot-pi-len cur))))
+    (when (or p-grew? s-grew? c-grew?)
+      (__cow-cell-store!
+        __prime-cell
+        (%PrimeSnapshot
+          (if p-grew? (ExtensibleVector->vector primes) (&%PrimeSnapshot-primes-vec cur))
+          plen
+          (if s-grew? (ExtensibleBitVector->u8vector prime-sieve) (&%PrimeSnapshot-sieve-bits cur))
+          slen
+          (if c-grew? (ExtensibleVector->vector pi-cache) (&%PrimeSnapshot-pi-vec cur))
+          cplen)))))
+
+(def (%snap-sieve-bit-set? (bits :- :u8vector) (idx :- :fixnum)) => :boolean
+  (bit-set? (fxand idx 7) (##u8vector-ref bits (fxarithmetic-shift idx -3))))
+
+(def (%snap-sieve-prime? (snap :- %PrimeSnapshot) (n :- :integer)) => :boolean
+  (if (bit-set? 0 n)
+    (%snap-sieve-bit-set? (&%PrimeSnapshot-sieve-bits snap) (:- (half n) :fixnum))
+    (= n 2)))
+
 ;; Given a list of primes, return a vector the size of which is the product M of those primes,
 ;; that at index I contains the smallest positive increment J such that I+J is a unit modulo M.
 ;; This makes it easier to skip over obvious composite numbers when looking for primes.
 (def (compute-prime-wheel (prime-list : :list)) => :vector
   (def product (reduce * 1 prime-list))
-  (def known-primes (do-with-lock __prime-mx (ExtensibleVector->list primes)))
+  (def known-primes (vector->list (&%PrimeSnapshot-primes-vec (%prime-snapshot))))
   (unless (and (fixnum? product)
                (<= 2 product)
                (every (cut member <> known-primes) prime-list))
@@ -81,9 +140,6 @@
   (let ((increment (vector-ref wheel position)))
     (values (+ number increment)
             (modulo (fx+ position increment) (vector-length wheel)))))
-
-;; sieve: 1 if the number is prime, 0 if composite. Must be initialized to 1 beyond the fill-pointer.
-(def prime-sieve (make-ExtensibleBitVector #u8(#x6E) 8))
 
 (definline (double (n : :integer)) => :integer
   (+ n n))
@@ -128,17 +184,26 @@
 (def (nth-prime (n : :fixnum)) => :integer
   (unless (fx>= n 0)
     (raise-bad-argument nth-prime "non-negative fixnum" n))
-  (do-with-lock __prime-mx :- :integer (%nth-prime-locked n)))
+  (let ((snap (%prime-snapshot)))
+    (if (fx< n (&%PrimeSnapshot-primes-len snap))
+      (: (vector-ref (&%PrimeSnapshot-primes-vec snap) n) :integer)
+      (do-with-lock __prime-mx :- :integer
+        (let ((res (%nth-prime-locked n)))
+          (%publish-prime-snapshot!)
+          res)))))
 
 ;; Return how far we can use the sieve
 (def (sieve-end) => :integer
-  (do-with-lock __prime-mx :- :integer (%sieve-end)))
+  (double (&%PrimeSnapshot-sieve-len (%prime-snapshot))))
 
 ;; return true if the sieve found the number to be prime,
 ;; false if the number was found to be composite,
 ;; raise an error if the sieve wasn't run far enough to tell
 (def (sieve-prime? (n :~ uint? :- :integer)) => :boolean
-  (do-with-lock __prime-mx :- :boolean (%sieve-prime? n)))
+  (let ((snap (%prime-snapshot)))
+    (unless (< n (double (&%PrimeSnapshot-sieve-len snap)))
+      (error "sieve not run far enough to test prime"))
+    (%snap-sieve-prime? snap n)))
 
 ;; Return the next prime number P such that P > N
 (def (next-prime-above (n :~ positive-integer? :- :integer)) => :integer
@@ -194,63 +259,91 @@
 ;; Given a small integer N, is it a prime number?
 ;; Answer using Erathostenes' sieve.
 (def (prime?/sieve (n :~ positive-integer? :- :integer)) => :boolean
-  (do-with-lock __prime-mx :- :boolean
-    (let/cc return
-      (unless (bit-set? 0 n) (return (= n 2))) ;; handle even numbers
-      (let (n/2 (half n))
-        (when (< n/2 (ExtensibleBitVector-fill-pointer prime-sieve))
-          (return (ExtensibleBitVector-set? prime-sieve n/2))))
-      (def fp (ExtensibleVector-fill-pointer primes))
-      (for (i (in-range 2 fp)) ;; 0 is not prime, 2 already handled
-        (let (p (ExtensibleVector-ref primes i))
-          (when (zero? (modulo n p)) (return #f))
-          (when (< n (* p p)) (return #t))))
-      (%erathostenes-sieve-locked! (integer-sqrt n)) ;; extend sieve up to sqrt(n)
-      (for (i (in-range fp (ExtensibleVector-fill-pointer primes)))
-        (when (zero? (modulo n (ExtensibleVector-ref primes i))) (return #f)))
-      #t)))
+  (if (not (bit-set? 0 n))
+    (= n 2)
+    (let* ((snap (%prime-snapshot))
+           (n/2 (half n)))
+      (if (< n/2 (&%PrimeSnapshot-sieve-len snap))
+        (%snap-sieve-bit-set? (&%PrimeSnapshot-sieve-bits snap) (:- n/2 :fixnum))
+        (let* ((pvec (&%PrimeSnapshot-primes-vec snap))
+               (plen (&%PrimeSnapshot-primes-len snap)))
+          (let loop ((i 2))
+            (if (fx< i plen)
+              (let ((p (vector-ref pvec i)))
+                (cond
+                 ((zero? (modulo n p)) #f)
+                 ((< n (* p p)) #t)
+                 (else (loop (fx1+ i)))))
+              (do-with-lock __prime-mx :- :boolean
+                (let/cc return
+                  (%erathostenes-sieve-locked! (integer-sqrt n)) ;; extend sieve up to sqrt(n)
+                  (%publish-prime-snapshot!)
+                  (for (j (in-range plen (ExtensibleVector-fill-pointer primes)))
+                    (let ((p (ExtensibleVector-ref primes j)))
+                      (when (zero? (modulo n p)) (return #f))
+                      (when (< n (* p p)) (return #t))))
+                  #t)))))))))
 
 ;; The largest small prime computed so far
 (def (largest-sieve-prime) => :integer
-  (do-with-lock __prime-mx :- :integer (%largest-sieve-prime)))
+  (let ((snap (%prime-snapshot)))
+    (: (vector-ref (&%PrimeSnapshot-primes-vec snap)
+                   (fx1- (&%PrimeSnapshot-primes-len snap)))
+       :integer)))
 
 ;; Run the sieve of Erathostenes up to `n`
 (def (erathostenes-sieve (n :~ positive-integer? :- :integer))
-  (do-with-lock __prime-mx (%erathostenes-sieve-locked! n)))
+  (when (>= n (1+ (double (&%PrimeSnapshot-sieve-len (%prime-snapshot)))))
+    (do-with-lock __prime-mx
+      (%erathostenes-sieve-locked! n)
+      (%publish-prime-snapshot!)))
+  (void))
 
-;; (pi-function n) is the number of positive prime integers no greater than n
-(def pi-cache (list->ExtensibleVector '(0 0 1 2 2 3 3 4 4 4 4)))
 (def (pi-function (n : :fixnum)) => :integer
   (unless (fx>= n 0)
     (raise-bad-argument pi-function "non-negative fixnum" n))
-  (do-with-lock __prime-mx :- :integer
-    (let ((fp (ExtensibleVector-fill-pointer pi-cache)))
-      (if (fx< n fp)
-        (: (ExtensibleVector-ref pi-cache n) :integer)
-        (begin
-          (%erathostenes-sieve-locked! (1+ n))
-          (let loop ((i fp) (cnt (: (ExtensibleVector-ref pi-cache (fx1- fp)) :integer)))
-            (let ((next-cnt (if (%sieve-prime? i) (1+ cnt) cnt)))
-              (ExtensibleVector-push! pi-cache next-cnt)
-              (if (fx= i n)
-                next-cnt
-                (loop (fx1+ i) next-cnt)))))))))
+  (let ((snap (%prime-snapshot)))
+    (if (fx< n (&%PrimeSnapshot-pi-len snap))
+      (: (vector-ref (&%PrimeSnapshot-pi-vec snap) n) :integer)
+      (do-with-lock __prime-mx :- :integer
+        (let ((fp (ExtensibleVector-fill-pointer pi-cache)))
+          (if (fx< n fp)
+            (: (ExtensibleVector-ref pi-cache n) :integer)
+            (begin
+              (%erathostenes-sieve-locked! (1+ n))
+              (let loop ((i fp) (cnt (: (ExtensibleVector-ref pi-cache (fx1- fp)) :integer)))
+                (let ((next-cnt (if (%sieve-prime? i) (1+ cnt) cnt)))
+                  (ExtensibleVector-push! pi-cache next-cnt)
+                  (if (fx= i n)
+                    (begin
+                      (%publish-prime-snapshot!)
+                      next-cnt)
+                    (loop (fx1+ i) next-cnt)))))))))))
 
 ;; Given an integer N, return a non-decreasing list of its prime factors, using the sieve
 (def (factor (n :~ positive-integer? :- :integer)) => :list
   (with-list-builder (f)
-    (let loop ((i 1) ;; index of the next prime to try
-               (n n) ;; product of remaining factors
-               (max #f)) ;; biggest number we have to test before we can be sure n is prime
-      (when (< 1 n)
-        (let* ((p (nth-prime i))
-               (max (or max (integer-sqrt n)))) ;; integer-sqrt is expensive, so recompute the limit lazily
-          (if (> p max) (f n)
-              (let loop2 ((n n) (max max)) ;; divide by this prime as many times as possible
-                (let-values (((m r) (floor/ n p)))
-                  (if (zero? r)
-                    (begin (f p) (loop2 m #f))
-                    (loop (1+ i) n max))))))))))
+    (let ((init-snap (%prime-snapshot)))
+      (let loop ((i 1) ;; index of the next prime to try
+                 (n n) ;; product of remaining factors
+                 (max #f) ;; biggest number we have to test before we can be sure n is prime
+                 (pvec (&%PrimeSnapshot-primes-vec init-snap))
+                 (plen (&%PrimeSnapshot-primes-len init-snap)))
+        (when (< 1 n)
+          (let* ((hit? (fx< i plen))
+                 (p (if hit?
+                      (:- (vector-ref pvec i) :integer)
+                      (nth-prime i)))
+                 (snap (if hit? #f (%prime-snapshot)))
+                 (pvec (if snap (&%PrimeSnapshot-primes-vec snap) pvec))
+                 (plen (if snap (&%PrimeSnapshot-primes-len snap) plen))
+                 (max (or max (integer-sqrt n)))) ;; integer-sqrt is expensive, so recompute the limit lazily
+            (if (> p max) (f n)
+                (let loop2 ((n n) (max max)) ;; divide by this prime as many times as possible
+                  (let-values (((m r) (floor/ n p)))
+                    (if (zero? r)
+                      (begin (f p) (loop2 m #f))
+                      (loop (fx1+ i) n max pvec plen)))))))))))
 
 ;; Internal witness test without redundant bignum 2^r*d re-assertion.
 (def (%witness-of-compositeness? (a :- :integer)
@@ -340,16 +433,9 @@
     (:- ((cdr (vector-ref prime-lookup i)) n) :boolean)))
 
 (def (prime? (n : :integer)) => :boolean
-  (cond
-   ((negative? n) (prime? (- n)))
-   (else
-    ;; Check sieve under lock, then release lock BEFORE running Miller/Miller-Rabin
-    ;; so large primality tests run 100% in parallel across SMP cores.
-    (let ((in-sieve (do-with-lock __prime-mx
-                      (if (< n (%sieve-end))
-                        (if (%sieve-prime? n) 'prime 'composite)
-                        #f))))
-      (cond
-       ((eq? in-sieve 'prime) #t)
-       ((eq? in-sieve 'composite) #f)
-       (else (%prime?-lookup n)))))))
+  (if (negative? n)
+    (prime? (- n))
+    (let ((snap (%prime-snapshot)))
+      (if (< n (double (&%PrimeSnapshot-sieve-len snap)))
+        (%snap-sieve-prime? snap n)
+        (%prime?-lookup n)))))
