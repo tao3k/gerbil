@@ -1886,6 +1886,7 @@ package: gerbil/core
     add-load-path!
     set-load-path!
     __path-normalize-fast
+    __gerbil-path-normalize
     __clear-norm-path-cache!
     load-module
     reload-module!

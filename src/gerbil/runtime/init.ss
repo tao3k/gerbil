@@ -371,6 +371,13 @@ namespace: #f
                 builtin-modules)
               (__modules-ready-publish-builtins! builtin-modules)))
 
+          ;; install wait-free stat-validated canonical `path-normalize` accelerator
+          ;; (captures Gambit's original checked `path-normalize` once; zero recursion)
+          (let ((orig (##global-var-ref (##make-global-var 'path-normalize))))
+            (unless (eq? orig __gerbil-path-normalize)
+              (##vector-set! __raw-path-normalize-cell 0 orig)
+              (##global-var-set! (##make-global-var 'path-normalize) __gerbil-path-normalize)))
+
           ;; set the interrupt-handler
           (current-user-interrupt-handler __interrupt-handler)
 

@@ -15,6 +15,7 @@ namespace: gxc
         gsc-compile-to-c gsc-link-flat gsc-link-incremental gsc-link-native-stats
         gsc-exe-static-dedup-stats
         gambuild-obj-config
+        gsc-resolve-fast-o0-cc-plan gsc-fast-o0-cc-sig
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
@@ -1535,10 +1536,19 @@ namespace: gxc
   (or (flatten-gsc-cc-options cc-opts) cc-opts))
 
 (def (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg)
-  (list (gsc-cc-sig cc-opts) link-opts cc-cfg))
+  (let* ((sig (gsc-cc-sig cc-opts))
+         (fast (gsc-fast-o0-cc-sig cc-cfg sig)))
+    (if fast
+      (list sig link-opts cc-cfg (cons 'fast-o0-cc fast))
+      (list sig link-opts cc-cfg))))
 
 (def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
-  (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
+  (let* ((sig (gsc-cc-sig cc-opts))
+         (fast (gsc-fast-o0-cc-sig cc-cfg sig)))
+    (object->string
+     (if fast
+       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg (cons 'fast-o0-cc fast))
+       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg)))))
 
 ;; Append `-O0` strictly for Gambit's auto-generated link-table
 ;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
@@ -1831,8 +1841,9 @@ namespace: gxc
                          (let ((saved (with-catch (lambda (_) #f)
                                         (lambda () (call-with-input-file stage-opt-sig read)))))
                            (match saved
-                             (['opt-sig-v2 saved-cc _saved-ld saved-link saved-cc-cfg]
-                              (or (equal? (list saved-cc saved-link saved-cc-cfg) exe-obj-sig)
+                             (['opt-sig-v2 saved-cc _saved-ld saved-link saved-cc-cfg . saved-extra]
+                              (or (equal? (append (list saved-cc saved-link saved-cc-cfg) saved-extra)
+                                          exe-obj-sig)
                                   (and external-pkg?
                                        (pair? exe-obj-sig)
                                        (pair? (cdr exe-obj-sig))
@@ -2201,6 +2212,225 @@ namespace: gxc
 
 (def +gambuild-obj-config-cache+ (make-hash-table))
 (def +gambuild-dyn-config-cache+ (make-hash-table))
+(def +fast-o0-cc-probe-cache+ (make-hash-table))
+
+(def (gsc-fast-o0-env-value environment)
+  (if environment
+    (env-list-ref environment "GERBIL_FAST_CC")
+    (getenv "GERBIL_FAST_CC" #f)))
+
+(def (gsc-fast-o0-opt-out? val)
+  (and (string? val)
+       (or (equal? val "0")
+           (equal? val "off")
+           (equal? val "OFF")
+           (equal? val "false")
+           (equal? val "FALSE")
+           (equal? val "no")
+           (equal? val "disabled"))))
+
+(def (gsc-gcc-compiler-path? cc)
+  (and (string? cc)
+       (let ((base (path-strip-directory cc)))
+         (or (equal? base "gcc")
+             (string-prefix? "gcc-" base)
+             (equal? base "g++")
+             (string-prefix? "g++-" base)))))
+
+(def (gsc-opt-level-flag? f)
+  (and (string? f)
+       (or (equal? f "-O")
+           (equal? f "-O0")
+           (equal? f "-O1")
+           (equal? f "-O2")
+           (equal? f "-O3")
+           (equal? f "-Os")
+           (equal? f "-Ofast")
+           (equal? f "-Og")
+           (equal? f "-Oz"))))
+
+(def (gsc-last-opt-flag . flag-lists)
+  (let lp-lists ((ls flag-lists) (last-opt #f))
+    (if (null? ls)
+      last-opt
+      (let lp ((fs (car ls)) (cur last-opt))
+        (if (null? fs)
+          (lp-lists (cdr ls) cur)
+          (let ((f (car fs)))
+            (lp (cdr fs) (if (gsc-opt-level-flag? f) f cur))))))))
+
+(def (gsc-fast-o0-gcc-only-base-flag? f)
+  (or (gsc-opt-level-flag? f)
+      (equal? f "-pipe")
+      (equal? f "-fschedule-insns")
+      (equal? f "-fschedule-insns2")
+      (equal? f "-fmodulo-sched")
+      (equal? f "-freschedule-modulo-scheduled-loops")
+      (equal? f "-foptimize-sibling-calls")
+      (equal? f "-fipa-ra")
+      (equal? f "-fmove-loop-invariants")
+      (equal? f "-ftrack-macro-expansion=0")
+      (equal? f "-Wdisabled-optimization")))
+
+(def (gsc-fast-o0-safe-f-flag? f)
+  (or (equal? f "-fPIC")
+      (equal? f "-fpic")
+      (equal? f "-fno-common")
+      (equal? f "-fwrapv")
+      (equal? f "-fno-strict-aliasing")
+      (equal? f "-fno-trapping-math")
+      (equal? f "-fno-math-errno")
+      (equal? f "-fomit-frame-pointer")
+      (equal? f "-fno-omit-frame-pointer")
+      (equal? f "-fvisibility=hidden")
+      (equal? f "-fvisibility=default")))
+
+;; Rewrite Gambit's configured GCC base flags for Clang -O0 while preserving
+;; every ABI-defining flag (`-D___*`, `-U*`, `-I*`, `-std=*`, `-fPIC`, `-fwrapv`,
+;; `-fno-strict-aliasing`, `-bundle`, `-Wl,*`). Returns `#f` (fail-closed) if
+;; any unrecognized `-f*` or `-specs=*` flag is encountered.
+(def (gsc-rewrite-fast-o0-base-flags base-flags)
+  (let lp ((fs base-flags) (acc '()))
+    (if (null? fs)
+      (cons "-O0" (reverse acc))
+      (let ((f (car fs)))
+        (cond
+         ((not (string? f)) #f)
+         ((gsc-fast-o0-gcc-only-base-flag? f)
+          (lp (cdr fs) acc))
+         ((or (string-prefix? "-specs=" f)
+              (string-prefix? "-fsanitize" f)
+              (string-prefix? "-fprofile" f)
+              (string-prefix? "-flto" f)
+              (string-prefix? "-fplugin" f))
+          #f)
+         ((and (string-prefix? "-f" f)
+               (not (gsc-fast-o0-safe-f-flag? f)))
+          #f)
+         (else
+          (lp (cdr fs) (cons f acc))))))))
+
+;; Fail-closed check for user/meta flags passed alongside `-O0`.
+(def (gsc-fast-o0-user-flags-safe? flags)
+  (let lp ((fs flags))
+    (if (null? fs)
+      #t
+      (let ((f (car fs)))
+        (cond
+         ((not (string? f)) #f)
+         ((or (string-prefix? "-fsanitize" f)
+              (string-prefix? "-fprofile" f)
+              (string-prefix? "-flto" f)
+              (string-prefix? "-fplugin" f)
+              (string-prefix? "-specs=" f)
+              (string-prefix? "-B" f)
+              (string-prefix? "-Wa," f)
+              (string-prefix? "-Wp," f)
+              (equal? f "-x")
+              (equal? f "-save-temps")
+              (equal? f "-include-pch"))
+          #f)
+         ((and (string-prefix? "-f" f)
+               (not (gsc-fast-o0-safe-f-flag? f)))
+          #f)
+         (else (lp (cdr fs))))))))
+
+(def (gsc-fast-o0-candidate-cc environment)
+  (let ((ev (gsc-fast-o0-env-value environment)))
+    (cond
+     ((gsc-fast-o0-opt-out? ev) #f)
+     ((and (string? ev) (fx> (string-length ev) 0))
+      (and (file-exists? ev) ev))
+     (else
+      (cond-expand
+        (darwin (and (file-exists? "/usr/bin/clang") "/usr/bin/clang"))
+        (else #f))))))
+
+;; Single-flight cached C23 integrated-assembler probe for the fast `-O0` clang binary.
+(def (gsc-probe-fast-o0-cc! cc-path environment)
+  (with-driver-mutex
+   (cond
+    ((hash-key? +fast-o0-cc-probe-cache+ cc-path)
+     (hash-ref +fast-o0-cc-probe-cache+ cc-path))
+    (else
+     (let* ((tmp-root (or (getenv "TMPDIR" #f) "/tmp"))
+            (tmp-dir (with-catch
+                       (lambda (e)
+                         (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                           #f
+                           (raise e)))
+                       (lambda ()
+                         (create-temporary-directory
+                          [path: (path-expand "gerbil-fastcc-probe" tmp-root)
+                           permissions: #o700]))))
+            (ok?
+             (and tmp-dir
+                  (let ((c-file (path-expand "probe.c" tmp-dir))
+                        (o-file (path-expand "probe.o" tmp-dir)))
+                    (unwind-protect
+                      (with-catch
+                        (lambda (e)
+                          (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                            #f
+                            (raise e)))
+                        (lambda ()
+                          (call-with-output-file c-file
+                            (lambda (p) (display "thread_local int __gerbil_c23_probe = 0;\n" p)))
+                          (let* ((proc (open-process
+                                        (list path: cc-path
+                                              arguments: ["-std=c23" "-O0" "-fPIC" "-c" c-file "-o" o-file]
+                                              stdin-redirection: #f
+                                              stdout-redirection: #t
+                                              stderr-redirection: #t)))
+                                 (status (unwind-protect
+                                           (begin (read-line proc #f) (process-status proc))
+                                           (with-catch
+                                             (lambda (e)
+                                               (if (os-exception? e) #f (raise e)))
+                                             (lambda () (close-port proc))))))
+                            (and (zero? status) (file-exists? o-file)))))
+                      (with-catch
+                        (lambda (e)
+                          (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                            #f
+                            (raise e)))
+                        (lambda ()
+                          (when (file-exists? c-file) (delete-file c-file))
+                          (when (file-exists? o-file) (delete-file o-file))
+                          (when (file-exists? tmp-dir) (delete-directory tmp-dir)))))))))
+       (hash-put! +fast-o0-cc-probe-cache+ cc-path (if ok? #t #f))
+       (if ok? #t #f))))))
+
+;; Resolve an ABI-compatible Darwin integrated-assembler `-O0` C compiler plan
+;; `(list fast-cc rewritten-base-flags)` when Gambit is configured with GCC and
+;; the effective compile unit is `-O0` (e.g., macro `~1`/`~2` phases, linkfiles,
+;; or explicit `-O0` builds). Strictly fails closed (`#f`) otherwise.
+(def (gsc-resolve-fast-o0-cc-plan cc base-flags extra-flags meta-flags c-path (environment #f))
+  (let ((cand (gsc-fast-o0-candidate-cc environment)))
+    (and cand
+         (gsc-gcc-compiler-path? cc)
+         (string? c-path)
+         (equal? (path-extension c-path) ".c")
+         (list? base-flags)
+         (list? extra-flags)
+         (list? meta-flags)
+         (equal? (gsc-last-opt-flag base-flags extra-flags meta-flags) "-O0")
+         (gsc-fast-o0-user-flags-safe? extra-flags)
+         (gsc-fast-o0-user-flags-safe? meta-flags)
+         (let ((clean-base (gsc-rewrite-fast-o0-base-flags base-flags)))
+           (and clean-base
+                (gsc-probe-fast-o0-cc! cand environment)
+                (list cand clean-base))))))
+
+;; Canonical backend tag for CAS keys and opt-sig files so toggling
+;; `GERBIL_FAST_CC` never collides across GCC and fast-clang `-O0` objects.
+(def (gsc-fast-o0-cc-sig cc-cfg extra-flags (environment #f))
+  (and (pair? cc-cfg)
+       (pair? (cdr cc-cfg))
+       (list? extra-flags)
+       (let ((plan (gsc-resolve-fast-o0-cc-plan
+                    (car cc-cfg) (cadr cc-cfg) extra-flags [] "unit.c" environment)))
+         (and plan (car plan)))))
 
 (def (string-contains-sub? str sub)
   (let ((slen (string-length str))
@@ -3421,10 +3651,12 @@ namespace: gxc
          (extra-flags (and cfg (flatten-gsc-cc-options cc-opts)))
          (meta-flags (and extra-flags (extract-c-meta-cc-options c-path))))
     (if (and cfg extra-flags meta-flags)
-      (let ((cc (car cfg))
-            (base-flags (cadr cfg))
-            (o-path (replace-extension-with-object c-path))
-            (dep-flags (if (string? depfile) ["-MD" "-MF" depfile] [])))
+      (let* ((fast-plan (gsc-resolve-fast-o0-cc-plan
+                         (car cfg) (cadr cfg) extra-flags meta-flags c-path environment))
+             (cc (if fast-plan (car fast-plan) (car cfg)))
+             (base-flags (if fast-plan (cadr fast-plan) (cadr cfg)))
+             (o-path (replace-extension-with-object c-path))
+             (dep-flags (if (string? depfile) ["-MD" "-MF" depfile] [])))
         (invoke cc
                 [base-flags ... "-c" "-o" o-path
                  dep-flags ... extra-flags ... meta-flags ... c-path]
@@ -3651,11 +3883,18 @@ namespace: gxc
                        (set! fallback? #t)
                        (match meta
                          ([meta-cc meta-ld-pre meta-ld]
-                          (let ((cc (car cfg))
-                                (base-flags (cadr cfg)))
+                          (let* ((phi-flags (if phi? ["-O0"] []))
+                                 (user-cc (append phi-flags cc-flags))
+                                 (fast-plan (and (gsc-fast-o0-user-flags-safe? ld-flags)
+                                                 (gsc-fast-o0-user-flags-safe? meta-ld-pre)
+                                                 (gsc-fast-o0-user-flags-safe? meta-ld)
+                                                 (gsc-resolve-fast-o0-cc-plan
+                                                  (car cfg) (cadr cfg) user-cc meta-cc tmp-c environment)))
+                                 (cc (if fast-plan (car fast-plan) (car cfg)))
+                                 (base-flags (if fast-plan (cadr fast-plan) (cadr cfg))))
                             (invoke cc
                                     [base-flags ...
-                                     (if phi? ["-O0"] []) ...
+                                     phi-flags ...
                                      "-o" out-oN
                                      cc-flags ... meta-cc ... meta-ld-pre ...
                                      tmp-c

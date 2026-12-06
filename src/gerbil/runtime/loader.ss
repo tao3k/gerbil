@@ -178,21 +178,27 @@ namespace: #f
       (lp (fx1+ i))))
   (void))
 
+;; Captured reference to Gambit's original checked `path-normalize` procedure
+;; (never points to `__gerbil-path-normalize`; avoids unchecked `##path-normalize`
+;; on invalid non-string arguments and guarantees zero recursion on fallback).
+(def __raw-path-normalize-cell (vector path-normalize))
+
 ;; Wait-free 64-shard CoW stat-validated canonical path normalizer.
 ;; Avoids Gambit's `chdir()`/`getcwd()` global CWD lock on repeated absolute
-;; paths while failing closed to raw `path-normalize` on relative paths, `/..`,
-;; trailing `/.`, missing files, leaf symlinks, or inode/device mismatches.
+;; paths while failing closed to Gambit's checked `path-normalize` on relative
+;; paths, `/..`, trailing `/.`, missing files, leaf symlinks, or inode/device mismatches.
 (def (__path-normalize-fast path)
-  (let ((key (__norm-path-canonical-key path)))
+  (let ((key (__norm-path-canonical-key path))
+        (raw (##vector-ref __raw-path-normalize-cell 0)))
     (if (not key)
-      (path-normalize path)
+      (raw path)
       (let* ((shard (fxand (string-hash key) +norm-path-shard-mask+))
              (snap  (__atomic-slot-load __norm-path-shards shard (__memory-order-code acquire)))
              (entry (hash-get snap key))
              (fi    (__norm-path-lstat key)))
         (cond
          ((or (not fi) (eq? (file-info-type fi) 'symbolic-link))
-          (path-normalize path))
+          (raw path))
          ((and entry
                (eqv? (file-info-device fi) (##vector-ref entry 1))
                (eqv? (file-info-inode fi)  (##vector-ref entry 2))
@@ -204,7 +210,7 @@ namespace: #f
                           (eqv? (file-info-inode nfi)  (##vector-ref entry 2))))))
           (##vector-ref entry 0))
          (else
-          (let* ((norm (path-normalize path))
+          (let* ((norm (raw path))
                  (dev  (file-info-device fi))
                  (ino  (file-info-inode fi))
                  (eq-k (string=? key norm))
@@ -221,6 +227,20 @@ namespace: #f
                   (hash-put! nxt key rec)
                   (__atomic-slot-exchange! __norm-path-shards shard nxt (__memory-order-code release)))))
             norm)))))))
+
+;; Runtime-wide `path-normalize` accelerator preserving exact Gambit 1/2/3-arg
+;; arity and checked type-error semantics while routing 1-arg canonical absolute
+;; strings through `__path-normalize-fast`.
+(def __gerbil-path-normalize
+  (case-lambda
+    ((path)
+     (if (string? path)
+       (__path-normalize-fast path)
+       ((##vector-ref __raw-path-normalize-cell 0) path)))
+    ((path allow-relative?)
+     ((##vector-ref __raw-path-normalize-cell 0) path allow-relative?))
+    ((path allow-relative? origin)
+     ((##vector-ref __raw-path-normalize-cell 0) path allow-relative? origin))))
 
 (def (__normalize-dir-path expanded)
   (with-catch

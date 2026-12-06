@@ -258,14 +258,19 @@
              "-L" gambit-libdir]
             (if (os-darwin?) ["-undefined" "dynamic_lookup"] []))))
     (if cfg
-      (let ((dyn-tokens (filter (lambda (s) (not (string-empty? s)))
-                                (string-split dyn-cc-opts #\space))))
+      (let* ((dyn-tokens (filter (lambda (s) (not (string-empty? s)))
+                                 (string-split dyn-cc-opts #\space)))
+             (fast-plan (and (pair? c-files)
+                             (gsc-resolve-fast-o0-cc-plan
+                              (car cfg) (cadr cfg) dyn-tokens final-ld-opts (car c-files) #f)))
+             (eff-cc    (if fast-plan (car fast-plan) (car cfg)))
+             (eff-base  (if fast-plan (cadr fast-plan) (cadr cfg))))
         (when (pair? o-files)
           (call-with-output-file rsp-file
             (lambda (port)
               (for-each (lambda (o) (display o port) (newline port)) o-files))))
-        (bundle-invoke (car cfg)
-                       [(cadr cfg) ...
+        (bundle-invoke eff-cc
+                       [eff-base ...
                         dyn-tokens ...
                         bundle-flags ...
                         lib-flags ...
