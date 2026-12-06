@@ -12,7 +12,8 @@ namespace: gxc
         "optimize-base"
         "optimize")
 (export compile-module compile-exe gsc-compile-object
-        gsc-compile-to-c gsc-link-flat gambuild-obj-config
+        gsc-compile-to-c gsc-link-flat gsc-link-incremental gsc-link-native-stats
+        gambuild-obj-config
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
@@ -700,7 +701,30 @@ namespace: gxc
                      (obj-lookup output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)
                      #t))
                (link-obj-cc-sig (and obj-cc-sig (list 'link-o0 obj-cc-sig)))
-               (link-hit? #f))
+               (link-hit? #f)
+               ;; Single-invocation fused `cc` link compiles the tiny minimal `output_-c`
+               ;; directly inside the final executable link when no link/exe CAS hooks,
+               ;; `-static` flags, or `GERBIL_GCC` driver overrides are active.
+               (fused-link-cc
+                (cond-expand
+                  (visualc #f)
+                  (else
+                   (and (not link-lookup)
+                        (not link-commit)
+                        (not exe-link-lookup)
+                        (not exe-link-commit)
+                        (not (member "-static" output-ld-opts))
+                        (let* ((cfg (or exe-cc-cfg (gambuild-obj-config (gerbil-gsc) #f)))
+                               (driver-override (getenv "GERBIL_GCC" #f))
+                               (driver-ok? (and cfg
+                                                (or (not driver-override)
+                                                    (equal? (gerbil-gcc) (car cfg)))))
+                               (link-cc-opts (exe-link-table-cc-opts exe-cc-opts))
+                               (extra (and driver-ok?
+                                           (flatten-gsc-cc-options
+                                            [link-cc-opts ... gsc-static-opts ...]))))
+                          (and driver-ok? extra
+                               (cons (car cfg) (append (cadr cfg) extra)))))))))
           (def (generate-c entry)
             (match entry
               ([scm c _ ref _]
@@ -722,25 +746,26 @@ namespace: gxc
             (when obj-commit
               (obj-commit output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)))
           (def (prepare-link)
-;; (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasHitSkipsGscLinkAndStubLinkObj`):
+            ;; (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasHitSkipsGscLinkAndStubLinkObj`):
             ;; When `shared-libgerbil?` and the `#ifdef ___LINKER_INFO ... #else` headers of
             ;; `plan-c` + `output-c` match a cached `<bin>__exe_.o`, APFS-clone `output_-o`
-            ;; directly and skip both `gsc -link` and `clang -c output_-c`.
+            ;; directly and skip both linkfile emission and `cc -c output_-c`.
             (if (and shared-libgerbil?
                      link-lookup
                      (link-lookup libgerbil_-c plan-c output-c stub-ref
                                   gsc-link-opts link-obj-cc-sig output_-o))
               (set! link-hit? #t)
               (if shared-libgerbil?
-                (invoke (gerbil-gsc)
-                        ["-link" "-l" libgerbil_-c gsc-link-opts ...
-                         "-nopreload" plan-c ... "-preload" output-c])
-                (invoke (gerbil-gsc)
-                        ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c]))))
+                (gsc-link-incremental (gerbil-gsc) libgerbil_-c plan-c [output-c]
+                                      output_-c gsc-link-opts)
+                (gsc-link-incremental (gerbil-gsc) #f []
+                                      [libgerbil-c ... plan-c ... output-c]
+                                      output_-c gsc-link-opts))))
           (def (compile-and-commit-link-stub-obj)
-;; compile Gambit auto-generated link-table `output_-c` with `-O0`
-            ;; (via `link-table? = #t`), preserving all ABI flags while eliminating 9s+ `-O2` tail.
-            (unless link-hit?
+            ;; Compile Gambit auto-generated link-table `output_-c` with `-O0`
+            ;; (via `link-table? = #t`) unless satisfied by a link-CAS hit or
+            ;; fused directly into `link-executable`.
+            (unless (or link-hit? fused-link-cc)
               (compile-obj #f output_-c #f #t)
               (when (and shared-libgerbil? link-commit)
                 (link-commit libgerbil_-c plan-c output-c stub-ref
@@ -759,17 +784,25 @@ namespace: gxc
                         (if shared-libgerbil? ["-lgerbil"] []) ...
                         "-lgambit"
                         (if shared-libgerbil? [] libgerbil-ld-opts) ...]))
-;; (`inv_ExeLinkCasExactAndSound`):
-                  ;; Probe final linked executable CAS before invoking native `gcc`/`ld`.
-                  (unless (and exe-link-lookup
-                               (exe-link-lookup (gerbil-gcc) all-objs all-ld-flags output-bin))
-                    (invoke (gerbil-gcc)
-                            ["-w" "-o" output-bin all-objs ... all-ld-flags ...])
-                    (when exe-link-commit
-                      (exe-link-commit (gerbil-gcc) all-objs all-ld-flags output-bin))))
-;; (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
+                  (if (and fused-link-cc (not link-hit?))
+                    (invoke (car fused-link-cc)
+                            [(cdr fused-link-cc) ...
+                             "-w" "-o" output-bin
+                             plan-o ...
+                             output-o output_-c
+                             (if shared-libgerbil? [] libgerbil-o) ...
+                             all-ld-flags ...])
+                    ;; (`inv_ExeLinkCasExactAndSound`):
+                    ;; Probe final linked executable CAS before invoking native `gcc`/`ld`.
+                    (unless (and exe-link-lookup
+                                 (exe-link-lookup (gerbil-gcc) all-objs all-ld-flags output-bin))
+                      (invoke (gerbil-gcc)
+                              ["-w" "-o" output-bin all-objs ... all-ld-flags ...])
+                      (when exe-link-commit
+                        (exe-link-commit (gerbil-gcc) all-objs all-ld-flags output-bin)))))
+                ;; (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
                 ;; `file-exists?` because link-stub CAS hits materialize `output_-o`
-                ;; directly without creating `output_-c`.
+                ;; directly without creating `output_-c`, and fused links omit `output_-o`.
                 (for-each (lambda (f) (when (file-exists? f) (delete-file f)))
                           [output-c output_-c output-o output_-o]))
               (when (file-exists? private)
@@ -2554,9 +2587,444 @@ namespace: gxc
 ;; Compile a gsc-generated .c file to .o directly via the C compiler recorded in
 ;; gambuild-C, avoiding per-file gsc + /bin/sh gambuild-C + grep/sed forks.
 ;; Transparently falls back to `gsc -obj` for complex meta-info or quoted flags.
-;; Generate a flat Gambit link file using a pooled persistent `gsc -i` worker
-;; (`link-flat`), transparently falling back to cold `gsc -link -flat` on worker
-;; error or protocol mismatch.
+;; Native in-process Gambit C linkfile emitter with cached immutable base link-index.
+;; Eliminates cold `gsc -link` subprocesses and omits dead `#ifdef ___LINKER_INFO`
+;; plus no-op `___DEF_OLD_{KEY,SYM_GLO}` bloat for final executable/bundle linkfiles,
+;; while failing closed to `gsc -link` on any version, target, option, or header mismatch.
+(def +base-link-index-mx+ (make-mutex 'gerbil/base-link-index))
+(def +base-link-index-cache+ (make-hash-table))
+(def +native-link-emits+ 0)
+(def +native-link-base-hits+ 0)
+(def +native-link-fallbacks+ 0)
+
+(def (gsc-link-native-stats)
+  (with-lock +base-link-index-mx+
+    (lambda ()
+      (values +native-link-emits+
+              +native-link-base-hits+
+              +native-link-fallbacks+))))
+
+(def (gambit-scheme-id->c-id str)
+  (let ((len (string-length str))
+        (hex "0123456789abcdef"))
+    (let loop ((i (fx- len 1)) (acc []))
+      (if (fx>= i 0)
+        (let* ((c (string-ref str i))
+               (n (char->integer c)))
+          (cond
+           ((eqv? c #\_)
+            (loop (fx- i 1) (cons #\_ (cons #\_ acc))))
+           ((or (and (fx>= n 65) (fx<= n 90))
+                (and (fx>= n 97) (fx<= n 122))
+                (and (fx>= n 48) (fx<= n 57)))
+            (loop (fx- i 1) (cons c acc)))
+           ((fx= n 0)
+            (loop (fx- i 1) (cons #\_ (cons #\0 (cons #\_ acc)))))
+           (else
+            (let hex-loop ((v n) (a (cons #\_ acc)))
+              (if (fx> v 0)
+                (hex-loop (fxquotient v 16)
+                          (cons (string-ref hex (fxmodulo v 16)) a))
+                (loop (fx- i 1) (cons #\_ a)))))))
+        (list->string acc)))))
+
+(def (gambit-write-c-string str port)
+  (def (write-byte b)
+    (if (and (fx>= b 32) (fx<= b 126))
+      (write-char (integer->char b) port)
+      (begin
+        (write-char #\\ port)
+        (display (fxmodulo (fxquotient b 64) 8) port)
+        (display (fxmodulo (fxquotient b 8) 8) port)
+        (display (fxmodulo b 8) port))))
+  (def (write-utf8 cp)
+    (cond
+     ((fx<= cp #x7f) (write-byte cp))
+     ((fx<= cp #x7ff)
+      (write-byte (fx+ #xc0 (fxquotient cp 64)))
+      (write-byte (fx+ #x80 (fxmodulo cp 64))))
+     ((fx<= cp #xffff)
+      (let ((x1 (fxquotient cp 64)))
+        (write-byte (fx+ #xe0 (fxquotient x1 64)))
+        (write-byte (fx+ #x80 (fxmodulo x1 64)))
+        (write-byte (fx+ #x80 (fxmodulo cp 64)))))
+     (else
+      (let* ((x1 (fxquotient cp 64))
+             (x2 (fxquotient x1 64)))
+        (write-byte (fx+ #xf0 (fxquotient x2 64)))
+        (write-byte (fx+ #x80 (fxmodulo x2 64)))
+        (write-byte (fx+ #x80 (fxmodulo x1 64)))
+        (write-byte (fx+ #x80 (fxmodulo cp 64)))))))
+  (write-char #\" port)
+  (let ((len (string-length str)))
+    (let loop ((i 0))
+      (when (fx< i len)
+        (let* ((c (string-ref str i))
+               (cp (char->integer c)))
+          (cond
+           ((fx= cp 0)
+            (write-byte #xc0)
+            (write-byte #x80))
+           ((or (eqv? c #\\) (eqv? c #\"))
+            (write-char #\\ port)
+            (write-char c port))
+           (else
+            (write-utf8 cp))))
+        (loop (fx+ i 1)))))
+  (write-char #\" port))
+
+(def (gambit-write-nstring str id-idx port)
+  (let ((len (string-length str)))
+    (display "___DEF_SUB_NSTR(___X" port)
+    (display id-idx port)
+    (display "," port)
+    (display len port)
+    (display "UL)\n" port)
+    (let loop ((i 0))
+      (when (fx<= i len)
+        (let ((n (min 8 (fx- len i))))
+          (display "               ___NSTR" port)
+          (display n port)
+          (when (fx> n 0)
+            (write-char #\( port)
+            (let inner ((j 0))
+              (when (fx< j n)
+                (when (fx> j 0) (write-char #\, port))
+                (display (char->integer (string-ref str (fx+ i j))) port)
+                (inner (fx+ j 1))))
+            (write-char #\) port))
+          (newline port)
+          (when (fx= n 8)
+            (loop (fx+ i 8))))))))
+
+(def (gambit-link-opts-neutral? opts)
+  (and (list? opts)
+       (let loop ((rest opts))
+         (match rest
+           ([] #t)
+           (["-target" "C" . tl] (loop tl))
+           ([o . tl]
+            (and (string? o)
+                 (or (equal? o "-debug")
+                     (equal? o "-debug-location")
+                     (equal? o "-debug-source")
+                     (equal? o "-debug-environments")
+                     (equal? o "-track-scheme")
+                     (equal? o "-keep-c"))
+                 (loop tl)))))))
+
+(def (gambit-meta-script-line meta-info)
+  (let ((pair (and (list? meta-info) (assq 'script-line meta-info))))
+    (and pair
+         (let ((x (cdr pair)))
+           (let ((val (if (pair? x) (car x) x)))
+             (and (string? val) val))))))
+
+(def (read-gambit-link-info c-path)
+  (def (string-list? xs)
+    (and (list? xs) (andmap string? xs)))
+  (with-catch
+   (lambda (e)
+     (if (or (datum-parsing-exception? e)
+             (os-exception? e)
+             (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (call-with-input-file c-path
+       (lambda (port)
+         (let ((first (read-line port)))
+           (and (equal? first "#ifdef ___LINKER_INFO")
+                (let ((info (read port)))
+                  (and (list? info)
+                       (fx>= (length info) 12)
+                       (let ((ver (list-ref info 0))
+                             (tgt (list-ref info 1))
+                             (name (list-ref info 2))
+                             (mods (list-ref info 5))
+                             (syms (list-ref info 6))
+                             (keys (list-ref info 7))
+                             (gsd (list-ref info 8))
+                             (gsnd (list-ref info 9))
+                             (gns (list-ref info 10)))
+                         (and (fixnum? ver)
+                              (equal? tgt '(C))
+                              (string? name)
+                              (list? mods)
+                              (andmap (lambda (m) (and (pair? m) (string? (car m)))) mods)
+                              (string-list? syms)
+                              (string-list? keys)
+                              (string-list? gsd)
+                              (string-list? gsnd)
+                              (string-list? gns)
+                              info)))))))))))
+
+(def (load-base-link-index base-path)
+  (with-catch
+   (lambda (e)
+     (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+       #f
+       (raise e)))
+   (lambda ()
+     (let* ((norm (path-normalize (path-expand base-path)))
+            (fi (file-info norm))
+            (mtime (time->seconds (file-info-last-modification-time fi)))
+            (fsize (file-info-size fi))
+            (cached
+             (with-lock +base-link-index-mx+
+               (lambda ()
+                 (let ((e (hash-get +base-link-index-cache+ norm)))
+                   (and e
+                        (equal? (vector-ref e 1) mtime)
+                        (eqv? (vector-ref e 2) fsize)
+                        (begin
+                          (set! +native-link-base-hits+ (fx1+ +native-link-base-hits+))
+                          e)))))))
+       (or cached
+           (let ((info (read-gambit-link-info norm)))
+             (and info
+                  (fx= (car info) (##system-version))
+                  (let* ((base-name (list-ref info 2))
+                         (syms (list-ref info 6))
+                         (keys (list-ref info 7))
+                         (gsd (list-ref info 8))
+                         (gsnd (list-ref info 9))
+                         (gns (list-ref info 10))
+                         (meta (list-ref info 11))
+                         (sym-tbl (make-hash-table
+                                   size: (fx+ (length syms)
+                                              (fx+ (length gsd)
+                                                   (fx+ (length gsnd) (length gns))))))
+                         (key-tbl (make-hash-table size: (max 16 (length keys)))))
+                    (for-each (lambda (s) (hash-put! sym-tbl s #t)) syms)
+                    (for-each (lambda (s) (hash-put! sym-tbl s #t)) gsd)
+                    (for-each (lambda (s) (hash-put! sym-tbl s #t)) gsnd)
+                    (for-each (lambda (s) (hash-put! sym-tbl s #t)) gns)
+                    (for-each (lambda (k) (hash-put! key-tbl k #t)) keys)
+                    (let ((entry (vector (car info) mtime fsize base-name
+                                         sym-tbl key-tbl
+                                         (gambit-meta-script-line meta))))
+                      (with-lock +base-link-index-mx+
+                        (lambda ()
+                          (hash-put! +base-link-index-cache+ norm entry)))
+                      entry)))))))))
+
+(def (gsc-try-link-native! inputs out-path linker-name base-path link-opts)
+  (and (pair? inputs)
+       (string? out-path)
+       (gambit-link-opts-neutral? link-opts)
+       (let ((base-idx (if base-path (load-base-link-index base-path) #f)))
+         (and (or (not base-path) base-idx)
+              (let ((sys-ver (##system-version)))
+                (let parse-loop ((rest inputs) (parsed []))
+                  (match rest
+                    ([[c-path . preload?] . tl]
+                     (let ((info (read-gambit-link-info c-path)))
+                       (if (and info (fx= (car info) sys-ver))
+                         (parse-loop tl (cons (cons info preload?) parsed))
+                         #f)))
+                    (else
+                     (let* ((ordered (reverse parsed))
+                            (base-sym-tbl (and base-idx (vector-ref base-idx 4)))
+                            (base-key-tbl (and base-idx (vector-ref base-idx 5)))
+                            (base-name (and base-idx (vector-ref base-idx 3)))
+                            (new-sym-tbl (make-hash-table))
+                            (new-key-tbl (make-hash-table))
+                            (new-mods-rev [])
+                            (last-script (and base-idx (vector-ref base-idx 6))))
+                       (for-each
+                        (lambda (item)
+                          (let* ((info (car item))
+                                 (preload? (cdr item))
+                                 (mods (list-ref info 5))
+                                 (syms (list-ref info 6))
+                                 (keys (list-ref info 7))
+                                 (gsd (list-ref info 8))
+                                 (gsnd (list-ref info 9))
+                                 (gns (list-ref info 10))
+                                 (meta (list-ref info 11))
+                                 (sl (gambit-meta-script-line meta)))
+                            (when sl (set! last-script sl))
+                            (for-each
+                             (lambda (m)
+                               (set! new-mods-rev (cons (cons (car m) preload?) new-mods-rev)))
+                             mods)
+                            (for-each
+                             (lambda (k)
+                               (unless (and base-key-tbl (hash-key? base-key-tbl k))
+                                 (hash-put! new-key-tbl k #t)))
+                             keys)
+                            (for-each
+                             (lambda (s)
+                               (unless (and base-sym-tbl (hash-key? base-sym-tbl s))
+                                 (unless (hash-key? new-sym-tbl s)
+                                   (hash-put! new-sym-tbl s #f))))
+                             syms)
+                            (for-each
+                             (lambda (g)
+                               (unless (and base-sym-tbl (hash-key? base-sym-tbl g))
+                                 (unless (hash-key? new-sym-tbl g)
+                                   (hash-put! new-sym-tbl g #f))))
+                             gns)
+                            (for-each
+                             (lambda (g)
+                               (unless (and base-sym-tbl (hash-key? base-sym-tbl g))
+                                 (hash-put! new-sym-tbl g #t)))
+                             gsd)
+                            (for-each
+                             (lambda (g)
+                               (unless (and base-sym-tbl (hash-key? base-sym-tbl g))
+                                 (hash-put! new-sym-tbl g #t)))
+                             gsnd)))
+                        ordered)
+                       (let* ((out-abs (path-expand out-path))
+                              (name (or linker-name
+                                        (path-strip-directory (path-strip-extension out-abs))))
+                              (new-mods (reverse new-mods-rev))
+                              (sorted-keys (list-sort string<? (hash-keys new-key-tbl)))
+                              (sorted-syms (list-sort string<? (hash-keys new-sym-tbl)))
+                              (tmp-path (next-atomic-tmp-path out-abs))
+                              (moved? #f))
+                         (unwind-protect
+                           (begin
+                             (call-with-output-file tmp-path
+                               (lambda (port)
+                                 (display "#define ___VERSION " port)
+                                 (display sys-ver port)
+                                 (newline port)
+                                 (display "#define ___LINKFILE_NAME " port)
+                                 (gambit-write-c-string name port)
+                                 (newline port)
+                                 (display "#define ___LINKER_ID ___LNK_" port)
+                                 (display (gambit-scheme-id->c-id name) port)
+                                 (newline port)
+                                 (display (if base-idx
+                                            "#define ___INCREMENTAL_LINKFILE\n"
+                                            "#define ___FLAT_LINKFILE\n")
+                                          port)
+                                 (display "#define ___SCRIPT_LINE " port)
+                                 (if last-script
+                                   (gambit-write-c-string last-script port)
+                                   (display "0" port))
+                                 (newline port)
+                                 (display "#include \"gambit.h\"\n" port)
+                                 (when base-name
+                                   (display "\n___BEGIN_OLD_LNK\n___DEF_OLD_LNK(___LNK_" port)
+                                   (display (gambit-scheme-id->c-id base-name) port)
+                                   (display ")\n___END_OLD_LNK\n" port))
+                                 (when (pair? new-mods)
+                                   (display "\n___BEGIN_NEW_LNK\n" port)
+                                   (for-each
+                                    (lambda (m)
+                                      (display "___DEF_NEW_LNK(___LNK_" port)
+                                      (display (gambit-scheme-id->c-id (car m)) port)
+                                      (display ")\n" port))
+                                    new-mods)
+                                   (display "___END_NEW_LNK\n" port))
+                                 (let ((all-lnk (if base-name
+                                                  (cons (cons base-name #t) new-mods)
+                                                  new-mods)))
+                                   (when (pair? all-lnk)
+                                     (display "\n___BEGIN_LNK\n" port)
+                                     (let lnk-loop ((rest all-lnk) (first? #t))
+                                       (when (pair? rest)
+                                         (let ((m (car rest)))
+                                           (display (if first? " " ",") port)
+                                           (display (if (cdr m)
+                                                      "___DEF_LNK(___LNK_"
+                                                      "___DEF_LNK_NOPRELOAD(___LNK_")
+                                                    port)
+                                           (display (gambit-scheme-id->c-id (car m)) port)
+                                           (display ")\n" port))
+                                         (lnk-loop (cdr rest) #f)))
+                                     (display "___END_LNK\n" port)))
+                                 (let ((key-count 0) (prev-key "0") (sym-count 0) (prev-sym "0"))
+                                   (when (pair? sorted-keys)
+                                     (display "\n___BEGIN_NEW_KEY\n" port)
+                                     (for-each
+                                      (lambda (k)
+                                        (let ((cid (string-append "___K_" (gambit-scheme-id->c-id k))))
+                                          (gambit-write-nstring k key-count port)
+                                          (display "___DEF_NEW_KEY(" port)
+                                          (display prev-key port)
+                                          (write-char #\, port)
+                                          (display cid port)
+                                          (display ",___X" port)
+                                          (display key-count port)
+                                          (write-char #\, port)
+                                          (display (##string=?-hash k) port)
+                                          (display ")\n" port)
+                                          (set! key-count (fx+ key-count 1))
+                                          (set! prev-key cid)))
+                                      sorted-keys)
+                                     (display "___END_NEW_KEY\n" port))
+                                   (display "\n___BEGIN_NEW_SYM_GLO\n" port)
+                                   (for-each
+                                    (lambda (s)
+                                      (let* ((scid (gambit-scheme-id->c-id s))
+                                             (sym-id (string-append "___S_" scid))
+                                             (glo-id (string-append "___G_" scid))
+                                             (idx (fx+ key-count sym-count))
+                                             (sup? (hash-get new-sym-tbl s)))
+                                        (gambit-write-nstring s idx port)
+                                        (display (if sup?
+                                                   "___DEF_NEW_SYM_GLO_SUP("
+                                                   "___DEF_NEW_SYM_GLO(")
+                                                 port)
+                                        (display prev-sym port)
+                                        (write-char #\, port)
+                                        (display sym-id port)
+                                        (display ",___X" port)
+                                        (display idx port)
+                                        (write-char #\, port)
+                                        (display (##string=?-hash s) port)
+                                        (write-char #\, port)
+                                        (display glo-id port)
+                                        (display ")\n" port)
+                                        (set! sym-count (fx+ sym-count 1))
+                                        (set! prev-sym sym-id)))
+                                    sorted-syms)
+                                   (display "___END_NEW_SYM_GLO(" port)
+                                   (display prev-sym port)
+                                   (write-char #\, port)
+                                   (display prev-key port)
+                                   (display ")\n" port))))
+                             (rename-file tmp-path out-abs #t)
+                             (set! moved? #t))
+                           (when (and (not moved?) (file-exists? tmp-path))
+                             (with-catch void (lambda () (delete-file tmp-path)))))
+                         (with-lock +base-link-index-mx+
+                           (lambda ()
+                             (set! +native-link-emits+ (fx1+ +native-link-emits+))))
+                         #t))))))))))
+
+(def (gsc-link-incremental program base-path nopreload-cs preload-cs out-path
+                           (link-opts []) (linker-name #f) (environment #f))
+  (let* ((eff-base (or base-path (path-expand "_gambit_.c" (path-expand "~~lib"))))
+         (inputs (append (map (cut cons <> #f) nopreload-cs)
+                         (map (cut cons <> #t) preload-cs))))
+    (unless (gsc-try-link-native! inputs out-path linker-name eff-base link-opts)
+      (with-lock +base-link-index-mx+
+        (lambda ()
+          (set! +native-link-fallbacks+ (fx1+ +native-link-fallbacks+))))
+      (let ((args
+             (append
+              ["-link"]
+              (if base-path ["-l" base-path] [])
+              link-opts
+              ["-o" out-path]
+              (if linker-name ["-linker-name" linker-name] [])
+              (if (pair? nopreload-cs) ["-nopreload" nopreload-cs ...] [])
+              (if (pair? preload-cs)
+                (if (pair? nopreload-cs)
+                  ["-preload" preload-cs ...]
+                  preload-cs)
+                []))))
+        (invoke program args environment: environment)))))
+
+;; Generate a flat Gambit link file using the native in-process emitter first,
+;; transparently falling back to a pooled persistent `gsc -i` worker (`link-flat`)
+;; and finally cold `gsc -link -flat` on any mismatch or error.
 (def (gsc-link-flat program rel-cs out-path linker-name (environment #f))
   (def (fallback-invoke!)
     (let ((bounded-env (env-with-worker-gambopt environment #f #f)))
@@ -2565,45 +3033,49 @@ namespace: gxc
               environment: bounded-env)))
   (if (or (null? rel-cs) (not (string? out-path)) (not (string? linker-name)))
     (fallback-invoke!)
-    (let* ((prog-abs (path-expand program))
-           (out-abs (path-expand out-path))
-           (key (list prog-abs '() environment))
-           (w (with-catch (lambda (_) #f)
-                (lambda () (gsc-worker-checkout key program '() environment)))))
-      (if (not w)
-        (fallback-invoke!)
-        (let* ((seq (fx1+ (gsc-worker-seq w)))
-               (proc (gsc-worker-proc w))
-               (reply
-                (with-catch
-                 (lambda (_) #f)
-                 (lambda ()
-                   (set! (gsc-worker-seq w) seq)
-                   (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
-                   (write (list seq (current-directory) rel-cs out-abs linker-name) proc)
-                   (newline proc)
-                   (force-output proc)
-                   (read proc)))))
-          (match reply
-            (['gerbil-gsc-reply rseq 'ok _diag recycle?]
-             (if (and (eqv? rseq seq) (file-exists? out-abs))
-               (if recycle?
-                 (begin
-                   (with-lock +gsc-worker-pool-mx+
+    (let ((out-abs (path-expand out-path)))
+      (unless (gsc-try-link-native! (map (cut cons <> #t) rel-cs) out-abs linker-name #f [])
+        (with-lock +base-link-index-mx+
+          (lambda ()
+            (set! +native-link-fallbacks+ (fx1+ +native-link-fallbacks+))))
+        (let* ((prog-abs (path-expand program))
+               (key (list prog-abs '() environment))
+               (w (with-catch (lambda (_) #f)
+                    (lambda () (gsc-worker-checkout key program '() environment)))))
+          (if (not w)
+            (fallback-invoke!)
+            (let* ((seq (fx1+ (gsc-worker-seq w)))
+                   (proc (gsc-worker-proc w))
+                   (reply
+                    (with-catch
+                     (lambda (_) #f)
                      (lambda ()
-                       (set! +gsc-worker-recycle-count+ (fx1+ +gsc-worker-recycle-count+))))
-                   (gsc-worker-close! w))
-                 (gsc-worker-return! w))
-               (begin
+                       (set! (gsc-worker-seq w) seq)
+                       (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
+                       (write (list seq (current-directory) rel-cs out-abs linker-name) proc)
+                       (newline proc)
+                       (force-output proc)
+                       (read proc)))))
+              (match reply
+                (['gerbil-gsc-reply rseq 'ok _diag recycle?]
+                 (if (and (eqv? rseq seq) (file-exists? out-abs))
+                   (if recycle?
+                     (begin
+                       (with-lock +gsc-worker-pool-mx+
+                         (lambda ()
+                           (set! +gsc-worker-recycle-count+ (fx1+ +gsc-worker-recycle-count+))))
+                       (gsc-worker-close! w))
+                     (gsc-worker-return! w))
+                   (begin
+                     (gsc-worker-close! w)
+                     (when (file-exists? out-abs)
+                       (with-catch void (lambda () (delete-file out-abs))))
+                     (fallback-invoke!))))
+                (else
                  (gsc-worker-close! w)
                  (when (file-exists? out-abs)
                    (with-catch void (lambda () (delete-file out-abs))))
-                 (fallback-invoke!))))
-            (else
-             (gsc-worker-close! w)
-             (when (file-exists? out-abs)
-               (with-catch void (lambda () (delete-file out-abs))))
-             (fallback-invoke!))))))))
+                 (fallback-invoke!))))))))))
 
 (def (gsc-compile-object program c-path cc-opts (environment #f) (depfile #f))
   (let* ((cfg (gambuild-obj-config program environment))
@@ -3137,11 +3609,9 @@ namespace: gxc
           ;; manual gxc override so loader.ss hits the bundle directly.
           (delete-compiled-objects! out-base)
           (unless c-unchanged?
-            (invoke program
-                    ["-link" "-flat" "-o" stub-c
-                     "-linker-name" (path-strip-directory out-o1)
-                     out-c]
-                    environment: environment)
+            (gsc-link-flat program [out-c] stub-c
+                           (path-strip-directory out-o1)
+                           environment)
             (gsc-compile-object program stub-c
                                 ["-cc-options" dyn-cc-opts]
                                 environment)

@@ -586,10 +586,7 @@ END
             (lambda (img-name img-cs img-rel-os img-final img-tmp img-rsp)
               (displayln "... link " img-final)
               (parameterize ((current-directory stage-dir))
-                (invoke gsc ["-link" "-flat"
-                             "-o" (string-append img-name "_.c")
-                             "-linker-name" img-name
-                             img-cs ...])
+                (gsc-link-flat gsc img-cs (string-append img-name "_.c") img-name)
                 (gsc-compile-object gsc (string-append img-name "_.c")
                                     ["-cc-options" bundle-dynamic-cc-options])
                 (call-with-output-file img-rsp
