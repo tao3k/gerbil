@@ -317,7 +317,18 @@ TODO:
                                                  (string-length norm-base)))
                                  (obj (path-expand (string-append rel ".o")
                                                    (path-expand ".bundle-obj" build-home))))
-                            (and (file-exists? obj) obj)))))))
+                            (if (file-exists? obj)
+                              obj
+                              ;; Non-excluded std/*~0 modules share lib/static/std__<mod>.o
+                              ;; with libgerbil-std.o1 and libgerbil.{dylib,so} (Model 68).
+                              (let ((sname (shared-static-std0-name rel)))
+                                (and sname
+                                     (let ((sobj (path-expand (string-append "static/" sname ".o") build-lib))
+                                           (sscm (path-expand (string-append "static/" sname ".scm") build-lib)))
+                                       (and (file-exists? sobj)
+                                            (or (not (file-exists? sscm))
+                                                (not (file-newer? sscm sobj)))
+                                            sobj)))))))))))
            (pkg-stage-obj
             (lambda (base-name)
               (and pkg-bundle-dir norm-dir

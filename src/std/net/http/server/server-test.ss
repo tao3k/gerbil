@@ -1777,6 +1777,21 @@
                           (check (eq? (ServerMux-request-handler m (mk-req "/after-dir")) h2) => #t)
                           (check (RequestHandler? (ServerMux-request-handler m (mk-req "/single"))) => #t)
                           (check (RequestHandler? (ServerMux-request-handler m (mk-req "/assets/foo"))) => #t))
+                        ;; M29: segmented post-rest exact HashTable preserves first-match precedence
+                        (let ((m2 (new-static-mux
+                                   path: "/lead" h1
+                                   rest: "/api" h2
+                                   path: "/api/shadowed" h3
+                                   path: "/v2/a" h3
+                                   path: "/v2/a" h4
+                                   path: "/v2/b" h4
+                                   rest: "/other" h1
+                                   path: "/v3/z" h2)))
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/lead")) h1) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/api/shadowed")) h2) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/v2/a")) h3) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/v2/b")) h4) => #t)
+                          (check (eq? (ServerMux-request-handler m2 (mk-req "/v3/z")) h2) => #t))
                         ;; Precedence: duplicate exact path keeps first-wins; rest: shadows trailing exact path
                         (let ((m2 (new-static-mux
                                    path: "/dup" h1

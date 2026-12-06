@@ -33,7 +33,7 @@ namespace: #f
 (def __bundle-file-matches?-cell (vector #f))
 (def __load-scheme-cell (vector load))
 (def __norm-dir-mx (make-mutex 'norm-dir))
-(def __norm-dir-cache (make-hash-table)) ; absolute dir -> normalized dir with trailing sep
+(def __norm-dir-cell (vector (make-hash-table))) ; CoW snapshot: absolute dir -> normalized dir (Model 68)
 
 (def (__file-mtime path)
   (time->seconds
@@ -48,20 +48,27 @@ namespace: #f
 (def (__normalize-load-dir dir)
   (let (expanded (path-expand dir))
     (if (equal? dir expanded)
-      ;; Absolute load-path entry: safe to cache across cwd changes (cleared on load-path mutation).
-      (let (cached (with-lock __norm-dir-mx
-                     (lambda () (hash-get __norm-dir-cache dir))))
+      ;; Absolute load-path entry: wait-free CoW acquire snapshot lookup, writer-locked clone on miss.
+      (let* ((snap (__atomic-slot-load __norm-dir-cell 0 (__memory-order-code acquire)))
+             (cached (hash-get snap dir)))
         (or cached
             (let (norm (__normalize-dir-path expanded))
               (with-lock __norm-dir-mx
-                (lambda () (hash-put! __norm-dir-cache dir norm)))
+                (lambda ()
+                  (let ((cur (__atomic-slot-load __norm-dir-cell 0 (__memory-order-code acquire))))
+                    (unless (hash-key? cur dir)
+                      (let ((nxt (make-hash-table)))
+                        (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
+                        (hash-put! nxt dir norm)
+                        (__atomic-slot-exchange! __norm-dir-cell 0 nxt (__memory-order-code release)))))))
               norm)))
       ;; Relative load-path entry: always resolve against the current working directory.
       (__normalize-dir-path expanded))))
 
 (def (__clear-norm-dir-cache!)
   (with-lock __norm-dir-mx
-    (lambda () (hash-clear! __norm-dir-cache))))
+    (lambda ()
+      (__atomic-slot-exchange! __norm-dir-cell 0 (make-hash-table) (__memory-order-code release)))))
 
 (def (__set-bundle-file-matches?! fn)
   (__atomic-slot-exchange! __bundle-file-matches?-cell 0 fn (__memory-order-code release))

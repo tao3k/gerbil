@@ -2582,21 +2582,35 @@ package: gerbil/core
          (values #f body))))
 
     (def (make-unchecked-proc unchecked-proc signature return body)
-      (with-syntax ((unchecked-proc  unchecked-proc)
-                    (signature       signature)
-                    (return          return)
-                    (return-type     (resolve-return-type->type-descriptor stx return))
-                    (in              (signature-arguments-in signature))
-                    ((body ...)       body))
-        (syntax/loc stx
-          (define-values (unchecked-proc)
-            (lambda in
-              (with-procedure-signature (#f return #f)
-                (begin-annotation (@type return-type)
-                  (begin-annotation (@type.return return-type)
-                    (return-contract
-                      (with-procedure-unchecked-contract signature body ...)
-                      return)))))))))
+      ;; Propagate (declare (not interrupts-enabled)) to unchecked-proc so entry
+      ;; wrappers and opt-lambda/kw-lambda dispatch emit zero ___POLL (Rule 3p / Model 68).
+      (let ((no-intr? (body-not-interrupts-enabled? body)))
+        (with-syntax ((unchecked-proc  unchecked-proc)
+                      (signature       signature)
+                      (return          return)
+                      (return-type     (resolve-return-type->type-descriptor stx return))
+                      (in              (signature-arguments-in signature))
+                      ((body ...)       body))
+          (if no-intr?
+            (syntax/loc stx
+              (define-values (unchecked-proc)
+                (lambda in
+                  (declare (not interrupts-enabled))
+                  (with-procedure-signature (#f return #f)
+                    (begin-annotation (@type return-type)
+                      (begin-annotation (@type.return return-type)
+                        (return-contract
+                          (with-procedure-unchecked-contract signature body ...)
+                          return)))))))
+            (syntax/loc stx
+              (define-values (unchecked-proc)
+                (lambda in
+                  (with-procedure-signature (#f return #f)
+                    (begin-annotation (@type return-type)
+                      (begin-annotation (@type.return return-type)
+                        (return-contract
+                          (with-procedure-unchecked-contract signature body ...)
+                          return)))))))))))
 
     (def (make-checked-proc checked-proc unchecked-proc checked-macro signature return body)
       (with-syntax ((checked-proc   checked-proc)

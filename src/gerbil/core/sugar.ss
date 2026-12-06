@@ -274,6 +274,40 @@ package: gerbil/core
             (if (stx-null? rest) ids (cons rest ids))
             stx)))))
 
+    (define (body-not-interrupts-enabled? body)
+      (define (decl-has-not-intr? form)
+        (syntax-case form ()
+          ((_ clause ...)
+           (let lp ((cs #'(clause ...)))
+             (syntax-case cs ()
+               ((c . more)
+                (or (syntax-case #'c ()
+                      ((not-kw ie)
+                       (and (identifier? #'not-kw)
+                            (eq? (stx-e #'not-kw) 'not)
+                            (identifier? #'ie)
+                            (eq? (stx-e #'ie) 'interrupts-enabled)))
+                      (_ #f))
+                    (lp #'more)))
+               (_ #f))))
+          (_ #f)))
+      (let lp ((rest body))
+        (syntax-case rest ()
+          ((form . more)
+           (if (and (stx-pair? #'form)
+                    (let ((head (stx-car #'form)))
+                      (and (identifier? head)
+                           (eq? (stx-e head) 'declare))))
+             (or (decl-has-not-intr? #'form)
+                 (lp #'more))
+             #f))
+          (_ #f))))
+
+    (define (wrap-opt-clause hd expr no-intr?)
+      (if no-intr?
+        (list hd #'(declare (not interrupts-enabled)) expr)
+        (list hd expr)))
+
     (define (generate-opt-primary pre opt tail body)
       (with-syntax (((pre ...)
                      pre)
@@ -283,11 +317,11 @@ package: gerbil/core
                     (body body))
         #'(lambda% (pre ... opt ... . tail) . body)))
 
-    (define (generate-opt-dispatch primary pre opt tail)
-      (cons (list pre (generate-opt-clause primary pre opt))
-            (generate-opt-dispatch* primary pre opt tail)))
+    (define (generate-opt-dispatch primary pre opt tail no-intr?)
+      (cons (wrap-opt-clause pre (generate-opt-clause primary pre opt) no-intr?)
+            (generate-opt-dispatch* primary pre opt tail no-intr?)))
 
-    (define (generate-opt-dispatch* primary pre opt tail)
+    (define (generate-opt-dispatch* primary pre opt tail no-intr?)
       (let recur ((opt-rest opt) (right '()))
         (cond
          ((pair? opt-rest)
@@ -303,10 +337,12 @@ package: gerbil/core
                           (reverse right))
                          (bind hd))
             (cons
-             (list #'(pre-bind ... opt-bind ... bind)
-                   (generate-opt-clause primary
-                                        (append pre (reverse right*))
-                                        rest))
+             (wrap-opt-clause
+              #'(pre-bind ... opt-bind ... bind)
+              (generate-opt-clause primary
+                                   (append pre (reverse right*))
+                                   rest)
+              no-intr?)
              (recur rest right*))))
          ((stx-null? tail) '())
          (else
@@ -317,9 +353,11 @@ package: gerbil/core
                         (tail tail)
                         (primary primary))
             (list
-             (list #'(pre ... opt ... . tail)
-                   (syntax/loc stx
-                     (apply primary pre ... opt ... tail)))))))))
+             (wrap-opt-clause
+              #'(pre ... opt ... . tail)
+              (syntax/loc stx
+                (apply primary pre ... opt ... tail))
+              no-intr?)))))))
 
     (define (generate-opt-clause primary pre opt)
       (let recur ((opt-rest opt) (right '()))
@@ -341,7 +379,7 @@ package: gerbil/core
             (syntax/loc stx
               (primary pre ... opt ...))))))
 
-    (define (generate-kw-primary key kwargs args body)
+    (define (generate-kw-primary key kwargs args body no-intr?)
       (define (make-body kwargs kwvals)
         (if (pair? kwargs)
           (let* ((kwarg (car kwargs))
@@ -363,9 +401,14 @@ package: gerbil/core
                        ((kwval ...) (gentemps (map cadr kwargs)))
                        (args args)
                        (body (make-body kwargs #'(kwval ...))))
-          (syntax/loc stx
-            (lambda (kwvar kwval ... . args)
-              body))))
+          (if no-intr?
+            (syntax/loc stx
+              (lambda (kwvar kwval ... . args)
+                (declare (not interrupts-enabled))
+                body))
+            (syntax/loc stx
+              (lambda (kwvar kwval ... . args)
+                body)))))
 
       (define (make-dispatch main)
         (with-syntax* ((kwvar (or key (syntax-local-introduce '@@keywords)))
@@ -375,9 +418,14 @@ package: gerbil/core
                                  #'(symbolic-table-ref kwvar 'key absent-value)))
                              kwargs))
                        (main main))
-          (syntax/loc stx
-            (lambda (kwvar . args)
-              (apply main kwvar get-kw ... args)))))
+          (if no-intr?
+            (syntax/loc stx
+              (lambda (kwvar . args)
+                (declare (not interrupts-enabled))
+                (apply main kwvar get-kw ... args)))
+            (syntax/loc stx
+              (lambda (kwvar . args)
+                (apply main kwvar get-kw ... args))))))
 
       (with-syntax* ((main-id (genident 'kw-lambda-main))
                      (dispatch (make-dispatch #'main-id))
@@ -385,7 +433,7 @@ package: gerbil/core
         #'(let-values (((main-id) main))
             dispatch)))
 
-    (define (generate-kw-dispatch primary kwargs strict?)
+    (define (generate-kw-dispatch primary kwargs strict? no-intr?)
       ;; when the procedure doesn't accept arbitrary keywords (strict? = #t)
       ;; generate a "perfect hash table" as a vector for the keywords
       ;; this is compile-time generated, with no associated runtime-cost.
@@ -394,7 +442,9 @@ package: gerbil/core
       (with-syntax ((pht (and strict? (generate-kw-table (map car kwargs))))
                     (K primary)
                     ($args (genident 'args)))
-        #'(lambda% $args (apply keyword-dispatch 'pht K $args))))
+        (if no-intr?
+          #'(lambda% $args (declare (not interrupts-enabled)) (apply keyword-dispatch 'pht K $args))
+          #'(lambda% $args (apply keyword-dispatch 'pht K $args)))))
 
     (define (generate-kw-table kws)
       (let rehash ((pht (make-vector (length kws) #f)))
@@ -420,13 +470,15 @@ package: gerbil/core
        (opt-lambda? #'hd)
        (with-syntax* (((values pre opt tail)
                        (opt-lambda-split #'hd))
+                      ((values no-intr?)
+                       (body-not-interrupts-enabled? #'body))
                       ($primary (genident 'opt-lambda))
                       (primary
                        (stx-wrap-source
                         (generate-opt-primary pre opt tail #'body)
                         (stx-source stx)))
                       ((clause ...)
-                       (generate-opt-dispatch #'$primary pre opt tail))
+                       (generate-opt-dispatch #'$primary pre opt tail no-intr?))
                       (dispatch
                        (syntax/loc stx
                          (case-lambda clause ...))))
@@ -437,14 +489,16 @@ package: gerbil/core
        (with-syntax* ((_ (check-duplicate-bindings #'hd))
                       ((values key kwargs args)
                        (kw-lambda-split #'hd))
+                      ((values no-intr?)
+                       (body-not-interrupts-enabled? #'body))
                       ($primary (genident 'kw-lambda))
                       (primary
                        (stx-wrap-source
-                        (generate-kw-primary key kwargs args #'body)
+                        (generate-kw-primary key kwargs args #'body no-intr?)
                         (stx-source stx)))
                       (dispatch
                        (stx-wrap-source
-                        (generate-kw-dispatch #'$primary kwargs (not key))
+                        (generate-kw-dispatch #'$primary kwargs (not key) no-intr?)
                         (stx-source stx))))
          #'(let-values ((($primary) primary))
              dispatch)))))

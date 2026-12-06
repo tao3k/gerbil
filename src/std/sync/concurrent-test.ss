@@ -394,4 +394,59 @@
         (check (concurrent-table-ref ct "a" #f) => 15)
         (check (concurrent-table-size ct) => 1)
         (check (concurrent-table-delete! ct "a") => #t)
-        (check (concurrent-table-size ct) => 0)))))
+        (check (concurrent-table-size ct) => 0)))
+
+    (test-case "M29: ConcurrentTable lock-free cooperative dynamic resize under 12-VP storm"
+      (let* ((nthr (smp-nthreads))
+             (per 600)
+             (total (fx* nthr per))
+             ;; Start from tiny 16-bucket table to force multiple 2x resizes (16->32->...->4096+)
+             (ct (make-concurrent-table 16 eq? eq?-hash))
+             (readers-go (make-atomic-fxbox 1))
+             (reader-errs (make-atomic-fxbox 0))
+             (readers
+              (for/collect (_ (in-range 4))
+                (spawn
+                 (lambda ()
+                   (let lp ((k 0))
+                     (when (fx= (atomic-fxbox-ref readers-go (memory-order acquire)) 1)
+                       (let ((v (concurrent-table-ref ct (fxmodulo k total) 'absent)))
+                         (unless (or (eq? v 'absent) (fixnum? v))
+                           (atomic-fxbox-fetch-add! reader-errs 1 (memory-order relaxed))))
+                       (lp (fx+ k 17))))))))
+             (writers
+              (for/collect (tid (in-range nthr))
+                (spawn
+                 (lambda ()
+                   (let ((base (fx* tid per)))
+                     (for (i (in-range per))
+                       (let ((k (fx+ base i)))
+                         (concurrent-table-set! ct k (fx* k 3))
+                         (concurrent-table-update! ct k (lambda (f? v) (if f? (fx+ v 1) -1)))))))))))
+        (for-each thread-join! writers)
+        (atomic-fxbox-set! readers-go 0 (memory-order release))
+        (for-each thread-join! readers)
+        (check (atomic-fxbox-ref reader-errs (memory-order acquire)) => 0)
+        (check (concurrent-table-size ct) => total)
+        ;; Every single inserted & updated key survived multi-generation resize intact.
+        (let ((bad 0))
+          (for (k (in-range total))
+            (unless (eqv? (concurrent-table-ref ct k #f) (fx+ (fx* k 3) 1))
+              (set! bad (fx+ bad 1))))
+          (check bad => 0))
+        ;; Delete half concurrently and verify exact striped size & remaining values.
+        (let ((deleters
+               (for/collect (tid (in-range nthr))
+                 (spawn
+                  (lambda ()
+                    (let ((base (fx* tid per)))
+                      (for (i (in-range (fxquotient per 2)))
+                        (check (concurrent-table-delete! ct (fx+ base i)) => #t))))))))
+          (for-each thread-join! deleters))
+        (check (concurrent-table-size ct) => (fx* nthr (fx- per (fxquotient per 2)))))
+      ;; Adversarial constant hash must not infinite-resize when size < 2*cap.
+      (let ((ct-col (make-concurrent-table 16 equal? (lambda (_) 7))))
+        (for (i (in-range 20))
+          (concurrent-table-set! ct-col (number->string i) i))
+        (check (concurrent-table-size ct-col) => 20)
+        (check (concurrent-table-ref ct-col "19" #f) => 19)))))

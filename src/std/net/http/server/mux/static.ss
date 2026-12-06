@@ -16,10 +16,11 @@
   ((match?  : :procedure)
    (handler : RequestHandler)))
 
-;; `exact` is a pure read-only `make-hash-table-string` holding all contiguous
-;; leading exact-path (`path:` / `file:`) routes for O(1) lock-free dispatch;
-;; `rules` holds any remaining prefix (`rest:` / `dir:`), custom `StaticRule`,
-;; or post-prefix exact rules in strict first-match declaration order.
+;; `exact` holds the leading contiguous exact-path (`path:` / `file:`) routes for
+;; O(1) lock-free dispatch. `rules` preserves strict first-match declaration order
+;; while collapsing every subsequent contiguous run of exact `path:` / `file:` routes
+;; into its own immutable `make-hash-table-string` segment so mixed servers retain O(1)
+;; exact lookup without hoisting past earlier `rest:` / `dir:` / `StaticRule` rules (Model 68).
 (defstruct static-mux
   ((exact :- :t)
    (rules :- :list))
@@ -32,50 +33,57 @@
 
 (def (compile-static-rules (lst : :list))
   (let ((exact #f))
-    (def (record-exact! path handler)
+    (def (put-first! tbl path handler)
+      ;; Preserve first-match precedence when duplicate exact paths are declared.
+      (unless (hash-key? tbl path)
+        (hash-put! tbl path handler)))
+    (def (record-leading! path handler)
       (unless exact
         (set! exact (make-hash-table-string)))
-      ;; Preserve first-match precedence when duplicate exact paths are declared.
-      (unless (hash-key? exact path)
-        (hash-put! exact path handler)))
+      (put-first! exact path handler))
+    (def (record-segment! rules seg path handler)
+      (let ((tbl (or seg (make-hash-table-string))))
+        (put-first! tbl path handler)
+        (values rules tbl)))
+    (def (flush-segment rules seg)
+      (if seg (cons seg rules) rules))
     (let loop ((rest lst :- :list)
                (rules [] :- :list)
-               (exact-prefix? #t))
+               (exact-prefix? #t)
+               (cur-seg #f))
       (match rest
         ([(? StaticRule? rule) . rest]
-         (loop rest (cons rule rules) #f))
+         (loop rest (cons rule (flush-segment rules cur-seg)) #f #f))
         ([path: (? string? path) (? RequestHandler? handler) . rest]
          (if exact-prefix?
            (begin
-             (record-exact! path handler)
-             (loop rest rules #t))
-           (loop rest
-                 (cons (StaticRule (match-path path) handler)
-                       rules)
-                 #f)))
+             (record-leading! path handler)
+             (loop rest rules #t #f))
+           (let-values (((rules* seg*) (record-segment! rules cur-seg path handler)))
+             (loop rest rules* #f seg*))))
         ([rest: (? string? path) (? RequestHandler? handler) . rest]
          (loop rest
                (cons (StaticRule (match-rest path) handler)
-                     rules)
+                     (flush-segment rules cur-seg))
+               #f
                #f))
         ([file: (? string? path) (? string? file-path) . rest]
          (let ((handler (new-file-handler file-path)))
            (if exact-prefix?
              (begin
-               (record-exact! path handler)
-               (loop rest rules #t))
-             (loop rest
-                   (cons (StaticRule (match-path path) handler)
-                         rules)
-                   #f))))
+               (record-leading! path handler)
+               (loop rest rules #t #f))
+             (let-values (((rules* seg*) (record-segment! rules cur-seg path handler)))
+               (loop rest rules* #f seg*)))))
         ([dir: (? string? path) (? string? dir-path) . rest]
          (loop rest
                (cons (StaticRule (match-rest path)
                                  (new-directory-handler path dir-path))
-                     rules)
+                     (flush-segment rules cur-seg))
+               #f
                #f))
         ([]
-         (values exact (reverse! rules)))
+         (values exact (reverse! (flush-segment rules cur-seg))))
         (else
          (raise-bad-argument compile-static-rules "static rule list" lst rest))))))
 
@@ -107,10 +115,15 @@
            (let loop ((rest self.rules :- :list))
              => RequestHandler
              (match rest
-               ([rule . rest]
-                (using (rule :- StaticRule)
-                  (if (rule.match? req)
-                    rule.handler
-                    (loop rest))))
+               ([entry . rest]
+                (if (StaticRule? entry)
+                  (using (rule entry :- StaticRule)
+                    (if (rule.match? req)
+                      rule.handler
+                      (loop rest)))
+                  (let ((seg-hit (hash-get (:- entry HashTable) req.url.path)))
+                    (if seg-hit
+                      (:- seg-hit RequestHandler)
+                      (loop rest)))))
                (else
                 Not-Found-handler)))))))))

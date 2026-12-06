@@ -618,23 +618,46 @@ namespace: gxc
               (generate-runtime-lambda-form self hd body))))
       [condition ['apply dispatch args]]))
 
+  (def (decl-not-interrupts-enabled? d)
+    (and (pair? d)
+         (eq? (car d) 'declare)
+         (find (lambda (x) (equal? x '(not interrupts-enabled))) (cdr d))
+         #t))
+
+  (def (clause-not-interrupts-enabled? clause)
+    (match clause
+      ([_ ['apply ['lambda _ . body] _]]
+       (let lp ((rest body))
+         (and (pair? rest)
+              (pair? (car rest))
+              (eq? (caar rest) 'declare)
+              (or (decl-not-interrupts-enabled? (car rest))
+                  (lp (cdr rest))))))
+      (else #f)))
+
   (ast-case stx ()
     ((_ (hd body) ...)
-     (let ((args (generate-runtime-temporary))
-           (arglen (generate-runtime-temporary))
-           (name (or (hash-get (current-compile-runtime-names) stx)
-                     '(quote case-lambda-dispatch))))
-       ['lambda args
-         ['let [[arglen
-                 (with-inline-unsafe-primitives
-                     ['##length args]
-                   ['let []
-                     '(declare (not safe))
-                     ['##length args]])]]
-           ['cond
-            (map (cut generate1 args arglen <> <>) #'(hd ...) #'(body ...)) ...
-            ['else
-             ['##raise-wrong-number-of-arguments-exception name args]]]]]))))
+     (let* ((args (generate-runtime-temporary))
+            (arglen (generate-runtime-temporary))
+            (name (or (hash-get (current-compile-runtime-names) stx)
+                      '(quote case-lambda-dispatch)))
+            (clauses (map (cut generate1 args arglen <> <>) #'(hd ...) #'(body ...)))
+            (no-intr? (and (pair? clauses)
+                           (andmap clause-not-interrupts-enabled? clauses)))
+            (dispatch-body
+             ['let [[arglen
+                     (with-inline-unsafe-primitives
+                         ['##length args]
+                       ['let []
+                         '(declare (not safe))
+                         ['##length args]])]]
+               ['cond
+                clauses ...
+                ['else
+                 ['##raise-wrong-number-of-arguments-exception name args]]]]))
+       (if no-intr?
+         ['lambda args '(declare (not interrupts-enabled)) dispatch-body]
+         ['lambda args dispatch-body])))))
 
 (def (generate-runtime-let-values% self stx (compiled-body? #f))
   (def (generate-simple hd body)

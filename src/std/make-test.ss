@@ -171,4 +171,43 @@
                             (let ((v (and s (string->number s))))
                               (if (and (fixnum? v) (fx> v 0)) v 0))))
              (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores))))
-        (test-parallel-make-error-unwind cores)))))
+        (test-parallel-make-error-unwind cores)))
+
+    (test-case "M29: std-stage-obj honors shared lib/static/std__<mod>.o freshness"
+      (let* ((tmp (make-temporary-file-name "make-m29-static-o"))
+             (src-dir (path-expand "src/std" tmp))
+             (build-dir (path-expand "build" tmp))
+             (lib-dir (path-expand "lib" build-dir))
+             (mod-dir (path-expand "std/demo" lib-dir))
+             (static-dir (path-expand "static" lib-dir))
+             (prev-prefix (getenv "GERBIL_BUILD_PREFIX" #f)))
+        (unwind-protect
+          (begin
+            (create-directory* src-dir)
+            (create-directory* mod-dir)
+            (create-directory* static-dir)
+            (let ((loader-scm (path-expand "foo.scm" mod-dir))
+                  (rt-scm (path-expand "foo~0.scm" mod-dir))
+                  (st-scm (path-expand "std__demo__foo.scm" static-dir))
+                  (st-o (path-expand "std__demo__foo.o" static-dir)))
+              (call-with-output-file loader-scm
+                (lambda (p) (display "(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))\n(begin (load-module \"std/demo/foo~0\"))\n" p)))
+              (call-with-output-file rt-scm (lambda (p) (display "(begin (define std/demo/foo#x 1))\n" p)))
+              (call-with-output-file st-scm (lambda (p) (display "(begin (define std/demo/foo#x 1))\n" p)))
+              (setenv "GERBIL_BUILD_PREFIX" build-dir)
+              (let ((settings (std/make#make-settings srcdir: src-dir libdir: lib-dir prefix: "std" target: 'C)))
+                ;; Missing static .o -> NOT ready
+                (check (std/make#gxc-native-outputs-ready? "demo/foo" settings) => #f)
+                ;; Touch static .o strictly newer than .scm -> ready via shared-static-std0-name
+                (thread-sleep! 1.1)
+                (call-with-output-file st-o (lambda (p) (display "obj" p)))
+                (check (std/make#gxc-native-outputs-ready? "demo/foo" settings) => #t)
+                ;; Touch static .scm newer than static .o -> stale, NOT ready!
+                (thread-sleep! 1.1)
+                (call-with-output-file st-scm (lambda (p) (display "(begin (define std/demo/foo#x 2))\n" p)))
+                (check (std/make#gxc-native-outputs-ready? "demo/foo" settings) => #f))))
+          (begin
+            (if prev-prefix
+              (setenv "GERBIL_BUILD_PREFIX" prev-prefix)
+              (setenv "GERBIL_BUILD_PREFIX"))
+            (with-catch void (lambda () (delete-file-or-directory tmp #t)))))))))

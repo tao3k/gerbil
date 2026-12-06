@@ -574,12 +574,26 @@
       (values #t r))))
 
 ;;;============================================================================
-;;; 4. Wait-Free-Read / Lock-Free-Write Sharded Concurrent Hash Table
-;;;    (Direct Atomic Bucket Primitives + 128B-Padded Striped Element Counters)
+;;; 4. Wait-Free-Read / Lock-Free-Write Dynamically Resizing Concurrent Hash Table
+;;;    (Cooperative Forwarding Resize + 128B-Padded Striped Counters, Models 65, 67)
+
+(def %CT-UNINIT (##vector 'ct-uninit))
+(def %CT-MOVED  (##vector 'ct-moved))
+(def %CT-FROZEN (##vector 'ct-frozen))
+(def %CT-RESIZE-STRIDE 16)
+
+;; Immutable bucket-array generation with atomic `next` pointer and 128B-padded
+;; cooperative migration cursors (`meta[0]=transfer-idx`, `meta[16]=done-count`).
+(defstruct %CTState
+  ((mask    :- :fixnum)
+   (cap     :- :fixnum)
+   (buckets :- :vector)
+   next
+   (meta    :- :vector))
+  final: #t)
 
 (defstruct ConcurrentTable
-  ((mask     :- :fixnum)
-   (buckets  :- :vector)
+  (state
    (eq-fn    :- :procedure)
    (hash-fn  :- :procedure)
    (eq-fast? :- :boolean)
@@ -593,21 +607,27 @@
                             (hash-fn : :procedure := equal?-hash))
   => ConcurrentTable
   (let* ((nb (%next-pow2 (if (fx> min-buckets 0) min-buckets 64)))
-         (buckets (make-vector nb '()))
+         (st (%CTState (fx- nb 1) nb (make-vector nb '()) #f (make-vector 32 0)))
          (nprocs (let ((p (##current-vm-processor-count)))
                    (if (and (fixnum? p) (fx> p 0)) p 1)))
          (cstripes (min 16 (%next-pow2-min1 nprocs)))
          (counts (make-vector (fxarithmetic-shift-left cstripes 4) 0)))
-    (ConcurrentTable (fx- nb 1) buckets eq-fn hash-fn (##eq? eq-fn eq?)
+    (ConcurrentTable st eq-fn hash-fn (##eq? eq-fn eq?)
                      counts cstripes (fx- cstripes 1))))
 
 (defalias concurrent-table? ConcurrentTable?)
 
-(definline (%ct-bucket-idx (ct :- ConcurrentTable) key)
+(definline (%ct-bucket-idx (ct :- ConcurrentTable) (mask :- :fixnum) key)
   (let ((h (ct.hash-fn key)))
     (unless (fixnum? h)
       (raise-bad-argument %ct-bucket-idx "fixnum hash code" h))
-    (fxand (:- h :fixnum) ct.mask)))
+    (fxand (:- h :fixnum) mask)))
+
+(definline (%ct-hash (ct :- ConcurrentTable) key)
+  (let ((h (ct.hash-fn key)))
+    (unless (fixnum? h)
+      (raise-bad-argument %ct-bucket-idx "fixnum hash code" h))
+    (:- h :fixnum)))
 
 (definline (%ct-count-slot (ct :- ConcurrentTable))
   (fxarithmetic-shift-left (fxand (##current-processor-id) ct.cmask) 4))
@@ -636,54 +656,54 @@
         (loop nxt p)))))
 
 (def (%alist-replace-eq alist key val)
-  (let loop ((xs alist) (prefix '()))
+  (let loop ((xs alist) (prefix '()) (depth 0))
     (cond
      ((##null? xs)
-      (values (cons (cons key val) alist) #f))
+      (values (cons (cons key val) alist) #f depth))
      ((##eq? (##caar xs) key)
-      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t))
+      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t 0))
      (else
-      (loop (##cdr xs) (cons (##car xs) prefix))))))
+      (loop (##cdr xs) (cons (##car xs) prefix) (##fx+ depth 1))))))
 
 (def (%alist-replace alist key val eq-fn)
-  (let loop ((xs alist) (prefix '()))
+  (let loop ((xs alist) (prefix '()) (depth 0))
     (cond
      ((##null? xs)
-      (values (cons (cons key val) alist) #f))
+      (values (cons (cons key val) alist) #f depth))
      ((eq-fn (##caar xs) key)
-      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t))
+      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t 0))
      (else
-      (loop (##cdr xs) (cons (##car xs) prefix))))))
+      (loop (##cdr xs) (cons (##car xs) prefix) (##fx+ depth 1))))))
 
 (def (%alist-update-eq alist key updater)
-  (let loop ((xs alist) (prefix '()))
+  (let loop ((xs alist) (prefix '()) (depth 0))
     (cond
      ((##null? xs)
       (let ((new-val (updater #f #f)))
-        (values (cons (cons key new-val) alist) #f new-val #t)))
+        (values (cons (cons key new-val) alist) #f new-val #t depth)))
      ((##eq? (##caar xs) key)
       (let* ((old-val (##cdar xs))
              (new-val (updater #t old-val)))
         (if (##eq? new-val old-val)
-          (values alist #t new-val #f)
-          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t))))
+          (values alist #t new-val #f 0)
+          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t 0))))
      (else
-      (loop (##cdr xs) (cons (##car xs) prefix))))))
+      (loop (##cdr xs) (cons (##car xs) prefix) (##fx+ depth 1))))))
 
 (def (%alist-update alist key updater eq-fn)
-  (let loop ((xs alist) (prefix '()))
+  (let loop ((xs alist) (prefix '()) (depth 0))
     (cond
      ((##null? xs)
       (let ((new-val (updater #f #f)))
-        (values (cons (cons key new-val) alist) #f new-val #t)))
+        (values (cons (cons key new-val) alist) #f new-val #t depth)))
      ((eq-fn (##caar xs) key)
       (let* ((old-val (##cdar xs))
              (new-val (updater #t old-val)))
         (if (##eq? new-val old-val)
-          (values alist #t new-val #f)
-          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t))))
+          (values alist #t new-val #f 0)
+          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t 0))))
      (else
-      (loop (##cdr xs) (cons (##car xs) prefix))))))
+      (loop (##cdr xs) (cons (##car xs) prefix) (##fx+ depth 1))))))
 
 (def (%alist-delete-eq alist key)
   (let loop ((xs alist) (prefix '()))
@@ -716,13 +736,106 @@
               (fx+ acc (:- (__atomic-fx-load counts slot (__memory-order-code acquire)) :fixnum)))
         (if (fx> acc 0) acc 0)))))
 
-;; Wait-free read: single acquire load + immutable bucket scan.
+;; Migrate old bucket `i` from `st` into `nxt` (Model 67):
+;;   1. Freeze old-b[i]: alist -> (cons %CT-FROZEN alist) so concurrent readers still read it
+;;      wait-free while writers are prevented from losing updates.
+;;   2. Split frozen alist into lo (hash & old-cap == 0) and hi (hash & old-cap != 0).
+;;   3. Idempotent CAS %CT-UNINIT -> lo / hi in new-b (never overwrites concurrent new-table writes).
+;;   4. Uninterruptible CAS old-b[i]: frozen -> %CT-MOVED, single-winner done-count++, and
+;;      final ct.state CAS st -> nxt once all old-cap buckets are moved.
+(def (%ct-migrate-bucket! (ct :- ConcurrentTable) (st :- %CTState) (nxt :- %CTState) (i :- :fixnum))
+  (let ((old-b st.buckets)
+        (new-b nxt.buckets)
+        (old-cap st.cap)
+        (hash-fn ct.hash-fn))
+    (let ((frozen
+           (let flp ()
+             (let ((cur (__atomic-slot-load old-b i (__memory-order-code acquire))))
+               (cond
+                ((##eq? cur %CT-MOVED) #f)
+                ((and (##pair? cur) (##eq? (##car cur) %CT-FROZEN)) cur)
+                (else
+                 (let ((tag (cons %CT-FROZEN cur)))
+                   (if (##eq? (__atomic-slot-cas! old-b i cur tag (__memory-order-code acquire-release)) cur)
+                     tag
+                     (flp)))))))))
+      (when frozen
+        (let split ((xs (##cdr frozen)) (lo '()) (hi '()))
+          (if (##null? xs)
+            (begin
+              (__atomic-slot-cas! new-b i %CT-UNINIT lo (__memory-order-code acquire-release))
+              (__atomic-slot-cas! new-b (##fx+ i old-cap) %CT-UNINIT hi (__memory-order-code acquire-release))
+              (let ()
+                (declare (not interrupts-enabled))
+                (when (##eq? (__atomic-slot-cas! old-b i frozen %CT-MOVED (__memory-order-code acquire-release)) frozen)
+                  (let ((prev (:- (__atomic-fx-fetch-add! st.meta 16 1 (__memory-order-code acquire-release)) :fixnum)))
+                    (when (##fx= (##fx+ prev 1) old-cap)
+                      (struct-atomic-cas! ConcurrentTable ct state st nxt acquire-release))))))
+            (let* ((entry (##car xs))
+                   (h (:- (hash-fn (##car entry)) :fixnum)))
+              (if (##fx= (##fxand h old-cap) 0)
+                (split (##cdr xs) (cons entry lo) hi)
+                (split (##cdr xs) lo (cons entry hi))))))))))
+
+;; Cooperatively help move one stride of buckets from `st` -> `nxt` (plus target bucket first).
+(def (%ct-help-resize! (ct :- ConcurrentTable) (st :- %CTState) (nxt :- %CTState) (target-idx :- :fixnum))
+  (when (##fx>= target-idx 0)
+    (%ct-migrate-bucket! ct st nxt target-idx))
+  (let* ((cap st.cap)
+         (lo (:- (__atomic-fx-fetch-add! st.meta 0 %CT-RESIZE-STRIDE (__memory-order-code acquire-release)) :fixnum)))
+    (if (##fx< lo cap)
+      (let ((hi (if (##fx< (##fx+ lo %CT-RESIZE-STRIDE) cap) (##fx+ lo %CT-RESIZE-STRIDE) cap)))
+        (let lp ((i lo))
+          (when (##fx< i hi)
+            (%ct-migrate-bucket! ct st nxt i)
+            (lp (##fx+ i 1)))))
+      ;; All strides claimed; if a peer stalled mid-stride, finish any non-MOVED bucket (lock-free progress).
+      (when (##eq? (struct-atomic-ref ConcurrentTable ct state acquire) st)
+        (let ((old-b st.buckets))
+          (let sweep ((i 0))
+            (when (and (##fx< i cap)
+                       (##eq? (struct-atomic-ref ConcurrentTable ct state acquire) st))
+              (unless (##eq? (__atomic-slot-load old-b i (__memory-order-code acquire)) %CT-MOVED)
+                (%ct-migrate-bucket! ct st nxt i))
+              (sweep (##fx+ i 1)))))))))
+
+;; Trigger a 2x power-of-2 resize lazily only after an insert observes chain depth >= 4
+;; AND total striped size >= 2 * cap (guards against adversarial hash-collision thrash).
+(def (%ct-maybe-resize! (ct :- ConcurrentTable) (st :- %CTState))
+  (let ((cap st.cap)
+        (max-cap (fxarithmetic-shift-right (##greatest-fixnum) 2)))
+    (when (and (##fx< cap max-cap)
+               (##eq? (struct-atomic-ref ConcurrentTable ct state acquire) st)
+               (##not (struct-atomic-ref %CTState st next acquire))
+               (##fx>= (concurrent-table-size ct) (##fxarithmetic-shift-left cap 1)))
+      (let* ((new-cap (##fxarithmetic-shift-left cap 1))
+             (cand (%CTState (##fx- new-cap 1) new-cap (make-vector new-cap %CT-UNINIT) #f (make-vector 32 0)))
+             (prev (struct-atomic-cas! %CTState st next #f cand acquire-release))
+             (nxt (:- (if prev prev cand) %CTState)))
+        (%ct-help-resize! ct st nxt -1)))))
+
+;; Wait-free read: acquire-load state + bucket; frozen buckets remain readable directly,
+;; and %CT-MOVED guarantees the corresponding bucket in `next` is already initialized (Model 67).
 (def (concurrent-table-ref (ct : ConcurrentTable) key (default : :t := #f))
-  (let* ((alist (__atomic-slot-load ct.buckets (%ct-bucket-idx ct key) (__memory-order-code acquire)))
-         (entry (if ct.eq-fast?
-                  (%alist-find-eq alist key)
-                  (%alist-find alist key ct.eq-fn))))
-    (if entry (##cdr entry) default)))
+  (let ((h (%ct-hash ct key))
+        (eq-fast? ct.eq-fast?)
+        (eq-fn ct.eq-fn))
+    (let loop ((st (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+      (using (st :- %CTState)
+        (let ((head (__atomic-slot-load st.buckets (##fxand h st.mask) (__memory-order-code acquire))))
+          (cond
+           ((##eq? head %CT-MOVED)
+            (loop (:- (struct-atomic-ref %CTState st next acquire) %CTState)))
+           ((and (##pair? head) (##eq? (##car head) %CT-FROZEN))
+            (let ((entry (if eq-fast?
+                           (%alist-find-eq (##cdr head) key)
+                           (%alist-find (##cdr head) key eq-fn))))
+              (if entry (##cdr entry) default)))
+           (else
+            (let ((entry (if eq-fast?
+                           (%alist-find-eq head key)
+                           (%alist-find head key eq-fn))))
+              (if entry (##cdr entry) default)))))))))
 
 ;; Execute winning bucket CAS and striped counter delta together with interrupts
 ;; disabled and release ordering (paired with acquire in concurrent-table-size, Model 65).
@@ -741,54 +854,93 @@
       #f)))
 
 (def (concurrent-table-set! (ct : ConcurrentTable) key val)
-  (let ((buckets ct.buckets)
-        (idx (%ct-bucket-idx ct key))
+  (let ((h (%ct-hash ct key))
         (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
-    (let loop ()
-      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
-        (let-values (((nxt existed)
-                      (if eq-fast?
-                        (%alist-replace-eq cur key val)
-                        (%alist-replace cur key val eq-fn))))
-          (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) (if existed 0 1))
-            val
-            (loop)))))))
+    (let loop ((st (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+      (using (st :- %CTState)
+        (let* ((buckets st.buckets)
+               (idx (##fxand h st.mask))
+               (cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
+          (cond
+           ((or (##eq? cur %CT-MOVED)
+                (and (##pair? cur) (##eq? (##car cur) %CT-FROZEN)))
+            (let ((nxt (:- (struct-atomic-ref %CTState st next acquire) %CTState)))
+              (%ct-help-resize! ct st nxt (if (##eq? cur %CT-MOVED) -1 idx))
+              (loop nxt)))
+           ((##eq? cur %CT-UNINIT)
+            (loop (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+           (else
+            (let-values (((nxt-list existed depth)
+                          (if eq-fast?
+                            (%alist-replace-eq cur key val)
+                            (%alist-replace cur key val eq-fn))))
+              (if (%ct-cas-and-count! buckets idx cur nxt-list counts (%ct-count-slot ct) (if existed 0 1))
+                (begin
+                  (when (and (not existed) (##fx>= depth 4))
+                    (%ct-maybe-resize! ct st))
+                  val)
+                (loop st))))))))))
 
 (def (concurrent-table-update! (ct : ConcurrentTable) key (updater : :procedure))
-  (let ((buckets ct.buckets)
-        (idx (%ct-bucket-idx ct key))
+  (let ((h (%ct-hash ct key))
         (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
-    (let loop ()
-      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
-        (let-values (((nxt existed new-val changed?)
-                      (if eq-fast?
-                        (%alist-update-eq cur key updater)
-                        (%alist-update cur key updater eq-fn))))
-          (if (not changed?)
-            new-val
-            (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) (if existed 0 1))
-              new-val
-              (loop))))))))
+    (let loop ((st (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+      (using (st :- %CTState)
+        (let* ((buckets st.buckets)
+               (idx (##fxand h st.mask))
+               (cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
+          (cond
+           ((or (##eq? cur %CT-MOVED)
+                (and (##pair? cur) (##eq? (##car cur) %CT-FROZEN)))
+            (let ((nxt (:- (struct-atomic-ref %CTState st next acquire) %CTState)))
+              (%ct-help-resize! ct st nxt (if (##eq? cur %CT-MOVED) -1 idx))
+              (loop nxt)))
+           ((##eq? cur %CT-UNINIT)
+            (loop (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+           (else
+            (let-values (((nxt-list existed new-val changed? depth)
+                          (if eq-fast?
+                            (%alist-update-eq cur key updater)
+                            (%alist-update cur key updater eq-fn))))
+              (if (not changed?)
+                new-val
+                (if (%ct-cas-and-count! buckets idx cur nxt-list counts (%ct-count-slot ct) (if existed 0 1))
+                  (begin
+                    (when (and (not existed) (##fx>= depth 4))
+                      (%ct-maybe-resize! ct st))
+                    new-val)
+                  (loop st)))))))))))
 
 (def (concurrent-table-delete! (ct : ConcurrentTable) key)
   => :boolean
-  (let ((buckets ct.buckets)
-        (idx (%ct-bucket-idx ct key))
+  (let ((h (%ct-hash ct key))
         (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
-    (let loop ()
-      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
-        (let-values (((nxt found)
-                      (if eq-fast?
-                        (%alist-delete-eq cur key)
-                        (%alist-delete cur key eq-fn))))
-          (if (not found)
-            #f
-            (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) -1)
-              #t
-              (loop))))))))
+    (let loop ((st (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+      (using (st :- %CTState)
+        (let* ((buckets st.buckets)
+               (idx (##fxand h st.mask))
+               (cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
+          (cond
+           ((or (##eq? cur %CT-MOVED)
+                (and (##pair? cur) (##eq? (##car cur) %CT-FROZEN)))
+            (let ((nxt (:- (struct-atomic-ref %CTState st next acquire) %CTState)))
+              (%ct-help-resize! ct st nxt (if (##eq? cur %CT-MOVED) -1 idx))
+              (loop nxt)))
+           ((##eq? cur %CT-UNINIT)
+            (loop (:- (struct-atomic-ref ConcurrentTable ct state acquire) %CTState)))
+           (else
+            (let-values (((nxt-list found)
+                          (if eq-fast?
+                            (%alist-delete-eq cur key)
+                            (%alist-delete cur key eq-fn))))
+              (if (not found)
+                #f
+                (if (%ct-cas-and-count! buckets idx cur nxt-list counts (%ct-count-slot ct) -1)
+                  #t
+                  (loop st)))))))))))
