@@ -224,19 +224,29 @@ namespace: gx
     (struct-instance-init! self id (make-hash-table-eq) super #f #f
                            ns path [] [] #f #f)))
 
+;; Zero-copy lock-free lazy `prelude-context` initialization:
+;; stores a 1-element `import-set` dependency record and pre-attaches immutable
+;; `prelude-weak` lazy descriptors on all exported phases BEFORE publication,
+;; eliminating eager `core-bind-weak-import!` materialization while preserving
+;; weak-binding semantics and zero post-publish mutation.
 (defmethod {:init! prelude-context}
   (lambda (self ctx (root #f))
     (let (super (or root (core-context-root) (make-root-context)))
       (if ctx
         (let ((id   (expander-context-id ctx))
               (path (module-context-path ctx))
-              (in   (map core-module-export->import
-                         (module-context-export ctx)))
+              (in   [(make-import-set ctx 0 #f)])
               (e    (delay-atomic (eval-module ctx))))
-          (struct-instance-init! self id (make-hash-table-eq size: (length in))
+          (struct-instance-init! self id (make-hash-table-eq size: 4)
                                  super #f #f
                                  path in e)
-          (for-each (cut core-bind-weak-import! <> self) in))
+          (for-each
+           (lambda (pair)
+             (let* ((phi (car pair))
+                    (pctx (core-context-shift self phi)))
+               (core-context-put! pctx +lazy-imports-key+
+                                  (cons phi (list (vector 'prelude-weak ctx phi))))))
+           (core-module-export-index ctx)))
         (struct-instance-init! self #f (make-hash-table-eq)
                                super #f #f
                                #f [] #f)))))
@@ -376,31 +386,56 @@ namespace: gx
   (let ((pair (assq phi idx)))
     (and pair (hash-get (cdr pair) name))))
 
-;; Wait-free, strictly read-only lazy import resolver for compiled `.ssi` contexts.
-;; Never mutates any published `phi-context` or `module-context` (`inv_ZeroMutationAfterPublish`,
-;; `inv_LazyResolutionMatchesEagerOracle`).
+;; Wait-free, strictly read-only lazy import resolver for compiled `.ssi`,
+;; `prelude-context` (`prelude-weak`), and `top-context` (`top-lazy`) contexts.
+;; Never mutates any published `phi-context`, `prelude-context`, or `module-context`.
 (def (core-context-resolve-lazy _ctx lazy key)
   (let ((target-phi (car lazy)))
     (let lp ((rest (cdr lazy)) (best-weak #f))
       (if (pair? rest)
-        (let* ((entry (car rest))
-               (out (if (pair? entry)
-                      (core-module-export-index-ref/idx
-                       (core-module-export-index (car entry))
-                       (cdr entry)
-                       key)
-                      (hash-get entry key))))
+        (let ((entry (car rest)))
           (cond
-           ((not out)
-            (lp (cdr rest) best-weak))
-           ((not (&module-export-weak? out))
-            (let ((e (core-resolve-module-export out)))
-              (and e
-                   (make-import-binding (&binding-id e) key target-phi
-                                        e (&module-export-context out)
-                                        #f))))
+           ((vector? entry)
+            (let* ((kind (vector-ref entry 0))
+                   (out (core-module-export-index-ref/idx
+                         (core-module-export-index (vector-ref entry 1))
+                         (vector-ref entry 2)
+                         key)))
+              (cond
+               ((not out)
+                (lp (cdr rest) best-weak))
+               ((eq? kind 'prelude-weak)
+                (let ((e (core-resolve-module-export out)))
+                  (and e
+                       (make-import-binding (&binding-id e) key target-phi
+                                            e (&module-export-context out)
+                                            #t))))
+               ((eq? kind 'top-lazy)
+                (let ((e (core-resolve-module-export out)))
+                  (and e
+                       (make-import-binding (&binding-id e) key target-phi
+                                            e (&module-export-context out)
+                                            (&module-export-weak? out)))))
+               (else
+                (lp (cdr rest) best-weak)))))
            (else
-            (lp (cdr rest) out))))
+            (let ((out (if (pair? entry)
+                         (core-module-export-index-ref/idx
+                          (core-module-export-index (car entry))
+                          (cdr entry)
+                          key)
+                         (hash-get entry key))))
+              (cond
+               ((not out)
+                (lp (cdr rest) best-weak))
+               ((not (&module-export-weak? out))
+                (let ((e (core-resolve-module-export out)))
+                  (and e
+                       (make-import-binding (&binding-id e) key target-phi
+                                            e (&module-export-context out)
+                                            #f))))
+               (else
+                (lp (cdr rest) out)))))))
         (and best-weak
              (let ((e (core-resolve-module-export best-weak)))
                (and e
@@ -916,28 +951,31 @@ namespace: gx
                                                     (eq? src (&import-set-source in)))
                                            (let ((dphi (&import-set-phi in)))
                                              (for-each
-                                              (lambda (out)
-                                                (let* ((k (&module-export-name out))
-                                                       (tphi (fx+ (&module-export-phi out) dphi))
-                                                       (pctx (shift-ctx tphi))
-                                                       (e (core-resolve-module-export out)))
-                                                  (when e
-                                                    (let ((target (unwrap-import-target e))
-                                                          (existing (core-context-get pctx k)))
-                                                      (when (or (not existing)
-                                                                (and (import-binding? existing)
-                                                                     (&import-binding-weak? existing)))
-                                                        (core-context-put!
-                                                         pctx k
-                                                         (make-import-binding
-                                                          (&binding-id target) k tphi
-                                                          target (&module-export-context out)
-                                                          (&module-export-weak? out))))))
-                                                  (set! exports
-                                                    (cons (make-module-export
-                                                           cur-ctx k tphi k #t)
-                                                          exports))))
-                                              (&module-context-export src)))))))
+                                              (lambda (pair)
+                                                (let* ((tphi (fx+ (car pair) dphi))
+                                                       (pctx (and (fxzero? dphi) (shift-ctx tphi))))
+                                                  (hash-for-each
+                                                   (lambda (k out)
+                                                     (when pctx
+                                                       (let ((e (core-resolve-module-export out)))
+                                                         (when e
+                                                           (let ((target (unwrap-import-target e))
+                                                                 (existing (core-context-get pctx k)))
+                                                             (when (or (not existing)
+                                                                       (and (import-binding? existing)
+                                                                            (&import-binding-weak? existing)))
+                                                               (core-context-put!
+                                                                pctx k
+                                                                (make-import-binding
+                                                                 (&binding-id target) k tphi
+                                                                 target (&module-export-context out)
+                                                                 (&module-export-weak? out))))))))
+                                                     (set! exports
+                                                       (cons (make-module-export
+                                                              cur-ctx k tphi k #t)
+                                                             exports)))
+                                                   (cdr pair))))
+                                              (core-module-export-index src)))))))
                                      (&module-context-import cur-ctx))
                                     (set! rbody (cons (make-export-set src cur-phi exports) rbody))))
                                 (cdr spec)))
@@ -1952,6 +1990,34 @@ namespace: gx
     (def (bind! hd)
       (core-bind-import! hd current-ctx))
 
+    (def (bind-top-lazy-import-set! iset)
+      (let* ((src (&import-set-source iset))
+             (dphi (&import-set-phi iset))
+             (idx (core-module-export-index src)))
+        (for-each
+         (lambda (pair)
+           (let* ((sphi (car pair))
+                  (src-ht (cdr pair))
+                  (tphi (fx+ sphi dphi))
+                  (pctx (core-context-shift current-ctx tphi))
+                  (tab (&expander-context-table pctx))
+                  (entry (vector 'top-lazy src sphi)))
+             (let ((to-remove []))
+               (hash-for-each
+                (lambda (k _v)
+                  (when (and (not (eq? k +lazy-imports-key+))
+                             (not (eq? k +export-index-key+))
+                             (hash-key? src-ht k))
+                    (set! to-remove (cons k to-remove))))
+                tab)
+               (for-each (lambda (k) (hash-remove! tab k)) to-remove))
+             (let ((prev (hash-get tab +lazy-imports-key+)))
+               (hash-put! tab +lazy-imports-key+
+                          (if prev
+                            (cons tphi (cons entry (cdr prev)))
+                            (cons tphi (list entry)))))))
+         idx)))
+
     (let lp ((rest rbody) (body []))
       (match rest
         ([hd . rest]
@@ -1964,7 +2030,11 @@ namespace: gx
                         (&module-export-context (&module-import-source hd))
                         #t)))
           ((import-set? hd)
-           (for-each bind! (import-set-imports hd))
+           (if (and (top-context? current-ctx)
+                    (not (module-context? current-ctx))
+                    (not (prelude-context? current-ctx)))
+             (bind-top-lazy-import-set! hd)
+             (for-each bind! (import-set-imports hd)))
            (when (fxpositive? (&import-set-phi hd))
              (hash-put! deps (&import-set-source hd) #t)))
           ((module-context? hd))

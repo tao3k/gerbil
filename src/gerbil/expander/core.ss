@@ -933,7 +933,7 @@ namespace: gx
 
 (def (core-context-bind! ctx key val rebind)
   (cond
-   ((core-context-get ctx key)
+   ((core-context-get/lazy ctx key)
     => (lambda (xval) (core-context-put! ctx key (rebind xval))))
    (else
     (core-context-put! ctx key val))))
