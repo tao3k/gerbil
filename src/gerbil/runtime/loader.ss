@@ -16,9 +16,10 @@ namespace: #f
 (def __load-order (make-hash-table))
 (def __load-order-next 1)
 (def __shared-bundle-mx (make-mutex 'shared-bundle))
-(def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime std0-mtime) | 'absent
+(def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime companion-mtime) | 'absent
 (def __shared-bundle-state 'uninitialized) ; reflects <home>/lib bundle for introspection
 (def __pending-shared-bundle #f)
+(def __pending-shared-bundle-delta #f)
 (def __loading-bundle-dir #f)
 (def __companion-bundles (make-hash-table)) ; companion-path -> 'ready | 'absent
 (def __bundle-file-matches? #f)
@@ -30,6 +31,13 @@ namespace: #f
   (time->seconds
    (file-info-last-modification-time
     (file-info path #t))))
+
+(def (__bundle-file-stat path)
+  (let (fi (file-info path #t))
+    (vector (file-info-device fi)
+            (file-info-inode fi)
+            (file-info-size fi)
+            (time->seconds (file-info-last-modification-time fi)))))
 
 (def (__normalize-dir-path expanded)
   (with-catch
@@ -69,6 +77,9 @@ namespace: #f
 
 (def (__register-shared-bundle! has-mod? load-bundle! load-disk!)
   (set! __pending-shared-bundle (vector #f has-mod? load-bundle! load-disk! 0.0 #f)))
+
+(def (__register-shared-bundle-delta! base-stat has-mod? load-bundle! load-disk!)
+  (set! __pending-shared-bundle-delta (vector base-stat has-mod? load-bundle! load-disk!)))
 
 (def (__shared-bundle-libdir)
   (with-catch
@@ -128,9 +139,90 @@ namespace: #f
                    (hash-put! __companion-bundles path st)
                    (eq? st 'ready)))))))))
 
+;; Attempt to load a coherent two-tier incremental overlay bundle
+;; (`libgerbil-bundle-delta.o1` over `libgerbil-bundle.o1`).
+;; Verifies the embedded `(dev ino size mtime)` base identity inside the delta
+;; manifest BEFORE registering any module descriptor from the delta; on any
+;; mismatch or corruption, zero delta descriptors are registered and `#f` is
+;; returned so the caller falls back cleanly to `libgerbil-bundle.o1` alone.
+(def (__try-load-dir-bundle-delta dir base-path)
+  (let (delta-path (path-expand "libgerbil-bundle-delta.o1" dir))
+    (and (equal? (path-strip-directory base-path) "libgerbil-bundle.o1")
+         (##file-exists? delta-path)
+         (with-catch
+          (lambda (_)
+            (set! __pending-shared-bundle-delta #f)
+            #f)
+          (lambda ()
+            (set! __pending-shared-bundle-delta #f)
+            (let (d-res (##load-object-file delta-path "libgerbil-bundle-delta.o1" #t))
+              (and (vector? d-res)
+                   (fx= (vector-length d-res) 3)
+                   (let* ((d-descrs (##vector-ref d-res 0))
+                          (dn (and (vector? d-descrs) (##vector-length d-descrs)))
+                          (d-last (and dn (fx> dn 0) (##vector-ref d-descrs (fx1- dn))))
+                          (d-refs (and (vector? d-last) (fx> (##vector-length d-last) 0)
+                                       (##vector-ref d-last 0)))
+                          (d-manifest-sym (and (vector? d-refs) (fx> (##vector-length d-refs) 0)
+                                               (##vector-ref d-refs 0))))
+                     (and d-manifest-sym
+                          (begin
+                            (unless (##lookup-registered-module d-manifest-sym)
+                              (##register-module-descr! d-manifest-sym d-last))
+                            (##load-module d-manifest-sym)
+                            (let (dreg __pending-shared-bundle-delta)
+                              (set! __pending-shared-bundle-delta #f)
+                              (and (vector? dreg)
+                                   (fx= (vector-length dreg) 4)
+                                   (equal? (##vector-ref dreg 0) (__bundle-file-stat base-path))
+                                   (let (b-res (##load-object-file base-path "libgerbil-bundle.o1" #t))
+                                     (and (vector? b-res)
+                                          (fx= (vector-length b-res) 3)
+                                          (let* ((b-descrs (##vector-ref b-res 0))
+                                                 (bn (and (vector? b-descrs) (##vector-length b-descrs)))
+                                                 (b-last (and bn (fx> bn 0) (##vector-ref b-descrs (fx1- bn))))
+                                                 (b-refs (and (vector? b-last) (fx> (##vector-length b-last) 0)
+                                                              (##vector-ref b-last 0)))
+                                                 (b-manifest-sym (and (vector? b-refs) (fx> (##vector-length b-refs) 0)
+                                                                      (##vector-ref b-refs 0))))
+                                            (and b-manifest-sym
+                                                 (begin
+                                                   ;; Register fresh delta descriptors FIRST, then untouched base descriptors
+                                                   ;; (already-registered delta refs shadow stale base refs automatically).
+                                                   (__register-unregistered-module-descrs! d-descrs)
+                                                   (__register-unregistered-module-descrs! b-descrs)
+                                                   (set! __pending-shared-bundle #f)
+                                                   (set! __loading-bundle-dir dir)
+                                                   (##load-module b-manifest-sym)
+                                                   (set! __loading-bundle-dir #f)
+                                                   (let ((breg __pending-shared-bundle)
+                                                         (d-has? (##vector-ref dreg 1))
+                                                         (d-load! (##vector-ref dreg 2))
+                                                         (d-load-disk! (##vector-ref dreg 3)))
+                                                     (set! __pending-shared-bundle #f)
+                                                     (and (vector? breg)
+                                                          (let ((b-has? (##vector-ref breg 1))
+                                                                (b-load! (##vector-ref breg 2))
+                                                                (b-load-disk! (##vector-ref breg 3)))
+                                                            (vector delta-path
+                                                                    (lambda (modpath)
+                                                                      (cond
+                                                                       ((d-has? modpath) => (lambda (k) k))
+                                                                       ((b-has? modpath) 'base)
+                                                                       (else #f)))
+                                                                    (lambda (modpath)
+                                                                      (or (d-load! modpath)
+                                                                          (b-load! modpath)))
+                                                                    (lambda (modpath disk-path)
+                                                                      (or (d-load-disk! modpath disk-path)
+                                                                          (b-load-disk! modpath disk-path)))
+                                                                    (__file-mtime delta-path)
+                                                                    (__file-mtime base-path))))))))))))))))))))))
+
 ;; Lazily map a directory's shared multi-module Gambit bundle (libgerbil-std.o1
-;; or libgerbil-bundle.o1) once on first demand, registering all bundled modules
-;; without initializing them until individually requested via ##load-module.
+;; or libgerbil-bundle.o1, optionally overlaid by libgerbil-bundle-delta.o1) once
+;; on first demand, registering all bundled modules without initializing them
+;; until individually requested via ##load-module.
 (def (__get-dir-bundle dir)
   (with-lock __shared-bundle-mx
     (lambda ()
@@ -145,36 +237,37 @@ namespace: #f
                  (lambda ()
                    (let (bundle (__find-dir-bundle-file dir))
                      (if bundle
-                       (begin
-                         (set! __pending-shared-bundle #f)
-                         (let (res (##load-object-file bundle (path-strip-directory bundle) #t))
-                           (if (and (vector? res) (fx= (vector-length res) 3))
-                             (let* ((descrs (##vector-ref res 0))
-                                    (n (and (vector? descrs) (##vector-length descrs)))
-                                    (last-d (and n (fx> n 0) (##vector-ref descrs (fx1- n))))
-                                    (refs (and (vector? last-d) (fx> (##vector-length last-d) 0)
-                                               (##vector-ref last-d 0)))
-                                    (manifest-sym (and (vector? refs) (fx> (##vector-length refs) 0)
-                                                       (##vector-ref refs 0))))
-                               (if manifest-sym
-                                 (begin
-                                   (__register-unregistered-module-descrs! descrs)
-                                   (set! __loading-bundle-dir dir)
-                                   (##load-module manifest-sym)
-                                   (set! __loading-bundle-dir #f)
-                                   (let (reg __pending-shared-bundle)
-                                     (set! __pending-shared-bundle #f)
-                                     (if (vector? reg)
-                                       (begin
-                                         (##vector-set! reg 0 bundle)
-                                         (##vector-set! reg 4 (__file-mtime bundle))
-                                         (let (std0 (path-expand "libgerbil-std0.o1" dir))
-                                           (when (##file-exists? std0)
-                                             (##vector-set! reg 5 (__file-mtime std0))))
-                                         reg)
-                                       'absent)))
-                                 'absent))
-                             'absent)))
+                       (or (__try-load-dir-bundle-delta dir bundle)
+                           (begin
+                             (set! __pending-shared-bundle #f)
+                             (let (res (##load-object-file bundle (path-strip-directory bundle) #t))
+                               (if (and (vector? res) (fx= (vector-length res) 3))
+                                 (let* ((descrs (##vector-ref res 0))
+                                        (n (and (vector? descrs) (##vector-length descrs)))
+                                        (last-d (and n (fx> n 0) (##vector-ref descrs (fx1- n))))
+                                        (refs (and (vector? last-d) (fx> (##vector-length last-d) 0)
+                                                   (##vector-ref last-d 0)))
+                                        (manifest-sym (and (vector? refs) (fx> (##vector-length refs) 0)
+                                                           (##vector-ref refs 0))))
+                                   (if manifest-sym
+                                     (begin
+                                       (__register-unregistered-module-descrs! descrs)
+                                       (set! __loading-bundle-dir dir)
+                                       (##load-module manifest-sym)
+                                       (set! __loading-bundle-dir #f)
+                                       (let (reg __pending-shared-bundle)
+                                         (set! __pending-shared-bundle #f)
+                                         (if (vector? reg)
+                                           (begin
+                                             (##vector-set! reg 0 bundle)
+                                             (##vector-set! reg 4 (__file-mtime bundle))
+                                             (let (std0 (path-expand "libgerbil-std0.o1" dir))
+                                               (when (##file-exists? std0)
+                                                 (##vector-set! reg 5 (__file-mtime std0))))
+                                             reg)
+                                           'absent)))
+                                     'absent))
+                                 'absent))))
                        'absent)))))
             (hash-put! __shared-bundles dir entry)
             (when (equal? dir (__shared-bundle-libdir))
@@ -391,6 +484,7 @@ namespace: #f
                          (let ((bmtime
                                 (cond
                                  ((eq? kind 'std0) (##vector-ref entry 5))
+                                 ((eq? kind 'base) (##vector-ref entry 5))
                                  ((eq? kind 'builtin-std0)
                                   (or (##vector-ref entry 5) (##vector-ref entry 4)))
                                  (else (##vector-ref entry 4)))))

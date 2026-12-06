@@ -24,6 +24,7 @@
         enable-shared?
         stage0-worker-pool-stats
         bundle-link-cas-stats
+        bundle-delta-link-count
         make-priority-workq
         workq-put!
         workq-get!

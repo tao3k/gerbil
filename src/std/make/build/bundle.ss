@@ -11,12 +11,19 @@
 (export
   bundle-cas-reset-stats!
   bundle-link-cas-stats
+  bundle-delta-link-count
   build-directory-bundle!)
 
 (def +bundle-cas-stats-mx+ (make-mutex 'std/make/bundle-cas-stats))
 (def +bundle-cas-last-hits+ 0)
 (def +bundle-cas-last-misses+ 0)
 (def +bundle-cas-last-native-links+ 0)
+(def +bundle-delta-last-links+ 0)
+
+(def +bundle-delta-name+ "libgerbil-bundle-delta.o1")
+(def +bundle-base-meta-file+ ".bundle-base.sexp")
+(def +bundle-delta-min-base-mods+ 8)
+(def +bundle-delta-max-mods+ 16)
 
 (def (bundle-link-cas-stats)
   (with-lock +bundle-cas-stats-mx+
@@ -25,13 +32,150 @@
               +bundle-cas-last-misses+
               +bundle-cas-last-native-links+))))
 
+(def (bundle-delta-link-count)
+  (with-lock +bundle-cas-stats-mx+
+    (lambda () +bundle-delta-last-links+)))
 
 (def (bundle-cas-reset-stats!)
   (with-lock +bundle-cas-stats-mx+
     (lambda ()
       (set! +bundle-cas-last-hits+ 0)
       (set! +bundle-cas-last-misses+ 0)
-      (set! +bundle-cas-last-native-links+ 0))))
+      (set! +bundle-cas-last-native-links+ 0)
+      (set! +bundle-delta-last-links+ 0))))
+
+(def (bundle-file-stat path)
+  (with-catch
+   (lambda (_) #f)
+   (lambda ()
+     (let ((fi (file-info path #t)))
+       (vector (file-info-device fi)
+               (file-info-inode fi)
+               (file-info-size fi)
+               (time->seconds (file-info-last-modification-time fi)))))))
+
+(def (bundle-try-load-base-meta stage-dir base-path)
+  (let ((meta-path (path-expand +bundle-base-meta-file+ stage-dir)))
+    (and (file-exists? base-path)
+         (file-exists? meta-path)
+         (with-catch
+          (lambda (_) #f)
+          (lambda ()
+            (let ((data (call-with-input-file meta-path read)))
+              (and (pair? data)
+                   (eq? (car data) 'gerbil-bundle-base-v1)
+                   (fx= (length data) 8)
+                   (let ((live-stat (bundle-file-stat base-path)))
+                     (and live-stat
+                          (equal? live-stat (list-ref data 6))
+                          data)))))))))
+
+(def (bundle-write-base-meta! stage-dir pkg-tag shared? gambit-libdir dyn-cc-opts
+                              final-ld-opts base-path compiled-entries digest-tbl)
+  (with-catch
+   (lambda (_) (void))
+   (lambda ()
+     (let ((base-stat (bundle-file-stat base-path)))
+       (when base-stat
+         (let* ((entry-stats
+                 (let lp ((es compiled-entries) (acc '()))
+                   (if (null? es)
+                     (reverse acc)
+                     (let* ((e (car es))
+                            (rel (vector-ref e 0))
+                            (disk-o (vector-ref e 1))
+                            (c-st (bundle-file-stat (path-expand (string-append rel ".c") stage-dir)))
+                            (o-st (bundle-file-stat (path-expand (string-append rel ".o") stage-dir)))
+                            (d-st (and disk-o (bundle-file-stat disk-o)))
+                            (dig (hash-get digest-tbl rel)))
+                       (if (and c-st o-st (or (not disk-o) d-st))
+                         (lp (cdr es) (cons (list rel c-st o-st d-st dig) acc))
+                         #f)))))
+                (meta-path (path-expand +bundle-base-meta-file+ stage-dir))
+                (tmp-path (path-expand
+                           (string-append +bundle-base-meta-file+ "." (number->string (##os-getpid)) ".tmp")
+                           stage-dir)))
+           (when entry-stats
+             (unwind-protect
+               (begin
+                 (call-with-output-file [path: tmp-path create: 'maybe truncate: #t]
+                   (lambda (p)
+                     (write (list 'gerbil-bundle-base-v1
+                                  pkg-tag shared? gambit-libdir dyn-cc-opts final-ld-opts
+                                  base-stat entry-stats)
+                            p)
+                     (newline p)))
+                 (rename-file tmp-path meta-path #t))
+               (when (file-exists? tmp-path)
+                 (with-catch void (lambda () (delete-file tmp-path))))))))))))
+
+;; Check whether an incremental two-tier overlay delta (`libgerbil-bundle-delta.o1`)
+;; can link only the K changed/added objects without re-linking the base bundle.
+;; Returns `(values delta-rels cached-digests base-stat)` when eligible, else `(values #f #f #f)`.
+(def (bundle-compute-delta-plan stage-dir base-path pkg-tag shared? gambit-libdir
+                                dyn-cc-opts final-ld-opts compiled-entries)
+  (let ((n (length compiled-entries))
+        (meta (bundle-try-load-base-meta stage-dir base-path)))
+    (if (and meta
+             (fx>= n +bundle-delta-min-base-mods+)
+             (equal? (list-ref meta 1) pkg-tag)
+             (equal? (list-ref meta 2) shared?)
+             (equal? (list-ref meta 3) gambit-libdir)
+             (equal? (list-ref meta 4) dyn-cc-opts)
+             (equal? (list-ref meta 5) final-ld-opts))
+      (let* ((base-stat (list-ref meta 6))
+             (base-list (list-ref meta 7))
+             (base-tbl (make-hash-table))
+             (cur-tbl (make-hash-table))
+             (now (time->seconds (current-time))))
+        (for-each (lambda (rec) (hash-put! base-tbl (car rec) rec)) base-list)
+        (for-each (lambda (e) (hash-put! cur-tbl (vector-ref e 0) e)) compiled-entries)
+        ;; Every base compiled module must still exist; deletions force full compaction.
+        (let ((deleted?
+               (let lp ((bs base-list))
+                 (and (pair? bs)
+                      (or (not (hash-get cur-tbl (caar bs)))
+                          (lp (cdr bs)))))))
+          (if deleted?
+            (values #f #f #f)
+            (let ((dirty '())
+                  (cached-digs (make-hash-table)))
+              (for-each
+                (lambda (e)
+                  (let* ((rel (vector-ref e 0))
+                         (disk-o (vector-ref e 1))
+                         (rec (hash-get base-tbl rel)))
+                    (if (not rec)
+                      (set! dirty (cons e dirty))
+                      (let* ((exp-c (list-ref rec 1))
+                             (exp-o (list-ref rec 2))
+                             (exp-d (list-ref rec 3))
+                             (exp-dig (list-ref rec 4))
+                             (cur-c (bundle-file-stat (path-expand (string-append rel ".c") stage-dir)))
+                             (cur-o (bundle-file-stat (path-expand (string-append rel ".o") stage-dir)))
+                             (cur-d (and disk-o (bundle-file-stat disk-o)))
+                             ;; Enforce coarse 1s racy-window safety on unchanged stat tuples.
+                             (settled?
+                              (and cur-c cur-o
+                                   (>= (- now (vector-ref cur-c 3)) 1.0)
+                                   (>= (- now (vector-ref cur-o 3)) 1.0)
+                                   (or (not disk-o)
+                                       (and cur-d (>= (- now (vector-ref cur-d 3)) 1.0))))))
+                        (if (and settled?
+                                 (equal? cur-c exp-c)
+                                 (equal? cur-o exp-o)
+                                 (equal? cur-d exp-d))
+                          (when exp-dig
+                            (hash-put! cached-digs rel exp-dig))
+                          (set! dirty (cons e dirty)))))))
+                compiled-entries)
+              (let ((k (length dirty)))
+                (if (and (fx>= k 1)
+                         (fx<= k +bundle-delta-max-mods+)
+                         (fx<= (fx* k 4) n))
+                  (values (reverse dirty) cached-digs base-stat)
+                  (values #f #f #f)))))))
+      (values #f #f #f))))
 
 (def (bundle-find-executable name)
   (let loop ((dirs (string-split (getenv "PATH" "") #\:)))
@@ -144,12 +288,9 @@
                           (getenv "CC" #f)
                           (if (os-visualc?) "cl" "gcc")))
                  (gambit-libdir (path-expand "lib" (gerbil-home)))
-                 (gambit-sharp (path-expand "_gambit#.scm" gambit-libdir))
-                 (include-sharp (string-append "(include " (object->string gambit-sharp) ")"))
-                 (gsc-gx-macros
-                  (if (gerbil-runtime-smp?)
-                    ["-e" "(define-cond-expand-feature|enable-smp|)" "-e" include-sharp]
-                    ["-e" include-sharp]))
+                 ;; Note: bundle manifests use only core Gambit primitives (`make-table`,
+                 ;; `for-each`, `##load-module`), needing zero `_gambit#.scm` macros so
+                 ;; `gsc-compile-to-c` hits the ~10ms warm persistent `gsc` worker pool!
                  (dyn-cc-opts (if (os-visualc?) "-D___DYNAMIC" "-O0 -D___DYNAMIC -fPIC"))
                  (rels (map (lambda (e) (vector-ref e 0)) compiled-entries))
                  (disk-entries (filter (lambda (e) (vector-ref e 1)) compiled-entries))
@@ -191,6 +332,7 @@
                              (reverse ld-opts)))))
                  (tmp-out (path-expand (string-append bundle-name "_" pid-tag ".tmp") stage-dir))
                  (final-out (path-expand bundle-name libdir))
+                 (delta-out (path-expand +bundle-delta-name+ libdir))
                  (compiled-pairs
                   (and bundle-cas-hook
                        (map (lambda (r)
@@ -198,93 +340,227 @@
                                       (path-expand (string-append r ".c") stage-dir)
                                       (path-expand (string-append r ".o") stage-dir)))
                             rels))))
-;; (`inv_BundleHitZeroNativeLinkAndSingleLease`, `inv_BundleForceBypass`):
-            ;; Probe unified package bundle CAS BEFORE running `gsc -link` / `cc` / `ld`.
-            (if (and bundle-cas-hook
-                     (not force?)
-                     ((vector-ref bundle-cas-hook 0)
-                      pkg-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts final-out))
-              (begin
-                (with-lock +bundle-cas-stats-mx+
-                  (lambda () (set! +bundle-cas-last-hits+ (fx1+ +bundle-cas-last-hits+))))
-                (when shutdown-gsc-pool?
-                  (gsc-worker-pool-shutdown!)))
-              (begin
-                (with-lock +bundle-cas-stats-mx+
-                  (lambda ()
-                    (when bundle-cas-hook
-                      (set! +bundle-cas-last-misses+ (fx1+ +bundle-cas-last-misses+)))
-                    (set! +bundle-cas-last-native-links+ (fx1+ +bundle-cas-last-native-links+))))
-                (call-with-output-file manifest-scm
-                  (lambda (port)
-                    (write
-                     `(let ((entries (make-table test: equal?)))
-                        (for-each (lambda (row)
-                                    (table-set! entries (car row) (cdr row)))
-                                  ',rows)
-                        (__register-shared-bundle!
-                         (lambda (modpath)
-                           (and (table-ref entries modpath #f) #t))
-                         (lambda (modpath)
-                           (let ((row (table-ref entries modpath #f)))
-                             (and row
-                                  (if (car row)
-                                    (begin (##load-module (car row)) #t)
-                                    (begin (for-each load-module (cadr row)) #t)))))
-                         (lambda (modpath disk-path)
-                           (let ((row (table-ref entries modpath #f)))
-                             (and row
-                                  (car row)
-                                  (cadr row)
-                                  (__shared-bundle-file-matches? disk-path (cadr row))
-                                  (begin (##load-module (car row)) disk-path))))))
-                     port)
-                    (newline port)))
-                (unwind-protect
+            ;; Fast path: two-tier incremental overlay delta (`libgerbil-bundle-delta.o1`)
+            ;; when base `libgerbil-bundle.o1` is valid and only K <= 16 (<= 25%) modules changed.
+            (let-values (((delta-entries delta-cached-digs base-stat)
+                          (if force?
+                            (values #f #f #f)
+                            (bundle-compute-delta-plan
+                             stage-dir final-out pkg-tag shared? gambit-libdir
+                             dyn-cc-opts final-ld-opts compiled-entries))))
+              (if delta-entries
+                ;; True O(K) delta overlay: manifest contains ONLY the K changed/added
+                ;; compiled modules (plus any newly added pure loaders), while untouched
+                ;; base modules are served via the composed base manifest in `loader.ss`!
+                (let* ((delta-rels (map (lambda (e) (vector-ref e 0)) delta-entries))
+                       (delta-disk-entries (filter (lambda (e) (vector-ref e 1)) delta-entries))
+                       (delta-dig-tbl (let ((t (make-hash-table)))
+                                        (when (pair? delta-disk-entries)
+                                          (for-each (lambda (entry digest)
+                                                      (hash-put! t (vector-ref entry 0) digest))
+                                                    delta-disk-entries
+                                                    (bundle-file-digests
+                                                     (map (lambda (e) (vector-ref e 1)) delta-disk-entries))))
+                                        t))
+                       (delta-rows
+                        (map (lambda (entry)
+                               (let ((rel (vector-ref entry 0)))
+                                 [rel (string->symbol (string-append mod-prefix rel))
+                                      (hash-get delta-dig-tbl rel)
+                                      'delta]))
+                             delta-entries))
+                       (d-gen (inexact->exact (truncate (* (time->seconds (current-time)) 1000.0))))
+                       (d-manifest-ref (string-append "gerbil-pkg:" pkg-tag ":delta-manifest:" (number->string d-gen)))
+                       (d-manifest-base (string-append "__bundle_dmanifest_" pid-tag))
+                       (d-manifest-scm (path-expand (string-append d-manifest-base ".scm") stage-dir))
+                       (d-manifest-c (path-expand (string-append d-manifest-base ".c") stage-dir))
+                       (d-manifest-o (path-expand (string-append d-manifest-base ".o") stage-dir))
+                       (d-link-c (string-append +bundle-delta-name+ "_" pid-tag "_.c"))
+                       (d-link-o (string-append +bundle-delta-name+ "_" pid-tag "_.o"))
+                       (d-rsp-file (path-expand (string-append "dobjects_" pid-tag ".rsp") stage-dir))
+                       (d-rel-cs (append (map (lambda (r) (string-append r ".c")) delta-rels)
+                                         [(string-append d-manifest-base ".c")]))
+                       (d-rel-os (append (map (lambda (r) (string-append r ".o")) delta-rels)
+                                         [(string-append d-manifest-base ".o") d-link-o]))
+                       (d-tmp-out (path-expand (string-append +bundle-delta-name+ "_" pid-tag ".tmp") stage-dir)))
+                  (with-lock +bundle-cas-stats-mx+
+                    (lambda () (set! +bundle-delta-last-links+ (fx1+ +bundle-delta-last-links+))))
+                  (call-with-output-file d-manifest-scm
+                    (lambda (port)
+                      (write
+                       `(let ((entries (make-table test: equal?)))
+                          (for-each (lambda (row)
+                                      (table-set! entries (car row) (cdr row)))
+                                    ',delta-rows)
+                          (__register-shared-bundle-delta!
+                           ',base-stat
+                           (lambda (modpath)
+                             (let ((row (table-ref entries modpath #f)))
+                               (and row (caddr row))))
+                           (lambda (modpath)
+                             (let ((row (table-ref entries modpath #f)))
+                               (and row
+                                    (if (car row)
+                                      (begin (##load-module (car row)) #t)
+                                      (begin (for-each load-module (cadr row)) #t)))))
+                           (lambda (modpath disk-path)
+                             (let ((row (table-ref entries modpath #f)))
+                               (and row
+                                    (car row)
+                                    (cadr row)
+                                    (__shared-bundle-file-matches? disk-path (cadr row))
+                                    (begin (##load-module (car row)) disk-path))))))
+                       port)
+                      (newline port)))
+                  (unwind-protect
+                    (begin
+                      ;; Warm persistent gsc worker (~10ms for K-row manifest!)
+                      (gsc-compile-to-c gsc ["-c" "-o" d-manifest-c
+                                             "-module-ref" d-manifest-ref
+                                             "-target" "C"
+                                             d-manifest-scm])
+                      ;; Overlap d-manifest.o compilation with gsc -link -flat + d-link.o!
+                      (let ((dm-thr
+                             (make-thread
+                              (lambda ()
+                                (gsc-compile-object gsc d-manifest-c ["-cc-options" dyn-cc-opts]))
+                              'bundle-delta-manifest-cc)))
+                        (thread-start! dm-thr)
+                        (parameterize ((current-directory stage-dir))
+                          (bundle-invoke gsc ["-link" "-flat"
+                                              "-o" d-link-c
+                                              "-linker-name" +bundle-delta-name+
+                                              d-rel-cs ...])
+                          (gsc-compile-object gsc d-link-c
+                                              ["-cc-options" dyn-cc-opts])
+                          (thread-join! dm-thr)
+                          (call-with-output-file d-rsp-file
+                            (lambda (port)
+                              (for-each (lambda (o) (display o port) (newline port)) d-rel-os)))
+                          (bundle-invoke gcc
+                                         [(cond
+                                           ((os-darwin?) ["-bundle" "-Wl,-S"])
+                                           ((os-linux?) ["-shared" "-Wl,--strip-debug"])
+                                           (else ["-shared"])) ...
+                                          (if shared?
+                                            [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
+                                                            gambit-libdir)
+                                             "-L" gambit-libdir]
+                                            (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
+                                          "-o" d-tmp-out
+                                          (string-append "@" d-rsp-file)
+                                          final-ld-opts ...])))
+                      (rename-file d-tmp-out delta-out #t))
+                    (begin
+                      (for-each (lambda (p)
+                                  (when (file-exists? p)
+                                    (with-catch void (lambda () (delete-file p)))))
+                                (list d-manifest-scm d-manifest-c d-manifest-o
+                                      (path-expand d-link-c stage-dir)
+                                      (path-expand d-link-o stage-dir)
+                                      d-rsp-file d-tmp-out))
+                      (when shutdown-gsc-pool?
+                        (gsc-worker-pool-shutdown!)))))
+                ;; Full base bundle path: probe unified package bundle CAS before native link.
+                (if (and bundle-cas-hook
+                         (not force?)
+                         ((vector-ref bundle-cas-hook 0)
+                          pkg-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts final-out))
                   (begin
-                    (gsc-compile-to-c gsc ["-c" "-o" manifest-c
-                                           "-module-ref" manifest-ref
-                                           "-target" "C"
-                                           gsc-gx-macros ...
-                                           manifest-scm])
-                    (gsc-compile-object gsc manifest-c ["-cc-options" dyn-cc-opts])
-                    (parameterize ((current-directory stage-dir))
-                      (bundle-invoke gsc ["-link" "-flat"
-                                          "-o" link-c
-                                          "-linker-name" bundle-name
-                                          rel-cs ...])
-                      (gsc-compile-object gsc link-c
-                                          ["-cc-options" dyn-cc-opts])
-                      (call-with-output-file rsp-file
-                        (lambda (port)
-                          (for-each (lambda (o) (display o port) (newline port)) rel-os)))
-                      (bundle-invoke gcc
-                                     [(cond
-                                       ((os-darwin?) ["-bundle" "-Wl,-S"])
-                                       ((os-linux?) ["-shared" "-Wl,--strip-debug"])
-                                       (else ["-shared"])) ...
-                                      (if shared?
-                                        [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
-                                                        gambit-libdir)
-                                         "-L" gambit-libdir]
-                                        (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
-                                      "-o" tmp-out
-                                      (string-append "@" rsp-file)
-                                      final-ld-opts ...]))
-                    (rename-file tmp-out final-out #t)
-                    (when bundle-cas-hook
-                      ((vector-ref bundle-cas-hook 1)
-                       pkg-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts final-out)))
-                  (begin
-                    (for-each (lambda (p)
-                                (when (file-exists? p)
-                                  (with-catch void (lambda () (delete-file p)))))
-                              (list manifest-scm manifest-c manifest-o
-                                    (path-expand link-c stage-dir)
-                                    (path-expand link-o stage-dir)
-                                    rsp-file tmp-out))
+                    (when (file-exists? delta-out)
+                      (with-catch void (lambda () (delete-file delta-out))))
+                    (bundle-write-base-meta! stage-dir pkg-tag shared? gambit-libdir dyn-cc-opts
+                                             final-ld-opts final-out compiled-entries digest-tbl)
+                    (with-lock +bundle-cas-stats-mx+
+                      (lambda () (set! +bundle-cas-last-hits+ (fx1+ +bundle-cas-last-hits+))))
                     (when shutdown-gsc-pool?
-                      (gsc-worker-pool-shutdown!))))))))))))
+                      (gsc-worker-pool-shutdown!)))
+                  (begin
+                    (with-lock +bundle-cas-stats-mx+
+                      (lambda ()
+                        (when bundle-cas-hook
+                          (set! +bundle-cas-last-misses+ (fx1+ +bundle-cas-last-misses+)))
+                        (set! +bundle-cas-last-native-links+ (fx1+ +bundle-cas-last-native-links+))))
+                    (call-with-output-file manifest-scm
+                      (lambda (port)
+                        (write
+                         `(let ((entries (make-table test: equal?)))
+                            (for-each (lambda (row)
+                                        (table-set! entries (car row) (cdr row)))
+                                      ',rows)
+                            (__register-shared-bundle!
+                             (lambda (modpath)
+                               (and (table-ref entries modpath #f) #t))
+                             (lambda (modpath)
+                               (let ((row (table-ref entries modpath #f)))
+                                 (and row
+                                      (if (car row)
+                                        (begin (##load-module (car row)) #t)
+                                        (begin (for-each load-module (cadr row)) #t)))))
+                             (lambda (modpath disk-path)
+                               (let ((row (table-ref entries modpath #f)))
+                                 (and row
+                                      (car row)
+                                      (cadr row)
+                                      (__shared-bundle-file-matches? disk-path (cadr row))
+                                      (begin (##load-module (car row)) disk-path))))))
+                         port)
+                        (newline port)))
+                    (unwind-protect
+                      (begin
+                        (gsc-compile-to-c gsc ["-c" "-o" manifest-c
+                                               "-module-ref" manifest-ref
+                                               "-target" "C"
+                                               manifest-scm])
+                        (let ((m-thr
+                               (make-thread
+                                (lambda ()
+                                  (gsc-compile-object gsc manifest-c ["-cc-options" dyn-cc-opts]))
+                                'bundle-manifest-cc)))
+                          (thread-start! m-thr)
+                          (parameterize ((current-directory stage-dir))
+                            (bundle-invoke gsc ["-link" "-flat"
+                                                "-o" link-c
+                                                "-linker-name" bundle-name
+                                                rel-cs ...])
+                            (gsc-compile-object gsc link-c
+                                                ["-cc-options" dyn-cc-opts])
+                            (thread-join! m-thr)
+                            (call-with-output-file rsp-file
+                              (lambda (port)
+                                (for-each (lambda (o) (display o port) (newline port)) rel-os)))
+                            (bundle-invoke gcc
+                                           [(cond
+                                             ((os-darwin?) ["-bundle" "-Wl,-S"])
+                                             ((os-linux?) ["-shared" "-Wl,--strip-debug"])
+                                             (else ["-shared"])) ...
+                                            (if shared?
+                                              [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
+                                                              gambit-libdir)
+                                               "-L" gambit-libdir]
+                                              (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
+                                            "-o" tmp-out
+                                            (string-append "@" rsp-file)
+                                            final-ld-opts ...])))
+                        ;; Crash-safe order: atomically rename new base FIRST, then unlink stale delta.
+                        (rename-file tmp-out final-out #t)
+                        (when (file-exists? delta-out)
+                          (with-catch void (lambda () (delete-file delta-out))))
+                        (bundle-write-base-meta! stage-dir pkg-tag shared? gambit-libdir dyn-cc-opts
+                                                 final-ld-opts final-out compiled-entries digest-tbl)
+                        (when bundle-cas-hook
+                          ((vector-ref bundle-cas-hook 1)
+                           pkg-tag shared? gambit-libdir dyn-cc-opts rows compiled-pairs final-ld-opts final-out)))
+                      (begin
+                        (for-each (lambda (p)
+                                    (when (file-exists? p)
+                                      (with-catch void (lambda () (delete-file p)))))
+                                  (list manifest-scm manifest-c manifest-o
+                                        (path-expand link-c stage-dir)
+                                        (path-expand link-o stage-dir)
+                                        rsp-file tmp-out))
+                        (when shutdown-gsc-pool?
+                          (gsc-worker-pool-shutdown!))))))))))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps.

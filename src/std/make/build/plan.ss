@@ -319,7 +319,10 @@
                         (filter (lambda (p) (and (string? p) (file-exists? p)))
                                 (append (list file) inps incs outs
                                         (if (and pkg-bundle-dir (file-exists? pkg-bundle-path))
-                                          (list pkg-bundle-path)
+                                          (let ((dp (path-expand "libgerbil-bundle-delta.o1" pkg-bundle-dir)))
+                                            (if (file-exists? dp)
+                                              (list pkg-bundle-path dp)
+                                              (list pkg-bundle-path)))
                                           [])))))
                     inspected)))
           (let ((root (fastpath-eval-pkg-witness-root
