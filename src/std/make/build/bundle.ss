@@ -238,6 +238,63 @@
            (loop tail seen (cons flag acc)))))
       (else (reverse acc)))))
 
+;; Single-invocation fused bundle compiler/linker: compiles tiny generated
+;; manifest/link `.c` files and links precompiled `.o` files into `tmp-out`
+;; using Gambit's configured `gambuild-obj-config` compiler in ONE `cc` process
+;; (zero intermediate `.o` files, zero extra `gsc-compile-object` spawns).
+;; Transparently falls back to 2-stage compile + link on VisualC or missing config.
+(def (bundle-fused-link! gsc gcc gambit-libdir dyn-cc-opts shared?
+                         c-files o-files rsp-file tmp-out final-ld-opts)
+  (let* ((cfg (and (not (os-visualc?)) (gambuild-obj-config gsc #f)))
+         (bundle-flags
+          (cond
+           ((os-darwin?) ["-bundle" "-Wl,-S"])
+           ((os-linux?) ["-shared" "-Wl,--strip-debug"])
+           (else ["-shared"])))
+         (lib-flags
+          (if shared?
+            [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
+                            gambit-libdir)
+             "-L" gambit-libdir]
+            (if (os-darwin?) ["-undefined" "dynamic_lookup"] []))))
+    (if cfg
+      (let ((dyn-tokens (filter (lambda (s) (not (string-empty? s)))
+                                (string-split dyn-cc-opts #\space))))
+        (when (pair? o-files)
+          (call-with-output-file rsp-file
+            (lambda (port)
+              (for-each (lambda (o) (display o port) (newline port)) o-files))))
+        (bundle-invoke (car cfg)
+                       [(cadr cfg) ...
+                        dyn-tokens ...
+                        bundle-flags ...
+                        lib-flags ...
+                        "-o" tmp-out
+                        c-files ...
+                        (if (pair? o-files) [(string-append "@" rsp-file)] []) ...
+                        final-ld-opts ...]))
+      (let ((compiled-os
+             (map (lambda (c)
+                    (gsc-compile-object gsc c ["-cc-options" dyn-cc-opts])
+                    (string-append (path-strip-extension c) ".o"))
+                  c-files)))
+        (unwind-protect
+          (begin
+            (call-with-output-file rsp-file
+              (lambda (port)
+                (for-each (lambda (o) (display o port) (newline port))
+                          (append o-files compiled-os))))
+            (bundle-invoke gcc
+                           [bundle-flags ...
+                            lib-flags ...
+                            "-o" tmp-out
+                            (string-append "@" rsp-file)
+                            final-ld-opts ...]))
+          (for-each (lambda (o)
+                      (when (file-exists? o)
+                        (with-catch void (lambda () (delete-file o)))))
+                    compiled-os))))))
+
 ;; Link staged dynamic objects and pure manifest loaders under <libdir> into
 ;; <libdir>/libgerbil-bundle.o1 whenever at least one bundleable module exists.
 (def (build-directory-bundle! libdir-in (shutdown-gsc-pool? #t) (bundle-cas-hook #f) (force? #f))
@@ -374,14 +431,11 @@
                        (d-manifest-base (string-append "__bundle_dmanifest_" pid-tag))
                        (d-manifest-scm (path-expand (string-append d-manifest-base ".scm") stage-dir))
                        (d-manifest-c (path-expand (string-append d-manifest-base ".c") stage-dir))
-                       (d-manifest-o (path-expand (string-append d-manifest-base ".o") stage-dir))
                        (d-link-c (string-append +bundle-delta-name+ "_" pid-tag "_.c"))
-                       (d-link-o (string-append +bundle-delta-name+ "_" pid-tag "_.o"))
                        (d-rsp-file (path-expand (string-append "dobjects_" pid-tag ".rsp") stage-dir))
                        (d-rel-cs (append (map (lambda (r) (string-append r ".c")) delta-rels)
                                          [(string-append d-manifest-base ".c")]))
-                       (d-rel-os (append (map (lambda (r) (string-append r ".o")) delta-rels)
-                                         [(string-append d-manifest-base ".o") d-link-o]))
+                       (d-rel-os (map (lambda (r) (string-append r ".o")) delta-rels))
                        (d-tmp-out (path-expand (string-append +bundle-delta-name+ "_" pid-tag ".tmp") stage-dir)))
                   (with-lock +bundle-cas-stats-mx+
                     (lambda () (set! +bundle-delta-last-links+ (fx1+ +bundle-delta-last-links+))))
@@ -414,50 +468,23 @@
                       (newline port)))
                   (unwind-protect
                     (begin
-                      ;; Warm persistent gsc worker (~10ms for K-row manifest!)
+                      ;; Warm persistent gsc worker (~4ms manifest + ~1ms link-flat!)
                       (gsc-compile-to-c gsc ["-c" "-o" d-manifest-c
                                              "-module-ref" d-manifest-ref
                                              "-target" "C"
                                              d-manifest-scm])
-                      ;; Overlap d-manifest.o compilation with gsc -link -flat + d-link.o!
-                      (let ((dm-thr
-                             (make-thread
-                              (lambda ()
-                                (gsc-compile-object gsc d-manifest-c ["-cc-options" dyn-cc-opts]))
-                              'bundle-delta-manifest-cc)))
-                        (thread-start! dm-thr)
-                        (parameterize ((current-directory stage-dir))
-                          (bundle-invoke gsc ["-link" "-flat"
-                                              "-o" d-link-c
-                                              "-linker-name" +bundle-delta-name+
-                                              d-rel-cs ...])
-                          (gsc-compile-object gsc d-link-c
-                                              ["-cc-options" dyn-cc-opts])
-                          (thread-join! dm-thr)
-                          (call-with-output-file d-rsp-file
-                            (lambda (port)
-                              (for-each (lambda (o) (display o port) (newline port)) d-rel-os)))
-                          (bundle-invoke gcc
-                                         [(cond
-                                           ((os-darwin?) ["-bundle" "-Wl,-S"])
-                                           ((os-linux?) ["-shared" "-Wl,--strip-debug"])
-                                           (else ["-shared"])) ...
-                                          (if shared?
-                                            [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
-                                                            gambit-libdir)
-                                             "-L" gambit-libdir]
-                                            (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
-                                          "-o" d-tmp-out
-                                          (string-append "@" d-rsp-file)
-                                          final-ld-opts ...])))
+                      (parameterize ((current-directory stage-dir))
+                        (gsc-link-flat gsc d-rel-cs d-link-c +bundle-delta-name+)
+                        (bundle-fused-link! gsc gcc gambit-libdir dyn-cc-opts shared?
+                                            [(string-append d-manifest-base ".c") d-link-c]
+                                            d-rel-os d-rsp-file d-tmp-out final-ld-opts))
                       (rename-file d-tmp-out delta-out #t))
                     (begin
                       (for-each (lambda (p)
                                   (when (file-exists? p)
                                     (with-catch void (lambda () (delete-file p)))))
-                                (list d-manifest-scm d-manifest-c d-manifest-o
+                                (list d-manifest-scm d-manifest-c
                                       (path-expand d-link-c stage-dir)
-                                      (path-expand d-link-o stage-dir)
                                       d-rsp-file d-tmp-out))
                       (when shutdown-gsc-pool?
                         (gsc-worker-pool-shutdown!)))))
@@ -512,36 +539,12 @@
                                                "-module-ref" manifest-ref
                                                "-target" "C"
                                                manifest-scm])
-                        (let ((m-thr
-                               (make-thread
-                                (lambda ()
-                                  (gsc-compile-object gsc manifest-c ["-cc-options" dyn-cc-opts]))
-                                'bundle-manifest-cc)))
-                          (thread-start! m-thr)
-                          (parameterize ((current-directory stage-dir))
-                            (bundle-invoke gsc ["-link" "-flat"
-                                                "-o" link-c
-                                                "-linker-name" bundle-name
-                                                rel-cs ...])
-                            (gsc-compile-object gsc link-c
-                                                ["-cc-options" dyn-cc-opts])
-                            (thread-join! m-thr)
-                            (call-with-output-file rsp-file
-                              (lambda (port)
-                                (for-each (lambda (o) (display o port) (newline port)) rel-os)))
-                            (bundle-invoke gcc
-                                           [(cond
-                                             ((os-darwin?) ["-bundle" "-Wl,-S"])
-                                             ((os-linux?) ["-shared" "-Wl,--strip-debug"])
-                                             (else ["-shared"])) ...
-                                            (if shared?
-                                              [(string-append (if (os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
-                                                              gambit-libdir)
-                                               "-L" gambit-libdir]
-                                              (if (os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
-                                            "-o" tmp-out
-                                            (string-append "@" rsp-file)
-                                            final-ld-opts ...])))
+                        (parameterize ((current-directory stage-dir))
+                          (gsc-link-flat gsc rel-cs link-c bundle-name)
+                          (bundle-fused-link! gsc gcc gambit-libdir dyn-cc-opts shared?
+                                              [(string-append manifest-base ".c") link-c]
+                                              (map (lambda (r) (string-append r ".o")) rels)
+                                              rsp-file tmp-out final-ld-opts))
                         ;; Crash-safe order: atomically rename new base FIRST, then unlink stale delta.
                         (rename-file tmp-out final-out #t)
                         (when (file-exists? delta-out)
@@ -555,9 +558,8 @@
                         (for-each (lambda (p)
                                     (when (file-exists? p)
                                       (with-catch void (lambda () (delete-file p)))))
-                                  (list manifest-scm manifest-c manifest-o
+                                  (list manifest-scm manifest-c
                                         (path-expand link-c stage-dir)
-                                        (path-expand link-o stage-dir)
                                         rsp-file tmp-out))
                         (when shutdown-gsc-pool?
                           (gsc-worker-pool-shutdown!))))))))))))))

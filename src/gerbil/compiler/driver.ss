@@ -12,7 +12,8 @@ namespace: gxc
         "optimize-base"
         "optimize")
 (export compile-module compile-exe gsc-compile-object
-        gsc-compile-to-c gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
+        gsc-compile-to-c gsc-link-flat gambuild-obj-config
+        gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
         extract-pure-loader-deps shared-static-std0-name
@@ -2183,7 +2184,9 @@ namespace: gxc
    "                        (current-readtable (##readtable-copy base-rt))"
    "                        (parameterize ((current-error-port diag-port)"
    "                                       (current-output-port diag-port))"
-   "                          (let ((res (compile-file-to-target scm output: out options: opts)))"
+   "                          (let ((res (if (pair? scm)"
+   "                                       (link-flat scm output: out linker-name: opts)"
+   "                                       (compile-file-to-target scm output: out options: opts))))"
    "                            (if (and (string? res) (file-exists? out))"
    "                              (quote ok)"
    "                              (quote err)))))))"
@@ -2480,6 +2483,57 @@ namespace: gxc
 ;; Compile a gsc-generated .c file to .o directly via the C compiler recorded in
 ;; gambuild-C, avoiding per-file gsc + /bin/sh gambuild-C + grep/sed forks.
 ;; Transparently falls back to `gsc -obj` for complex meta-info or quoted flags.
+;; Generate a flat Gambit link file using a pooled persistent `gsc -i` worker
+;; (`link-flat`), transparently falling back to cold `gsc -link -flat` on worker
+;; error or protocol mismatch.
+(def (gsc-link-flat program rel-cs out-path linker-name (environment #f))
+  (def (fallback-invoke!)
+    (let ((bounded-env (env-with-worker-gambopt environment #f #f)))
+      (invoke program
+              ["-link" "-flat" "-o" out-path "-linker-name" linker-name rel-cs ...]
+              environment: bounded-env)))
+  (if (or (null? rel-cs) (not (string? out-path)) (not (string? linker-name)))
+    (fallback-invoke!)
+    (let* ((prog-abs (path-expand program))
+           (out-abs (path-expand out-path))
+           (key (list prog-abs '() environment))
+           (w (with-catch (lambda (_) #f)
+                (lambda () (gsc-worker-checkout key program '() environment)))))
+      (if (not w)
+        (fallback-invoke!)
+        (let* ((seq (fx1+ (gsc-worker-seq w)))
+               (proc (gsc-worker-proc w))
+               (reply
+                (with-catch
+                 (lambda (_) #f)
+                 (lambda ()
+                   (set! (gsc-worker-seq w) seq)
+                   (set! (gsc-worker-jobs w) (fx1+ (gsc-worker-jobs w)))
+                   (write (list seq (current-directory) rel-cs out-abs linker-name) proc)
+                   (newline proc)
+                   (force-output proc)
+                   (read proc)))))
+          (match reply
+            (['gerbil-gsc-reply rseq 'ok _diag recycle?]
+             (if (and (eqv? rseq seq) (file-exists? out-abs))
+               (if recycle?
+                 (begin
+                   (with-lock +gsc-worker-pool-mx+
+                     (lambda ()
+                       (set! +gsc-worker-recycle-count+ (fx1+ +gsc-worker-recycle-count+))))
+                   (gsc-worker-close! w))
+                 (gsc-worker-return! w))
+               (begin
+                 (gsc-worker-close! w)
+                 (when (file-exists? out-abs)
+                   (with-catch void (lambda () (delete-file out-abs))))
+                 (fallback-invoke!))))
+            (else
+             (gsc-worker-close! w)
+             (when (file-exists? out-abs)
+               (with-catch void (lambda () (delete-file out-abs))))
+             (fallback-invoke!))))))))
+
 (def (gsc-compile-object program c-path cc-opts (environment #f) (depfile #f))
   (let* ((cfg (gambuild-obj-config program environment))
          (extra-flags (and cfg (flatten-gsc-cc-options cc-opts)))

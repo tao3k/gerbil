@@ -178,7 +178,8 @@
                                    (for-each
                                      (lambda (pr) (hash-put! lib-tbl (car pr) (cdr pr)))
                                      checked)
-                                   (vector lib-tbl bin-tbl pre-lib-sig)))))))))))))
+                                   (vector lib-tbl bin-tbl pre-lib-sig
+                                           (vector root-names dir-entries file-entries))))))))))))))
 
 ;; Atomically persist `<libdir>/.pkg-baseline.sexp` recording compact hex-encoded
 ;; directory 7-tuple stats, file 7-tuple stats, and sorted `(rel . sha256)` baseline
@@ -269,6 +270,130 @@
                    (when (file-exists? tmp)
                      (with-catch void (lambda () (delete-file tmp))))))))))))))
 
+;; O(|Delta|) incremental `.pkg-baseline.sexp` update on snapshot hit:
+;; merges ONLY newly materialized `"L/"` files and their ancestor subdirectories
+;; (plus any unlinked stale delta/meta paths) into the pre-verified baseline
+;; tables without re-walking untouched files from prior packages in shared `libdir`.
+(def (snap-write-baseline-stamp-incremental! libdir cas workers baseline plan known-digs unlinked-rels)
+  (let ((raw-stamp (and (vector? baseline)
+                        (fx>= (vector-length baseline) 4)
+                        (vector-ref baseline 3))))
+    (if (not (and (vector? raw-stamp) (fx= (vector-length raw-stamp) 3) (string? libdir)))
+      (snap-write-baseline-stamp! libdir cas workers known-digs)
+      (with-catch
+       (lambda (_) (snap-write-baseline-stamp! libdir cas workers known-digs))
+       (lambda ()
+         (let* ((norm-lib (path-normalize (path-expand libdir)))
+                (now (time->seconds (current-time)))
+                (root-tbl (make-hash-table-string))
+                (dir-tbl (make-hash-table-string))
+                (file-tbl (make-hash-table-string))
+                (dig-tbl (make-hash-table-string))
+                (pre-sig (vector-ref baseline 2))
+                (touched-files '())
+                (touched-dirs (make-hash-table-string)))
+           (for-each (lambda (n) (hash-put! root-tbl n #t)) (vector-ref raw-stamp 0))
+           (for-each (lambda (pr) (hash-put! dir-tbl (car pr) (cdr pr))) (vector-ref raw-stamp 1))
+           (for-each (lambda (pr) (hash-put! file-tbl (car pr) (cdr pr))) (vector-ref raw-stamp 2))
+           (when (list? pre-sig)
+             (for-each (lambda (pr) (hash-put! dig-tbl (car pr) (cdr pr))) pre-sig))
+           ;; Remove any files unlinked during snapshot materialization (e.g. stale delta bundle).
+           (for-each
+             (lambda (urel)
+               (hash-remove! file-tbl urel)
+               (hash-remove! dig-tbl urel)
+               (let ((slash (string-index urel #\/)))
+                 (if (not slash)
+                   (hash-remove! root-tbl urel)
+                   (let lp ((cur (substring urel 0 slash)))
+                     (hash-put! touched-dirs cur #t)
+                     (let ((p (string-rindex cur #\/)))
+                       (when p (lp (substring cur 0 p))))))))
+             unlinked-rels)
+           ;; Collect ONLY the |Delta| materialized `"L/"` files and their ancestor directories.
+           (for-each
+             (lambda (item)
+               (let ((rel (vector-ref item 4)))
+                 (when (and (string? rel)
+                            (not (snap-skip-name? (path-strip-directory rel)))
+                            (cas-safe-rel-path? rel))
+                   (set! touched-files (cons (cons rel (vector-ref item 0)) touched-files))
+                   (let ((slash (string-index rel #\/)))
+                     (if (not slash)
+                       (hash-put! root-tbl rel #t)
+                       (begin
+                         (hash-put! root-tbl (substring rel 0 slash) #t)
+                         (let lp ((cur (substring rel 0 (string-rindex rel #\/))))
+                           (unless (hash-get touched-dirs cur)
+                             (hash-put! touched-dirs cur #t)
+                             (let ((p (string-rindex cur #\/)))
+                               (when p (lp (substring cur 0 p))))))))))))
+             plan)
+           (let* ((dir-keys (hash-keys touched-dirs))
+                  (dirs-ok?
+                   (let lp ((ds dir-keys))
+                     (or (null? ds)
+                         (let* ((drel (car ds))
+                                (dfull (path-expand drel norm-lib))
+                                (dsig (cas-file-stat-sig dfull)))
+                           (and dsig
+                                (cas-stat-sig-trustable? dsig now)
+                                (begin
+                                  (hash-put! dir-tbl drel (hex-encode dsig))
+                                  (lp (cdr ds))))))))
+                  (stat-one
+                   (lambda (pr)
+                     (let* ((rel (car pr))
+                            (full (cdr pr))
+                            (fsig (cas-file-stat-sig full)))
+                       (and fsig
+                            (cas-stat-sig-trustable? fsig now)
+                            (cons rel (hex-encode fsig))))))
+                  (file-stats
+                   (and dirs-ok?
+                        (if (and (fx> workers 1) (fx> (length touched-files) 32))
+                          (parallel-map stat-one touched-files
+                                        workers: (min workers (length touched-files)))
+                          (map stat-one touched-files)))))
+             (if (and file-stats (andmap pair? file-stats))
+               (begin
+                 (for-each
+                   (lambda (pr)
+                     (let ((rel (car pr)))
+                       (hash-put! file-tbl rel (cdr pr))
+                       (when (snap-baseline-file-relevant? rel)
+                         (let ((d (and known-digs (hash-get known-digs rel))))
+                           (when d
+                             (hash-put! dig-tbl rel d))))))
+                   file-stats)
+                 (let* ((sorted-roots (list-sort string<? (hash-keys root-tbl)))
+                        (sorted-dirs (list-sort (lambda (a b) (string<? (car a) (car b)))
+                                                (hash->list dir-tbl)))
+                        (sorted-files (list-sort (lambda (a b) (string<? (car a) (car b)))
+                                                 (hash->list file-tbl)))
+                        (dig-list (list-sort (lambda (a b) (string<? (car a) (car b)))
+                                             (hash->list dig-tbl)))
+                        (dig-res (if (null? dig-list) 'empty dig-list))
+                        (dest (path-expand +pkg-baseline-file+ norm-lib))
+                        (tmp (path-expand
+                              (string-append +pkg-baseline-file+ "." (number->string (##os-getpid)) ".tmp")
+                              norm-lib)))
+                   (unwind-protect
+                     (begin
+                       (call-with-output-file [path: tmp create: 'maybe truncate: #t]
+                         (lambda (p)
+                           (write (list 'gerbil-pkg-baseline-v1
+                                        sorted-roots sorted-dirs sorted-files dig-res)
+                                  p)
+                           (newline p)))
+                       (rename-file tmp dest #t))
+                     (when (file-exists? tmp)
+                       (with-catch void (lambda () (delete-file tmp)))))))
+               ;; Fail-closed on racy/untrustable delta: remove stale stamp so next build scans fresh.
+               (let ((dest (path-expand +pkg-baseline-file+ norm-lib)))
+                 (when (file-exists? dest)
+                   (with-catch void (lambda () (delete-file dest)))))))))))))
+
 (def (snap-capture-baseline libdir bindir cas workers)
   (or (snap-try-load-baseline-stamp libdir bindir workers)
       (let* ((lib-tbl (snap-scan-dir libdir #t))
@@ -300,7 +425,9 @@
                                             workers: (min workers (length rel-items)))
                               (map digest-one rel-items))))
                   (if (andmap pair? res) res #f)))))
-        (vector lib-tbl bin-tbl pre-lib-sig))))
+        (if (fx= (hash-length lib-tbl) 0)
+          (vector lib-tbl bin-tbl pre-lib-sig (vector '() '() '()))
+          (vector lib-tbl bin-tbl pre-lib-sig)))))
 
 (def (snap-dedupe-sorted-strings xs)
   (let ((seen (make-hash-table-string))
@@ -567,13 +694,17 @@
                               #f)
                             (begin
                               (let ((stale-delta (path-expand "libgerbil-bundle-delta.o1" libdir))
-                                    (stale-meta (path-expand ".bundle-obj/.bundle-base.sexp" libdir)))
+                                    (stale-meta (path-expand ".bundle-obj/.bundle-base.sexp" libdir))
+                                    (unlinked '()))
                                 (when (and (file-exists? stale-delta)
                                            (not (hash-get known-digs "libgerbil-bundle-delta.o1")))
-                                  (with-catch void (lambda () (delete-file stale-delta))))
+                                  (with-catch void (lambda () (delete-file stale-delta)))
+                                  (set! unlinked (cons "libgerbil-bundle-delta.o1" unlinked)))
                                 (when (file-exists? stale-meta)
-                                  (with-catch void (lambda () (delete-file stale-meta)))))
-                              (snap-write-baseline-stamp! libdir cas workers known-digs)
+                                  (with-catch void (lambda () (delete-file stale-meta)))
+                                  (set! unlinked (cons ".bundle-obj/.bundle-base.sexp" unlinked)))
+                                (snap-write-baseline-stamp-incremental!
+                                 libdir cas workers baseline plan known-digs unlinked))
                               (snap-inc-hit!)
                               (vector #t rec-inc-alist rec-ssi-alist))))))))))))))
 
