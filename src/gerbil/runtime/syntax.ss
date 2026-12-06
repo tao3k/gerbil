@@ -269,7 +269,7 @@ namespace: #f
 
 (def (read-syntax-from-file path)
   (let (r (##read-all-as-a-begin-expr-from-path
-            (path-normalize path)
+            (__path-normalize-fast path)
             (current-readtable)
             __wrap-syntax
             __unwrap-syntax))

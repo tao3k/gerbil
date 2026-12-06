@@ -40,6 +40,23 @@ namespace: #f
 (def __load-scheme-cell (vector load))
 (def __norm-dir-mx (make-mutex 'norm-dir))
 (def __norm-dir-cell (vector (make-hash-table-string))) ; CoW snapshot: absolute dir -> normalized dir
+(def +norm-path-shard-count+ 64)
+(def +norm-path-shard-mask+ 63)
+(def +norm-path-shard-cap+ 64)
+(def __norm-path-shards
+  (let ((v (make-vector +norm-path-shard-count+ #f)))
+    (let lp ((i 0))
+      (when (fx< i +norm-path-shard-count+)
+        (vector-set! v i (make-hash-table-string))
+        (lp (fx1+ i))))
+    v))
+(def __norm-path-locks
+  (let ((v (make-vector +norm-path-shard-count+ #f)))
+    (let lp ((i 0))
+      (when (fx< i +norm-path-shard-count+)
+        (vector-set! v i (make-mutex 'norm-path-shard))
+        (lp (fx1+ i))))
+    v))
 
 ;; Caller must hold the writer mutex associated with `cell`.
 ;; Clones into a fresh immutable string raw-table and release-publishes it.
@@ -92,10 +109,123 @@ namespace: #f
             (file-info-size fi)
             (time->seconds (file-info-last-modification-time fi)))))
 
+;; Lexically collapse only `//` and internal `/./` on absolute paths while
+;; preserving trailing `/` and failing closed (`#f`) on relative paths, `/..`,
+;; or trailing `/.` so symlink semantics remain strictly POSIX-exact.
+(def (__norm-path-canonical-key path)
+  (and (string? path)
+       (let ((len (string-length path)))
+         (and (fx> len 0)
+              (eqv? (string-ref path 0) #\/)
+              (let scan ((i 0) (dirty? #f))
+                (cond
+                 ((fx>= i len)
+                  (if (not dirty?)
+                    path
+                    (let ((out (make-string len)))
+                      (let cp ((r 0) (w 0))
+                        (cond
+                         ((fx>= r len)
+                          (substring out 0 w))
+                         ((and (eqv? (string-ref path r) #\/)
+                               (fx< (fx1+ r) len)
+                               (eqv? (string-ref path (fx1+ r)) #\/))
+                          (cp (fx1+ r) w))
+                         ((and (eqv? (string-ref path r) #\/)
+                               (fx< (fx+ r 2) len)
+                               (eqv? (string-ref path (fx1+ r)) #\.)
+                               (eqv? (string-ref path (fx+ r 2)) #\/))
+                          (cp (fx+ r 2) w))
+                         (else
+                          (string-set! out w (string-ref path r))
+                          (cp (fx1+ r) (fx1+ w))))))))
+                 ((eqv? (string-ref path i) #\/)
+                  (let ((n1 (fx1+ i)))
+                    (cond
+                     ((fx>= n1 len) (scan n1 dirty?))
+                     ((eqv? (string-ref path n1) #\/)
+                      (scan n1 #t))
+                     ((eqv? (string-ref path n1) #\.)
+                      (let ((n2 (fx+ i 2)))
+                        (cond
+                         ((fx>= n2 len) #f)
+                         ((eqv? (string-ref path n2) #\/)
+                          (scan n2 #t))
+                         ((eqv? (string-ref path n2) #\.)
+                          (if (or (fx>= (fx+ i 3) len)
+                                  (eqv? (string-ref path (fx+ i 3)) #\/))
+                            #f
+                            (scan n1 dirty?)))
+                         (else (scan n1 dirty?)))))
+                     (else (scan n1 dirty?)))))
+                 (else (scan (fx1+ i) dirty?))))))))
+
+(def (__norm-path-lstat path)
+  (with-catch
+   (lambda (e)
+     (if (or (no-such-file-or-directory-exception? e)
+             (os-exception? e))
+       #f
+       (raise e)))
+   (lambda () (file-info path #f))))
+
+(def (__clear-norm-path-cache!)
+  (let lp ((i 0))
+    (when (fx< i +norm-path-shard-count+)
+      (with-lock (vector-ref __norm-path-locks i)
+        (lambda ()
+          (__atomic-slot-exchange! __norm-path-shards i (make-hash-table-string) (__memory-order-code release))))
+      (lp (fx1+ i))))
+  (void))
+
+;; Wait-free 64-shard CoW stat-validated canonical path normalizer.
+;; Avoids Gambit's `chdir()`/`getcwd()` global CWD lock on repeated absolute
+;; paths while failing closed to raw `path-normalize` on relative paths, `/..`,
+;; trailing `/.`, missing files, leaf symlinks, or inode/device mismatches.
+(def (__path-normalize-fast path)
+  (let ((key (__norm-path-canonical-key path)))
+    (if (not key)
+      (path-normalize path)
+      (let* ((shard (fxand (string-hash key) +norm-path-shard-mask+))
+             (snap  (__atomic-slot-load __norm-path-shards shard (__memory-order-code acquire)))
+             (entry (hash-get snap key))
+             (fi    (__norm-path-lstat key)))
+        (cond
+         ((or (not fi) (eq? (file-info-type fi) 'symbolic-link))
+          (path-normalize path))
+         ((and entry
+               (eqv? (file-info-device fi) (##vector-ref entry 1))
+               (eqv? (file-info-inode fi)  (##vector-ref entry 2))
+               (or (##vector-ref entry 3)
+                   (let ((nfi (__norm-path-lstat (##vector-ref entry 0))))
+                     (and nfi
+                          (not (eq? (file-info-type nfi) 'symbolic-link))
+                          (eqv? (file-info-device nfi) (##vector-ref entry 1))
+                          (eqv? (file-info-inode nfi)  (##vector-ref entry 2))))))
+          (##vector-ref entry 0))
+         (else
+          (let* ((norm (path-normalize path))
+                 (dev  (file-info-device fi))
+                 (ino  (file-info-inode fi))
+                 (eq-k (string=? key norm))
+                 (rec  (vector norm dev ino eq-k)))
+            (with-lock (vector-ref __norm-path-locks shard)
+              (lambda ()
+                (let* ((cur (__atomic-slot-load __norm-path-shards shard (__memory-order-code acquire)))
+                       (len (hash-length cur))
+                       (nxt (if (fx>= len +norm-path-shard-cap+)
+                              (make-hash-table-string size: 8)
+                              (let ((t (make-hash-table-string size: (fx+ len 1))))
+                                (hash-for-each (lambda (k v) (hash-put! t k v)) cur)
+                                t))))
+                  (hash-put! nxt key rec)
+                  (__atomic-slot-exchange! __norm-path-shards shard nxt (__memory-order-code release)))))
+            norm)))))))
+
 (def (__normalize-dir-path expanded)
   (with-catch
    (lambda (_) (path-expand "" expanded))
-   (lambda () (path-expand "" (path-normalize expanded)))))
+   (lambda () (path-expand "" (__path-normalize-fast expanded)))))
 
 (def (__normalize-load-dir dir)
   (let (expanded (path-expand dir))
@@ -117,7 +247,8 @@ namespace: #f
 (def (__clear-norm-dir-cache!)
   (with-lock __norm-dir-mx
     (lambda ()
-      (__atomic-slot-exchange! __norm-dir-cell 0 (make-hash-table-string) (__memory-order-code release)))))
+      (__atomic-slot-exchange! __norm-dir-cell 0 (make-hash-table-string) (__memory-order-code release))))
+  (__clear-norm-path-cache!))
 
 (def (__set-bundle-file-matches?! fn)
   (__atomic-slot-exchange! __bundle-file-matches?-cell 0 fn (__memory-order-code release))
@@ -148,7 +279,7 @@ namespace: #f
      (let (home (or (getenv "GERBIL_HOME" #f)
                     (getenv "GERBIL_BUILD_PREFIX" #f)
                     (gerbil-home)))
-       (path-expand "" (path-normalize (path-expand "lib" home)))))))
+       (path-expand "" (__path-normalize-fast (path-expand "lib" home)))))))
 
 (def (__find-dir-bundle-file dir)
   (let (std-bundle (path-expand "libgerbil-std.o1" dir))
@@ -651,7 +782,7 @@ namespace: #f
               (npath (path-expand modpath dir-norm)))
          (cond
           ((find-compiled-file npath)
-           => (lambda (path) ['disk dir-norm (path-normalize path) modpath]))
+           => (lambda (path) ['disk dir-norm (__path-normalize-fast path) modpath]))
           ((let ((entry (__get-dir-bundle dir-norm)))
              (and entry
                   (let ((kind ((##vector-ref entry 1) modpath)))
@@ -674,7 +805,7 @@ namespace: #f
                                 entry))))))
            => (lambda (entry) ['bundle dir-norm entry modpath]))
           ((find-source-file npath)
-           => (lambda (path) ['source (path-normalize path)]))
+           => (lambda (path) ['source (__path-normalize-fast path)]))
           (else (lp rest)))))
       (else #f))))
 

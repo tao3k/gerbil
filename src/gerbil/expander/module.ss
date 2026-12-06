@@ -97,18 +97,18 @@ namespace: gx
     #f))
 
 (def (core-module-cached? path)
-  (let (npath (path-normalize path))
+  (let (npath (__path-normalize-fast path))
     (and (hash-get (__module-registry-snapshot) npath) #t)))
 
 (def (core-module-record-extra-inputs! path extra-inputs)
   (when (pair? extra-inputs)
-    (let* ((npath (path-normalize path))
+    (let* ((npath (__path-normalize-fast path))
            (extras
             (filter-map
              (lambda (ef)
                (and (string? ef)
                     (file-exists? ef)
-                    (let (nef (path-normalize ef))
+                    (let (nef (__path-normalize-fast ef))
                       (cons nef (core-file-content-fingerprint nef)))))
              extra-inputs)))
       (when (pair? extras)
@@ -125,7 +125,7 @@ namespace: gx
                    (hash-put! __module-source-fingerprints npath acc)))))))))))
 
 (def (core-module-source-stale? path (extra-inputs []))
-  (let* ((npath (path-normalize path))
+  (let* ((npath (__path-normalize-fast path))
          (state
           (with-lock __module-registry-mutex
             (lambda ()
@@ -144,7 +144,7 @@ namespace: gx
               (ormap (lambda (ef)
                        (and (string? ef)
                             (file-exists? ef)
-                            (let* ((nef (path-normalize ef))
+                            (let* ((nef (__path-normalize-fast ef))
                                    (rec (assoc nef fps)))
                               (or (not rec)
                                   (not (equal? (cdr rec)
@@ -152,7 +152,7 @@ namespace: gx
                      extra-inputs)))))))
 
 (def (core-invalidate-module! path)
-  (let ((npath (path-normalize path))
+  (let ((npath (__path-normalize-fast path))
         (removed-ctx #f))
     (with-lock __module-registry-mutex
       (lambda ()
@@ -226,17 +226,19 @@ namespace: gx
                            ns path [] [] #f #f)))
 
 ;; Zero-copy lock-free lazy `prelude-context` initialization:
-;; stores a 1-element `import-set` dependency record and pre-attaches immutable
-;; `'frozen` `prelude-weak` direct phase-table descriptors on all exported phases
-;; BEFORE publication, eliminating eager `core-bind-weak-import!` materialization
-;; while preserving weak-binding semantics and zero post-publish mutation.
+;; retains export-ordered `module-import` records in `prelude-context-import`
+;; (for downstream runtime-prelude-owner introspection) while pre-attaching
+;; immutable `'frozen` `prelude-weak` direct phase-table descriptors on all
+;; exported phases BEFORE publication, eliminating eager `core-bind-weak-import!`
+;; hash-table materialization and preserving zero post-publish mutation.
 (defmethod {:init! prelude-context}
   (lambda (self ctx (root #f))
     (let (super (or root (core-context-root) (make-root-context)))
       (if ctx
         (let ((id   (expander-context-id ctx))
               (path (module-context-path ctx))
-              (in   [(make-import-set ctx 0 #f)])
+              (in   (map core-module-export->import
+                         (module-context-export ctx)))
               (e    (delay-atomic (eval-module ctx))))
           (struct-instance-init! self id (make-hash-table-symbolic size: 4)
                                  super #f #f
@@ -1085,7 +1087,7 @@ namespace: gx
                          path ctx []))
                        (inc-fps
                         (map (lambda (f)
-                               (let (nf (path-normalize f))
+                               (let (nf (__path-normalize-fast f))
                                  (cons nf (core-file-content-fingerprint nf))))
                              (unbox inc-box)))
                        (fps (cons (cons path primary-fp) inc-fps)))
@@ -1226,36 +1228,39 @@ namespace: gx
                (lambda (reg) (hash-put! reg rpath ctx)))))
           ctx)))
    (else
-    (let (npath (path-normalize rpath))
-      (or (and (not reload?)
-               (hash-get (__module-registry-snapshot) npath))
-          (begin
-            (when (member npath (current-expander-path))
-              (raise-syntax-error #f "Cyclic expansion"
-                     (append (member npath (reverse (current-expander-path))) [npath])))
-            ;; Install the outer single-flight handler BEFORE claiming npath so async
-            ;; interrupts cannot strand peer waiters on __module-in-flight-cv.
-            (let ((self (##current-thread))
-                  (claimed (##vector #f))
-                  (eh (##current-exception-handler)))
-              (##with-exception-handler
-               (lambda (exn)
-                 (declare (not interrupts-enabled))
-                 (when (##vector-ref claimed 0)
-                   (release-in-flight! npath self claimed))
-                 (eh exn))
-               (lambda ()
-                 (match (claim-or-wait! npath self claimed)
-                   (['found . ctx] ctx)
-                   (['cycle . _]
-                    (raise-syntax-error #f "Cyclic expansion"
-                           (append (reverse (current-expander-path)) [npath])))
-                   (['owned . _]
-                    (import-source npath))
-                   (['claimed . _]
-                    (let (ctx (import-source npath))
-                      (release-in-flight! npath self claimed)
-                      ctx))))))))))))
+    (or (and (not reload?)
+             (string? rpath)
+             (hash-get (__module-registry-snapshot) rpath))
+        (let (npath (__path-normalize-fast rpath))
+          (or (and (not reload?)
+                   (hash-get (__module-registry-snapshot) npath))
+              (begin
+                (when (member npath (current-expander-path))
+                  (raise-syntax-error #f "Cyclic expansion"
+                         (append (member npath (reverse (current-expander-path))) [npath])))
+                ;; Install the outer single-flight handler BEFORE claiming npath so async
+                ;; interrupts cannot strand peer waiters on __module-in-flight-cv.
+                (let ((self (##current-thread))
+                      (claimed (##vector #f))
+                      (eh (##current-exception-handler)))
+                  (##with-exception-handler
+                   (lambda (exn)
+                     (declare (not interrupts-enabled))
+                     (when (##vector-ref claimed 0)
+                       (release-in-flight! npath self claimed))
+                     (eh exn))
+                   (lambda ()
+                     (match (claim-or-wait! npath self claimed)
+                       (['found . ctx] ctx)
+                       (['cycle . _]
+                        (raise-syntax-error #f "Cyclic expansion"
+                               (append (reverse (current-expander-path)) [npath])))
+                       (['owned . _]
+                        (import-source npath))
+                       (['claimed . _]
+                        (let (ctx (import-source npath))
+                          (release-in-flight! npath self claimed)
+                          ctx)))))))))))))
 
 ;; Resolve a source file's module id from its header (`prelude:` / `package:` /
 ;; `namespace:` or `#lang <prelude> [package: ...]`) without reading or expanding
@@ -1532,7 +1537,7 @@ namespace: gx
     (if (and (current-expander-compiling?)
              (string-suffix? ".ss" src)
              (file-exists? src))
-      (let ((norm-src (path-normalize src)))
+      (let ((norm-src (__path-normalize-fast src)))
         (if (and (not (member norm-src (current-expander-path)))
                  (not (hash-get (__module-registry-snapshot) norm-src)))
           (with-catch
@@ -1574,13 +1579,13 @@ namespace: gx
          (def (resolve ssi srcs)
            (let (compiled-path (path-expand ssi dir))
              (if (file-exists? compiled-path)
-               (path-normalize compiled-path)
+               (__path-normalize-fast compiled-path)
                (let lpr ((rest-src srcs))
                  (match rest-src
                    ([src . rest-src]
                     (let (src-path (path-expand src dir))
                       (if (file-exists? src-path)
-                        (path-normalize src-path)
+                        (__path-normalize-fast src-path)
                         (lpr rest-src))))
                    (else
                     (lp rest)))))))

@@ -154,7 +154,7 @@ package: gerbil
                       (catch (e) __*readtable*)))
              (set! lang-readtable readtable)))))
       (current-expander-context top)
-      (current-expander-module-prelude (make-prelude-context lang-prelude))
+      (current-expander-module-prelude (core-module->prelude-context lang-prelude))
       (set! +current-lang+ lang)
       (##main-readtable-set! lang-readtable)
       (for-each

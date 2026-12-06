@@ -20,7 +20,7 @@ namespace: #f
   (def +readtable+ __*readtable*)
   ;; do this here so that import failures can report friendly error messages
   (let* ((core (gx#import-module ':gerbil/core))
-         (pre  (gx#make-prelude-context core)))
+         (pre  (gx#core-module->prelude-context core)))
     (gx#current-expander-module-prelude pre)
     (gx#core-bind-root-syntax! ':<core> pre #t)
     (gx#eval-syntax '(import :gerbil/core)))

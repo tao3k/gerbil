@@ -66,7 +66,7 @@
                                (lambda () (file-info-size (file-info path))))
                              0))
                 (when (member (path-extension path) '(".ss" ".ssi"))
-                  (let (norm (path-normalize (core-resolve-module-path path)))
+                  (let (norm (__path-normalize-fast (core-resolve-module-path path)))
                     (hash-put! resolved-paths path norm)
                     (hash-put! source-ids norm id)))))
             specs (iota (length specs)))
@@ -83,7 +83,7 @@
                         (p (path-expand cand dir)))
                    (and (file-exists? p) p)))))
         (when (and resolved (file-exists? resolved))
-          (alet (id (hash-get source-ids (path-normalize resolved)))
+          (alet (id (hash-get source-ids (__path-normalize-fast resolved)))
             (hash-put! seen id #t)))))
     (def (hint! datum)
       (cond
