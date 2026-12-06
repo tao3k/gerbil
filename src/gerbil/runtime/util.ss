@@ -18,6 +18,12 @@ namespace: #f
    context: ctx contract: contract-expr value: value))
 (set! __raise-contract-violation __raise-contract-violation)
 
+(def (__raise-missing-keyword-argument kw)
+  (error "Missing required keyword argument" kw))
+
+(def (__raise-match-error . args)
+  (apply error "No clause matching" args))
+
 (defrules declare-inline ()
   ((_ proc inline-rules)
    (begin-annotation (@inline proc) 'inline-rules)))

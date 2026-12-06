@@ -7,6 +7,9 @@ namespace: #f
 
 (export #t)
 (import "gambit" "util" "table" "mop" "error" "hash" "syntax")
+;; Bound Gambit block inlining to prevent multi-megabyte C expansion inside
+;; nested match/quasiquote compilers (notably __compile-letrec*-values%).
+(declare (inlining-limit 150))
 
 (defstruct __syntax (e id))
 (defstruct (__core-form __syntax) ())

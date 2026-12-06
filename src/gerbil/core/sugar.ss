@@ -232,8 +232,7 @@ package: gerbil/core
                  (_
                   (lp #'hd-rest kwvar
                       (cons (list key #'bind
-                                  #'(error "Missing required keyword argument"
-                                      kw))
+                                  #'(__raise-missing-keyword-argument kw))
                             kwargs)
                       args))))))
           ((#!key id . hd-rest)
@@ -447,20 +446,27 @@ package: gerbil/core
           #'(lambda% $args (apply keyword-dispatch 'pht K $args)))))
 
     (define (generate-kw-table kws)
-      (let rehash ((pht (make-vector (length kws) #f)))
-        (let lp ((rest kws))
-          (if (pair? rest)
-            (let* ((key  (car rest))
-                   (rest (cdr rest))
-                   (pos  (fxmodulo (keyword-hash key) (vector-length pht))))
-              (if (vector-ref pht pos)  ; collision?
-                (if (fx< (vector-length pht) 8192)
-                  (rehash (make-vector (quotient (fx* 3 (vector-length pht)) 2) #f))
-                  (error "Unresolvable keyword collision" kws))
-                (begin
-                  (vector-set! pht pos key)
-                  (lp rest))))
-            pht))))
+      ;; Emit collision-free perfect-hash vectors up to length 4 for stage0
+      ;; bootstrap compatibility; fall back to a 100%-dense vector otherwise
+      ;; to avoid sparse multi-hundred-slot literal tables.
+      (let ((n (length kws)))
+        (if (or (fx= n 0) (fx> n 4))
+          (list->vector kws)
+          (let rehash ((pht (make-vector n #f)))
+            (let lp ((rest kws))
+              (if (pair? rest)
+                (let* ((key  (car rest))
+                       (rest (cdr rest))
+                       (pos  (fxmodulo (keyword-hash key) (vector-length pht))))
+                  (if (vector-ref pht pos)
+                    (let ((next-len (quotient (fx* 3 (vector-length pht)) 2)))
+                      (if (fx<= next-len 4)
+                        (rehash (make-vector next-len #f))
+                        (list->vector kws)))
+                    (begin
+                      (vector-set! pht pos key)
+                      (lp rest))))
+                pht))))))
 
     (syntax-case stx ()
       ((_ hd . body)

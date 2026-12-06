@@ -1429,6 +1429,8 @@ package: gerbil/core
     ;; :gerbil/runtime/util
     raise-contract-violation-error
     __raise-contract-violation
+    __raise-missing-keyword-argument
+    __raise-match-error
     __make-class-slot-checked-mutator
     __make-struct-checked-constructor
     gensym
@@ -1788,6 +1790,7 @@ package: gerbil/core
     make-interface-descriptor
     interface-descriptor?
     interface-descriptor-type
+    &interface-descriptor-type
     interface-descriptor-methods
     cast try-cast satisfies?
     interface-cast-error?

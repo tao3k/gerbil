@@ -152,59 +152,77 @@ namespace: #f
              (##with-exception-handler E fini)))
          result)))))
 
-;; kwt: #f or a vector as a perfect hash-table for expected keywords
+;; Shared immutable empty symbolic table returned strictly for strict keyword
+;; procedures (`kwt` is a vector) invoked with zero keyword arguments.
+;; Non-strict `#!key` procedures (`kwt` is `#f`) always receive a fresh table.
+(def +empty-keyword-table+
+  (make-symbolic-table #f 0))
+
+;; Linear `eq?` scan works identically on dense keyword vectors, compact `cap4`
+;; perfect-hash tables (skipping `#f` holes since `hd` is a keyword), and empty `#()`.
+(def (__keyword-member? kwt hd)
+  (declare (not safe))
+  (let ((len (##vector-length kwt)))
+    (let lp ((i 0))
+      (and (##fx< i len)
+           (or (eq? hd (##vector-ref kwt i))
+               (lp (##fx+ i 1)))))))
+
+;; kwt: #f or a vector of expected keywords (dense or sparse with #f holes)
 (def (keyword-dispatch kwt K . all-args)
   (when kwt
     (unless (vector? kwt)
       (error "keyword-dispatch: expected vector" kwt)))
   (unless (procedure? K)
     (error "keyword-dispatch: expected procedure" K))
-  (let (keys (make-symbolic-table #f 0))
-    (let lp ((rest all-args) (args #f) (tail #f))
-      (match rest
-        ([hd . hd-rest]
-         (cond
-          ((keyword? hd)
-           (match hd-rest
-             ([val . rest]
-              (when kwt
-                (let ((len (##vector-length kwt)))
-                  (if (##fx= len 0)
-                    (error "Unexpected keyword argument" K hd)
-                    (let ((pos (##fxmodulo (##keyword-hash hd) len)))
-                      (unless (eq? hd (##vector-ref kwt pos))
-                        (error "Unexpected keyword argument" K hd))))))
-              (unless (eq? (symbolic-table-ref keys hd absent-value)
-                           absent-value)
-                (error "Duplicate keyword argument" K hd))
-              (symbolic-table-set! keys hd val)
-              (lp rest args tail))))
-          ((eq? hd #!key)               ; keyword escape
-           (match hd-rest
-             ([val . rest]
-              (if args
-                (begin
-                  (##set-cdr! tail hd-rest)
-                  (lp rest args hd-rest))
-                (lp rest hd-rest hd-rest)))))
-          ((eq? hd #!rest)              ; end keyword processing
+  (let lp ((rest all-args) (keys #f) (args #f) (tail #f))
+    (match rest
+      ([hd . hd-rest]
+       (cond
+        ((keyword? hd)
+         (match hd-rest
+           ([val . rest]
+            (when kwt
+              (unless (__keyword-member? kwt hd)
+                (error "Unexpected keyword argument" K hd)))
+            (if keys
+              (begin
+                (unless (eq? (symbolic-table-ref keys hd absent-value)
+                             absent-value)
+                  (error "Duplicate keyword argument" K hd))
+                (symbolic-table-set! keys hd val)
+                (lp rest keys args tail))
+              (let ((keys (make-symbolic-table #f 0)))
+                (symbolic-table-set! keys hd val)
+                (lp rest keys args tail))))))
+        ((eq? hd #!key)                 ; keyword escape
+         (match hd-rest
+           ([val . rest]
+            (if args
+              (begin
+                (##set-cdr! tail hd-rest)
+                (lp rest keys args hd-rest))
+              (lp rest keys hd-rest hd-rest)))))
+        ((eq? hd #!rest)                ; end keyword processing
+         (let ((kht (or keys (if kwt +empty-keyword-table+ (make-symbolic-table #f 0)))))
            (if args
              (begin
                (##set-cdr! tail hd-rest)
-               (##apply K (cons keys args)))
-             (##apply K (cons keys hd-rest))))
-          (else                         ; plain argument
-           (if args
-             (begin
-               (##set-cdr! tail rest)
-               (lp hd-rest args rest))
-             (lp hd-rest rest rest)))))
-        (else
+               (##apply K (cons kht args)))
+             (##apply K (cons kht hd-rest)))))
+        (else                           ; plain argument
+         (if args
+           (begin
+             (##set-cdr! tail rest)
+             (lp hd-rest keys args rest))
+           (lp hd-rest keys rest rest)))))
+      (else
+       (let ((kht (or keys (if kwt +empty-keyword-table+ (make-symbolic-table #f 0)))))
          (if args
            (begin
              (##set-cdr! tail [])
-             (##apply K (cons keys args)))
-           (K keys)))))))
+             (##apply K (cons kht args)))
+           (K kht)))))))
 
 (def (keyword-rest kwt . drop)
   (let (rest [])

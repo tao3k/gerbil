@@ -611,7 +611,7 @@ package: gerbil/core
                      (fail
                       (syntax/loc stx
                         (lambda ()
-                          (error "No clause matching" target ... 'fail-diagnostic ...)
+                          (__raise-match-error target ... 'fail-diagnostic ...)
                           ;; make a frame for the stack trace
                           (void))))
                      (body
