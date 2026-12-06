@@ -27,16 +27,28 @@ namespace: #f
      ((memq cur seen) #f)
      (else (lp (hash-get __load-wait-for cur) (cons cur seen))))))
 (def __shared-bundle-mx (make-mutex 'shared-bundle))
-(def __shared-bundles (make-hash-table)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime companion-mtime) | 'absent
+(def __shared-bundles (make-hash-table-string)) ; normalized-dir -> #(bundle-path has-mod? load-bundle! load-disk! bundle-mtime companion-mtime) | 'absent
+(def __shared-bundles-cell (vector __shared-bundles)) ; CoW immutable string-table snapshot
 (def __shared-bundle-state 'uninitialized) ; reflects <home>/lib bundle for introspection
 (def __pending-shared-bundle #f)
 (def __pending-shared-bundle-delta #f)
 (def __loading-bundle-dir #f)
-(def __companion-bundles (make-hash-table)) ; companion-path -> 'ready | 'absent
+(def __companion-bundles (make-hash-table-string)) ; companion-path -> 'ready | 'absent
+(def __companion-bundles-cell (vector __companion-bundles)) ; CoW immutable string-table snapshot
 (def __bundle-file-matches?-cell (vector #f))
 (def __load-scheme-cell (vector load))
 (def __norm-dir-mx (make-mutex 'norm-dir))
-(def __norm-dir-cell (vector (make-hash-table))) ; CoW snapshot: absolute dir -> normalized dir (Model 68)
+(def __norm-dir-cell (vector (make-hash-table))) ; CoW snapshot: absolute dir -> normalized dir
+
+;; Caller must hold the writer mutex associated with `cell`.
+;; Clones into a fresh immutable string raw-table and release-publishes it.
+(def (__string-table-cow-put! cell key val)
+  (let* ((cur (__atomic-slot-load cell 0 (__memory-order-code acquire)))
+         (nxt (make-hash-table-string size: (fx+ (hash-length cur) 1))))
+    (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur)
+    (hash-put! nxt key val)
+    (__atomic-slot-exchange! cell 0 nxt (__memory-order-code release))
+    nxt))
 
 (def (__file-mtime path)
   (time->seconds
@@ -143,22 +155,28 @@ namespace: #f
 ;; first `:std/*` demand.
 (def (__ensure-companion-bundle! dir filename)
   (and (string? dir)
-       (let ((path (path-expand filename dir)))
-         (with-lock __shared-bundle-mx
-           (lambda ()
-             (let ((cached (hash-get __companion-bundles path)))
-               (if cached
-                 (eq? cached 'ready)
-                 (let ((st (if (##file-exists? path)
-                             (let ((res (##load-object-file path filename #t)))
-                               (if (and (vector? res) (fx= (vector-length res) 3))
-                                 (begin
-                                   (__register-unregistered-module-descrs! (##vector-ref res 0))
-                                   'ready)
-                                 'absent))
-                             'absent)))
-                   (hash-put! __companion-bundles path st)
-                   (eq? st 'ready)))))))))
+       (let* ((path (path-expand filename dir))
+              (snap (__atomic-slot-load __companion-bundles-cell 0 (__memory-order-code acquire)))
+              (fast (hash-get snap path)))
+         (if fast
+           (eq? fast 'ready)
+           (with-lock __shared-bundle-mx
+             (lambda ()
+               (let* ((cur (__atomic-slot-load __companion-bundles-cell 0 (__memory-order-code acquire)))
+                      (cached (hash-get cur path)))
+                 (if cached
+                   (eq? cached 'ready)
+                   (let ((st (if (##file-exists? path)
+                               (let ((res (##load-object-file path filename #t)))
+                                 (if (and (vector? res) (fx= (vector-length res) 3))
+                                   (begin
+                                     (__register-unregistered-module-descrs! (##vector-ref res 0))
+                                     'ready)
+                                   'absent))
+                               'absent)))
+                     (set! __companion-bundles
+                       (__string-table-cow-put! __companion-bundles-cell path st))
+                     (eq? st 'ready))))))))))
 
 ;; Attempt to load a coherent two-tier incremental overlay bundle
 ;; (`libgerbil-bundle-delta.o1` over `libgerbil-bundle.o1`).
@@ -245,55 +263,61 @@ namespace: #f
 ;; on first demand, registering all bundled modules without initializing them
 ;; until individually requested via ##load-module.
 (def (__get-dir-bundle dir)
-  (with-lock __shared-bundle-mx
-    (lambda ()
-      (let (cached (hash-get __shared-bundles dir))
-        (if cached
-          (and (vector? cached) cached)
-          (let (entry
-                (with-catch
-                 (lambda (_)
-                   (set! __loading-bundle-dir #f)
-                   'absent)
-                 (lambda ()
-                   (let (bundle (__find-dir-bundle-file dir))
-                     (if bundle
-                       (or (__try-load-dir-bundle-delta dir bundle)
-                           (begin
-                             (set! __pending-shared-bundle #f)
-                             (let (res (##load-object-file bundle (path-strip-directory bundle) #t))
-                               (if (and (vector? res) (fx= (vector-length res) 3))
-                                 (let* ((descrs (##vector-ref res 0))
-                                        (n (and (vector? descrs) (##vector-length descrs)))
-                                        (last-d (and n (fx> n 0) (##vector-ref descrs (fx1- n))))
-                                        (refs (and (vector? last-d) (fx> (##vector-length last-d) 0)
-                                                   (##vector-ref last-d 0)))
-                                        (manifest-sym (and (vector? refs) (fx> (##vector-length refs) 0)
-                                                           (##vector-ref refs 0))))
-                                   (if manifest-sym
-                                     (begin
-                                       (__register-unregistered-module-descrs! descrs)
-                                       (set! __loading-bundle-dir dir)
-                                       (##load-module manifest-sym)
-                                       (set! __loading-bundle-dir #f)
-                                       (let (reg __pending-shared-bundle)
-                                         (set! __pending-shared-bundle #f)
-                                         (if (vector? reg)
-                                           (begin
-                                             (##vector-set! reg 0 bundle)
-                                             (##vector-set! reg 4 (__file-mtime bundle))
-                                             (let (std0 (path-expand "libgerbil-std0.o1" dir))
-                                               (when (##file-exists? std0)
-                                                 (##vector-set! reg 5 (__file-mtime std0))))
-                                             reg)
-                                           'absent)))
-                                     'absent))
-                                 'absent))))
-                       'absent)))))
-            (hash-put! __shared-bundles dir entry)
-            (when (equal? dir (__shared-bundle-libdir))
-              (set! __shared-bundle-state (if (vector? entry) 'ready 'absent)))
-            (and (vector? entry) entry)))))))
+  (let* ((snap (__atomic-slot-load __shared-bundles-cell 0 (__memory-order-code acquire)))
+         (fast (hash-get snap dir)))
+    (if fast
+      (and (vector? fast) fast)
+      (with-lock __shared-bundle-mx
+        (lambda ()
+          (let* ((cur (__atomic-slot-load __shared-bundles-cell 0 (__memory-order-code acquire)))
+                 (cached (hash-get cur dir)))
+            (if cached
+              (and (vector? cached) cached)
+              (let (entry
+                    (with-catch
+                     (lambda (_)
+                       (set! __loading-bundle-dir #f)
+                       'absent)
+                     (lambda ()
+                       (let (bundle (__find-dir-bundle-file dir))
+                         (if bundle
+                           (or (__try-load-dir-bundle-delta dir bundle)
+                               (begin
+                                 (set! __pending-shared-bundle #f)
+                                 (let (res (##load-object-file bundle (path-strip-directory bundle) #t))
+                                   (if (and (vector? res) (fx= (vector-length res) 3))
+                                     (let* ((descrs (##vector-ref res 0))
+                                            (n (and (vector? descrs) (##vector-length descrs)))
+                                            (last-d (and n (fx> n 0) (##vector-ref descrs (fx1- n))))
+                                            (refs (and (vector? last-d) (fx> (##vector-length last-d) 0)
+                                                       (##vector-ref last-d 0)))
+                                            (manifest-sym (and (vector? refs) (fx> (##vector-length refs) 0)
+                                                               (##vector-ref refs 0))))
+                                       (if manifest-sym
+                                         (begin
+                                           (__register-unregistered-module-descrs! descrs)
+                                           (set! __loading-bundle-dir dir)
+                                           (##load-module manifest-sym)
+                                           (set! __loading-bundle-dir #f)
+                                           (let (reg __pending-shared-bundle)
+                                             (set! __pending-shared-bundle #f)
+                                             (if (vector? reg)
+                                               (begin
+                                                 (##vector-set! reg 0 bundle)
+                                                 (##vector-set! reg 4 (__file-mtime bundle))
+                                                 (let (std0 (path-expand "libgerbil-std0.o1" dir))
+                                                   (when (##file-exists? std0)
+                                                     (##vector-set! reg 5 (__file-mtime std0))))
+                                                 reg)
+                                               'absent)))
+                                         'absent))
+                                     'absent))))
+                           'absent)))))
+                (when (equal? dir (__shared-bundle-libdir))
+                  (set! __shared-bundle-state (if (vector? entry) 'ready 'absent)))
+                (set! __shared-bundles
+                  (__string-table-cow-put! __shared-bundles-cell dir entry))
+                (and (vector? entry) entry)))))))))
 
 (def (__load-resolved-module resolved)
   (match resolved

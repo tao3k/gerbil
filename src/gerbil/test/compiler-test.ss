@@ -984,7 +984,7 @@
                    (snap1 (##vector-ref __norm-dir-cell 0)))
               (check (string-suffix? "/" n-abs) => #t)
               (check (hash-key? snap1 d1) => #t)
-              ;; M29 CoW: publishing a new entry must not mutate prior snapshots
+              ;; CoW: publishing a new entry must not mutate prior snapshots
               (check (eq? snap0 snap1) => #f)
               (check (hash-key? snap0 d1) => #f))
             (current-directory d1)
@@ -999,7 +999,89 @@
           (current-directory saved-cwd)
           (set-load-path! saved-lp)
           (when (file-exists? tmp)
-            (delete-file-or-directory tmp #t)))))))
+            (delete-file-or-directory tmp #t)))))
+    (test-case "modular contract facade and submodule re-exports"
+      (check (bundle-only-gerbil-rel? "gerbil/core/contract/typed-class~1" #t) => #t)
+      (check (bundle-only-gerbil-rel? "gerbil/core/contract/typed-proc~1" #t) => #t)
+      (check (bundle-only-gerbil-rel? "gerbil/core/contract/interface~1" #t) => #t)
+      (check (module-context? (gx#import-module ':gerbil/core/contract)) => #t)
+      (check (module-context? (gx#import-module '(:gerbil/core/contract Interface))) => #t)
+      (check (module-context? (gx#import-module '(:gerbil/core/contract TypedDefinitions))) => #t)
+      (check (module-context? (gx#import-module '(:gerbil/core/contract Signature))) => #t)
+      (check (module-context? (gx#import-module '(:gerbil/core/contract TypedProc))) => #t)
+      (check (module-context? (gx#import-module '(:gerbil/core/contract TypedClass))) => #t))
+    (test-case "wait-free CoW expander-mark-subst snapshot immutability"
+      (let* ((ctx (make-top-context 'subst-cow-test))
+             (mark (make-expander-mark #f ctx 0 'subst-cow))
+             (gs (gensym 'cow-key)))
+        (check (core-expander-mark-subst-snapshot mark) => #f)
+        (parameterize ((current-expander-context ctx)
+                       (current-expander-marks (list mark))
+                       (current-expander-phi 0))
+          (core-bind! (cons 'alpha mark) (make-runtime-binding 'alpha 'alpha 0))
+          (let ((snap1 (core-expander-mark-subst-snapshot mark)))
+            (check (hash-table? snap1) => #t)
+            (check (symbol? (hash-get snap1 'alpha)) => #t)
+            (core-bind! (cons gs mark) (make-runtime-binding gs gs 0))
+            (let ((snap2 (core-expander-mark-subst-snapshot mark)))
+              (check (eq? snap1 snap2) => #f)
+              ;; Prior snapshot must remain completely immutable across new bindings.
+              (check (hash-key? snap1 gs) => #f)
+              (check (symbol? (hash-get snap2 'alpha)) => #t)
+              (check (symbol? (hash-get snap2 gs)) => #t)
+              (check (eq? (hash-get snap1 'alpha) (hash-get snap2 'alpha)) => #t)))
+          ;; Concurrent writers and wait-free readers across 8 threads
+          (let* ((wkeys (map (lambda (i) (string->symbol (string-append "ck-" (number->string i))))
+                             (iota 32)))
+                 (barrier (make-barrier 8))
+                 (threads
+                  (map (lambda (tid)
+                         (spawn
+                          (lambda ()
+                            (barrier-post! barrier)
+                            (barrier-wait! barrier)
+                            (if (fx< tid 4)
+                              (let ((wctx (make-top-context 'subst-cow-w)))
+                                (for-each
+                                 (lambda (k)
+                                   (parameterize ((current-expander-context wctx)
+                                                  (current-expander-marks (list mark))
+                                                  (current-expander-phi 0))
+                                     (core-bind! (cons k mark) (make-runtime-binding k k 0))))
+                                 wkeys))
+                              (let lp ((i 0))
+                                (when (fx< i 2000)
+                                  (let ((a (core-expander-mark-subst-ref mark 'alpha))
+                                        (g (core-expander-mark-subst-ref mark gs)))
+                                    (unless (and (symbol? a) (symbol? g))
+                                      (error "lost committed expander-mark-subst binding" a g)))
+                                  (lp (fx1+ i))))))))
+                       (iota 8))))
+            (for-each thread-join! threads)
+            (for-each (lambda (k)
+                        (check (symbol? (core-expander-mark-subst-ref mark k)) => #t))
+                      wkeys)))))
+    (test-case "wait-free CoW loader shared and companion bundle cells"
+      (let* ((s-snap (##vector-ref __shared-bundles-cell 0))
+             (c-snap (##vector-ref __companion-bundles-cell 0)))
+        (check (hash-table? s-snap) => #t)
+        (check (hash-table? c-snap) => #t)
+        (check (eq? s-snap __shared-bundles) => #t)
+        (check (eq? c-snap __companion-bundles) => #t)
+        (let* ((tmp-dir (make-temporary-file-name "bundle-cow.dir"))
+               (norm (string-append tmp-dir "/")))
+          (unwind-protect
+            (begin
+              (create-directory* tmp-dir)
+              (let ((res (__get-dir-bundle norm))
+                    (s-after (##vector-ref __shared-bundles-cell 0)))
+                (check res => #f)
+                (check (eq? s-snap s-after) => #f)
+                (check (hash-key? s-snap norm) => #f)
+                (check (hash-get s-after norm) => 'absent)
+                (check (eq? s-after __shared-bundles) => #t)))
+            (when (file-exists? tmp-dir)
+              (delete-file-or-directory tmp-dir #t))))))))
 
 (def compiler-builtins-test
   (test-suite "compiler builtins support"
@@ -1341,7 +1423,7 @@ END
                        p) (newline p)
                 ;; T1-H11: defclass := #f default preserved
                 (write '(defclass FlagBox ((flag := #f))) p) (newline p)
-                ;; T1-H17 & T1-M28: match (values x) checks arity 1 and ? evaluates target once
+                ;; match (values x) checks arity 1 and ? evaluates target once
                 (write '(def (match-q-once)
                           (let ((calls 0))
                             (def (get-x) (set! calls (fx+ calls 1)) 10)

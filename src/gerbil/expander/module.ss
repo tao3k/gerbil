@@ -969,11 +969,8 @@ namespace: gx
   (def (subst key)
     (match key
       ([id . mark]
-       (let (subst (__atomic-struct-ref mark __expander-mark-slot-subst 1))
-         (or (and subst
-                  (with-lock __expander-mark-subst-mutex
-                    (lambda () (hash-get subst id))))
-             (raise-syntax-error #f "Illegal key; missing substitution" key))))
+       (or (core-expander-mark-subst-ref mark id)
+           (raise-syntax-error #f "Illegal key; missing substitution" key)))
       (else key)))
 
   (with ((module-export ctx key phi _ _) out)

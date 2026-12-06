@@ -1481,10 +1481,8 @@ namespace: gxc
           (generate-runtime-gensym-reference sym)))
 
     (let* ((phi (&expander-mark-phi mark))
-           (subs (with-lock __expander-mark-subst-mutex
-                   (lambda ()
-                     (let (subst (&expander-mark-subst mark))
-                       (if subst (hash->list subst) [])))))
+           (subs (let (subst (core-expander-mark-subst-snapshot mark))
+                   (if subst (hash->list subst) [])))
            (qsubs (map (lambda (pair) (cons (quote-e (car pair)) (quote-e (cdr pair))))
                        subs)))
       (cons phi

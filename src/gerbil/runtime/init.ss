@@ -135,25 +135,38 @@ namespace: #f
      (else (lp (hash-get __modstate-wait-for cur) (cons cur seen))))))
 
 (def (__eval-import in)
+  ;; Thread-local (ctx -> seen-iphis) memoization mirrors compile.ss / driver.ss so
+  ;; diamond phi: +1 import DAGs execute in O(|V| * P) instead of exponential time.
+  (def visited (make-hash-table-eq))
+  (def (visit! src iphi)
+    (let (seen (hash-get visited src))
+      (if (and seen (memq iphi seen))
+        #f
+        (begin
+          (hash-put! visited src (if seen (cons iphi seen) (list iphi)))
+          #t))))
   (def (import1 in phi)
     (cond
      ((gx#module-import? in)
       (let (iphi (fx+ phi (gx#module-import-phi in)))
         (when (fxzero? iphi)
-          (eval1
-           (gx#module-export-context
-            (gx#module-import-source in))))))
+          (let (src (gx#module-export-context (gx#module-import-source in)))
+            (when (visit! src 0)
+              (eval1 src))))))
      ((gx#module-context? in)
-      (when (fxzero? phi)
+      (when (and (fxzero? phi) (visit! in 0))
         (eval1 in)))
      ((gx#import-set? in)
-      (let (iphi (fx+ phi (gx#import-set-phi in)))
+      (let ((iphi (fx+ phi (gx#import-set-phi in)))
+            (src (gx#import-set-source in)))
         (cond
          ((fxzero? iphi)
-          (eval1 (gx#import-set-source in)))
+          (when (visit! src 0)
+            (eval1 src)))
          ((fxpositive? iphi)
-          (for-each (lambda (in) (import1 in iphi))
-                    (gx#module-context-import (gx#import-set-source in)))))))
+          (when (visit! src iphi)
+            (for-each (lambda (in) (import1 in iphi))
+                      (gx#module-context-import src)))))))
      (else
       (error "Unexpected import" in))))
 
@@ -176,7 +189,7 @@ namespace: #f
                            (when (and (pair? cur) (eq? (car cur) 'forcing))
                              (cond
                               ((##vector-ref done-box 0)
-                               ;; Completed right before async interrupt; publish real result (Model 50).
+                               ;; Completed right before async interrupt; publish real result.
                                (hash-put! __modstate ctx (list 'ready (##vector-ref done-box 1))))
                               ((terminated-thread-exception? exn)
                                ;; Do not poison __modstate permanently on async thread termination.
@@ -196,7 +209,7 @@ namespace: #f
                               (declare (not interrupts-enabled))
                               (when (##vector-ref waiting? 0)
                                 (##vector-set! waiting? 0 #f)
-                                ;; State 2 = held in smp-sync-impl.ss (1 = acquiring, 3 = cv-wait; Model 60).
+                                ;; State 2 = held in smp-sync-impl.ss (1 = acquiring, 3 = cv-wait).
                                 (if (##fx= (##vector-ref state 0) 2)
                                   (hash-remove! __modstate-wait-for self)
                                   (__runtime-mx-call-uninterruptible!

@@ -283,10 +283,7 @@ namespace: gxc
     (match key
       ([eid . mark]
        (cond
-        ((with-lock __expander-mark-subst-mutex
-           (lambda ()
-             (let (ht (expander-mark-subst mark))
-               (and ht (hash-get ht eid)))))
+        ((core-expander-mark-subst-ref mark eid)
          => (lambda (id)
               (if (interned-symbol? id) id
                   (generate-runtime-gensym-reference id))))
@@ -1161,7 +1158,7 @@ namespace: gxc
            'empty))))))
 
   ;; Uninterruptible exactly-once job completion keyed on `done-box`.
-  ;; Call (broadcast!) inside the uninterruptible lock section (Model 55) so a
+  ;; Call (broadcast!) inside the uninterruptible lock section so a
   ;; deferred interrupt exiting __runtime-mx-call-uninterruptible! cannot lose wakeup.
   (def (complete-once! job done-box success? value)
     (__runtime-mx-call-uninterruptible!

@@ -6,7 +6,7 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx" (only-in "../runtime/util" __atomic-fence-release!))
+(import "common" "stx" (only-in "../runtime/util" __atomic-fence-release! __memory-order-code))
 (extern namespace: #f __compile-top __compile-top-source __eval-import)
 (declare (not safe))
 
@@ -682,10 +682,18 @@ namespace: gx
 (def __expander-mark-subst-mutex (make-mutex 'expander/mark-subst))
 (def __phi-context-shift-mutex (make-mutex 'expander/phi-shift))
 
-;; Memory order codes match src/gerbil/runtime/util.ss: 1 = acquire, 2 = release.
 (def __expander-mark-slot-subst 1)
 (def __phi-context-slot-up 4)
 (def __phi-context-slot-down 5)
+
+;; Wait-free Acquire load of an immutable symbolic raw-table substitution snapshot.
+(def (core-expander-mark-subst-snapshot mark)
+  (__atomic-struct-ref mark __expander-mark-slot-subst (__memory-order-code acquire)))
+
+;; Wait-free symbol lookup against a published immutable substitution snapshot.
+(def (core-expander-mark-subst-ref mark id)
+  (let (subst (core-expander-mark-subst-snapshot mark))
+    (and subst (hash-get subst id))))
 
 (def (core-context-shift-existing ctx phi)
   (let K ((ctx ctx) (phi phi))
@@ -693,9 +701,9 @@ namespace: gx
      ((fxzero? phi) ctx)
      ((&phi-context? ctx)
       (if (fxpositive? phi)
-        (let (up (__atomic-struct-ref ctx __phi-context-slot-up 1))
+        (let (up (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
           (and up (K up (fx1- phi))))
-        (let (down (__atomic-struct-ref ctx __phi-context-slot-down 1))
+        (let (down (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))
           (and down (K down (fx1+ phi))))))
      (else ctx))))
 
@@ -724,11 +732,8 @@ namespace: gx
 (def (core-resolve-binding id phi src-phi ctx marks)
   (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
     (if (pair? rest)
-      (let* ((hd (car rest))
-             (subst (__atomic-struct-ref hd __expander-mark-slot-subst 1)))
-        (or (let (key (and subst
-                           (with-lock __expander-mark-subst-mutex
-                             (lambda () (hash-get subst id)))))
+      (let ((hd (car rest)))
+        (or (let (key (core-expander-mark-subst-ref hd id))
               (and key (core-resolve-binding-in ctx phi src-phi key)))
             (lp (&expander-mark-context hd)
                 (&expander-mark-phi hd)
@@ -767,26 +772,26 @@ namespace: gx
      (else
       (raise-syntax-error #f "Bad binding; rebind conflict" key val xval))))
 
-  (def (gensubst subst id)
-    (let (eid (core-module-gensym (if (uninterned-symbol? id) '% id)))
-      (hash-put! subst id eid)
-      eid))
-
   (def (subst! key)
     (match key
       ([id . mark]
-       (with-lock __expander-mark-subst-mutex
-         (lambda ()
-           (let (subst (&expander-mark-subst mark))
-             (cond
-              ((not subst)
-               (let (subst (make-hash-table-eq size: 4))
-                 (let (eid (gensubst subst id))
-                   (__atomic-struct-set! mark __expander-mark-slot-subst subst 2)
-                   eid)))
-              ((hash-get subst id))
-              (else
-               (gensubst subst id)))))))
+       (or (core-expander-mark-subst-ref mark id)
+           (with-lock __expander-mark-subst-mutex
+             (lambda ()
+               (let (cur (core-expander-mark-subst-snapshot mark))
+                 (or (and cur (hash-get cur id))
+                     ;; Clone into a fresh immutable symbolic raw-table (permanent
+                     ;; symbol hash, zero GC lazy rehash on concurrent readers) and
+                     ;; release-publish so readers stay wait-free.
+                     (let ((eid (core-module-gensym (if (uninterned-symbol? id) '% id)))
+                           (nxt (make-hash-table-symbolic
+                                 size: (if cur (fx+ (hash-length cur) 1) 4))))
+                       (when cur
+                         (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur))
+                       (hash-put! nxt id eid)
+                       (__atomic-struct-set! mark __expander-mark-slot-subst nxt
+                                             (__memory-order-code release))
+                       eid)))))))
       (else key)))
 
   (when (and __DEBUG-EXPANDER __DEBUG-VERBOSE)
@@ -828,7 +833,7 @@ namespace: gx
       (let (ctx+1 (make-phi-context (gensym 'phi) super))
         ;; Initialize back-pointer before release-publishing up link to concurrent readers.
         (set! (&phi-context-down ctx+1) ctx)
-        (__atomic-struct-set! ctx __phi-context-slot-up ctx+1 2)
+        (__atomic-struct-set! ctx __phi-context-slot-up ctx+1 (__memory-order-code release))
         ctx+1)))
 
 (def (core-context-shift-down ctx super)
@@ -836,7 +841,7 @@ namespace: gx
       (let (ctx-1 (make-phi-context (gensym 'phi) super))
         ;; Initialize back-pointer before release-publishing down link to concurrent readers.
         (set! (&phi-context-up ctx-1) ctx)
-        (__atomic-struct-set! ctx __phi-context-slot-down ctx-1 2)
+        (__atomic-struct-set! ctx __phi-context-slot-down ctx-1 (__memory-order-code release))
         ctx-1)))
 
 (def (core-context-shift-alloc/locked ctx delta make-delta-context)
@@ -878,11 +883,11 @@ namespace: gx
      ((fxzero? phi) ctx)
      ((&phi-context? ctx)
       (if (fxpositive? phi)
-        (let (up (__atomic-struct-ref ctx __phi-context-slot-up 1))
+        (let (up (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
           (if up
             (K up (fx1- phi))
             (core-context-shift-alloc ctx +1 core-context-shift-up phi)))
-        (let (down (__atomic-struct-ref ctx __phi-context-slot-down 1))
+        (let (down (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))
           (if down
             (K down (fx1+ phi))
             (core-context-shift-alloc ctx -1 core-context-shift-down phi)))))
@@ -1029,7 +1034,7 @@ namespace: gx
 (def (core-deserialize-mark repr (ctx (current-expander-context)))
   (match repr
     ([phi . subs]
-     (let (subst (and (not (null? subs)) (list->hash-table-eq subs)))
+     (let (subst (and (not (null? subs)) (list->hash-table-symbolic subs)))
        (make-expander-mark subst ctx phi #f)))))
 
 (def (syntax-local-rewrap stx)
