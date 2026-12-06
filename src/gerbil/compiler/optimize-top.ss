@@ -521,6 +521,12 @@ namespace: gxc
                     (stx-e #'slot)
                     (stx-e #'checked?)))))
 
+(def (basic-expression-type-annotation-mop.checked-proc stx ann)
+  (ast-case ann ()
+    ((_ arity signature ...)
+     (make-!lambda (stx-e #'arity) #f
+                   signature: (parse-lambda-signature stx #'(signature ...))))))
+
 (def (basic-expression-type-annotation-interface stx ann)
   (ast-case ann ()
     ((_ type-t methods)
@@ -541,8 +547,10 @@ namespace: gxc
   (@mop.constructor basic-expression-type-annotation-mop.constructor)
   (@mop.predicate   basic-expression-type-annotation-mop.predicate)
   (@mop.accessor    basic-expression-type-annotation-mop.accessor)
-  (@mop.mutator     basic-expression-type-annotation-mop.mutator)
-  (@mop.system      basic-expression-type-annotation-mop.system)
+  (@mop.mutator             basic-expression-type-annotation-mop.mutator)
+  (@mop.checked-mutator     basic-expression-type-annotation-mop.checked-proc)
+  (@mop.checked-constructor basic-expression-type-annotation-mop.checked-proc)
+  (@mop.system              basic-expression-type-annotation-mop.system)
   (@interface       basic-expression-type-annotation-interface)
   (@type            basic-expression-type-annotation-typedecl)
   (@predicate       basic-expression-type-annotation-predicate)
@@ -976,31 +984,34 @@ namespace: gxc
              (else (default-signature)))))
       (else (default-signature))))))
 
+(def (parse-lambda-signature stx sig-stx)
+  (let loop ((rest sig-stx) (result []))
+    (match rest
+      ([(? stx-keyword? key) arg . rest]
+       (case (stx-e key)
+         ((return:)
+          (loop rest
+                 (cons* return: (type-expression->datum arg) result)))
+         ((effect:)
+          (loop rest
+                (cons* effect: (and arg (map stx-e arg)) result)))
+         ((arguments:)
+          (loop rest
+                (cons* arguments: (map-type-expressions type-expression->datum arg) result)))
+         ((unchecked:)
+          (loop rest
+                (cons* unchecked: (identifier-symbol arg) result)))
+         (else
+          (raise-compile-error "bad lambda signature" stx sig-stx key))))
+      ([] (apply make-!signature
+            origin: (expander-context-id (current-expander-context))
+            result))
+      (_ (raise-compile-error "bad lambda signature" stx sig-stx)))))
+
 (def (extract-lambda-signature-begin-annotation% self stx)
   (ast-case stx (@type.signature)
     ((_ (@type.signature signature ...) body)
-     (let loop ((rest #'(signature ...)) (result []))
-       (match rest
-         ([(? stx-keyword? key) arg . rest]
-          (case (stx-e key)
-            ((return:)
-             (loop rest
-                    (cons* return: (type-expression->datum arg) result)))
-            ((effect:)
-             (loop rest
-                   (cons* effect: (and arg (map stx-e arg)) result)))
-            ((arguments:)
-             (loop rest
-                    (cons* arguments: (map-type-expressions type-expression->datum arg) result)))
-            ((unchecked:)
-             (loop rest
-                   (cons* unchecked: (identifier-symbol arg) result)))
-            (else
-             (raise-compile-error "bad lambda signature" stx #'(signature ...) key))))
-         ([] (apply make-!signature
-               origin: (expander-context-id (current-expander-context))
-               result))
-         (_ (raise-compile-error "bad lambda signature" stx #'(signature ...))))))
+     (parse-lambda-signature stx #'(signature ...)))
     ((_ ann body)
      (compile-e self #'body))))
 

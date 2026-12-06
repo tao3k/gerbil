@@ -1428,6 +1428,9 @@ package: gerbil/core
 
     ;; :gerbil/runtime/util
     raise-contract-violation-error
+    __raise-contract-violation
+    __make-class-slot-checked-mutator
+    __make-struct-checked-constructor
     gensym
     displayln
     display*

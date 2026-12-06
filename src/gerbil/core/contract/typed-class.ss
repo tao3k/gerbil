@@ -36,6 +36,118 @@ package: gerbil/core/contract
           (phi: +1 InterfaceInfo TypeEnv ClassMeta))
   (export #t (phi: +1 #t))
 
+  (begin-syntax
+    ;; Returns [pred-expr nullable? val-contract-datum] iff `contract` is a
+    ;; directly resolved class-type-info? (: T) or (:? T) contract. Excludes
+    ;; forward type-reference? (avoids eager unbound read), coercing
+    ;; interface-info? (preserves inline cast), and arbitrary (:~ pred).
+    (def (simple-class-slot-contract contract)
+      (syntax-case contract (: :?)
+        ((: T)
+         (identifier? #'T)
+         (let (meta (syntax-local-value #'T false))
+           (and (class-type-info? meta)
+                (let ((pred (!class-type-predicate meta))
+                      (tid (!class-type-id meta)))
+                  [(if (eq? tid 't) #'#f pred)
+                   #'#f
+                   (with-syntax ((pred pred)) #'(quote pred))]))))
+        ((:? T)
+         (identifier? #'T)
+         (let (meta (syntax-local-value #'T false))
+           (and (class-type-info? meta)
+                (let ((pred (!class-type-predicate meta))
+                      (tid (!class-type-id meta)))
+                  [(if (eq? tid 't) #'#f pred)
+                   #'#t
+                   (with-syntax ((pred pred)) #'(quote (? (or not pred))))]))))
+        (_ #f))))
+
+  (defsyntax (defchecked-slot-mutator stx)
+    (syntax-case stx ()
+      ((_ setf type type::t type? slot usetf slot-spec)
+       (with-syntax* ((checked-macro (stx-identifier #'setf "@" #'setf))
+                      ($obj (if (eq? (stx-e #'slot) '$obj) #'$receiver #'$obj))
+                      (sig #'(($obj : type) slot-spec))
+                      (src-ctx (expander-context-id (core-context-top)))
+                      (def-macro
+                        #'(defdispatch-rule (checked-macro $obj slot)
+                            lift: setf
+                            (using (($obj : type) slot-spec)
+                              (usetf $obj slot)))))
+         (cond
+          ((simple-class-slot-contract (stx-cdr #'slot-spec))
+           => (lambda (spec)
+                (with-syntax (((pred-expr nullable? val-contract) spec)
+                              (lambda-signature
+                                (make-procedure-lambda-signature stx #'sig #':void #'usetf)))
+                  (syntax/loc stx
+                    (begin
+                      def-macro
+                      (define-values (setf)
+                        (begin-annotation (@mop.checked-mutator 2 . lambda-signature)
+                          (__make-class-slot-checked-mutator
+                           type::t 'slot 'type? usetf pred-expr nullable? val-contract 'src-ctx))
+                        macro: checked-macro))))))
+          (else
+           (syntax/loc stx
+             (begin
+               def-macro
+               (define-values (setf)
+                 (lambda ($obj slot)
+                   (with-procedure-signature (sig :void usetf)
+                     (begin-annotation (@type void::t)
+                       (with-procedure-contract sig
+                         (usetf $obj slot)))))
+                 macro: checked-macro)))))))))
+
+  (defsyntax (defchecked-struct-constructor stx)
+    (syntax-case stx ()
+      ((_ make-type type type::t (ordered-slot ...) contract)
+       (let loop ((rest (syntax->list #'contract)) (rev-items []))
+         (cond
+          ((null? rest)
+           (with-syntax* ((unchecked-make (stx-identifier #'make-type "__" #'make-type))
+                          (checked-macro  (stx-identifier #'make-type "@" #'make-type))
+                          (arity (length (syntax->list #'(ordered-slot ...))))
+                          (src-ctx (expander-context-id (core-context-top)))
+                          ((spec-item ...) (reverse rev-items))
+                          (lambda-signature
+                            (make-procedure-lambda-signature stx #'contract #'type #'unchecked-make))
+                          (type::t-q (core-quote-syntax #'type::t))
+                          (using-contract (make-procedure-contract stx #'contract #t)))
+             (syntax/loc stx
+               (begin
+                 (defdispatch-rule (checked-macro ordered-slot ...)
+                   lift: make-type
+                   (using using-contract
+                     (unchecked-make ordered-slot ...)))
+                 (define-values (unchecked-make)
+                   (lambda (ordered-slot ...)
+                     (with-procedure-signature (#f type #f)
+                       (begin-annotation (@type type::t-q)
+                         (begin-annotation (@type.return type::t-q)
+                           (with-procedure-unchecked-contract contract
+                             (begin-annotation (@type type::t-q)
+                               (##structure type::t ordered-slot ...))))))))
+                 (define-values (make-type)
+                   (begin-annotation (@mop.checked-constructor arity . lambda-signature)
+                     (__make-struct-checked-constructor
+                      type::t 'src-ctx (##vector spec-item ...)))
+                   macro: checked-macro)))))
+          ((identifier? (car rest))
+           (loop (cdr rest) (cons* #'#f #'#f #'#f rev-items)))
+          ((simple-class-slot-contract (stx-cdr (car rest)))
+           => (lambda (spec)
+                (loop (cdr rest)
+                      (cons* (caddr spec) (cadr spec) (car spec) rev-items))))
+          (else
+           (with-syntax ((type::t-q (core-quote-syntax #'type::t)))
+             (syntax/loc stx
+               (def/c (make-type . contract) => type
+                 (begin-annotation (@type type::t-q)
+                   (##structure type::t ordered-slot ...)))))))))))
+
   (defsyntax (defclass/c stx)
     (def (generate hd slots body)
       (syntax-case hd ()
@@ -526,7 +638,8 @@ package: gerbil/core/contract
                                                 (setf setf)
                                                 (rawsetf rawsetf))
                                     (if (hash-get slot-contract-table (stx-e #'slot))
-                                      #'(slot getf rawsetf)
+                                      (with-syntax ((usetf (stx-identifier #'rawsetf "&" #'rawsetf)))
+                                        #'(slot getf #f usetf))
                                       #'(slot getf setf))))
                                 #'(slot ...)
                                 #'(getf ...)
@@ -544,7 +657,8 @@ package: gerbil/core/contract
                                              (setf setf)
                                              (rawsetf rawsetf))
                                  (if (hash-get slot-contract-table (stx-e #'slot))
-                                   #'(slot getf rawsetf)
+                                   (with-syntax ((usetf (stx-identifier #'rawsetf "&" #'rawsetf)))
+                                     #'(slot getf #f usetf))
                                    #'(slot getf setf))))
                              #'(mixin-slot ...)
                              #'(mixin-getf ...)
@@ -749,12 +863,10 @@ package: gerbil/core/contract
                                                (else
                                                 (cons slot r))))
                                             []
-                                            #'(ordered-slot ...)))
-                                         (type::t (core-quote-syntax #'type::t)))
+                                            #'(ordered-slot ...))))
                              (wrap
-                              #'(def/c (make-type . contract) => type
-                                  (begin-annotation (@type type::t)
-                                    (##structure type::t ordered-slot ...))))))
+                              #'(defchecked-struct-constructor
+                                  make-type type type::t (ordered-slot ...) contract))))
                           (else
                            ;; define keyword constructor
                            (with-syntax ((contract
@@ -795,8 +907,8 @@ package: gerbil/core/contract
                                              (setf setf)
                                              (usetf (stx-identifier rawsetf "&" rawsetf)))
                                  (wrap
-                                  #'(def/c (setf ($obj : type) slot-spec) => :void
-                                      (usetf $obj slot))))))
+                                  #'(defchecked-slot-mutator
+                                      setf type type::t type? slot usetf slot-spec)))))
                            #'(slot ... mixin-slot ...)
                            #'(setf ... mixin-setf ...)
                            #'(rawsetf ... mixin-rawsetf ...)))))

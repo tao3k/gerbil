@@ -8,10 +8,15 @@ namespace: #f
 (import "gambit")
 (export #t)
 
-;; predefine this so that we can raise it before it is defined (bootstrap)
-;; it also needs to be a runtime binding, so we don't defmutable
+;; predefine these so that we can raise before runtime/error is initialized (bootstrap)
+;; they also need to be mutable runtime bindings, so we don't defmutable
 (def raise-contract-violation-error error)
 (set! raise-contract-violation-error raise-contract-violation-error)
+(def (__raise-contract-violation ctx contract-expr value)
+  (raise-contract-violation-error
+   "contract violation"
+   context: ctx contract: contract-expr value: value))
+(set! __raise-contract-violation __raise-contract-violation)
 
 (defrules declare-inline ()
   ((_ proc inline-rules)

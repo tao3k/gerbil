@@ -35,7 +35,8 @@ package: gerbil/core
 
       (def (slot-name slot-spec)
         (syntax-case slot-spec ()
-          ((slot getf setf) #'slot)))
+          ((slot getf setf) #'slot)
+          ((slot getf #f usetf) #'slot)))
 
       (def (class-opt? key)
         (memq (stx-e key) '(struct: slots: id: name: properties: constructor: final: mixin: metaclass:)))
@@ -133,6 +134,13 @@ package: gerbil/core
                          (stx-map
                           (lambda (ref)
                             (syntax-case ref ()
+                              ((slot getf #f usetf)
+                               [(wrap
+                                 #'(def getf
+                                     (begin-annotation (@mop.accessor mop-type-t
+                                                                      slot #t)
+                                       (make-class-slot-accessor type-t 'slot))))
+                                #'(begin)])
                               ((slot getf setf)
                                [(wrap
                                  #'(def getf
@@ -149,6 +157,18 @@ package: gerbil/core
                          (stx-map
                           (lambda (ref)
                             (syntax-case ref ()
+                              ((slot getf #f usetf)
+                               (with-syntax ((ugetf (stx-identifier #'getf "&" #'getf)))
+                                 [(wrap
+                                   #'(def ugetf
+                                       (begin-annotation (@mop.accessor mop-type-t
+                                                                        slot #f)
+                                         (make-class-slot-unchecked-accessor type-t 'slot))))
+                                  (wrap
+                                   #'(def usetf
+                                       (begin-annotation (@mop.mutator mop-type-t
+                                                                       slot #f)
+                                         (make-class-slot-unchecked-mutator type-t 'slot))))]))
                               ((slot getf setf)
                                (with-syntax ((ugetf (stx-identifier #'getf "&" #'getf))
                                              (usetf (stx-identifier #'setf "&" #'setf)))

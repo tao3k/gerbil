@@ -335,9 +335,7 @@ package: gerbil/core/contract
                         (expander-context-id (core-context-top))))))
          #'(begin-annotation (@contract-violation src-ctx contract-expr value)
              (abort!
-              (raise-contract-violation-error
-               "contract violation"
-               context: 'src-ctx contract: 'contract-expr value: value)))))))
+              (__raise-contract-violation 'src-ctx 'contract-expr value)))))))
 
   (defsyntax (runtime-contract-violation! stx)
     (syntax-case stx ()
@@ -353,9 +351,7 @@ package: gerbil/core/contract
                        (else
                         (expander-context-id (core-context-top))))))
          #'(abort!
-            (raise-contract-violation-error
-             "contract violation"
-             context: 'src-ctx contract: 'contract-expr value: value))))))
+            (__raise-contract-violation 'src-ctx 'contract-expr value))))))
 
   (defsyntax (nil-dereference! stx)
     (syntax-case stx ()
