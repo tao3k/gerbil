@@ -80,6 +80,58 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-context
   (make-parameter #f))
+;; Thread-local resizable source-context stack `#(buf top)` populated by `compile-e`
+;; without per-AST-node `parameterize` / pair / closure allocation; materialized lazily
+;; only by `raise-compile-error` and `current-compile-context-list`.
+(def current-compile-context-stack
+  (make-parameter #f))
+
+(def (make-compile-context-stack)
+  (##vector (##make-vector 64 #f) 0))
+
+(def (compile-context-stack-push! stk src)
+  (let* ((buf (##vector-ref stk 0))
+         (top (##vector-ref stk 1))
+         (cap (##vector-length buf)))
+    (if (##fx< top cap)
+      (begin
+        (##vector-set! buf top src)
+        (##vector-set! stk 1 (##fx+ top 1)))
+      (let* ((ncap (##fx* cap 2))
+             (nbuf (##make-vector ncap #f)))
+        (let lp ((i 0))
+          (when (##fx< i cap)
+            (##vector-set! nbuf i (##vector-ref buf i))
+            (lp (##fx+ i 1))))
+        (##vector-set! nbuf top src)
+        (##vector-set! stk 0 nbuf)
+        (##vector-set! stk 1 (##fx+ top 1))))))
+
+(def (compile-context-stack-pop! stk)
+  (let ((top (##fx- (##vector-ref stk 1) 1)))
+    (##vector-set! (##vector-ref stk 0) top #f)
+    (##vector-set! stk 1 top)))
+
+(def (compile-context-stack-restore! stk saved-top)
+  (let ((buf (##vector-ref stk 0))
+        (top (##vector-ref stk 1)))
+    (let lp ((i saved-top))
+      (when (##fx< i top)
+        (##vector-set! buf i #f)
+        (lp (##fx+ i 1))))
+    (##vector-set! stk 1 saved-top)))
+
+(def (current-compile-context-list (default '(compile)))
+  (let ((base (or (current-compile-context) default))
+        (stk (current-compile-context-stack)))
+    (if (and stk (##fx> (##vector-ref stk 1) 0))
+      (let ((buf (##vector-ref stk 0))
+            (top (##vector-ref stk 1)))
+        (let lp ((i 0) (acc base))
+          (if (##fx< i top)
+            (lp (##fx+ i 1) (cons (list '@ (##vector-ref buf i)) acc))
+            acc)))
+      base)))
 (def current-compile-parallel
   (make-parameter #f))
 (def current-compile-bundle-libdir
@@ -112,10 +164,10 @@ namespace: gxc
 
 (defmethod {:init! symbol-table}
   (lambda (self)
-    (struct-instance-init! self (make-hash-table-eq) (make-hash-table-eq))))
+    (struct-instance-init! self (make-hash-table-symbolic) (make-hash-table-symbolic))))
 
 (def (raise-compile-error message stx . details)
-  (let (ctx (or (current-compile-context) '(compile)))
+  (let (ctx (current-compile-context-list))
     (apply raise-syntax-error ctx message stx details)))
 
 (def (verbose . args)
@@ -205,22 +257,27 @@ namespace: gxc
                (ht (symbol-table-bindings (current-compile-symbol-table))))
            (cond
             ((interned-symbol? eid) eid)
-            ((hash-get ht eid))
+            ((expander-table-ref ht eid))
             ((local-binding? bind)
              (let* ((n (next-compile-local-counter!))
                     (gid (if n
-                           (make-symbol "_%" (strip-trailing-digits (symbol->string eid))
-                                        "$" (number->string n) "%_")
+                           (string->symbol
+                            (string-append "_%"
+                                           (strip-trailing-digits (symbol->string eid))
+                                           "$"
+                                           (number->string n)
+                                           "%_"))
                            (generate-runtime-gensym-reference eid))))
-               (hash-put! ht eid gid)
+               (expander-table-set! ht eid gid)
                gid))
             ((module-binding? bind)
              (let (gid
                    (cond
                     ((module-context-ns (module-binding-context bind))
-                     => (lambda (ns) (make-symbol ns "#" eid)))
+                     => (lambda (ns)
+                          (string->symbol (string-append ns "#" (symbol->string eid)))))
                     (else (generate-runtime-gensym-reference eid))))
-               (hash-put! ht eid gid)
+               (expander-table-set! ht eid gid)
                gid))
             (else
              ;; module bindings have been mapped in collect-bindings.
@@ -241,7 +298,9 @@ namespace: gxc
 
 (def (generate-runtime-temporary (top #f))
   (let* ((n (next-compile-local-counter!))
-         (tag (if n (string-append "t" (number->string n)) (gensym))))
+         (tag (if n
+                (string-append "t" (number->string n))
+                (symbol->string (gensym)))))
     (if top
       (let* ((ctx (core-context-top (current-expander-context)))
              ;; Fall back to `expander-context-id` when `namespace: #f` so deterministic
@@ -253,22 +312,30 @@ namespace: gxc
              (sec (current-compile-section)))
         (if ns
           (if (fxpositive? phi)
-            (make-symbol ns "[" (number->string phi) "~" (number->string sec) "]#_" tag "_")
-            (make-symbol ns "#_" tag "_"))
+            (string->symbol
+             (string-append ns "[" (number->string phi) "~" (number->string sec) "]#_" tag "_"))
+            (string->symbol (string-append ns "#_" tag "_")))
           (if (fxpositive? phi)
-            (make-symbol "[" (number->string phi) "~" (number->string sec) "]#_" tag "_")
-            (make-symbol "_" tag "_"))))
-      (make-symbol "_" tag "_"))))
+            (string->symbol
+             (string-append "[" (number->string phi) "~" (number->string sec) "]#_" tag "_"))
+            (string->symbol (string-append "_" tag "_")))))
+      (string->symbol (string-append "_" tag "_")))))
 
 (def (generate-runtime-gensym-reference sym (quote? #f))
   (let (ht (symbol-table-gensyms (current-compile-symbol-table)))
     (cond
-     ((hash-get ht sym))
+     ((expander-table-ref ht sym))
      (else
-      (let (g (if quote?
-                (make-symbol "__" sym "__" (current-compile-timestamp))
-                (make-symbol "_%" sym "%_")))
-        (hash-put! ht sym g)
+      (let* ((s (symbol->string sym))
+             (g (if quote?
+                  (let ((ts (current-compile-timestamp)))
+                    (string->symbol
+                     (string-append "__" s "__"
+                                    (if (integer? ts)
+                                      (number->string ts)
+                                      (object->string ts)))))
+                  (string->symbol (string-append "_%" s "%_")))))
+        (expander-table-set! ht sym g)
         g)))))
 
 (def (generate-runtime-identifier id)
@@ -1384,7 +1451,7 @@ namespace: gxc
         (static (current-compile-static))
         (timestamp (current-compile-timestamp))
         (decls (current-compile-decls))
-        (context (current-compile-context))
+        (context (current-compile-context-list #f))
         (parallel (current-compile-parallel))
         (bundle-libdir (current-compile-bundle-libdir)))
     [(lambda ()

@@ -9,6 +9,7 @@ namespace: gxc
         "../expander"
         "base")
 (export #t)
+(extern namespace: #f symbolic-table-ref specialize-class __mop-method-epoch)
 
 ;;; Overview of compilation methods
 ;;; ------------------------------
@@ -27,42 +28,88 @@ namespace: gxc
 ;;; are dispatched with compile-e. The signature accepts a single value, the
 ;;; syntax object to be processed.
 
-;;; current compilation method instance
+;;; current compilation method instance & pass dispatch frame
 (def current-compile-method
   (make-parameter #f))
 
-;; context propagation
+;; Thread-local pass dispatch frame `#(klass-type dispatch-tab sealed? mop-ep ctx-stack)`.
+;; Enables O(1) direct `symbolic-table-ref` method dispatch (when exact class matches and
+;; either sealed or `__mop-method-epoch` unchanged) plus zero-allocation source-context
+;; stack push/pop on every AST node without `parameterize`.
+(def current-compile-pass-frame
+  (make-parameter #f))
+
+;; context propagation (retained as macro for any direct callers outside `compile-e`)
 (defrule (with-context stx expr)
   (cond
    ((stx-source stx)
     => (lambda (source)
-         (parameterize ((current-compile-context
-                         (cons `(@ ,source) (or (current-compile-context) []))))
-           expr)))
+         (let ((stk (current-compile-context-stack)))
+           (if stk
+             (begin
+               (compile-context-stack-push! stk source)
+               (let ((res expr))
+                 (compile-context-stack-pop! stk)
+                 res))
+             (parameterize ((current-compile-context
+                             (cons `(@ ,source) (or (current-compile-context) []))))
+               expr)))))
    (else expr)))
+
+(def (compile-e-dispatch self tag frame)
+  (declare (not safe))
+  (if (and frame
+           (##eq? (##structure-type self) (##vector-ref frame 0))
+           (or (##vector-ref frame 2)
+               (##fx= (##vector-ref frame 3) (__mop-method-epoch))))
+    (symbolic-table-ref (##vector-ref frame 1) tag #f)
+    (method-ref self tag)))
+
+(def (compile-e-apply self stx method frame)
+  (declare (not safe))
+  (let ((src (stx-source stx)))
+    (if src
+      (let ((stk (if frame (##vector-ref frame 4) (current-compile-context-stack))))
+        (if stk
+          (begin
+            (compile-context-stack-push! stk src)
+            (let ((res (method self stx)))
+              (compile-context-stack-pop! stk)
+              res))
+          (parameterize ((current-compile-context
+                          (cons `(@ ,src) (or (current-compile-context) []))))
+            (method self stx))))
+      (method self stx))))
 
 ;;; compilation method application
 (def* compile-e
   ((stx)
    (when __DEBUG-COMPILE
      (displayln "@compile " (syntax->datum stx)))
-   (let (self (current-compile-method))
+   (let* ((self (current-compile-method))
+          (frame (current-compile-pass-frame))
+          (tag (stx-car-e stx)))
      (cond
-      ((method-ref self (stx-car-e stx))
-       => (lambda (method) (declare (not safe)) (with-context stx (method self stx))))
+      ((compile-e-dispatch self tag frame)
+       => (lambda (method) (compile-e-apply self stx method frame)))
       (else
-       (error "missing method" self (stx-car-e stx) (syntax->datum stx))))))
+       (error "missing method" self tag (syntax->datum stx))))))
   ((self stx)
    (when __DEBUG-COMPILE
      (displayln "@compile " (syntax->datum stx)))
-   (cond
-    ((method-ref self (stx-car-e stx))
-     => (lambda (method) (declare (not safe)) (with-context stx (method self stx))))
-    (else
-     (error "missing method" self (stx-car-e stx) (syntax->datum stx))))))
+   (let* ((frame (current-compile-pass-frame))
+          (tag (stx-car-e stx)))
+     (cond
+      ((compile-e-dispatch self tag frame)
+       => (lambda (method) (compile-e-apply self stx method frame)))
+      (else
+       (error "missing method" self tag (syntax->datum stx)))))))
 
 (def (stx-car-e stx)
-  (stx-e (car (stx-e stx))))
+  (declare (not safe))
+  (let* ((e (if (pair? stx) stx (stx-e stx)))
+         (hd (car e)))
+    (if (symbol? hd) hd (stx-e hd))))
 
 ;;; compilation method definitions
 (defsyntax (defcompile-method stx)
@@ -100,9 +147,19 @@ namespace: gxc
                  (bind-method! klass::t 'method implementation) ...)))
            (def (compile-method stx arg ...)
              (force klass-bind-methods!)
-             (let (self (klass arg ...))
-               (parameterize ((current-compile-method self))
-                 (compile-e self stx)))))))
+             (let* ((self (klass arg ...))
+                    (ep (__mop-method-epoch))
+                    (dtab (specialize-class klass::t))
+                    (stk (or (current-compile-context-stack)
+                             (make-compile-context-stack)))
+                    (saved-top (##vector-ref stk 1))
+                    (frame (##vector klass::t dtab #f ep stk)))
+               (unwind-protect
+                 (parameterize ((current-compile-method self)
+                                (current-compile-pass-frame frame)
+                                (current-compile-context-stack stk))
+                   (compile-e self stx))
+                 (compile-context-stack-restore! stk saved-top)))))))
 
     ((_ (compile-method arg ...) (klass super ...) slots final: (method implementation) ...)
      (with-syntax ((klass-bind-methods! (stx-identifier #'klass #'klass "-bind-methods!"))
@@ -117,12 +174,21 @@ namespace: gxc
                (begin
                  (force super-bind-methods!) ...
                  (bind-method! klass::t 'method implementation) ...
-                 (seal-class! klass::t))))
+                 (seal-class! klass::t)
+                 (specialize-class klass::t))))
            (def (compile-method stx arg ...)
-             (force klass-bind-methods!)
-             (let (self (klass arg ...))
-               (parameterize ((current-compile-method self))
-                 (compile-e self stx)))))))))
+             (let* ((dtab (force klass-bind-methods!))
+                    (self (klass arg ...))
+                    (stk (or (current-compile-context-stack)
+                             (make-compile-context-stack)))
+                    (saved-top (##vector-ref stk 1))
+                    (frame (##vector klass::t dtab #t 0 stk)))
+               (unwind-protect
+                 (parameterize ((current-compile-method self)
+                                (current-compile-pass-frame frame)
+                                (current-compile-context-stack stk))
+                   (compile-e self stx))
+                 (compile-context-stack-restore! stk saved-top)))))))))
 
 ;;; some primitive method mixins
 (def (void-method self stx)

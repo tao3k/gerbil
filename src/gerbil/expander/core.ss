@@ -51,14 +51,15 @@ namespace: gx
   (make-parameter #f))
 
 ;; Per-expansion thread-private resolution cache for strictly immutable `'frozen`
-;; contexts (`#(epoch gc-table[ctx -> symbolic-table])`), guarded by the global
-;; monotonic invalidation epoch (`inv_EpochGuardSound`, `inv_ThreadCacheIsolation`).
+;; contexts (`#(epoch gc-table mru0-ctx mru0-ctab mru1-ctx mru1-ctab)`), guarded
+;; by the global monotonic invalidation epoch (`inv_EpochGuardSound`, `inv_MruCoherentWithEpoch`).
 (def current-expander-lazy-cache
   (make-parameter #f))
 
 (def __expander-invalidation-epoch-cell (##vector 0))
 (def +lazy-cache-absent+ (##vector 'lazy-cache-absent))
 (def +lazy-cache-miss+ (##vector 'lazy-cache-miss))
+(def +default-resolve-arg+ (##vector 'default-resolve-arg))
 
 (def (core-expander-invalidation-epoch)
   (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire)))
@@ -69,7 +70,9 @@ namespace: gx
     (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))
 
 (def (make-expander-lazy-cache)
-  (##vector (core-expander-invalidation-epoch) (make-gc-table 16 __gc-table::t)))
+  (##vector (core-expander-invalidation-epoch)
+            (make-gc-table 16 __gc-table::t)
+            #f #f #f #f))
 
 ;; expander context
 (defstruct expander-context (id table)
@@ -582,13 +585,40 @@ namespace: gx
 
 
 ;;; expander application
+;; Direct exact-type dispatch for built-in expander structs + zero-closure `method-ref`
+;; fallback for subclasses (`macro-object`, `syntax-pattern`, `import-expander`, custom
+;; expanders), eliminating `bound-method-ref` variadic closure allocations on every macro call.
 (def (core-apply-expander K stx (method 'apply-macro-expander))
+  (def (wrap-result res)
+    (cond
+     ((stx-source stx) => (cut stx-wrap-source res <>))
+     (else res)))
   (cond
    ((procedure? K)
-    (cond
-     ((stx-source stx) => (cut stx-wrap-source (K stx) <>))
-     (else (K stx))))
-   ((bound-method-ref K method) => (cut core-apply-expander <> stx method))
+    (wrap-result (K stx)))
+   ((and (eq? method 'apply-macro-expander) (##structure? K))
+    (let ((t (##structure-type K)))
+      (cond
+       ((##eq? t user-expander::t)
+        (wrap-result (core-apply-user-expander K stx)))
+       ((or (##eq? t core-expander::t)
+            (##eq? t expression-form::t)
+            (##eq? t special-form::t))
+        (wrap-result (core-expander::apply-macro-expander K stx)))
+       ((##eq? t macro-expander::t)
+        (wrap-result (macro-expander::apply-macro-expander K stx)))
+       ((##eq? t top-special-form::t)
+        (wrap-result (top-special-form::apply-macro-expander K stx)))
+       ((##eq? t module-special-form::t)
+        (wrap-result (module-special-form::apply-macro-expander K stx)))
+       ((##eq? t rename-macro-expander::t)
+        (wrap-result (rename-macro-expander::apply-macro-expander K stx)))
+       ((method-ref K method)
+        => (lambda (m) (wrap-result (m K stx))))
+       (else
+        (raise-syntax-error #f "Bad syntax; no expander method" stx method)))))
+   ((method-ref K method)
+    => (lambda (m) (wrap-result (m K stx))))
    (else
     (raise-syntax-error #f "Bad syntax; no expander method" stx method))))
 
@@ -648,19 +678,55 @@ namespace: gx
   core-apply-user-expander)
 
 ;;; identifier bindings
+;; Fast exact-type `phi-context?` avoiding `##structure-instance-of?` superchain walks
+;; on the six built-in expander context types while falling back soundly for custom subclasses.
+(def (fast-phi-context? ctx)
+  (and (##structure? ctx)
+       (let ((t (##structure-type ctx)))
+         (cond
+          ((or (##eq? t local-context::t)
+               (##eq? t module-context::t)
+               (##eq? t prelude-context::t)
+               (##eq? t top-context::t)
+               (##eq? t phi-context::t))
+           #t)
+          ((##eq? t root-context::t) #f)
+          (else (&phi-context? ctx))))))
+
 (def (resolve-identifier stx
-                         (phi (current-expander-phi))
-                         (ctx (current-expander-context)))
-  (let lp ((bind (core-resolve-identifier stx phi ctx)) (seen []))
-    (cond
-     ((import-binding? bind)
-      (lp (&import-binding-e bind) seen))
-     ((alias-binding? bind)
-      (when (memq bind seen)
-        (raise-syntax-error #f "Cyclic alias definition" stx))
-      (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)
-          (cons bind seen)))
-     (else bind))))
+                         (phi +default-resolve-arg+)
+                         (ctx +default-resolve-arg+))
+  (let* ((phi (if (eq? phi +default-resolve-arg+) (current-expander-phi) phi))
+         (initial-bind
+          (if (and (eq? ctx +default-resolve-arg+)
+                   (##structure? stx)
+                   (##eq? (##structure-type stx) syntax-quote::t))
+            (let ((sym (&AST-e stx)))
+              (if (symbol? sym)
+                (core-resolve-binding sym phi 0
+                                      (&syntax-quote-context stx)
+                                      (&syntax-quote-marks stx))
+                (raise-syntax-error #f "Bad identifier" stx)))
+            (core-resolve-identifier stx phi
+                                     (if (eq? ctx +default-resolve-arg+)
+                                       (current-expander-context)
+                                       ctx)))))
+    (let lp ((bind initial-bind) (seen []))
+      (if (##structure? bind)
+        (let ((t (##structure-type bind)))
+          (cond
+           ((##eq? t import-binding::t)
+            (lp (&import-binding-e bind) seen))
+           ((##eq? t alias-binding::t)
+            (when (memq bind seen)
+              (raise-syntax-error #f "Cyclic alias definition" stx))
+            (let ((rctx (if (eq? ctx +default-resolve-arg+)
+                          (current-expander-context)
+                          ctx)))
+              (lp (core-resolve-identifier (&alias-binding-e bind) phi rctx)
+                  (cons bind seen))))
+           (else bind)))
+        bind))))
 
 (def (bind-identifier! stx val
                        (rebind? #f)
@@ -727,7 +793,7 @@ namespace: gx
   (let K ((ctx ctx) (phi phi))
     (cond
      ((fxzero? phi) ctx)
-     ((&phi-context? ctx)
+     ((fast-phi-context? ctx)
       (if (fxpositive? phi)
         (let (up (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
           (and up (K up (fx1- phi))))
@@ -737,21 +803,48 @@ namespace: gx
 
 (def (core-context-resolve-at ctx phi key)
   (if (fxzero? phi)
-    (let lp ((ctx ctx))
-      (cond
-       ((##eq? (##structure-type ctx) local-context::t)
-        (or (expander-table-ref (&expander-context-table ctx) key)
-            (let ((sup (&phi-context-super ctx)))
-              (and sup (lp sup)))))
-       ((core-context-get/lazy ctx key))
-       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-       (else #f)))
-    (let lp ((ctx ctx))
-      (cond
-       ((let (shifted (core-context-shift-existing ctx phi))
-          (and shifted (core-context-get/lazy shifted key))))
-       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-       (else #f)))))
+    (let lp ((ctx ctx) (cache +default-resolve-arg+))
+      (let ((t (and (##structure? ctx) (##structure-type ctx))))
+        (cond
+         ((##eq? t local-context::t)
+          (or (expander-table-ref (&expander-context-table ctx) key)
+              (let ((sup (&phi-context-super ctx)))
+                (and sup (lp sup cache)))))
+         ((##eq? t root-context::t)
+          (expander-table-ref (&expander-context-table ctx) key))
+         (else
+          (let* ((tab (&expander-context-table ctx))
+                 (direct (expander-table-ref tab key)))
+            (or direct
+                (let ((is-phi? (or (##eq? t module-context::t)
+                                   (##eq? t prelude-context::t)
+                                   (##eq? t top-context::t)
+                                   (##eq? t phi-context::t)
+                                   (&phi-context? ctx))))
+                  (and is-phi?
+                       (let* ((lazy (expander-table-ref tab +lazy-imports-key+))
+                              (cache (if (and lazy (eq? cache +default-resolve-arg+))
+                                       (current-expander-lazy-cache)
+                                       cache)))
+                         (or (and lazy (core-context-resolve-lazy/cached ctx lazy key cache))
+                             (let ((sup (&phi-context-super ctx)))
+                               (and sup (lp sup cache)))))))))))))
+    (let lp ((ctx ctx) (cache +default-resolve-arg+))
+      (let ((shifted (core-context-shift-existing ctx phi)))
+        (or (and shifted
+                 (let ((tab (&expander-context-table shifted)))
+                   (or (expander-table-ref tab key)
+                       (and (not (##eq? (##structure-type shifted) local-context::t))
+                            (fast-phi-context? shifted)
+                            (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                              (and lazy
+                                   (let ((cache (if (eq? cache +default-resolve-arg+)
+                                                  (current-expander-lazy-cache)
+                                                  cache)))
+                                     (core-context-resolve-lazy/cached shifted lazy key cache))))))))
+            (and (fast-phi-context? ctx)
+                 (let ((sup (&phi-context-super ctx)))
+                   (and sup (lp sup cache)))))))))
 
 (def (core-resolve-binding-in ctx phi src-phi key)
   (let lp ((phi phi) (dphi (fx- phi src-phi)))
@@ -978,37 +1071,61 @@ namespace: gx
 (def (__set-core-context-resolve-lazy! fn)
   (set! __core-context-resolve-lazy fn))
 
+(def (core-context-resolve-lazy/cached ctx lazy key cache)
+  (if (and cache
+           (vector? lazy)
+           (eq? (vector-ref lazy 0) 'frozen)
+           (symbol? key))
+    (let ((live-ep (core-expander-invalidation-epoch))
+          (cmap (vector-ref cache 1)))
+      (unless (fx= (vector-ref cache 0) live-ep)
+        (gc-table-clear! cmap)
+        (vector-set! cache 0 live-ep)
+        (vector-set! cache 2 #f)
+        (vector-set! cache 3 #f)
+        (vector-set! cache 4 #f)
+        (vector-set! cache 5 #f))
+      (let* ((ctab
+              (cond
+               ((eq? ctx (vector-ref cache 2))
+                (vector-ref cache 3))
+               ((eq? ctx (vector-ref cache 4))
+                (let ((t (vector-ref cache 5)))
+                  (vector-set! cache 4 (vector-ref cache 2))
+                  (vector-set! cache 5 (vector-ref cache 3))
+                  (vector-set! cache 2 ctx)
+                  (vector-set! cache 3 t)
+                  t))
+               (else
+                (let ((t (or (gc-table-ref cmap ctx #f)
+                             (let ((nt (make-symbolic-table 32 0)))
+                               (gc-table-set! cmap ctx nt)
+                               nt))))
+                  (vector-set! cache 4 (vector-ref cache 2))
+                  (vector-set! cache 5 (vector-ref cache 3))
+                  (vector-set! cache 2 ctx)
+                  (vector-set! cache 3 t)
+                  t))))
+             (hit (symbolic-table-ref ctab key +lazy-cache-absent+)))
+        (cond
+         ((eq? hit +lazy-cache-miss+) #f)
+         ((not (eq? hit +lazy-cache-absent+)) hit)
+         (else
+          (let ((res (__core-context-resolve-lazy ctx lazy key)))
+            (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
+            res)))))
+    (__core-context-resolve-lazy ctx lazy key)))
+
 (def (core-context-get/lazy ctx key)
   (let ((tab (&expander-context-table ctx)))
     (if (##eq? (##structure-type ctx) local-context::t)
       (expander-table-ref tab key)
       (or (expander-table-ref tab key)
-          (and (&phi-context? ctx)
+          (and (fast-phi-context? ctx)
                (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
                  (and lazy
-                      (let ((cache (and (vector? lazy)
-                                        (eq? (vector-ref lazy 0) 'frozen)
-                                        (symbol? key)
-                                        (current-expander-lazy-cache))))
-                        (if cache
-                          (let ((live-ep (core-expander-invalidation-epoch))
-                                (cmap (vector-ref cache 1)))
-                            (unless (fx= (vector-ref cache 0) live-ep)
-                              (gc-table-clear! cmap)
-                              (vector-set! cache 0 live-ep))
-                            (let* ((ctab (or (gc-table-ref cmap ctx #f)
-                                             (let ((t (make-symbolic-table 32 0)))
-                                               (gc-table-set! cmap ctx t)
-                                               t)))
-                                   (hit (symbolic-table-ref ctab key +lazy-cache-absent+)))
-                              (cond
-                               ((eq? hit +lazy-cache-miss+) #f)
-                               ((not (eq? hit +lazy-cache-absent+)) hit)
-                               (else
-                                (let ((res (__core-context-resolve-lazy ctx lazy key)))
-                                  (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
-                                  res)))))
-                          (__core-context-resolve-lazy ctx lazy key))))))))))
+                      (core-context-resolve-lazy/cached
+                       ctx lazy key (current-expander-lazy-cache)))))))))
 (def (core-context-resolve ctx key)
   (let lp ((ctx ctx))
     (let ((tab (&expander-context-table ctx)))
