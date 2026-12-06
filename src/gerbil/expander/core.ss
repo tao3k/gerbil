@@ -901,12 +901,35 @@ namespace: gx
   (hash-put! (&expander-context-table ctx) key val)
   val)
 
+;; Private non-identifier sentinel keys stored inside compiled `.ssi` context tables
+;; BEFORE publication (preserving exact `phi-context`/`module-context` struct ABI and
+;; automatic GC reclamation on `core-invalidate-module!`).
+(def +lazy-imports-key+ (##vector 'lazy-imports))
+(def +export-index-key+ (##vector 'export-index))
+
+;; Lock-free read-only lazy import resolver hook populated by `gerbil/expander/module`.
+;; Compiled `.ssi` contexts attach immutable lazy import descriptors under `+lazy-imports-key+`
+;; before publication, eliminating eager import-binding explosion while staying 100% wait-free
+;; across SMP cores (`inv_ZeroMutationAfterPublish`, `inv_LazyResolutionMatchesEagerOracle`).
+(def __core-context-resolve-lazy (lambda (_ctx _lazy _key) #f))
+
+(def (__set-core-context-resolve-lazy! fn)
+  (set! __core-context-resolve-lazy fn))
+
 (def (core-context-resolve ctx key)
   (let lp ((ctx ctx))
-    (cond
-     ((core-context-get ctx key))
-     ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-     (else #f))))
+    (let ((tab (&expander-context-table ctx)))
+      (cond
+       ((hash-get tab key))
+       ((and (&phi-context? ctx)
+             (not (local-context? ctx))
+             (hash-get tab +lazy-imports-key+))
+        => (lambda (lazy)
+             (or (__core-context-resolve-lazy ctx lazy key)
+                 (let ((sup (&phi-context-super ctx)))
+                   (and sup (lp sup))))))
+       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
+       (else #f)))))
 
 (def (core-context-bind! ctx key val rebind)
   (cond

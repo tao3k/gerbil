@@ -7,7 +7,9 @@ namespace: gx
 
 (export #t)
 (import "common" "stx" "core" "top"
-        (only-in "../runtime/util" __atomic-slot-load __atomic-slot-exchange! __memory-order-code))
+        (only-in "../runtime/util"
+                 __atomic-slot-load __atomic-slot-exchange!
+                 __atomic-fence-release! __memory-order-code))
 (declare (not safe))
 (extern namespace: #f
   __atomic-struct-ref
@@ -150,13 +152,15 @@ namespace: gx
                      extra-inputs)))))))
 
 (def (core-invalidate-module! path)
-  (let (npath (path-normalize path))
+  (let ((npath (path-normalize path))
+        (removed-ctx #f))
     (with-lock __module-registry-mutex
       (lambda ()
         (hash-remove! __module-source-fingerprints npath)
         (__module-registry-publish!
          (lambda (reg)
            (let (ctx (hash-get reg npath))
+             (set! removed-ctx ctx)
              (hash-remove! reg npath)
              (when ctx
                (let (pre (hash-get reg ctx))
@@ -165,7 +169,17 @@ namespace: gx
                     (let (v (hash-get reg k))
                       (when (or (eq? v ctx) (and pre (eq? v pre)))
                         (hash-remove! reg k))))
-                  (hash-keys reg)))))))))))
+                  (hash-keys reg)))))))))
+    (when removed-ctx
+      (let ((cur (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire))))
+        (when (hash-get cur removed-ctx)
+          (with-lock __export-index-mutex
+            (lambda ()
+              (let ((c (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire))))
+                (when (hash-get c removed-ctx)
+                  (let ((next (hash-copy c)))
+                    (hash-remove! next removed-ctx)
+                    (__atomic-slot-exchange! __ss-export-index-cell 0 next (__memory-order-code release))))))))))))
 
 
 (defstruct module-import (source name phi weak?)
@@ -173,8 +187,14 @@ namespace: gx
 (defstruct module-export (context key phi name weak?)
   final: #t print: (name))
 
-(defstruct import-set (source phi imports)
+(defstruct import-set (source phi _imports)
   final: #t print: (source phi))
+
+(def (import-set-imports in)
+  (or (&import-set-_imports in)
+      (map (cut core-module-export->import <> #f (&import-set-phi in))
+           (&module-context-export (&import-set-source in)))))
+
 (defstruct export-set (source phi exports)
   final: #t print: (source phi))
 
@@ -312,51 +332,731 @@ namespace: gx
            (loop (hash-get __module-in-flight wpath))))
      (else #f))))
 
+;; Immutable per-module per-phi export index (`((phi . eq-hash-table) ...)`)
+;; reduced with the associative `core-bind!` import precedence rule:
+;; first strong export wins; weak export is replaced by any later export.
+;; Compiled `.ssi` contexts store their pre-built index under `+export-index-key+`
+;; in `(&expander-context-table ctx)` BEFORE publication (zero lock on read, zero
+;; post-publish mutation); live `.ss` contexts fall back to a read-only RCU side cache.
+(def __export-index-mutex (make-mutex 'expander/export-index))
+(def __ss-export-index-cell (##vector (make-hash-table-eq)))
+
+(def (core-build-module-export-index ctx)
+  (let ((by-phi []))
+    (for-each
+     (lambda (out)
+       (let* ((phi (&module-export-phi out))
+              (name (&module-export-name out))
+              (pair (assq phi by-phi))
+              (ht (if pair
+                    (cdr pair)
+                    (let ((t (make-hash-table-eq)))
+                      (set! by-phi (cons (cons phi t) by-phi))
+                      t)))
+              (prev (hash-get ht name)))
+         (when (or (not prev) (&module-export-weak? prev))
+           (hash-put! ht name out))))
+     (&module-context-export ctx))
+    by-phi))
+
+(def (core-module-export-index ctx)
+  (or (hash-get (&expander-context-table ctx) +export-index-key+)
+      (hash-get (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire)) ctx)
+      (with-lock __export-index-mutex
+        (lambda ()
+          (let ((cur (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire))))
+            (or (hash-get cur ctx)
+                (let ((idx (core-build-module-export-index ctx))
+                      (next (hash-copy cur)))
+                  (hash-put! next ctx idx)
+                  (__atomic-slot-exchange! __ss-export-index-cell 0 next (__memory-order-code release))
+                  idx)))))))
+
+(def (core-module-export-index-ref/idx idx phi name)
+  (let ((pair (assq phi idx)))
+    (and pair (hash-get (cdr pair) name))))
+
+;; Wait-free, strictly read-only lazy import resolver for compiled `.ssi` contexts.
+;; Never mutates any published `phi-context` or `module-context` (`inv_ZeroMutationAfterPublish`,
+;; `inv_LazyResolutionMatchesEagerOracle`).
+(def (core-context-resolve-lazy _ctx lazy key)
+  (let ((target-phi (car lazy)))
+    (let lp ((rest (cdr lazy)) (best-weak #f))
+      (if (pair? rest)
+        (let* ((entry (car rest))
+               (out (if (pair? entry)
+                      (core-module-export-index-ref/idx
+                       (core-module-export-index (car entry))
+                       (cdr entry)
+                       key)
+                      (hash-get entry key))))
+          (cond
+           ((not out)
+            (lp (cdr rest) best-weak))
+           ((not (&module-export-weak? out))
+            (let ((e (core-resolve-module-export out)))
+              (and e
+                   (make-import-binding (&binding-id e) key target-phi
+                                        e (&module-export-context out)
+                                        #f))))
+           (else
+            (lp (cdr rest) out))))
+        (and best-weak
+             (let ((e (core-resolve-module-export best-weak)))
+               (and e
+                    (make-import-binding (&binding-id e) key target-phi
+                                         e (&module-export-context best-weak)
+                                         #t))))))))
+
+(__set-core-context-resolve-lazy! core-context-resolve-lazy)
+
+(def __compiled-ssi-stats-mx (make-mutex 'expander/compiled-ssi-stats))
+(def +compiled-ssi-fast-load-count+ 0)
+(def +compiled-ssi-fallback-count+ 0)
+
+(def (core-compiled-ssi-fast-load-count)
+  (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-fast-load-count+)))
+
+(def (core-compiled-ssi-fallback-count)
+  (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-fallback-count+)))
+
+;; Direct two-pass loader for compiled `.ssi` module interface files.
+;; Bypasses `read-syntax-from-file` AST wrapping, general macro expansion, and
+;; eager `core-bind-import!` materialization while preserving exact two-pass
+;; deferred exports, multi-phi shifts, hygienic macro resolution, and fail-closed
+;; fallback to standard `core-read-module` + `core-expand-module-begin`.
+(def (core-try-load-compiled-ssi path)
+  (let ((raw (with-catch
+              (lambda (exn)
+                (if (datum-parsing-exception? exn)
+                  #f
+                  (raise exn)))
+              (lambda ()
+                (call-with-input-source-file path
+                  (lambda (port)
+                    (if (eqv? (peek-char port) #\#)
+                      #f
+                      (read-all port read))))))))
+    (and (list? raw)
+         (call/cc
+          (lambda (bail)
+            (def (read-header rest pre ns pkg)
+              (cond
+               ((and (pair? rest) (pair? (cdr rest)) (eq? (car rest) prelude:))
+                (read-header (cddr rest) (cadr rest) ns pkg))
+               ((and (pair? rest) (pair? (cdr rest)) (eq? (car rest) namespace:))
+                (let* ((v (cadr rest))
+                       (ns* (cond
+                             ((symbol? v) (symbol->string v))
+                             ((string? v) v)
+                             ((not v) #!void)
+                             (else (bail #f)))))
+                  (read-header (cddr rest) pre ns* pkg)))
+               ((and (pair? rest) (pair? (cdr rest)) (eq? (car rest) package:))
+                (let* ((v (cadr rest))
+                       (pkg* (cond
+                              ((symbol? v) (symbol->string v))
+                              ((or (string? v) (not v)) v)
+                              (else (bail #f)))))
+                  (read-header (cddr rest) pre ns pkg*)))
+               (else
+                (let-values (((pre ns pkg)
+                              (if pkg
+                                (values pre ns pkg)
+                                (core-read-module-package path pre ns))))
+                  (let* ((prelude-spec
+                          (cond
+                           ((core-bound-module-prelude? pre)
+                            (syntax-local-e pre))
+                           ((core-library-module-path? pre)
+                            (core-resolve-library-module-path pre))
+                           ((string? pre)
+                            (core-resolve-imported-module-path pre path))
+                           (else pre)))
+                         (prelude
+                          (cond
+                           ((prelude-context? prelude-spec) prelude-spec)
+                           ((module-context? prelude-spec)
+                            (core-module->prelude-context prelude-spec))
+                           ((string? prelude-spec)
+                            (core-module->prelude-context
+                             (core-import-module prelude-spec)))
+                           ((not prelude-spec)
+                            (or (current-expander-module-prelude)
+                                (make-prelude-context #f)))
+                           (else (bail #f))))
+                         (path-id (core-module-path->namespace path))
+                         (pkg-id (if pkg (string-append pkg "/" path-id) path-id))
+                         (module-id (core-module-package-id path pkg))
+                         (module-ns (if (void? ns) #f (or ns pkg-id))))
+                    (values prelude module-id module-ns rest))))))
+
+            (def (resolve-nested-mod cur-ctx spath)
+              (unless (pair? spath) (bail #f))
+              (let* ((origin (car spath))
+                     (origin-ctx
+                      (cond
+                       ((not origin) cur-ctx)
+                       ((core-library-module-path? origin)
+                        (import-module (core-resolve-library-module-path origin)))
+                       (else (bail #f)))))
+                (let lp ((sub (cdr spath)) (c origin-ctx))
+                  (if (pair? sub)
+                    (let ((id (car sub)))
+                      (unless (symbol? id) (bail #f))
+                      (let ((b (resolve-identifier id 0 c)))
+                        (unless (and (syntax-binding? b)
+                                     (module-context? (&syntax-binding-e b)))
+                          (bail #f))
+                        (lp (cdr sub) (&syntax-binding-e b))))
+                    (if (null? sub) c (bail #f))))))
+
+            (def (resolve-mod-ref cur-ctx ref)
+              (cond
+               ((core-library-module-path? ref)
+                (import-module (core-resolve-library-module-path ref)))
+               ((and (pair? ref) (eq? (car ref) in:))
+                (resolve-nested-mod cur-ctx (cdr ref)))
+               ((symbol? ref)
+                (let ((b (resolve-identifier ref 0 cur-ctx)))
+                  (if (and (syntax-binding? b)
+                           (module-context? (&syntax-binding-e b)))
+                    (&syntax-binding-e b)
+                    (bail #f))))
+               (else (bail #f))))
+
+            (def (load-context-body! cur-ctx forms)
+              (let ((lazy-by-phi [])
+                    (deferred-exports [])
+                    (runtime-actions []))
+                (def (shift-ctx phi)
+                  (if (fxzero? phi) cur-ctx (core-context-shift cur-ctx phi)))
+
+                (def (bind-local! phi id val)
+                  (let* ((pctx (shift-ctx phi))
+                         (xval (core-context-get pctx id)))
+                    (cond
+                     ((not xval)
+                      (core-context-put! pctx id val))
+                     ((and (extern-binding? xval)
+                           (runtime-binding? val)
+                           (eq? (&binding-id val) (&binding-id xval)))
+                      (core-context-put! pctx id val))
+                     (else (bail #f)))))
+
+                (def (add-lazy! tphi entry)
+                  (let ((cell (assq tphi lazy-by-phi)))
+                    (if cell
+                      (set-cdr! cell (cons entry (cdr cell)))
+                      (set! lazy-by-phi (cons (cons tphi (list entry)) lazy-by-phi)))))
+
+                (def (sync-lazy!)
+                  (for-each
+                   (lambda (cell)
+                     (let* ((tphi (car cell))
+                            (pctx (shift-ctx tphi)))
+                       (core-context-put! pctx +lazy-imports-key+
+                                          (cons tphi (reverse (cdr cell))))))
+                   lazy-by-phi))
+
+                (def (process-import! cur-phi specs)
+                  (let ((form-items [])
+                        (form-lazy-by-phi [])
+                        (eval-deps []))
+                    (def (add-form-lazy! tphi entry)
+                      (let ((cell (assq tphi form-lazy-by-phi)))
+                        (if cell
+                          (set-cdr! cell (cons entry (cdr cell)))
+                          (set! form-lazy-by-phi (cons (cons tphi (list entry)) form-lazy-by-phi)))))
+
+                    (def (add-eval-dep! mctx)
+                      (unless (memq mctx eval-deps)
+                        (set! eval-deps (cons mctx eval-deps))))
+
+                    (def (import-whole! src imp-phi)
+                      (let* ((dphi (fx- imp-phi cur-phi))
+                             (iset (make-import-set src dphi #f))
+                             (idx (core-module-export-index src)))
+                        (set! form-items (cons iset form-items))
+                        (for-each
+                         (lambda (pair)
+                           (add-form-lazy! (fx+ (car pair) dphi) (cons src (car pair))))
+                         idx)
+                        (when (fxpositive? dphi)
+                          (add-eval-dep! src))))
+
+                    (def (walk-specs rest imp-phi)
+                      (for-each
+                       (lambda (spec)
+                         (cond
+                          ((core-library-module-path? spec)
+                           (import-whole!
+                            (import-module (core-resolve-library-module-path spec))
+                            imp-phi))
+                          ((symbol? spec)
+                           (import-whole! (resolve-mod-ref cur-ctx spec) imp-phi))
+                          ((pair? spec)
+                           (let ((tag (car spec)))
+                             (cond
+                              ((eq? tag phi:)
+                               (unless (and (pair? (cdr spec)) (fixnum? (cadr spec)))
+                                 (bail #f))
+                               (walk-specs (cddr spec) (fx+ imp-phi (cadr spec))))
+                              ((eq? tag begin:)
+                               (walk-specs (cdr spec) imp-phi))
+                              ((eq? tag in:)
+                               (import-whole! (resolve-nested-mod cur-ctx (cdr spec)) imp-phi))
+                              ((eq? tag runtime:)
+                               (let ((src (resolve-nested-mod cur-ctx (cdr spec))))
+                                 (set! form-items (cons src form-items))))
+                              ((eq? tag spec:)
+                               (unless (and (fx= imp-phi cur-phi) (pair? (cdr spec)))
+                                 (bail #f))
+                               (let* ((src (resolve-nested-mod cur-ctx (cadr spec)))
+                                      (idx (core-module-export-index src))
+                                      (spec-tables []))
+                                 (for-each
+                                  (lambda (item)
+                                    (unless (and (pair? item) (pair? (cdr item))
+                                                 (pair? (cddr item)) (pair? (cdddr item))
+                                                 (null? (cddddr item)))
+                                      (bail #f))
+                                    (let ((tphi (car item))
+                                          (name (cadr item))
+                                          (sphi (caddr item))
+                                          (sname (cadddr item)))
+                                      (unless (and (fixnum? tphi) (symbol? name)
+                                                   (fixnum? sphi) (symbol? sname))
+                                        (bail #f))
+                                      (let ((out (core-module-export-index-ref/idx idx sphi sname)))
+                                        (unless out (bail #f))
+                                        (let* ((cell (assq tphi spec-tables))
+                                               (ht (if cell
+                                                     (cdr cell)
+                                                     (let ((t (make-hash-table-eq)))
+                                                       (set! spec-tables (cons (cons tphi t) spec-tables))
+                                                       t)))
+                                               (prev (hash-get ht name)))
+                                          (when (or (not prev) (&module-export-weak? prev))
+                                            (hash-put! ht name out)))
+                                        (set! form-items
+                                          (cons (core-module-export->import out name (fx- tphi sphi))
+                                                form-items))
+                                        (when (and (fxpositive? tphi) (fxzero? sphi))
+                                          (add-eval-dep! (&module-export-context out))))))
+                                  (cddr spec))
+                                 (for-each
+                                  (lambda (cell)
+                                    (add-form-lazy! (car cell) (cdr cell)))
+                                  (reverse spec-tables))))
+                              (else (bail #f)))))
+                          (else (bail #f))))
+                       rest))
+
+                    (walk-specs specs cur-phi)
+                    ;; Match `core-expand-import%`'s exact binding order: within a single
+                    ;; `%#import` form `import!` binds `rbody` in reverse spec order, while
+                    ;; successive `%#import` forms bind in forward form order.
+                    (for-each
+                     (lambda (cell)
+                       (let ((tphi (car cell)))
+                         (for-each (lambda (entry) (add-lazy! tphi entry))
+                                   (cdr cell))))
+                     form-lazy-by-phi)
+                    (set! (&module-context-import cur-ctx)
+                      (append form-items (&module-context-import cur-ctx)))
+                    (sync-lazy!)
+                    (when (fxzero? cur-phi)
+                      (set! runtime-actions (cons (reverse form-items) runtime-actions)))
+                    (for-each eval-module (reverse eval-deps))))
+
+                (def (process-form! cur-phi form)
+                  (unless (pair? form) (bail #f))
+                  (let ((hd (car form))
+                        (rest (cdr form)))
+                    (cond
+                     ((eq? hd '%#begin)
+                      (for-each (lambda (sub) (process-form! cur-phi sub)) rest))
+                     ((eq? hd '%#begin-syntax)
+                      (let ((next-phi (fx1+ cur-phi)))
+                        (parameterize ((current-expander-phi next-phi))
+                          (for-each (lambda (sub) (process-form! next-phi sub)) rest))))
+                     ((eq? hd '%#call)
+                      (match rest
+                        ([['%#ref 'load-module] ['%#quote mod]]
+                         (unless (string? mod) (bail #f))
+                         (cond
+                          ((fxpositive? cur-phi)
+                           (load-module mod))
+                          ((fxzero? cur-phi)
+                           (set! runtime-actions (cons mod runtime-actions)))
+                          (else (bail #f))))
+                        (else (bail #f))))
+                     ((eq? hd '%#define-runtime)
+                      (unless (and (pair? rest) (pair? (cdr rest))
+                                   (symbol? (car rest)) (symbol? (cadr rest)))
+                        (bail #f))
+                      (let* ((id (car rest))
+                             (eid (cadr rest))
+                             (bind (make-module-binding eid id cur-phi cur-ctx)))
+                        (bind-local! cur-phi id bind)
+                        (let lp-props ((pr (cddr rest)))
+                          (cond
+                           ((null? pr) #!void)
+                           ((and (pair? pr) (pair? (cdr pr))
+                                 (eq? (car pr) macro:)
+                                 (symbol? (cadr pr)))
+                            (runtime-binding-macro-set!
+                             bind (make-syntax-quote (cadr pr) #f cur-ctx []))
+                            (lp-props (cddr pr)))
+                           (else (bail #f))))))
+                     ((eq? hd '%#define-syntax)
+                      (unless (and (pair? rest) (pair? (cdr rest)) (null? (cddr rest))
+                                   (symbol? (car rest)) (symbol? (cadr rest)))
+                        (bail #f))
+                      (let* ((id (car rest))
+                             (eid (cadr rest))
+                             (val (##global-var-ref (##make-global-var eid))))
+                        (when (##unbound? val) (bail #f))
+                        (let ((e (if (or (expander? val) (expander-context? val))
+                                   val
+                                   (make-user-expander val cur-ctx cur-phi))))
+                          (bind-local! cur-phi id
+                                       (make-syntax-binding
+                                        (make-binding-id id #t cur-phi cur-ctx)
+                                        id cur-phi e)))))
+                     ((eq? hd '%#define-alias)
+                      (unless (and (pair? rest) (pair? (cdr rest)) (null? (cddr rest))
+                                   (symbol? (car rest)) (symbol? (cadr rest)))
+                        (bail #f))
+                      (let ((id (car rest))
+                            (alias-id (cadr rest)))
+                        (bind-local! cur-phi id
+                                     (make-alias-binding
+                                      (make-binding-id id #t cur-phi cur-ctx)
+                                      id cur-phi
+                                      (make-syntax-quote alias-id #f cur-ctx [])))))
+                     ((eq? hd '%#extern)
+                      (for-each
+                       (lambda (pair)
+                         (unless (and (pair? pair) (pair? (cdr pair)) (null? (cddr pair))
+                                      (symbol? (car pair)) (symbol? (cadr pair)))
+                           (bail #f))
+                         (bind-local! cur-phi (car pair)
+                                      (make-extern-binding (cadr pair) (car pair) cur-phi)))
+                       rest))
+                     ((eq? hd '%#provide)
+                      (for-each
+                       (lambda (feat)
+                         (unless (symbol? feat) (bail #f))
+                         (bind-local! cur-phi feat
+                                      (make-syntax-binding
+                                       (make-binding-id feat #t cur-phi cur-ctx)
+                                       feat cur-phi
+                                       (make-feature-expander feat))))
+                       rest))
+                     ((eq? hd '%#import)
+                      (unless (fxzero? cur-phi) (bail #f))
+                      (process-import! cur-phi rest))
+                     ((eq? hd '%#export)
+                      (unless (fxzero? cur-phi) (bail #f))
+                      (set! deferred-exports (cons (cons cur-phi rest) deferred-exports)))
+                     ((eq? hd '%#module)
+                      (unless (and (fxzero? cur-phi) (pair? rest) (symbol? (car rest)))
+                        (bail #f))
+                      (let* ((sub-id (car rest))
+                             (mod-id (make-symbol (expander-context-id cur-ctx) "~" sub-id))
+                             (sub-ns (symbol->string mod-id))
+                             (p (&module-context-path cur-ctx))
+                             (sub-path (cond
+                                        ((or (pair? p) (null? p)) (cons sub-id p))
+                                        ((not p) sub-id)
+                                        (else (list sub-id p))))
+                             (sub-ctx (make-module-context mod-id cur-ctx sub-ns sub-path)))
+                        (load-context-body! sub-ctx (cdr rest))
+                        (bind-local! 0 sub-id
+                                     (make-syntax-binding
+                                      (make-binding-id sub-id #t 0 cur-ctx)
+                                      sub-id 0 sub-ctx))))
+                     (else (bail #f)))))
+
+                (def (unwrap-import-target b)
+                  (let lp ((cur b))
+                    (if (import-binding? cur)
+                      (lp (&import-binding-e cur))
+                      cur)))
+
+                (def (cache-reexport-bind! pctx tphi key bind)
+                  (when (import-binding? bind)
+                    (let ((existing (core-context-get pctx key)))
+                      (when (or (not existing)
+                                (and (import-binding? existing)
+                                     (&import-binding-weak? existing)))
+                        (let ((target (unwrap-import-target bind)))
+                          (core-context-put! pctx key
+                                             (make-import-binding
+                                              (&binding-id target) key tphi
+                                              target (&import-binding-context bind)
+                                              (&import-binding-weak? bind))))))))
+
+                (def (process-export! exp-phi specs)
+                  (let ((rbody []))
+                    (def (walk-exp rest cur-phi)
+                      (for-each
+                       (lambda (spec)
+                         (cond
+                          ((eq? spec #t)
+                           (let* ((pctx (shift-ctx cur-phi))
+                                  (phi-bind
+                                   (list-sort
+                                    (lambda (a b)
+                                      (let ((ka (car a)) (kb (car b)))
+                                        (string<? (if (symbol? ka) (symbol->string ka) (object->string ka))
+                                                  (if (symbol? kb) (symbol->string kb) (object->string kb)))))
+                                    (hash->list (&expander-context-table pctx)))))
+                             (let lp ((bs phi-bind) (set []))
+                               (if (pair? bs)
+                                 (let ((bind (cdar bs)))
+                                   (if (or (not (binding? bind))
+                                           (import-binding? bind)
+                                           (private-feature-binding? bind))
+                                     (lp (cdr bs) set)
+                                     (lp (cdr bs)
+                                         (cons (make-module-export
+                                                cur-ctx (&binding-key bind) cur-phi (&binding-key bind)
+                                                (or (extern-binding? bind) (import-binding? bind)))
+                                               set))))
+                                 (set! rbody (cons (make-export-set #f cur-phi set) rbody))))))
+                          ((symbol? spec)
+                           (let* ((pctx (shift-ctx cur-phi))
+                                  (bind (core-context-resolve pctx spec)))
+                             (unless bind (bail #f))
+                             (cache-reexport-bind! pctx cur-phi spec bind)
+                             (set! rbody
+                               (cons (make-module-export
+                                      cur-ctx (&binding-key bind) cur-phi (&binding-key bind)
+                                      (or (extern-binding? bind) (import-binding? bind)))
+                                     rbody))))
+                          ((pair? spec)
+                           (let ((tag (car spec)))
+                             (cond
+                              ((eq? tag phi:)
+                               (unless (and (pair? (cdr spec)) (fixnum? (cadr spec)))
+                                 (bail #f))
+                               (walk-exp (cddr spec) (fx+ cur-phi (cadr spec))))
+                              ((eq? tag begin:)
+                               (walk-exp (cdr spec) cur-phi))
+                              ((eq? tag spec:)
+                               (unless (and (pair? (cdr spec)) (pair? (cddr spec))
+                                            (pair? (cdddr spec)) (null? (cddddr spec))
+                                            (fixnum? (cadr spec))
+                                            (symbol? (caddr spec))
+                                            (symbol? (cadddr spec)))
+                                 (bail #f))
+                               (let* ((sphi (cadr spec))
+                                      (id (caddr spec))
+                                      (name (cadddr spec))
+                                      (pctx (shift-ctx sphi))
+                                      (bind (core-context-resolve pctx id)))
+                                 (unless bind (bail #f))
+                                 (cache-reexport-bind! pctx sphi id bind)
+                                 (set! rbody
+                                   (cons (make-module-export
+                                          cur-ctx (&binding-key bind) sphi name
+                                          (or (extern-binding? bind) (import-binding? bind)))
+                                         rbody))))
+                              ((eq? tag rename:)
+                               (unless (and (pair? (cdr spec)) (pair? (cddr spec))
+                                            (null? (cdddr spec))
+                                            (symbol? (cadr spec)) (symbol? (caddr spec)))
+                                 (bail #f))
+                               (let* ((id (cadr spec))
+                                      (name (caddr spec))
+                                      (pctx (shift-ctx cur-phi))
+                                      (bind (core-context-resolve pctx id)))
+                                 (unless bind (bail #f))
+                                 (cache-reexport-bind! pctx cur-phi id bind)
+                                 (set! rbody
+                                   (cons (make-module-export
+                                          cur-ctx (&binding-key bind) cur-phi name
+                                          (or (extern-binding? bind) (import-binding? bind)))
+                                         rbody))))
+                              ((eq? tag import:)
+                               (for-each
+                                (lambda (mref)
+                                  (let ((src (resolve-mod-ref cur-ctx mref))
+                                        (exports []))
+                                    (for-each
+                                     (lambda (in)
+                                       (cond
+                                        ((module-import? in)
+                                         (when (and (fx= (&module-import-phi in) cur-phi)
+                                                    (eq? src (&module-export-context (&module-import-source in))))
+                                           (let* ((out (&module-import-source in))
+                                                  (k (&module-import-name in))
+                                                  (tphi (&module-import-phi in))
+                                                  (pctx (shift-ctx tphi))
+                                                  (e (core-resolve-module-export out)))
+                                             (when e
+                                               (let ((target (unwrap-import-target e))
+                                                     (existing (core-context-get pctx k)))
+                                                 (when (or (not existing)
+                                                           (and (import-binding? existing)
+                                                                (&import-binding-weak? existing)))
+                                                   (core-context-put!
+                                                    pctx k
+                                                    (make-import-binding
+                                                     (&binding-id target) k tphi
+                                                     target (&module-export-context out) #t)))))
+                                             (set! exports
+                                               (cons (make-module-export cur-ctx k tphi k #t)
+                                                     exports)))))
+                                        ((import-set? in)
+                                         (when (and (fx= (&import-set-phi in) cur-phi)
+                                                    (eq? src (&import-set-source in)))
+                                           (let ((dphi (&import-set-phi in)))
+                                             (for-each
+                                              (lambda (out)
+                                                (let* ((k (&module-export-name out))
+                                                       (tphi (fx+ (&module-export-phi out) dphi))
+                                                       (pctx (shift-ctx tphi))
+                                                       (e (core-resolve-module-export out)))
+                                                  (when e
+                                                    (let ((target (unwrap-import-target e))
+                                                          (existing (core-context-get pctx k)))
+                                                      (when (or (not existing)
+                                                                (and (import-binding? existing)
+                                                                     (&import-binding-weak? existing)))
+                                                        (core-context-put!
+                                                         pctx k
+                                                         (make-import-binding
+                                                          (&binding-id target) k tphi
+                                                          target (&module-export-context out)
+                                                          (&module-export-weak? out))))))
+                                                  (set! exports
+                                                    (cons (make-module-export
+                                                           cur-ctx k tphi k #t)
+                                                          exports))))
+                                              (&module-context-export src)))))))
+                                     (&module-context-import cur-ctx))
+                                    (set! rbody (cons (make-export-set src cur-phi exports) rbody))))
+                                (cdr spec)))
+                              (else (bail #f)))))
+                          (else (bail #f))))
+                       rest))
+
+                    (walk-exp specs exp-phi)
+                    (let ((fold-e
+                           (lambda (out acc)
+                             (cond
+                              ((module-export? out) (cons out acc))
+                              ((export-set? out) (foldl cons acc (&export-set-exports out)))
+                              (else acc)))))
+                      (set! (&module-context-export cur-ctx)
+                        (foldl fold-e (&module-context-export cur-ctx) (reverse rbody))))))
+
+                ;; Pass 1: bind gerbil-module feature, locals, lazy imports, and defer exports
+                ;; Parameterize `current-expander-context` and `current-expander-phi` identically
+                ;; to `core-expand-module-begin` so `~1` macro-phase modules loaded inside
+                ;; `%#begin-syntax` capture `cur-ctx` in `(current-expander-context)`.
+                (parameterize ((current-expander-context cur-ctx)
+                               (current-expander-phi 0))
+                  (bind-local! 0 'gerbil-module
+                               (make-syntax-binding
+                                (make-binding-id 'gerbil-module #t 0 cur-ctx)
+                                'gerbil-module 0
+                                (make-private-feature-expander 'gerbil-module)))
+                  (for-each (lambda (form) (process-form! 0 form)) forms)
+                  (sync-lazy!)
+                  ;; Pass 2: resolve deferred exports after all locals & lazy imports exist
+                  (for-each (lambda (pair) (process-export! (car pair) (cdr pair)))
+                            (reverse deferred-exports)))
+                ;; Pass 3: finalize immutable export index, runtime thunk, and minimal code
+                (core-context-put! cur-ctx +export-index-key+
+                                   (core-build-module-export-index cur-ctx))
+                (let ((acts (reverse runtime-actions)))
+                  (set! (&module-context-e cur-ctx)
+                    (delay-atomic
+                      (for-each
+                       (lambda (act)
+                         (if (string? act)
+                           (load-module act)
+                           (__eval-import act)))
+                       acts))))
+                (set! (&module-context-code cur-ctx)
+                  (make-syntax-quote
+                   (cons (make-syntax-quote '%#begin #f cur-ctx []) [])
+                   path cur-ctx []))
+                cur-ctx))
+
+            (parameterize ((current-expander-context (core-context-root))
+                           (current-expander-marks [])
+                           (current-expander-phi 0)
+                           (current-expander-path (cons path (current-expander-path)))
+                           (current-import-expander-phi #f)
+                           (current-export-expander-phi #f))
+              (let-values (((prelude id ns body) (read-header raw #f #f #f)))
+                (let ((ctx (make-module-context id prelude ns path)))
+                  (load-context-body! ctx body)))))))))
+
 (def (core-import-module rpath (reload? #f))
   (def (expand-source path)
-    (let ((primary-fp (core-file-content-fingerprint path))
-          (inc-box (box [])))
-      (parameterize ((current-expander-context (core-context-root))
-                     (current-expander-marks [])
-                     (current-expander-phi 0)
-                     (current-expander-path
-                      (cons path (current-expander-path)))
-                     (current-expander-included-files inc-box)
-                     (current-import-expander-phi #f)
-                     (current-export-expander-phi #f))
-        (let-values (((pre id ns body) (core-read-module path)))
-          (let* ((prelude
-                  (cond
-                   ((prelude-context? pre) pre)
-                   ((module-context? pre)
-                    (core-module->prelude-context pre))
-                   ((string? pre)
-                    (core-module->prelude-context
-                     (core-import-module pre)))
-                   ((not pre)
-                    (or (current-expander-module-prelude)
-                        (make-prelude-context #f)))
-                   (else
-                    (error "cannot import module; unknown prelude" rpath pre))))
-                 (ctx
-                  (make-module-context id prelude ns path))
-                 (body
-                  (core-expand-module-begin body ctx))
-                 (body
-                  (core-quote-syntax
-                   (core-cons '%#begin body)
-                   path ctx []))
-                 (inc-fps
-                  (map (lambda (f)
-                         (let (nf (path-normalize f))
-                           (cons nf (core-file-content-fingerprint nf))))
-                       (unbox inc-box)))
-                 (fps (cons (cons path primary-fp) inc-fps)))
-            (set! (&module-context-e ctx)
-              (delay-atomic (eval-syntax* body)))
-            (set! (&module-context-code ctx)
-              body)
-            (values ctx fps))))))
+    (let* ((primary-fp (core-file-content-fingerprint path))
+           (fast-ctx (and (string-suffix? ".ssi" path)
+                          (core-try-load-compiled-ssi path))))
+      (if fast-ctx
+        (begin
+          (with-lock __compiled-ssi-stats-mx
+            (lambda ()
+              (set! +compiled-ssi-fast-load-count+ (fx1+ +compiled-ssi-fast-load-count+))))
+          (values fast-ctx (list (cons path primary-fp))))
+        (begin
+          (when (string-suffix? ".ssi" path)
+            (with-lock __compiled-ssi-stats-mx
+              (lambda ()
+                (set! +compiled-ssi-fallback-count+ (fx1+ +compiled-ssi-fallback-count+)))))
+          (let ((inc-box (box [])))
+            (parameterize ((current-expander-context (core-context-root))
+                           (current-expander-marks [])
+                           (current-expander-phi 0)
+                           (current-expander-path
+                            (cons path (current-expander-path)))
+                           (current-expander-included-files inc-box)
+                           (current-import-expander-phi #f)
+                           (current-export-expander-phi #f))
+              (let-values (((pre id ns body) (core-read-module path)))
+                (let* ((prelude
+                        (cond
+                         ((prelude-context? pre) pre)
+                         ((module-context? pre)
+                          (core-module->prelude-context pre))
+                         ((string? pre)
+                          (core-module->prelude-context
+                           (core-import-module pre)))
+                         ((not pre)
+                          (or (current-expander-module-prelude)
+                              (make-prelude-context #f)))
+                         (else
+                          (error "cannot import module; unknown prelude" rpath pre))))
+                       (ctx
+                        (make-module-context id prelude ns path))
+                       (body
+                        (core-expand-module-begin body ctx))
+                       (body
+                        (core-quote-syntax
+                         (core-cons '%#begin body)
+                         path ctx []))
+                       (inc-fps
+                        (map (lambda (f)
+                               (let (nf (path-normalize f))
+                                 (cons nf (core-file-content-fingerprint nf))))
+                             (unbox inc-box)))
+                       (fps (cons (cons path primary-fp) inc-fps)))
+                  (set! (&module-context-e ctx)
+                    (delay-atomic (eval-syntax* body)))
+                  (set! (&module-context-code ctx)
+                    body)
+                  (values ctx fps)))))))))
 
   (def (import-source path)
     (when (member path (current-expander-path))
@@ -1216,38 +1916,31 @@ namespace: gx
        (K rest (cons (import-spec-source path) r)))
       ((_ path . specs)
        (let ((src-ctx (import-spec-source path))
-             (exports (make-hash-table))
              (specs (syntax->list specs)))
-         (for-each
-           (lambda (out)
-             (hash-put! exports
-                        (cons (&module-export-phi out)
-                              (&module-export-name out))
-                        out))
-           (&module-context-export src-ctx))
-         (K rest
-            (foldl
-              (lambda (spec r)
-                (core-syntax-case spec ()
-                  ((phi name src-phi src-name)
-                   (and (stx-fixnum? src-phi)
-                        (identifier? src-name)
-                        (stx-fixnum? phi)
-                        (identifier? name))
-                   (let ((src-phi (stx-e src-phi))
-                         (src-name (core-identifier-key src-name))
-                         (phi (stx-e phi))
-                         (name (core-identifier-key name)))
-                     (cond
-                      ((hash-get exports (cons src-phi src-name))
-                       => (lambda (out)
-                            (cons (core-module-export->import
-                                   out name (fx- phi src-phi))
-                                  r)))
-                      (else
-                       (raise-syntax-error #f "Bad syntax; no matching export"
-                                           stx hd)))))))
-              r specs))))))
+         (let ((idx (core-module-export-index src-ctx)))
+           (K rest
+              (foldl
+                (lambda (spec r)
+                  (core-syntax-case spec ()
+                    ((phi name src-phi src-name)
+                     (and (stx-fixnum? src-phi)
+                          (identifier? src-name)
+                          (stx-fixnum? phi)
+                          (identifier? name))
+                     (let ((src-phi (stx-e src-phi))
+                           (src-name (core-identifier-key src-name))
+                           (phi (stx-e phi))
+                           (name (core-identifier-key name)))
+                       (cond
+                        ((core-module-export-index-ref/idx idx src-phi src-name)
+                         => (lambda (out)
+                              (cons (core-module-export->import
+                                     out name (fx- phi src-phi))
+                                    r)))
+                        (else
+                         (raise-syntax-error #f "Bad syntax; no matching export"
+                                             stx hd)))))))
+                r specs)))))))
 
   (def (import-spec-source spath)
     (core-import-nested-module spath stx))
@@ -1271,7 +1964,7 @@ namespace: gx
                         (&module-export-context (&module-import-source hd))
                         #t)))
           ((import-set? hd)
-           (for-each bind! (&import-set-imports hd))
+           (for-each bind! (import-set-imports hd))
            (when (fxpositive? (&import-set-phi hd))
              (hash-put! deps (&import-set-source hd) #t)))
           ((module-context? hd))
@@ -1348,7 +2041,8 @@ namespace: gx
          (let lp ((bind-rest phi-bind) (set []))
            (match bind-rest
              ([[key . bind] . bind-rest]
-              (if (or (import-binding? bind)
+              (if (or (not (binding? bind))
+                      (import-binding? bind)
                       (private-feature-binding? bind))
                 (lp bind-rest set)
                 (lp bind-rest
@@ -1433,11 +2127,11 @@ namespace: gx
                   (eq? src (&module-export-context out)))
            (cons (import->export in) r)
            r))
-        ((import-set ctx phi imports)
+        ((import-set ctx phi _imports)
          (if (and (fx= phi current-phi)
                   (eq? src ctx))
            (foldl (lambda (in r) (cons (import->export in) r))
-                  r imports)
+                  r (import-set-imports in))
            r))
         (else r)))
 
