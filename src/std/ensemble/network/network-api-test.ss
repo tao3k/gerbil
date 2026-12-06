@@ -8,6 +8,7 @@
            :std/error
            :std/interface
            :std/io
+           (only-in :std/os/sockaddr sockaddr_un-path-max)
            :std/crypto/pkey
            :std/net/address
            :std/os/sockaddr

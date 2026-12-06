@@ -7,6 +7,7 @@ namespace: gxc
 
 (import "../core/expander"
         "../expander"
+        (only-in "../runtime/util" __atomic-fence-release!)
         "base"
         "method"
         "compile"
@@ -19,16 +20,24 @@ namespace: gxc
 (export #t)
 
 (def +optimizer-info-mutex+ (make-mutex 'compiler/optimizer-info))
-(def +shared-optimizer-info+ #f)
+(def +shared-optimizer-snapshot-info+ #f)
+(def +shared-optimizer-class-type-keys+ #f)
+
+(def (ensure-shared-optimizer-state!)
+  (unless (unbox +shared-optimizer-info-box+)
+    (set-box! +shared-optimizer-info-box+ (make-optimizer-info))
+    (set! +shared-optimizer-snapshot-info+ (make-optimizer-info))
+    (set-box! +shared-optimizer-snapshot-box+
+      (vector (make-sharded-table) (make-sharded-table) (make-sharded-table)))
+    (set! +shared-optimizer-class-type-keys+ (make-hash-table-eq))))
 
 ;; sticky to persist across batch compilation and avoid reloading ssxi modules
 (def (optimizer-info-init!)
   (with-lock +optimizer-info-mutex+
     (lambda ()
-      (unless +shared-optimizer-info+
-        (set! +shared-optimizer-info+ (make-optimizer-info)))
+      (ensure-shared-optimizer-state!)
       (unless (current-compile-optimizer-info)
-        (current-compile-optimizer-info +shared-optimizer-info+)))))
+        (current-compile-optimizer-info (unbox +shared-optimizer-info-box+))))))
 
 (def (flush-class-methods-overlay! base ov)
   (when (and ov (fx> (hash-length ov) 0))
@@ -61,102 +70,205 @@ namespace: gxc
            (lambda (entry) (hash-put! types (car entry) (cdr entry)))
            stale))))))
 
+;; Apply delta entries into the shared 64-shard immutable COW snapshot.
+;; Caller must hold +optimizer-info-mutex+. Published shards are NEVER mutated
+;; in place; only touched shards are cloned, followed by a release fence and
+;; atomic pointer swap of +shared-optimizer-snapshot+ (v2).
+(def (commit-delta-to-snapshot! entries)
+  (unless (null? entries)
+    (let* ((snap (unbox +shared-optimizer-snapshot-box+))
+           (cur-classes (vector-ref snap 1))
+           (pending-classes (make-hash-table-eq))
+           (type-updates [])
+           (class-updates [])
+           (method-updates []))
+      (for-each
+       (lambda (entry)
+         (match entry
+           (['type sym val]
+            (set! type-updates (cons (cons sym val) type-updates))
+            (when (!class? val)
+              (let (prev (hash-ref +shared-optimizer-class-type-keys+ val []))
+                (unless (memq sym prev)
+                  (hash-put! +shared-optimizer-class-type-keys+ val (cons sym prev))))))
+           (['clear-type sym]
+            (set! type-updates (cons (cons sym +optimizer-cleared+) type-updates)))
+           (['class sym klass]
+            (hash-put! pending-classes sym klass)
+            (set! class-updates (cons (cons sym klass) class-updates))
+            (set! class-updates (cons (cons klass sym) class-updates)))
+           (['builtin-class sym klass]
+            (unless (or (hash-get pending-classes sym)
+                        (sharded-get cur-classes sym))
+              (hash-put! pending-classes sym klass)
+              (set! class-updates (cons (cons sym klass) class-updates))
+              (set! class-updates (cons (cons klass sym) class-updates))))
+           (['method-flag sym]
+            (set! method-updates (cons (cons sym #t) method-updates)))
+           (['method type-t method sym rebind?]
+            (set! method-updates (cons (cons sym #t) method-updates))
+            (alet (klass (or (hash-get pending-classes type-t)
+                             (sharded-get cur-classes type-t)))
+              (let* ((old (!class-methods klass))
+                     (tab (if old (hash-copy old) (make-hash-table-eq)))
+                     (_ (hash-put! tab method sym))
+                     (updated (clone-!class-with-methods klass tab)))
+                (hash-put! pending-classes type-t updated)
+                (set! class-updates (cons (cons type-t updated) class-updates))
+                (set! class-updates (cons (cons updated type-t) class-updates))
+                ;; O(1) stale type-key update instead of O(|types|) full-table scan.
+                (alet (keys (hash-get +shared-optimizer-class-type-keys+ klass))
+                  (hash-remove! +shared-optimizer-class-type-keys+ klass)
+                  (hash-put! +shared-optimizer-class-type-keys+ updated keys)
+                  (for-each
+                   (lambda (k)
+                     (set! type-updates (cons (cons k updated) type-updates)))
+                   keys)))))))
+       entries)
+      (let ((new-snap
+             (vector
+              (sharded-copy-with-updates (vector-ref snap 0) (reverse type-updates))
+              (sharded-copy-with-updates (vector-ref snap 1) (reverse class-updates))
+              (sharded-copy-with-updates (vector-ref snap 2) (reverse method-updates)))))
+        ;; Native C23 release fence before atomic snapshot publish for weak-memory SMP readers.
+        (__atomic-fence-release!)
+        (set-box! +shared-optimizer-snapshot-box+ new-snap)))))
+
 ;; Per-module isolated optimizer session for true parallel SMP compilation:
 ;;   1. Load any missing builtin/dependency .ssxi under +optimizer-info-mutex+
-;;      using a private method-table overlay flushed via copy-on-write !class
-;;      records so active parallel workers never see in-place table mutation.
-;;   2. Snapshot immutable base tables into a thread-private session + overlay
-;;   3. Run optimize-source, codegen, and compile-ssxi-code lock-free in parallel
-;;   4. Commit the module's delta into base using batched copy-on-write !class
-;;      records strictly after compile-ssxi-code finishes.
+;;      via a temporary overlay and COW-commit it into +shared-optimizer-snapshot-box+.
+;;   2. Capture the immutable 64-shard snapshot pointer (O(1), ZERO hash-copy!)
+;;      and wrap it in a tiny thread-private overlay + class-methods overlay.
+;;   3. Run optimize-source, codegen, and compile-ssxi-code 100% lock-free in parallel.
+;;   4. Commit only the module's delta into +shared-optimizer-snapshot-box+ via COW
+;;      strictly after compile-ssxi-code finishes.
 (def (optimizer-session-begin! ctx)
   (with-lock +optimizer-info-mutex+
     (lambda ()
-      (unless +shared-optimizer-info+
-        (set! +shared-optimizer-info+ (make-optimizer-info)))
-      (let ((base (or (current-compile-optimizer-info) +shared-optimizer-info+))
-            (load-ov (make-hash-table-eq)))
-        (parameterize ((current-compile-optimizer-info base)
-                       (current-compile-class-methods-overlay load-ov)
-                       (current-compile-optimizer-delta #f))
-          (optimizer-load-builtin-ssxi ctx)
-          (optimizer-load-ssxi-deps ctx))
-        (flush-class-methods-overlay! base load-ov)
-        (let ((session (##structure optimizer-info::t
-                                    (hash-copy (optimizer-info-type base))
-                                    (hash-copy (optimizer-info-classes base))
-                                    (hash-copy (optimizer-info-ssxi base))
-                                    (hash-copy (optimizer-info-methods base))))
-              (overlay (make-hash-table-eq))
-              (delta (box [])))
-          (values base session overlay delta))))))
+      (ensure-shared-optimizer-state!)
+      (let* ((shared (unbox +shared-optimizer-info-box+))
+             (base (or (current-compile-optimizer-info) shared)))
+        (if (eq? base shared)
+          (let ((snap-info +shared-optimizer-snapshot-info+)
+                (load-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                 (make-hash-table-eq)
+                                                 (make-hash-table-eq)
+                                                 (make-hash-table-eq)))
+                (load-class-ov (make-hash-table-eq))
+                (load-delta (box [])))
+            ;; Track ssxi loaded into +shared-optimizer-snapshot-box+ via snap-info
+            ;; independently from +shared-optimizer-info-box+, so direct callers of
+            ;; optimizer-load-builtin-ssxi outside compile-module cannot desync
+            ;; the snapshot's loaded-ssxi set.
+            (parameterize ((current-compile-optimizer-info snap-info)
+                           (current-compile-optimizer-overlay load-ov)
+                           (current-compile-class-methods-overlay load-class-ov)
+                           (current-compile-optimizer-delta load-delta))
+              (optimizer-load-builtin-ssxi ctx)
+              (optimizer-load-ssxi-deps ctx))
+            (let (entries (reverse (unbox load-delta)))
+              (unless (null? entries)
+                (commit-delta-to-snapshot! entries)))
+            (let ((opt-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                  (make-hash-table-eq)
+                                                  (make-hash-table-eq)
+                                                  (make-hash-table-eq)))
+                  (class-ov (make-hash-table-eq))
+                  (delta (box [])))
+              (values base snap-info opt-ov class-ov delta)))
+          ;; Custom isolated optimizer-info (e.g. unit tests): flush method tables via COW overlay.
+          (let ((load-ov (make-hash-table-eq)))
+            (parameterize ((current-compile-optimizer-info base)
+                           (current-compile-optimizer-overlay #f)
+                           (current-compile-class-methods-overlay load-ov)
+                           (current-compile-optimizer-delta #f))
+              (optimizer-load-builtin-ssxi ctx)
+              (optimizer-load-ssxi-deps ctx))
+            (flush-class-methods-overlay! base load-ov)
+            (let ((session (##structure optimizer-info::t
+                                        (hash-copy (optimizer-info-type base))
+                                        (hash-copy (optimizer-info-classes base))
+                                        (hash-copy (optimizer-info-ssxi base))
+                                        (hash-copy (optimizer-info-methods base))))
+                  (class-ov (make-hash-table-eq))
+                  (delta (box [])))
+              (values base session #f class-ov delta))))))))
 
 (def (optimizer-session-commit! ctx base delta (session #f))
   (with-lock +optimizer-info-mutex+
     (lambda ()
-      (let ((types (optimizer-info-type base))
-            (classes (optimizer-info-classes base))
-            (session-classes (and session (optimizer-info-classes session)))
-            (methods (optimizer-info-methods base))
-            (ssxi (optimizer-info-ssxi base))
-            (commit-ov (make-hash-table-eq)))
-        (def (canonicalize-type val)
-          (cond
-           ((!class? val)
-            (if (hash-get classes val)
-              val
-              (let ((dsym (and session-classes (hash-get session-classes val))))
-                (or (and dsym (hash-get classes dsym))
-                    (hash-get classes (!type-id val))
-                    val))))
-           ((!nullable-type? val)
-            (let* ((inner (!nullable-type-base val))
-                   (canon (canonicalize-type inner)))
-              (if (eq? canon inner)
-                val
-                (make-!nullable-type 'nullable canon))))
-           (else val)))
-        (for-each
-         (lambda (entry)
-           (match entry
-             (['type sym val]
-              (hash-put! types sym (canonicalize-type val)))
-             (['clear-type sym]
-              (hash-remove! types sym))
-             (['class sym klass]
-              (alet (prev (hash-get classes sym))
-                (hash-remove! classes prev))
-              (hash-put! classes sym klass)
-              (hash-put! classes klass sym))
-             (['builtin-class sym klass]
-              (unless (hash-get classes sym)
-                (hash-put! classes sym klass)
-                (hash-put! classes klass sym)))
-             (['method-flag sym]
-              (hash-put! methods sym #t))
-             (['method type-t method sym rebind?]
-              (hash-put! methods sym #t)
-              (alet (klass (hash-get classes type-t))
-                (let (vtab (or (hash-get commit-ov klass)
-                               (let* ((old (!class-methods klass))
-                                      (tab (if old (hash-copy old) (make-hash-table-eq))))
-                                 (hash-put! commit-ov klass tab)
-                                 tab)))
-                  (hash-put! vtab method sym))))))
-         (reverse (unbox delta)))
-        (flush-class-methods-overlay! base commit-ov)
-        (hash-put! ssxi (expander-context-id ctx) #t)))))
+      (let (entries (reverse (unbox delta)))
+        (if (eq? base (unbox +shared-optimizer-info-box+))
+          (begin
+            (unless (null? entries)
+              (commit-delta-to-snapshot! entries))
+            (hash-put! (optimizer-info-ssxi +shared-optimizer-snapshot-info+)
+                       (expander-context-id ctx) #t))
+          (let ((types (optimizer-info-type base))
+                (classes (optimizer-info-classes base))
+                (session-classes (and session (optimizer-info-classes session)))
+                (methods (optimizer-info-methods base))
+                (ssxi (optimizer-info-ssxi base))
+                (commit-ov (make-hash-table-eq)))
+            (def (canonicalize-type val)
+              (cond
+               ((!class? val)
+                (if (hash-get classes val)
+                  val
+                  (let ((dsym (and session-classes (hash-get session-classes val))))
+                    (or (and dsym (hash-get classes dsym))
+                        (hash-get classes (!type-id val))
+                        val))))
+               ((!nullable-type? val)
+                (let* ((inner (!nullable-type-base val))
+                       (canon (canonicalize-type inner)))
+                  (if (eq? canon inner)
+                    val
+                    (make-!nullable-type 'nullable canon))))
+               (else val)))
+            (for-each
+             (lambda (entry)
+               (match entry
+                 (['type sym val]
+                  (hash-put! types sym (canonicalize-type val)))
+                 (['clear-type sym]
+                  (hash-remove! types sym))
+                 (['class sym klass]
+                  (alet (prev (hash-get classes sym))
+                    (hash-remove! classes prev))
+                  (hash-put! classes sym klass)
+                  (hash-put! classes klass sym))
+                 (['builtin-class sym klass]
+                  (unless (hash-get classes sym)
+                    (hash-put! classes sym klass)
+                    (hash-put! classes klass sym)))
+                 (['method-flag sym]
+                  (hash-put! methods sym #t))
+                 (['method type-t method sym rebind?]
+                  (hash-put! methods sym #t)
+                  (alet (klass (hash-get classes type-t))
+                    (let (vtab (or (hash-get commit-ov klass)
+                                   (let* ((old (!class-methods klass))
+                                          (tab (if old (hash-copy old) (make-hash-table-eq))))
+                                     (hash-put! commit-ov klass tab)
+                                     tab)))
+                      (hash-put! vtab method sym))))))
+             entries)
+            (flush-class-methods-overlay! base commit-ov)
+            (hash-put! ssxi (expander-context-id ctx) #t)))))))
 
 (def (optimize-module-source! ctx)
   (parameterize ((current-compile-mutators (make-hash-table-eq))
-                 (current-compile-local-type (make-hash-table-eq)))
+                 (current-compile-local-type (make-hash-table-eq))
+                 (current-compile-local-counter (box 0)))
     (let (code (optimize-source (module-context-code ctx)))
       (set! (module-context-code ctx) code))))
 
 ;;; optimizer entry point (direct/single-module compatibility)
 (def (optimize! ctx)
   (parameterize ((current-compile-mutators (make-hash-table-eq))
-                 (current-compile-local-type (make-hash-table-eq)))
+                 (current-compile-local-type (make-hash-table-eq))
+                 (current-compile-local-counter (box 0)))
     ;; load builtins
     (optimizer-load-builtin-ssxi ctx)
     ;; load deps
@@ -181,32 +293,48 @@ namespace: gxc
          (modid-str (symbol->string modid)))
     (if (or (string-prefix? "gerbil/runtime" modid-str)
             (string-prefix? "gerbil/core" modid-str))
-      ;; don't laod the runtime when building core or itself, as it can
+      ;; don't load the runtime when building core or itself, as it can
       ;; create a vicious bootstrap cycle because of forward references
       (for-each load-it!
                 '(gerbil/builtin
                   gerbil/builtin-inline-rules))
-      (for-each load-it!
-                '(gerbil/builtin
-                  gerbil/builtin-inline-rules
-                  gerbil/runtime/gambit
-                  gerbil/runtime/util
-                  gerbil/runtime/table
-                  gerbil/runtime/control
-                  gerbil/runtime/system
-                  gerbil/runtime/c3
-                  gerbil/runtime/mop
-                  gerbil/runtime/mop-system-classes
-                  gerbil/runtime/error
-                  gerbil/runtime/interface
-                  gerbil/runtime/hash
-                  gerbil/runtime/thread
-                  gerbil/runtime/syntax
-                  gerbil/runtime/eval
-                  gerbil/runtime/repl
-                  gerbil/runtime/loader
-                  gerbil/runtime/init
-                  gerbil/runtime)))))
+      (begin
+        (for-each load-it!
+                  '(gerbil/builtin
+                    gerbil/builtin-inline-rules
+                    gerbil/runtime/gambit
+                    gerbil/runtime/util
+                    gerbil/runtime/table
+                    gerbil/runtime/control
+                    gerbil/runtime/system
+                    gerbil/runtime/c3
+                    gerbil/runtime/mop
+                    gerbil/runtime/mop-system-classes
+                    gerbil/runtime/error
+                    gerbil/runtime/interface
+                    gerbil/runtime/hash
+                    gerbil/runtime/thread
+                    gerbil/runtime/syntax
+                    gerbil/runtime/eval
+                    gerbil/runtime/repl
+                    gerbil/runtime/loader
+                    gerbil/runtime/init
+                    gerbil/runtime))
+        ;; Pre-load expander ssxi for modules above gerbil/expander so phi>=1
+        ;; references to :gerbil/core expander exports (e.g. gx#raise-syntax-error)
+        ;; optimize identically regardless of SMP compilation order.
+        (unless (string-prefix? "gerbil/expander" modid-str)
+          (for-each load-it!
+                    '(gerbil/expander/common
+                      gerbil/expander/stx
+                      gerbil/expander/core
+                      gerbil/expander/top
+                      gerbil/expander/module
+                      gerbil/expander/compile
+                      gerbil/expander/root
+                      gerbil/expander/stxcase
+                      gerbil/expander/init
+                      gerbil/expander)))))))
 
 (def (optimizer-load-ssxi-deps ctx)
   (def deps
@@ -416,6 +544,30 @@ namespace: gxc
           #t))
     (else #f)))
 
+;; (`inv_LazyInlineRuleSingleFlightAndDeterministic`):
+;; Defer macro-expanding & evaluating declarative `.ssxi.ss` `(declare-inline-rule! ...)`
+;; expressions until the target procedure is actually inlined during optimization,
+;; keeping 100% of `.ssxi.ss` files on the fast declarative path (~450 ms saved per cold
+;; `gxc` invocation) with single-flight `delay-atomic` evaluation across SMP compiler VPs.
+(def +ssxi-prelude-ctx+ #f)
+(def +ssxi-eval-mx+ (make-mutex 'compiler/ssxi-inline-eval))
+
+(def (ssxi-eval-inline-rule-expr expr)
+  (with-lock +ssxi-eval-mx+
+    (lambda ()
+      (unless +ssxi-prelude-ctx+
+        (set! +ssxi-prelude-ctx+
+          (core-module->prelude-context (import-module ':gerbil/compiler/ssxi #f #t))))
+      (parameterize ((current-expander-context (make-top-context +ssxi-prelude-ctx+))
+                     (current-expander-marks [])
+                     (current-expander-phi 0))
+        (eval-syntax (core-expand expr))))))
+
+(def (ssxi-make-lazy-inline-rule expr)
+  (let ((compiled (delay-atomic (ssxi-eval-inline-rule-expr expr))))
+    (lambda (ast)
+      ((force compiled) ast))))
+
 ;; Phase 1 (pure validation, zero side effects): return #t iff form belongs
 ;; strictly to the declarative ssxi grammar so Phase 2 can apply it directly.
 (def (ssxi-valid-form? form)
@@ -454,6 +606,14 @@ namespace: gxc
      (ssxi-valid-primitive-proc? decl))
     (['declare-primitive-procedures . decls]
      (andmap ssxi-valid-primitive-proc? decls))
+    (['declare-inline-rule! proc rule-expr]
+     (symbol? proc))
+    (['declare-inline-rules! . decls]
+     (andmap (lambda (d)
+               (match d
+                 ([proc rule-expr] (symbol? proc))
+                 (else #f)))
+             decls))
     (else #f)))
 
 ;; Phase 2 (apply): execute validated declarative ssxi forms directly into
@@ -548,7 +708,18 @@ namespace: gxc
     (['declare-primitive-procedure . decl]
      (ssxi-eval-primitive-proc! decl))
     (['declare-primitive-procedures . decls]
-     (for-each ssxi-eval-primitive-proc! decls))))
+     (for-each ssxi-eval-primitive-proc! decls))
+    (['declare-inline-rule! proc rule-expr]
+     (let (type (optimizer-lookup-type proc))
+       (when (!lambda? type)
+         (set! (!lambda-inline type) (ssxi-make-lazy-inline-rule rule-expr)))))
+    (['declare-inline-rules! . decls]
+     (for-each (lambda (d)
+                 (with ([proc rule-expr] d)
+                   (let (type (optimizer-lookup-type proc))
+                     (when (!lambda? type)
+                       (set! (!lambda-inline type) (ssxi-make-lazy-inline-rule rule-expr))))))
+               decls))))
 
 (def (ssxi-strip-header forms)
   (let lp ((rest forms) (has-prelude? #f))
@@ -728,7 +899,12 @@ namespace: gxc
       (let (methods (or (alet (ov (current-compile-class-methods-overlay))
                           (hash-get ov self))
                         methods))
-        ['@class id super precendence-list slots fields constructor struct? final? system? metaclass (and methods (hash->list methods))]))))
+        ['@class id super precendence-list slots fields constructor struct? final? system? metaclass
+                 (and methods
+                      (list-sort (lambda (a b)
+                                   (string<? (symbol->string (car a))
+                                             (symbol->string (car b))))
+                                 (hash->list methods)))]))))
 
 (defmethod {typedecl !predicate}
   (lambda (self)

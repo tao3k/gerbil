@@ -826,9 +826,9 @@ namespace: gx
                       (ctx (current-expander-context)))
   (cond
    ((uninterned-symbol? key)
-    (gensym 'L))
+    (core-module-gensym 'L))
    ((pair? key)
-    (gensym (car key)))
+    (core-module-gensym (car key)))
    ((top-context? ctx)
     (let (ns (core-context-namespace ctx))
       (cond
@@ -841,4 +841,4 @@ namespace: gx
        (else
         (make-symbol (or ns "") "[" (number->string phi) "]#" key)))))
    (else
-    (gensym key))))
+    (core-module-gensym key))))

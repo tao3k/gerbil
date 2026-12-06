@@ -235,7 +235,7 @@
       ;; Exercise concurrent cache population, global-cache-size, and global-cache-flush!
       ;; to verify zero nested spinlock / interrupt-disabled dispatch deadlock.
       (def nthr (smp-nthreads))
-      (def oc (ObjectCache 'm8-test-cache (SpinLock) [] 0 32
+      (def oc (ObjectCache 'object-cache-test (SpinLock) [] 0 32
                            (lambda () (make-u8vector 64 0))
                            void))
       (global-cache-register! oc)

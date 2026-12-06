@@ -56,21 +56,22 @@
                 (append? : :boolean := #f) (format : :symbol := 'emacs))
   => :void
   (gerbil-load-expander!)
-  (let* ((registry __module-registry)
-         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
+  (let ((saved (hash-copy (__module-registry-snapshot))))
     (unwind-protect
       (make-tags/context inputs tagfile append? format)
-      (restore-tag-registry! registry saved))))
+      (restore-tag-registry! saved))))
 
-(def (restore-tag-registry! (registry : HashTable) (saved : HashTable))
+(def (restore-tag-registry! (saved : HashTable))
   => :void
   (with-module-registry-lock
    (lambda ()
-     (hash-clear! registry)
-     (hash-for-each
-       (lambda (key value)
-         (hash-put! registry key value))
-       saved))))
+     (__module-registry-publish!
+      (lambda (reg)
+        (hash-clear! reg)
+        (hash-for-each
+          (lambda (key value)
+            (hash-put! reg key value))
+          saved))))))
 
 (def (make-tags/context (inputs : :list) (tagfile : :string)
                         (append? : :boolean) (format : :symbol))
@@ -187,8 +188,7 @@
   => :void
   ;; Release expanded source ASTs after each file while keeping compiled .ssi
   ;; interfaces cached for the remainder of the scan.
-  (let* ((registry __module-registry)
-         (saved (with-module-registry-lock (lambda () (hash-copy registry)))))
+  (let ((saved (hash-copy (__module-registry-snapshot))))
     (unwind-protect
       (tag-source-file/context filename output)
       (with-module-registry-lock
@@ -199,8 +199,8 @@
                         (string? (module-context-path value))
                         (equal? (path-extension (module-context-path value)) ".ssi"))
                (hash-put! saved key value)))
-           registry)
-         (restore-tag-registry! registry saved))))))
+           (__module-registry-snapshot))
+         (restore-tag-registry! saved))))))
 
 (def (tag-source-file/context (filename : :string) (output : :character-port))
   => :void

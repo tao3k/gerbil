@@ -82,5 +82,14 @@ namespace: #f
 (def (gerbil-runtime-smp?)
   (force __smp?))
 
+(def (os-darwin?)
+  (cond-expand (darwin #t) (else #f)))
+
+(def (os-linux?)
+  (cond-expand (linux #t) (else #f)))
+
+(def (os-visualc?)
+  (cond-expand (visualc #t) (else #f)))
+
 (def __DEBUG
   (getenv "GERBIL_DEBUG" #f))

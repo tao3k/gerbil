@@ -23,10 +23,17 @@
 (def (run-cli (directory : :string) (args : :list)
               (collect : :procedure := read-all-as-string))
   (def status #f)
+  (def effective-args
+    (if (or (member "--cache-dir" args)
+            (member "--no-cache" args)
+            (member "-h" args)
+            (member "--help" args))
+      args
+      (cons "--no-cache" args)))
   (def output
     (invoke (path-expand "~~bin/gxi")
             ["-e" (object->string `(import ,tool-source))
-             "-e" (object->string `(main ,@args))]
+             "-e" (object->string `(main ,@effective-args))]
             directory: directory coprocess: collect
             stdout-redirection: #t stderr-redirection: #t
             check-status: (lambda (value _) (set! status value))))
@@ -359,12 +366,12 @@
                   ;; Verify all std/* phases load directly from libgerbil-std.o1
                   ;; without needing redundant standalone .o1 images on disk, and
                   ;; share static/std__*.o with libgerbil without double-registration.
-                  (check (file-exists? (path-expand "~~lib/std/make~0.o1")) => #f)
+                  (check (file-exists? (path-expand "~~lib/std/make/build/engine~0.o1")) => #f)
                   (check (file-exists? (path-expand "~~lib/std/make.o1")) => #f)
-                  (check (file-exists? (path-expand "~~lib/static/std__make.o")) => #t)
-                  (let* ((prev-mod (##lookup-registered-module 'std__make))
-                         (_ (load-module "std/make~0"))
-                         (after-mod (##lookup-registered-module 'std__make)))
+                  (check (file-exists? (path-expand "~~lib/static/std__make__build__engine.o")) => #t)
+                  (let* ((prev-mod (##lookup-registered-module 'std__make__build__engine))
+                         (_ (load-module "std/make/build/engine~0"))
+                         (after-mod (##lookup-registered-module 'std__make__build__engine)))
                     (check (not (not after-mod)) => #t)
                     (when prev-mod
                       (check (eq? prev-mod after-mod) => #t))))
@@ -745,4 +752,168 @@
                         coprocess: read-all-as-string
                         stdout-redirection: #t stderr-redirection: #t
                         check-status: (lambda (value _) (set! st-in value)))
-                (check st-in => 0)))))))))
+                (check st-in => 0)))))))
+
+    (test-case "default incremental cache hits on warm run, respects --no-cache, invalidates on body-only dep/fixture edits, and never caches failures"
+      (call-with-temporary-directory "gxtest-incr-"
+        (lambda (directory)
+          (let ((cache-dir (path-expand "cache" directory))
+                (fix-dir (path-expand "b-test" directory)))
+            (create-directory fix-dir)
+            (call-with-output-file (path-expand "data.txt" fix-dir)
+              (lambda (p) (display "v1" p)))
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 10)))
+            (write-fixture directory "lib-b.ss"
+              '((export val-b)
+                (def (val-b) 20)))
+            (write-fixture directory "a-test.ss"
+              '((import :std/test "./lib-a")
+                (export a-test)
+                (def a-test
+                  (test-suite "a"
+                    (test-case "check a"
+                      (check (val-a) => 10))))))
+            (write-fixture directory "b-test.ss"
+              `((import :std/test "./lib-b")
+                (export b-test)
+                (def b-test
+                  (test-suite "b"
+                    (test-case "check b and fixture"
+                      (check (val-b) => 20)
+                      (let (s (call-with-input-file ,(path-expand "data.txt" fix-dir)
+                                (lambda (p) (read-line p #f))))
+                        (check s => "v1")))))))
+            (write-fixture directory "fail-test.ss"
+              '((import :std/test)
+                (export fail-test)
+                (def fail-test
+                  (test-suite "fail"
+                    (test-case "always fails"
+                      (check 1 => 2))))))
+            ;; 1. Cold default run (no --incremental or --parallel needed): 0 cached, 2 executed
+            (let-values (((st1 out1)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st1 => 0)
+              (check (pregexp-match "gxtest cached:" out1) => #f))
+            ;; 2. Warm default run: 2 cached, 0 executed
+            (let-values (((st2 out2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st2 => 0)
+              (check (and (pregexp-match "gxtest cached: 2 cached, 0 executed" out2) #t) => #t))
+            ;; 2b. Explicit --no-cache forces re-execution even when warm cache exists
+            (let-values (((st2b out2b)
+                          (run-cli directory ["--no-cache" "--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st2b => 0)
+              (check (pregexp-match "gxtest cached:" out2b) => #f))
+            ;; 3. Body-only edit to lib-a.ss: a-test.ss MUST re-run (and fail since val-a=99 != 10),
+            ;;    while unrelated b-test.ss MUST hit cache (1 cached, 1 executed)!
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 99)))
+            (let-values (((st3 out3)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check (not (zero? st3)) => #t)
+              (check (and (pregexp-match "gxtest cached: 1 cached, 1 executed" out3) #t) => #t))
+            ;; Restore lib-a.ss back to 10 -> hits previous valid cache!
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 10)))
+            (let-values (((st4 out4)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st4 => 0)
+              (check (and (pregexp-match "gxtest cached: 2 cached, 0 executed" out4) #t) => #t))
+            ;; 4. Support fixture edit under b-test/data.txt: b-test.ss MUST re-run and fail,
+            ;;    while unrelated a-test.ss MUST stay cached (1 cached, 1 executed)!
+            (call-with-output-file (path-expand "data.txt" fix-dir)
+              (lambda (p) (display "v2" p)))
+            (let-values (((st5 out5)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check (not (zero? st5)) => #t)
+              (check (and (pregexp-match "gxtest cached: 1 cached, 1 executed" out5) #t) => #t))
+            ;; 5. Failing test is NEVER cached across repeated runs!
+            (let-values (((stf1 outf1)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "fail-test.ss"])))
+              (check (not (zero? stf1)) => #t)
+              (check (pregexp-match "gxtest cached:" outf1) => #f))
+            (let-values (((stf2 outf2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "fail-test.ss"])))
+              (check (not (zero? stf2)) => #t)
+              (check (pregexp-match "gxtest cached:" outf2) => #f))
+            ;; 6. Different -r filter or -D feature MUST NOT false-hit cache!
+            (let-values (((st6 out6)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "-r" "a-test" "a-test.ss"])))
+              (check st6 => 0)
+              (check (pregexp-match "gxtest cached:" out6) => #f))
+            (let-values (((st7 out7)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "-D" "extra" "a-test.ss"])))
+              (check st7 => 0)
+              (check (pregexp-match "gxtest cached:" out7) => #f))))))
+
+    (test-case "persistent Dune stat digest-db accelerates warm hits and enforces 1s mtime race-window guard"
+      (call-with-temporary-directory "gxtest-digest-db-"
+        (lambda (directory)
+          (let ((cache-dir (path-expand "cache" directory))
+                (fix-dir (path-expand "race-test" directory)))
+            (create-directory fix-dir)
+            (call-with-output-file (path-expand "val.txt" fix-dir)
+              (lambda (p) (display "v1" p)))
+            (write-fixture directory "race-test.ss"
+              `((import :std/test)
+                (export race-test)
+                (def race-test
+                  (test-suite "race"
+                    (test-case "reads fixture"
+                      (let (s (call-with-input-file ,(path-expand "val.txt" fix-dir)
+                                (lambda (p) (read-line p #f))))
+                        (check s => "v1")))))))
+            ;; 1. Immediate run while val.txt is < 1s old (inside Dune race window):
+            ;;    must pass, and MUST NOT persist unstable recent entries that could
+            ;;    cause a false hit on a rapid same-second same-size overwrite.
+            (let-values (((st1 _)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check st1 => 0))
+            ;; Immediately overwrite with same-size "v2" (within race window):
+            ;; MUST detect content change and fail instead of false-hitting cache!
+            (call-with-output-file [path: (path-expand "val.txt" fix-dir)
+                                    create: 'maybe truncate: #t]
+              (lambda (p) (display "v2" p)))
+            (let-values (((st2 out2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check (not (zero? st2)) => #t)
+              (check (pregexp-match "gxtest cached:" out2) => #f))
+            ;; 2. Restore "v1", wait > 1.1s so files leave the Dune race window,
+            ;;    then verify digest-db.v1 is persisted atomically and warm run hits cache.
+            (call-with-output-file [path: (path-expand "val.txt" fix-dir)
+                                    create: 'maybe truncate: #t]
+              (lambda (p) (display "v1" p)))
+            (thread-sleep! 1.15)
+            (let-values (((st3 _)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check st3 => 0))
+            (let ((db-path (path-expand "digest-db.v1" cache-dir)))
+              (check (file-exists? db-path) => #t)
+              (let ((db-data (call-with-input-file db-path read)))
+                (check (and (pair? db-data) (eq? (car db-data) 'gxtest-digest-db-v1)) => #t))
+              ;; Warm hit using persisted digest-db.v1 (and zero DB rewrite on clean warm run)
+              (let ((db-mtime0 (time->seconds (file-info-last-modification-time (file-info db-path)))))
+                (let-values (((st4 out4)
+                              (run-cli directory ["--cache-dir" cache-dir
+                                                  "-q" "race-test.ss"])))
+                  (check st4 => 0)
+                  (check (and (pregexp-match "gxtest cached: 1 cached, 0 executed" out4) #t) => #t)
+                  (check (time->seconds (file-info-last-modification-time (file-info db-path))) => db-mtime0))))))))))

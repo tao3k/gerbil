@@ -106,6 +106,10 @@
   => :fixnum
   "(int)sizeof(((struct sockaddr_un*)0)->sun_path)")
 
+(def-C (sockaddr_un-path-max-size)
+  => :fixnum
+  "sizeof(((struct sockaddr_un *)0)->sun_path)")
+
 (def-C (sockaddr_un-path (sa : sockaddr_un)
                          (addr : :u8vector))
   => :void

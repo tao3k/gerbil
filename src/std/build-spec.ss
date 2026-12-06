@@ -163,8 +163,25 @@
     (gxc: "sync/barrier" ,@(include-gambit-sharp))
     (gxc: "sync/wg" ,@(include-gambit-sharp))
 
+    "struct/rbtree"
+    "hash/ordinal"
+    "algorithm/graph"
+    "algorithm/scc"
+    "algorithm/witness"
+
+    "make/build/settings"
+    "make/build/stage0-pool"
+    "make/build/fastpath"
+    "make/build/bundle"
+    "make/build/targets"
+    "make/build/deps"
+    "make/build/plan"
+    "make/build/worker"
+    "make/build/coordinator"
+    "make/build/prepare"
+    "make/build/runner"
+    "make/build/engine"
     "make"
-    "build-script"
 
     "test/base"
     "test/unit"
@@ -183,7 +200,6 @@
     "struct/option"
     "struct/queue"
     "struct/pqueue"
-    "struct/rbtree"
     "struct/dag"
 
     "cli/getopt"
@@ -465,4 +481,20 @@
     "text/markup/tal/compiler"
     "text/markup/tal/runtime"
     "text/markup/tal"
+
+    "make/cas/store"
+    "make/cas/remote"
+    "make/cas/stat-index"
+    "make/cas/hooks"
+    "make/cas/snapshot"
+    "make/cas"
+    "make/vfs"
+    "make/memo"
+    "make/cas-http"
+    "make/broker"
+    "make/compiler-graph"
+    "make/test-engine"
+    "make/workspace"
+    "make/daemon"
+    "build-script"
     ))

@@ -77,7 +77,7 @@
      ((fx= family AF_UNIX)
       (let* ((sa_un (sockaddr::sockaddr_un sa))
              (limit (sockaddr_un-path-max))
-             (path (make-u8vector limit)))
+             (path (make-u8vector limit 0)))
         (sockaddr_un-path sa_un path)
         (let loop ((i 0 :- :fixnum))
           (when (fx< i limit)

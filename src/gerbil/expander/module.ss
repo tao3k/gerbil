@@ -6,7 +6,8 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx" "core" "top")
+(import "common" "stx" "core" "top"
+        (only-in "../runtime/util" __atomic-slot-load __atomic-slot-exchange! __memory-order-code))
 (declare (not safe))
 (extern namespace: #f
   __atomic-struct-ref
@@ -16,8 +17,16 @@ namespace: gx
   __runtime-cv-wait!
   __runtime-cv-broadcast!)
 
+;; (`inv_RcuModuleRegistryInvalidationLinearizable`):
+;; Lock-free RCU copy-on-write snapshot publication for `__module-registry` and
+;; `__module-pkg-cache`. Cached reads acquire-load immutable snapshots with zero
+;; mutex contention across SMP cores; mutations & `core-invalidate-module!` hold
+;; their mutex, clone via `hash-copy`, and publish with release semantics.
 (def __module-registry (make-hash-table))
+(def __module-registry-cell (##vector __module-registry))
+(def __module-source-fingerprints (make-hash-table))
 (def __module-pkg-cache (make-hash-table))
+(def __module-pkg-cache-cell (##vector __module-pkg-cache))
 (def __module-registry-mutex (make-mutex 'expander/module-registry))
 (def __module-in-flight (make-hash-table))
 (def __module-waiting-on (make-hash-table-eq))
@@ -30,6 +39,134 @@ namespace: gx
   (if (eq? (mutex-state __module-registry-mutex) (current-thread))
     (thunk)
     (with-lock __module-registry-mutex thunk)))
+
+(def __module-pkg-mx (make-mutex 'expander/module-pkg-cache))
+
+(def (__module-registry-snapshot)
+  (__atomic-slot-load __module-registry-cell 0 (__memory-order-code acquire)))
+
+;; Caller must hold `__module-registry-mutex`.
+(def (__module-registry-publish! mutator!)
+  (let* ((cur (__atomic-slot-load __module-registry-cell 0 (__memory-order-code acquire)))
+         (next (hash-copy cur)))
+    (mutator! next)
+    (__atomic-slot-exchange! __module-registry-cell 0 next (__memory-order-code release))
+    (set! __module-registry next)
+    next))
+
+(def (__module-pkg-cache-snapshot)
+  (__atomic-slot-load __module-pkg-cache-cell 0 (__memory-order-code acquire)))
+
+;; Caller must hold `__module-pkg-mx`.
+(def (__module-pkg-cache-publish! dir plist)
+  (let* ((cur (__atomic-slot-load __module-pkg-cache-cell 0 (__memory-order-code acquire)))
+         (next (hash-copy cur)))
+    (hash-put! next dir plist)
+    (__atomic-slot-exchange! __module-pkg-cache-cell 0 next (__memory-order-code release))
+    (set! __module-pkg-cache next)
+    plist))
+
+;; Fast pure-Scheme content fingerprint (byte length + dual rolling hashes)
+;; for same-process incremental source & include/extra-inputs invalidation.
+(def (core-file-content-fingerprint path)
+  (if (and (string? path) (file-exists? path) (eq? (file-type path) 'regular))
+    (call-with-input-file [path: path]
+      (lambda (port)
+        (let ((buf (make-u8vector 4096))
+              (total 0)
+              (h1 216613626)
+              (h2 146959810))
+          (let lp ()
+            (let (n (read-subu8vector buf 0 4096 port))
+              (if (fx> n 0)
+                (begin
+                  (set! total (fx+ total n))
+                  (let loop ((i 0) (a h1) (b h2))
+                    (if (fx< i n)
+                      (let ((byte (u8vector-ref buf i)))
+                        (loop (fx1+ i)
+                              (fxand (fx+ (fx* a 131) byte 1) #x1fffffff)
+                              (fxand (fx* (fxxor b byte) 65599) #x1fffffff)))
+                      (begin
+                        (set! h1 a)
+                        (set! h2 b))))
+                  (lp))
+                (vector total h1 h2)))))))
+    #f))
+
+(def (core-module-cached? path)
+  (let (npath (path-normalize path))
+    (and (hash-get (__module-registry-snapshot) npath) #t)))
+
+(def (core-module-record-extra-inputs! path extra-inputs)
+  (when (pair? extra-inputs)
+    (let* ((npath (path-normalize path))
+           (extras
+            (filter-map
+             (lambda (ef)
+               (and (string? ef)
+                    (file-exists? ef)
+                    (let (nef (path-normalize ef))
+                      (cons nef (core-file-content-fingerprint nef)))))
+             extra-inputs)))
+      (when (pair? extras)
+        (with-lock __module-registry-mutex
+          (lambda ()
+            (let (cur (hash-ref __module-source-fingerprints npath []))
+              (let lp ((rest extras) (acc cur))
+                (match rest
+                  ([entry . more]
+                   (if (assoc (car entry) acc)
+                     (lp more acc)
+                     (lp more (cons entry acc))))
+                  (else
+                   (hash-put! __module-source-fingerprints npath acc)))))))))))
+
+(def (core-module-source-stale? path (extra-inputs []))
+  (let* ((npath (path-normalize path))
+         (state
+          (with-lock __module-registry-mutex
+            (lambda ()
+              (if (hash-get __module-registry npath)
+                (cons #t (hash-get __module-source-fingerprints npath))
+                (cons #f #f))))))
+    (if (not (car state))
+      #f
+      (let (fps (cdr state))
+        (if (not (pair? fps))
+          #t
+          (or (ormap (lambda (entry)
+                       (not (equal? (cdr entry)
+                                    (core-file-content-fingerprint (car entry)))))
+                     fps)
+              (ormap (lambda (ef)
+                       (and (string? ef)
+                            (file-exists? ef)
+                            (let* ((nef (path-normalize ef))
+                                   (rec (assoc nef fps)))
+                              (or (not rec)
+                                  (not (equal? (cdr rec)
+                                               (core-file-content-fingerprint nef)))))))
+                     extra-inputs)))))))
+
+(def (core-invalidate-module! path)
+  (let (npath (path-normalize path))
+    (with-lock __module-registry-mutex
+      (lambda ()
+        (hash-remove! __module-source-fingerprints npath)
+        (__module-registry-publish!
+         (lambda (reg)
+           (let (ctx (hash-get reg npath))
+             (hash-remove! reg npath)
+             (when ctx
+               (let (pre (hash-get reg ctx))
+                 (for-each
+                  (lambda (k)
+                    (let (v (hash-get reg k))
+                      (when (or (eq? v ctx) (and pre (eq? v pre)))
+                        (hash-remove! reg k))))
+                  (hash-keys reg)))))))))))
+
 
 (defstruct module-import (source name phi weak?)
   final: #t print: (name))
@@ -148,15 +285,21 @@ namespace: gx
      (else #f))))
 
 (def (core-module->prelude-context ctx)
-  (or (with-module-registry-lock
-       (lambda () (hash-get __module-registry ctx)))
+  (or (hash-get (__module-registry-snapshot) ctx)
       (let (pre (make-prelude-context ctx))
-        (with-module-registry-lock
-         (lambda ()
-           (or (hash-get __module-registry ctx)
-               (begin
-                 (hash-put! __module-registry ctx pre)
-                 pre)))))))
+        (with-lock __module-registry-mutex
+          (lambda ()
+            (or (hash-get (__module-registry-snapshot) ctx)
+                (begin
+                  (__module-registry-publish!
+                   (lambda (reg) (hash-put! reg ctx pre)))
+                  pre)))))))
+
+(def (core-library-module-id rpath)
+  (let* ((spath (symbol->string (stx-e rpath)))
+         (spath (substring spath 1 (string-length spath))))
+    (and (string-empty? (path-extension spath))
+         (string->symbol spath))))
 
 (def (in-flight-cycle? owner self)
   ;; Caller holds __module-registry-mutex.
@@ -170,48 +313,64 @@ namespace: gx
      (else #f))))
 
 (def (core-import-module rpath (reload? #f))
+  (def (expand-source path)
+    (let ((primary-fp (core-file-content-fingerprint path))
+          (inc-box (box [])))
+      (parameterize ((current-expander-context (core-context-root))
+                     (current-expander-marks [])
+                     (current-expander-phi 0)
+                     (current-expander-path
+                      (cons path (current-expander-path)))
+                     (current-expander-included-files inc-box)
+                     (current-import-expander-phi #f)
+                     (current-export-expander-phi #f))
+        (let-values (((pre id ns body) (core-read-module path)))
+          (let* ((prelude
+                  (cond
+                   ((prelude-context? pre) pre)
+                   ((module-context? pre)
+                    (core-module->prelude-context pre))
+                   ((string? pre)
+                    (core-module->prelude-context
+                     (core-import-module pre)))
+                   ((not pre)
+                    (or (current-expander-module-prelude)
+                        (make-prelude-context #f)))
+                   (else
+                    (error "cannot import module; unknown prelude" rpath pre))))
+                 (ctx
+                  (make-module-context id prelude ns path))
+                 (body
+                  (core-expand-module-begin body ctx))
+                 (body
+                  (core-quote-syntax
+                   (core-cons '%#begin body)
+                   path ctx []))
+                 (inc-fps
+                  (map (lambda (f)
+                         (let (nf (path-normalize f))
+                           (cons nf (core-file-content-fingerprint nf))))
+                       (unbox inc-box)))
+                 (fps (cons (cons path primary-fp) inc-fps)))
+            (set! (&module-context-e ctx)
+              (delay-atomic (eval-syntax* body)))
+            (set! (&module-context-code ctx)
+              body)
+            (values ctx fps))))))
+
   (def (import-source path)
     (when (member path (current-expander-path))
       (raise-syntax-error #f "Cyclic expansion"
              (append (member path (reverse (current-expander-path))) [path])))
-    (parameterize ((current-expander-context (core-context-root))
-                   (current-expander-marks [])
-                   (current-expander-phi 0)
-                   (current-expander-path
-                    (cons path (current-expander-path)))
-                   (current-import-expander-phi #f)
-                   (current-export-expander-phi #f))
-      (let-values (((pre id ns body) (core-read-module path)))
-        (let* ((prelude
-                (cond
-                 ((prelude-context? pre) pre)
-                 ((module-context? pre)
-                  (core-module->prelude-context pre))
-                 ((string? pre)
-                  (core-module->prelude-context
-                   (core-import-module pre)))
-                 ((not pre)
-                  (or (current-expander-module-prelude)
-                      (make-prelude-context #f)))
-                 (else
-                  (error "cannot import module; unknown prelude" rpath pre))))
-               (ctx
-                (make-module-context id prelude ns path))
-               (body
-                (core-expand-module-begin body ctx))
-               (body
-                (core-quote-syntax
-                 (core-cons '%#begin body)
-                 path ctx [])))
-          (set! (&module-context-e ctx)
-            (delay-atomic (eval-syntax* body)))
-          (set! (&module-context-code ctx)
-            body)
-          (with-module-registry-lock
-           (lambda ()
-             (hash-put! __module-registry path ctx)
-             (hash-put! __module-registry id ctx)))
-          ctx))))
+    (let-values (((ctx fps) (expand-source path)))
+      (with-module-registry-lock
+       (lambda ()
+         (__module-registry-publish!
+          (lambda (reg)
+            (hash-put! reg path ctx)
+            (hash-put! reg (expander-context-id ctx) ctx)))
+         (hash-put! __module-source-fingerprints path fps)))
+      ctx))
 
   (def (import-submodule rpath)
     (with ([origin . refs] rpath)
@@ -304,61 +463,107 @@ namespace: gx
 
   (cond
    ((and (not reload?)
-         (with-module-registry-lock
-          (lambda () (hash-get __module-registry rpath)))))
+         (hash-get (__module-registry-snapshot) rpath)))
    ((list? rpath)
     (import-submodule rpath))
    ((core-library-module-path? rpath)
-    (let (ctx (core-import-module (core-resolve-library-module-path rpath)
-                                  reload?))
-      (with-module-registry-lock
-       (lambda () (hash-put! __module-registry rpath ctx)))
-      ctx))
+    (or (and (not reload?)
+             (alet (mod-id (core-library-module-id rpath))
+               (alet (ctx (hash-get (__module-registry-snapshot) mod-id))
+                 (with-lock __module-registry-mutex
+                   (lambda ()
+                     (or (hash-get (__module-registry-snapshot) rpath)
+                         (let ((cur-ctx (hash-get (__module-registry-snapshot) mod-id)))
+                           (when cur-ctx
+                             (__module-registry-publish!
+                              (lambda (reg) (hash-put! reg rpath cur-ctx))))
+                           cur-ctx)))))))
+        (let (ctx (core-import-module (core-resolve-library-module-path rpath)
+                                      reload?))
+          (with-lock __module-registry-mutex
+            (lambda ()
+              (__module-registry-publish!
+               (lambda (reg) (hash-put! reg rpath ctx)))))
+          ctx)))
    (else
     (let (npath (path-normalize rpath))
-      (when (member npath (current-expander-path))
-        (raise-syntax-error #f "Cyclic expansion"
-               (append (member npath (reverse (current-expander-path))) [npath])))
-      ;; Install the outer single-flight handler BEFORE claiming npath so async
-      ;; interrupts cannot strand peer waiters on __module-in-flight-cv.
-      (let ((self (##current-thread))
-            (claimed (##vector #f))
-            (eh (##current-exception-handler)))
-        (##with-exception-handler
-         (lambda (exn)
-           (declare (not interrupts-enabled))
-           (when (##vector-ref claimed 0)
-             (release-in-flight! npath self claimed))
-           (eh exn))
-         (lambda ()
-           (match (claim-or-wait! npath self claimed)
-             (['found . ctx] ctx)
-             (['cycle . _]
+      (or (and (not reload?)
+               (hash-get (__module-registry-snapshot) npath))
+          (begin
+            (when (member npath (current-expander-path))
               (raise-syntax-error #f "Cyclic expansion"
-                     (append (reverse (current-expander-path)) [npath])))
-             (['owned . _]
-              (import-source npath))
-             (['claimed . _]
-              (let (ctx (import-source npath))
-                (release-in-flight! npath self claimed)
-                ctx))))))))))
+                     (append (member npath (reverse (current-expander-path))) [npath])))
+            ;; Install the outer single-flight handler BEFORE claiming npath so async
+            ;; interrupts cannot strand peer waiters on __module-in-flight-cv.
+            (let ((self (##current-thread))
+                  (claimed (##vector #f))
+                  (eh (##current-exception-handler)))
+              (##with-exception-handler
+               (lambda (exn)
+                 (declare (not interrupts-enabled))
+                 (when (##vector-ref claimed 0)
+                   (release-in-flight! npath self claimed))
+                 (eh exn))
+               (lambda ()
+                 (match (claim-or-wait! npath self claimed)
+                   (['found . ctx] ctx)
+                   (['cycle . _]
+                    (raise-syntax-error #f "Cyclic expansion"
+                           (append (reverse (current-expander-path)) [npath])))
+                   (['owned . _]
+                    (import-source npath))
+                   (['claimed . _]
+                    (let (ctx (import-source npath))
+                      (release-in-flight! npath self claimed)
+                      ctx))))))))))))
 
-;; Resolve a source file's module id without expanding its body when it uses
-;; standard S-expression headers; custom # readers fall back to core-import-module.
+;; Resolve a source file's module id from its header (`prelude:` / `package:` /
+;; `namespace:` or `#lang <prelude> [package: ...]`) without reading or expanding
+;; the module body; non-`#lang` custom `#` readers fall back to core-import-module.
 (def (core-read-module-id rpath)
-  (let* ((path (core-resolve-module-path rpath))
-         (head (call-with-input-source-file path
-                 (lambda (port)
-                   (if (eqv? (peek-char port) #\#)
-                     #f
-                     (read-syntax port))))))
+  (def (pkg->string obj)
     (cond
-     ((not head) (expander-context-id (core-import-module path)))
-     ((memq (stx-e head) '(prelude: namespace: package:))
-      (let-values (((pre id ns body) (core-read-module path))) id))
-     (else
-      (let-values (((pre ns pkg) (core-read-module-package path #f #f)))
-        (core-module-package-id path pkg))))))
+     ((string? obj) obj)
+     ((symbol? obj) (symbol->string obj))
+     (else #f)))
+  (let* ((path (core-resolve-module-path rpath))
+         (header-info
+          (call-with-input-source-file path
+            (lambda (port)
+              (if (eqv? (peek-char port) #\#)
+                (let* ((head (read-line port))
+                       (ix (and (string? head) (string-index head #\space))))
+                  (if (and ix (equal? (substring head 0 ix) "#lang"))
+                    (let* ((rest (substring head (fx1+ ix) (string-length head)))
+                           (args (call-with-input-string rest (cut read-all <> read))))
+                      (match args
+                        ([_ . kw]
+                         (cons 'pkg (pkg->string (pgetq package: kw))))
+                        (else 'fallback)))
+                    'fallback))
+                (let lp ((pkg #f))
+                  (let (tok (read-syntax port))
+                    (cond
+                     ((eof-object? tok) (cons 'pkg pkg))
+                     ((eq? (stx-e tok) package:)
+                      (let (val (read-syntax port))
+                        (if (eof-object? val)
+                          'fallback
+                          (lp (let (e (stx-e val))
+                                (and e (pkg->string e)))))))
+                     ((memq (stx-e tok) '(prelude: namespace:))
+                      (let (val (read-syntax port))
+                        (if (eof-object? val)
+                          'fallback
+                          (lp pkg))))
+                     (else (cons 'pkg pkg))))))))))
+    (if (pair? header-info)
+      (let ((pkg (cdr header-info)))
+        (if pkg
+          (core-module-package-id path pkg)
+          (let-values (((pre ns pkg) (core-read-module-package path #f #f)))
+            (core-module-package-id path pkg))))
+      (expander-context-id (core-import-module path)))))
 
 (def (core-module-package-id path pkg)
   (let* ((path-id (core-module-path->namespace path))
@@ -428,7 +633,7 @@ namespace: gx
                 ((core-library-module-path? pre)
                  (core-resolve-library-module-path pre))
                 ((stx-string? pre)
-                 (core-resolve-module-path pre path))
+                 (core-resolve-imported-module-path pre path))
                 (else
                  (stx-e pre))))
               (path-id   (core-module-path->namespace path))
@@ -574,7 +779,43 @@ namespace: gx
                  path)))
     (core-resolve-path path (or (stx-source stx-path) rel))))
 
-;; for each path in load-path look for subpath with .ssi
+;; Resolve string-imported dependency paths (`(import "./foo.ss")`,
+;; `(export (import: "./foo.ss"))`, `prelude: "./pre.ss"`) to their precompiled
+;; `.ssi` in `(load-path)` when `(current-expander-compiling?)` is active, the
+;; module belongs to a named package, is not currently expanding or cached as raw
+;; `.ss`, and `.ssi` is not older than `.ss`. Eliminates quadratic re-expansion of
+;; transitive relative-import trees while preserving interactive & standalone-edit
+;; soundness (`inv_NoRedundantSourceReexpansion`, `inv_NeverReadsStaleSsi`,
+;; `inv_ImportExportIdentityConsistent`, `inv_NonCompilingInteractivePreservesSource`).
+(def (core-resolve-imported-module-path stx-path (rel #f))
+  (let ((src (core-resolve-module-path stx-path rel)))
+    (if (and (current-expander-compiling?)
+             (string-suffix? ".ss" src)
+             (file-exists? src))
+      (let ((norm-src (path-normalize src)))
+        (if (and (not (member norm-src (current-expander-path)))
+                 (not (hash-get (__module-registry-snapshot) norm-src)))
+          (with-catch
+           (lambda (_) norm-src)
+           (lambda ()
+             (let-values (((_pre _ns pkg) (core-read-module-package norm-src #f #f)))
+               (let* ((path-id (and (string? pkg)
+                                    (not (string-empty? pkg))
+                                    (core-module-path->namespace norm-src)))
+                      (lib-sym (and path-id
+                                    (string->symbol (string-append ":" pkg "/" path-id))))
+                      (resolved (and lib-sym
+                                     (core-resolve-library-module-path/load-path lib-sym (load-path)))))
+                 (if (and (string? resolved)
+                          (string-suffix? ".ssi" resolved)
+                          (file-exists? resolved)
+                          (not (file-newer? norm-src resolved)))
+                   resolved
+                   norm-src)))))
+          norm-src))
+      src)))
+
+;; for each path in dirs look for subpath with .ssi
 ;; (compiled module interface) or .ss (source)
 (def (core-resolve-library-module-path/load-path libpath lpath)
   (let* ((spath (symbol->string (stx-e libpath)))
@@ -664,25 +905,22 @@ namespace: gx
    (else #f)))
 
 (def (core-library-package-plist dir (exists? #f))
-  (or (with-module-registry-lock
-       (lambda () (hash-get __module-pkg-cache dir)))
-      (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
-             (plist
-              (if (or exists? (file-exists? gerbil.pkg))
-                (let (e (call-with-input-source-file gerbil.pkg read))
-                  (cond
-                   ((eof-object? e) [])
-                   ((list? e) e)
-                   (else
-                    (raise-syntax-error #f "Malformed package info; unexpected datum"
-                                        gerbil.pkg e))))
-                [])))
-        (with-module-registry-lock
-         (lambda ()
-           (or (hash-get __module-pkg-cache dir)
-               (begin
-                 (hash-put! __module-pkg-cache dir plist)
-                 plist)))))))
+  (or (hash-get (__module-pkg-cache-snapshot) dir)
+      (with-lock __module-pkg-mx
+        (lambda ()
+          (or (hash-get (__module-pkg-cache-snapshot) dir)
+              (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
+                     (plist
+                      (if (or exists? (file-exists? gerbil.pkg))
+                        (let (e (call-with-input-source-file gerbil.pkg read))
+                          (cond
+                           ((eof-object? e) [])
+                           ((list? e) e)
+                           (else
+                            (raise-syntax-error #f "Malformed package info; unexpected datum"
+                                                gerbil.pkg e))))
+                        [])))
+                (__module-pkg-cache-publish! dir plist)))))))
 
 (def (core-library-module-path? stx)
   (core-special-module-path? stx #\:))
@@ -809,7 +1047,10 @@ namespace: gx
 
 (def (core-expand-module-begin body ctx)
   (parameterize ((current-expander-context ctx)
-                 (current-expander-phi 0))
+                 (current-expander-phi 0)
+                 (current-expander-module-gensym
+                  (cons (core-module-tag-hash (expander-context-id ctx))
+                        (box 0))))
     (core-bind-feature! 'gerbil-module #t)
     (let (stx (core-expand-head (cons '%%begin-module body)))
       (core-syntax-case stx (%#begin-module)
@@ -946,7 +1187,7 @@ namespace: gx
              (raise-syntax-error #f "Bad syntax; illegal import" stx hd))))
          ((string? e)
           (import1 (import-module
-                    (core-resolve-module-path hd (stx-source stx)))
+                    (core-resolve-imported-module-path hd (stx-source stx)))
                    K rest r))
          ((module-context? e)
           (K rest (cons e r)))
@@ -1101,7 +1342,12 @@ namespace: gx
        (let* ((current-ctx (current-expander-context))
               (current-phi (current-export-expander-phi))
               (phi-ctx     (core-context-shift current-ctx current-phi))
-              (phi-bind    (hash->list (&expander-context-table phi-ctx))))
+              (phi-bind    (list-sort
+                            (lambda (a b)
+                              (let ((ka (car a)) (kb (car b)))
+                                (string<? (if (symbol? ka) (symbol->string ka) (object->string ka))
+                                          (if (symbol? kb) (symbol->string kb) (object->string kb)))))
+                            (hash->list (&expander-context-table phi-ctx)))))
          (let lp ((bind-rest phi-bind) (set []))
            (match bind-rest
              ([[key . bind] . bind-rest]
@@ -1161,7 +1407,7 @@ namespace: gx
                      (core-resolve-library-relative-module-path hd)))
                    ((stx-string? hd)
                     (import-module
-                     (core-resolve-module-path hd (stx-source stx))))
+                     (core-resolve-imported-module-path hd (stx-source stx))))
                    (else
                     (core-syntax-case hd ()
                       ((in: . spath)

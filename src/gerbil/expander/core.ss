@@ -6,7 +6,7 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx")
+(import "common" "stx" (only-in "../runtime/util" __atomic-fence-release!))
 (extern namespace: #f __compile-top __compile-top-source __eval-import)
 (declare (not safe))
 
@@ -19,6 +19,8 @@ namespace: gx
   (make-parameter 0))
 (def current-expander-path
   (make-parameter []))
+(def current-expander-included-files
+  (make-parameter #f))
 
 (def current-expander-eval
   (make-parameter #f))
@@ -541,11 +543,14 @@ namespace: gx
        (if (member rpath (current-expander-path))
          (raise-syntax-error #f "Bad syntax; cyclic expansion" stx
                              (append (member rpath (reverse (current-expander-path))) [rpath]))
-         (syntax-local-rewrap
-          (stx-wrap-source
-           (core-cons 'begin
-             (read-syntax-from-file rpath))
-           (stx-source stx))))))))
+         (begin
+           (alet (inc-box (current-expander-included-files))
+             (set-box! inc-box (cons rpath (unbox inc-box))))
+           (syntax-local-rewrap
+            (stx-wrap-source
+             (core-cons 'begin
+               (read-syntax-from-file rpath))
+             (stx-source stx)))))))))
 
 
 ;;; expander application
@@ -763,7 +768,7 @@ namespace: gx
       (raise-syntax-error #f "Bad binding; rebind conflict" key val xval))))
 
   (def (gensubst subst id)
-    (let (eid (gensym (if (uninterned-symbol? id) '% id)))
+    (let (eid (core-module-gensym (if (uninterned-symbol? id) '% id)))
       (hash-put! subst id eid)
       eid))
 
@@ -819,18 +824,20 @@ namespace: gx
    (def &phi-context? phi-context?)))
 
 (def (core-context-shift-up ctx super)
-  (let (ctx+1 (make-phi-context (gensym 'phi) super))
-    ;; Initialize back-pointer before release-publishing up link to concurrent readers.
-    (set! (&phi-context-down ctx+1) ctx)
-    (__atomic-struct-set! ctx __phi-context-slot-up ctx+1 2)
-    ctx+1))
+  (or (&phi-context-up ctx)
+      (let (ctx+1 (make-phi-context (gensym 'phi) super))
+        ;; Initialize back-pointer before release-publishing up link to concurrent readers.
+        (set! (&phi-context-down ctx+1) ctx)
+        (__atomic-struct-set! ctx __phi-context-slot-up ctx+1 2)
+        ctx+1)))
 
 (def (core-context-shift-down ctx super)
-  (let (ctx-1 (make-phi-context (gensym 'phi) super))
-    ;; Initialize back-pointer before release-publishing down link to concurrent readers.
-    (set! (&phi-context-up ctx-1) ctx)
-    (__atomic-struct-set! ctx __phi-context-slot-down ctx-1 2)
-    ctx-1))
+  (or (&phi-context-down ctx)
+      (let (ctx-1 (make-phi-context (gensym 'phi) super))
+        ;; Initialize back-pointer before release-publishing down link to concurrent readers.
+        (set! (&phi-context-up ctx-1) ctx)
+        (__atomic-struct-set! ctx __phi-context-slot-down ctx-1 2)
+        ctx-1)))
 
 (def (core-context-shift-alloc/locked ctx delta make-delta-context)
   (let (existing (if (fxpositive? delta)
@@ -1036,8 +1043,10 @@ namespace: gx
     (else stx)))
 (def (syntax-local-temp sym)
   (syntax-local-introduce
-   (make-symbol
-    (gensym sym))))
+   (let (det (core-module-next-gensym-suffix! sym))
+     (if det
+       (string->symbol det)
+       (make-symbol (gensym sym))))))
 
 (def (syntax-local-e stx (E raise-syntax-ref-error))
   (let (bind (resolve-identifier stx))

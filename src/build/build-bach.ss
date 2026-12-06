@@ -124,8 +124,14 @@
       (error "process exited abnormally" program status))))
 
 (def (bach-build-cores)
-  (let (n (string->number (getenv "GERBIL_BUILD_CORES" "1")))
-    (if (and (integer? n) (> n 0)) n 1)))
+  ;; Runs under stage0 boot-gxi (src/bootstrap/) before stage1 compiler/base is loaded,
+  ;; so avoid importing stage1-only available-build-cores here.
+  (let* ((env (getenv "GERBIL_BUILD_CORES" #f))
+         (n (and env (string->number env))))
+    (if (and (integer? n) (> n 0))
+      n
+      (let ((vm (##current-vm-processor-count)))
+        (if (and (fixnum? vm) (> vm 0)) vm 1)))))
 
 (def (simple-shell-flags? str)
   (let (len (string-length str))
