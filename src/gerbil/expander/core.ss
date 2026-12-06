@@ -11,6 +11,7 @@ namespace: gx
                  __atomic-slot-load __atomic-slot-exchange!
                  __atomic-fence-release! __memory-order-code))
 (extern namespace: #f
+  ##primordial-thread
   __compile-top __compile-top-source __eval-import
   HashTable::t symbol-hash-table::t
   symbolic-table-ref symbolic-table-set! make-symbolic-table
@@ -53,8 +54,75 @@ namespace: gx
 ;; Per-expansion thread-private resolution cache for strictly immutable `'frozen`
 ;; contexts (`#(epoch gc-table mru0-ctx mru0-ctab mru1-ctx mru1-ctab)`), guarded
 ;; by the global monotonic invalidation epoch (`inv_EpochGuardSound`, `inv_MruCoherentWithEpoch`).
+;; Stored in a thread-private wait-free L1 + 16-shard weak-key table rather than
+;; Gambit's dynamic environment so the hot resolution working set (`phi`, `ctx`,
+;; `marks`) stays within Gambit's 3-slot `##dynamic-ref` MRU cache and spawned
+;; child threads never inherit a parent thread's mutable cache.
+(def __primordial-expander-lazy-cache-cell (##vector #f))
+(def +expander-lazy-cache-l1-size+ 64)
+(def +expander-lazy-cache-l1-mask+ 63)
+(def __expander-lazy-cache-l1 (make-vector +expander-lazy-cache-l1-size+ #f))
+(def +expander-lazy-cache-shards+ 16)
+(def +expander-lazy-cache-shard-mask+ 15)
+(def __expander-lazy-cache-tables
+  (let ((v (make-vector +expander-lazy-cache-shards+ #f)))
+    (let lp ((i 0))
+      (when (fx< i +expander-lazy-cache-shards+)
+        (vector-set! v i (make-hash-table-eq weak-keys: #t))
+        (lp (fx1+ i))))
+    v))
+(def __expander-lazy-cache-locks
+  (let ((v (make-vector +expander-lazy-cache-shards+ #f)))
+    (let lp ((i 0))
+      (when (fx< i +expander-lazy-cache-shards+)
+        (vector-set! v i (make-mutex 'expander/lazy-cache))
+        (lp (fx1+ i))))
+    v))
+
 (def current-expander-lazy-cache
-  (make-parameter #f))
+  (case-lambda
+    (()
+     (let ((thr (current-thread)))
+       (if (##eq? thr ##primordial-thread)
+         (##vector-ref __primordial-expander-lazy-cache-cell 0)
+         (let* ((h (eq-hash thr))
+                (l1-idx (fxand h +expander-lazy-cache-l1-mask+))
+                (entry (__atomic-slot-load __expander-lazy-cache-l1 l1-idx
+                                           (__memory-order-code acquire))))
+           (if (and (pair? entry) (##eq? (##car entry) thr))
+             (##cdr entry)
+             (let* ((s-idx (fxand h +expander-lazy-cache-shard-mask+))
+                    (val (with-lock (##vector-ref __expander-lazy-cache-locks s-idx)
+                           (lambda ()
+                             (hash-get (##vector-ref __expander-lazy-cache-tables s-idx) thr)))))
+               (when val
+                 (__atomic-slot-exchange! __expander-lazy-cache-l1 l1-idx
+                                          (cons thr val)
+                                          (__memory-order-code release)))
+               val))))))
+    ((val)
+     (let ((thr (current-thread)))
+       (if (##eq? thr ##primordial-thread)
+         (##vector-set! __primordial-expander-lazy-cache-cell 0 val)
+         (let* ((h (eq-hash thr))
+                (l1-idx (fxand h +expander-lazy-cache-l1-mask+))
+                (s-idx (fxand h +expander-lazy-cache-shard-mask+)))
+           (with-lock (##vector-ref __expander-lazy-cache-locks s-idx)
+             (lambda ()
+               (let ((tab (##vector-ref __expander-lazy-cache-tables s-idx)))
+                 (if val
+                   (hash-put! tab thr val)
+                   (hash-remove! tab thr)))))
+           (if val
+             (__atomic-slot-exchange! __expander-lazy-cache-l1 l1-idx
+                                      (cons thr val)
+                                      (__memory-order-code release))
+             (let ((cur (__atomic-slot-load __expander-lazy-cache-l1 l1-idx
+                                            (__memory-order-code acquire))))
+               (when (and (pair? cur) (##eq? (##car cur) thr))
+                 (__atomic-slot-exchange! __expander-lazy-cache-l1 l1-idx #f
+                                          (__memory-order-code release)))))))
+       (void)))))
 
 (def __expander-invalidation-epoch-cell (##vector 0))
 (def +lazy-cache-absent+ (##vector 'lazy-cache-absent))
@@ -349,57 +417,51 @@ namespace: gx
       (else
        (core-expand-expression stx)))))
 
-(def (core-expand-expression stx)
-  (def (sealed-expression? hd)
-    (and (sealed-syntax? hd)
-         (core-syntax-case hd ()
-           ((form . _)
-            (core-bound-identifier? form expression-form-binding?))
-           (else #f))))
+(def (core-expand-expression-illegal stx hd)
+  (raise-syntax-error #f "Bad syntax; illegal expression" stx hd))
 
-  (def (illegal-expression hd . _)
-    (raise-syntax-error #f "Bad syntax; illegal expression" stx hd))
-
-  (def (expand-e form hd)
-    (let (bind (if (binding? form) form (resolve-identifier form)))
-      (cond
-       ((core-expander-binding? bind)
-        (core-apply-expander (&syntax-binding-e bind)
-          (stx-wrap-source hd (stx-source stx))))
-       ((syntax-binding? bind)
-        (core-expand-expression
-         (core-apply-expander (&syntax-binding-e bind)
-           (stx-wrap-source hd (stx-source stx)))))
-       (else
-        (raise-syntax-error #f "Bad syntax; missing expander" stx form)))))
-
-  (let (hd (core-expand-head stx))
+(def (core-expand-expression-apply stx form hd)
+  (let ((bind (if (binding? form) form (resolve-identifier form))))
     (cond
-     ((sealed-expression? hd) hd)
-     ((stx-pair? hd)
-      (let* ((form (stx-car hd))
-             (bind (and (identifier? form) (resolve-identifier form))))
-        (cond
-         ((or (not bind)
-              (not (core-expander-binding? bind)))
-          (expand-e '%%app ['%%app . hd]))
-         ((eq? (&binding-id bind) '%#begin)
-          (core-expand-block* hd illegal-expression))
-         ((expression-form-binding? bind)
-          (expand-e bind hd))
-         ((direct-special-form-binding? bind)
-          (core-expand-expression
-           (expand-e bind hd)))
-         (else
-          (illegal-expression hd)))))
-     ((core-bound-identifier? hd)
-      (illegal-expression hd))
-     ((identifier? hd)
-      (expand-e '%%ref ['%%ref hd]))
-     ((stx-datum? hd)
-      (expand-e '%#quote ['%#quote hd]))
+     ((core-expander-binding? bind)
+      (core-apply-expander (&syntax-binding-e bind)
+        (stx-wrap-source hd (stx-source stx))))
+     ((syntax-binding? bind)
+      (core-expand-expression
+       (core-apply-expander (&syntax-binding-e bind)
+         (stx-wrap-source hd (stx-source stx)))))
      (else
-      (illegal-expression hd)))))
+      (raise-syntax-error #f "Bad syntax; missing expander" stx form)))))
+
+(def (core-expand-expression/head stx hd bind pair?)
+  (if pair?
+    (cond
+     ((and (sealed-syntax? hd) (expression-form-binding? bind))
+      hd)
+     ((or (not bind) (not (core-expander-binding? bind)))
+      (core-expand-expression-apply stx '%%app ['%%app . hd]))
+     ((eq? (&binding-id bind) '%#begin)
+      (core-expand-block* hd (lambda (bad . _) (core-expand-expression-illegal stx bad))))
+     ((expression-form-binding? bind)
+      (core-expand-expression-apply stx bind hd))
+     ((direct-special-form-binding? bind)
+      (core-expand-expression
+       (core-expand-expression-apply stx bind hd)))
+     (else
+      (core-expand-expression-illegal stx hd)))
+    (cond
+     ((core-expander-binding? bind)
+      (core-expand-expression-illegal stx hd))
+     ((identifier? hd)
+      (core-expand-expression-apply stx '%%ref ['%%ref hd]))
+     ((stx-datum? hd)
+      (core-expand-expression-apply stx '%#quote ['%#quote hd]))
+     (else
+      (core-expand-expression-illegal stx hd)))))
+
+(def (core-expand-expression stx)
+  (let-values (((hd bind pair?) (core-expand-head/bind stx)))
+    (core-expand-expression/head stx hd bind pair?)))
 
 (def (core-expand-expression+1 stx)
   (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
@@ -424,22 +486,50 @@ namespace: gx
        (else
         (raise-syntax-error #f "Bad syntax; no binding for head" stx)))))
 
-  (core-syntax-case stx ()
-    ((hd . _)
-     (identifier? hd)
-     (step hd))
-    (hd
-     (identifier? hd)
-     (step hd))
-    (else stx)))
+  (let ((hd (stx-pair-car stx +stx-not-pair+)))
+    (if (not (eq? hd +stx-not-pair+))
+      (if (identifier? hd) (step hd) stx)
+      (if (identifier? stx) (step stx) stx))))
+
+;; Single-lookup fused head expander returning `(values hd bind pair?)` so callers
+;; (`core-expand-expression`, `core-expand-block`) reuse the resolved head binding
+;; without repeating `resolve-identifier` or allocating closure predicates.
+(def (core-expand-head/bind stx)
+  (let lp ((stx stx))
+    (let ((hd (stx-pair-car stx +stx-not-pair+)))
+      (if (not (eq? hd +stx-not-pair+))
+        (if (identifier? hd)
+          (let ((bind (resolve-identifier hd)))
+            (cond
+             ((or (not bind) (runtime-binding? bind))
+              (values stx bind #t))
+             ((core-expander-binding? bind)
+              (values stx bind #t))
+             ((syntax-binding? bind)
+              (let ((rstx (core-apply-expander (&syntax-binding-e bind) stx)))
+                (if (eq? rstx stx)
+                  (values stx bind #t)
+                  (lp rstx))))
+             (else
+              (raise-syntax-error #f "Bad syntax; no binding for head" stx))))
+          (values stx #f #t))
+        (if (identifier? stx)
+          (let ((bind (resolve-identifier stx)))
+            (cond
+             ((or (not bind) (runtime-binding? bind))
+              (values stx bind #f))
+             ((syntax-binding? bind)
+              (let ((rstx (core-apply-expander (&syntax-binding-e bind) stx)))
+                (if (eq? rstx stx)
+                  (values stx bind #f)
+                  (lp rstx))))
+             (else
+              (raise-syntax-error #f "Bad syntax; no binding for head" stx))))
+          (values stx #f #f))))))
 
 (def (core-expand-head stx)
-  (def (stop? stx)
-    (core-syntax-case stx ()
-      ((hd . _)
-       (core-bound-identifier? hd))
-      (else #f)))
-  (core-expand* stx stop?))
+  (let-values (((hd _bind _pair?) (core-expand-head/bind stx)))
+    hd))
 
 ;; block loop driver
 ;;  expand-special:  lambda (stx K rest rbody) =>> K
@@ -479,23 +569,20 @@ namespace: gx
   (def (K rest r)
     (core-syntax-case rest ()
       ((hd . rest)
-       (let (hd (core-expand-head hd))
-         (core-syntax-case hd ()
-           ((form . body)
-            (let (bind (and (identifier? form) (resolve-identifier form)))
-              (if (special-form-binding? bind)
-                (case (&binding-id bind)
-                  ((%#begin)
-                   (expand-splice hd body rest r))
-                  ((%#cond-expand)
-                   (expand-cond-expand hd rest r))
-                  ((%#include)
-                   (expand-include hd rest r))
-                  (else
-                   (expand-special hd K rest r)))
-                (expand-expression hd rest r))))
-           (else
-            (expand-expression hd rest r)))))
+       (let-values (((hd bind pair?) (core-expand-head/bind hd)))
+         (if (and pair? (special-form-binding? bind))
+           (case (&binding-id bind)
+             ((%#begin)
+              (expand-splice hd (stx-cdr hd) rest r))
+             ((%#cond-expand)
+              (expand-cond-expand hd rest r))
+             ((%#include)
+              (expand-include hd rest r))
+             (else
+              (expand-special hd K rest r)))
+           (if (eq? expand-e core-expand-expression)
+             (K rest (cons (core-expand-expression/head hd hd bind pair?) r))
+             (expand-expression hd rest r)))))
       (else
        (if begin-form
          (core-quote-syntax
@@ -742,36 +829,43 @@ namespace: gx
 (def (core-resolve-identifier stx
                               (phi (current-expander-phi))
                               (ctx (current-expander-context)))
-  (let lp ((e stx) (marks (current-expander-marks)))
-    (cond
-     ((symbol? e)
-      (core-resolve-binding
-       e phi phi ctx
-       (if (or (null? marks) (null? (cdr marks))) marks (reverse marks))))
-     ((##structure? e)
-      (case (##type-id (##structure-type e))
-        ((gx#syntax-quote::t)
-         (let (sym (&AST-e e))
-           (if (symbol? sym)
-             (core-resolve-binding sym phi 0
-                                   (&syntax-quote-context e)
-                                   (&syntax-quote-marks e))
-             (raise-syntax-error #f "Bad identifier" stx))))
-        ((gx#identifier-wrap::t)
-         (core-resolve-binding (&AST-e e) phi phi ctx
-                               (if (null? marks)
-                                 (&identifier-wrap-marks e)
-                                 (foldl apply-mark (&identifier-wrap-marks e) marks))))
-        ((gx#syntax-wrap::t)
-         (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
-        ((gerbil#AST::t)
-         (lp (&AST-e e) marks))
-        (else
-         (if (AST? e)
-           (lp (&AST-e e) marks)
-           (raise-syntax-error #f "Bad identifier" stx)))))
-     (else
-      (raise-syntax-error #f "Bad identifier" stx)))))
+  (if (and (##structure? stx) (##eq? (##structure-type stx) syntax-quote::t))
+    (let ((sym (&AST-e stx)))
+      (if (symbol? sym)
+        (core-resolve-binding sym phi 0
+                              (&syntax-quote-context stx)
+                              (&syntax-quote-marks stx))
+        (raise-syntax-error #f "Bad identifier" stx)))
+    (let lp ((e stx) (marks (current-expander-marks)))
+      (cond
+       ((symbol? e)
+        (core-resolve-binding
+         e phi phi ctx
+         (if (or (null? marks) (null? (cdr marks))) marks (reverse marks))))
+       ((##structure? e)
+        (case (##type-id (##structure-type e))
+          ((gx#syntax-quote::t)
+           (let (sym (&AST-e e))
+             (if (symbol? sym)
+               (core-resolve-binding sym phi 0
+                                     (&syntax-quote-context e)
+                                     (&syntax-quote-marks e))
+               (raise-syntax-error #f "Bad identifier" stx))))
+          ((gx#identifier-wrap::t)
+           (core-resolve-binding (&AST-e e) phi phi ctx
+                                 (if (null? marks)
+                                   (&identifier-wrap-marks e)
+                                   (foldl apply-mark (&identifier-wrap-marks e) marks))))
+          ((gx#syntax-wrap::t)
+           (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
+          ((gerbil#AST::t)
+           (lp (&AST-e e) marks))
+          (else
+           (if (AST? e)
+             (lp (&AST-e e) marks)
+             (raise-syntax-error #f "Bad identifier" stx)))))
+       (else
+        (raise-syntax-error #f "Bad identifier" stx))))))
 
 (def __expander-mark-subst-mutex (make-mutex 'expander/mark-subst))
 (def __phi-context-shift-mutex (make-mutex 'expander/phi-shift))

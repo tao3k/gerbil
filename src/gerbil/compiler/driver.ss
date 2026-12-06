@@ -360,6 +360,7 @@ namespace: gxc
 		       ["-target" (symbol->string target)]
 		       (or (pgetq gsc-options: opts) [])))
          (keep-scm?   (pgetq keep-scm: opts))
+         (optimize    (if (memq optimize: opts) (pgetq optimize: opts) #t))
          (verbosity   (pgetq verbose: opts))
          (debug       (pgetq debug: opts))
          (parallel?   (pgetq parallel: opts)))
@@ -370,6 +371,7 @@ namespace: gxc
                    (current-compilation-target target)
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
+                   (current-compile-optimize optimize)
                    (current-compile-verbose verbosity)
                    (current-compile-debug debug)
                    (current-compile-timestamp (compile-timestamp))
@@ -2060,6 +2062,19 @@ namespace: gxc
          (else
           ["-debug-source" "-track-scheme" (reverse opts) ...]))))))
 
+;; Prepend `-O0` for unoptimized (`optimize: #f`) non-VisualC compiles when
+;; the caller supplied no explicit `-O*` flag, automatically engaging the
+;; fail-closed fast `-O0` C backend while preserving explicit user `-O*` flags
+;; and production `optimize: #t` defaults.
+(def (gsc-apply-unopt-cc-options ordered optimize?)
+  (cond-expand
+    (visualc ordered)
+    (else
+     (if (and (not optimize?)
+              (not (gsc-last-opt-flag (or (flatten-gsc-cc-options ordered) []))))
+       ["-cc-options" "-O0" ordered ...]
+       ordered))))
+
 (def (gsc-cc-options (phi? #f) static: (static? #f))
   (if phi?
     (if (and (current-compile-debug) (not (eq? (current-compile-debug) 'loc)))
@@ -2078,9 +2093,11 @@ namespace: gxc
         ([_ . rest]
          (lp rest opts))
         (else
-         (if (and (current-compile-debug) (not (eq? (current-compile-debug) 'loc)))
-           ["-cc-options" "-g" (reverse! opts) ...]
-           (reverse! opts)))))))
+         (let* ((ordered (reverse! opts))
+                (ordered (if (and (current-compile-debug) (not (eq? (current-compile-debug) 'loc)))
+                           ["-cc-options" "-g" ordered ...]
+                           ordered)))
+           (gsc-apply-unopt-cc-options ordered (current-compile-optimize))))))))
 
 (def (gsc-ld-options (phi? #f) static: (static? #f))
   (if phi?

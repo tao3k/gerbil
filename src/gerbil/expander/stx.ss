@@ -46,6 +46,51 @@ namespace: gx
     (sealed-syntax-unwrap (&AST-e stx)))
    (else #f)))
 
+(def +stx-not-pair+ (##vector 'stx-not-pair))
+
+;; Extract the car of a syntax pair without allocating a cons cell or wrapping
+;; the discarded cdr. Returns `default` when `stx` is not a syntax pair, using a
+;; private sentinel so `(#f ...)` is never misclassified as a non-pair, and
+;; preserves `syntax-quote` mark sealing inside nested `syntax-wrap`s.
+(def (stx-pair-car stx (default +stx-not-pair+))
+  (cond
+   ((pair? stx)
+    (car stx))
+   ((##structure? stx)
+    (case (##type-id (##structure-type stx))
+      ((gerbil#AST::t gx#syntax-quote::t)
+       (let ((e (&AST-e stx)))
+         (if (pair? e) (car e) default)))
+      ((gx#identifier-wrap::t)
+       default)
+      ((gx#syntax-wrap::t)
+       (let lp ((e (&AST-e stx)) (marks [(&syntax-wrap-mark stx)]))
+         (cond
+          ((pair? e)
+           (if (null? marks)
+             (car e)
+             (stx-wrap (car e) marks)))
+          ((##structure? e)
+           (case (##type-id (##structure-type e))
+             ((gx#syntax-wrap::t)
+              (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
+             ((gx#syntax-quote::t)
+              (let ((inner (&AST-e e)))
+                (if (pair? inner) (car inner) default)))
+             ((gx#identifier-wrap::t)
+              default)
+             ((gerbil#AST::t)
+              (lp (&AST-e e) marks))
+             (else
+              (if (AST? e) (lp (&AST-e e) marks) default))))
+          (else default))))
+      (else
+       (if (AST? stx)
+         (let ((e (&AST-e stx)))
+           (if (pair? e) (car e) default))
+         default))))
+   (else default)))
+
 (def (syntax-e stx)
   (if (##structure? stx)
     (case (##type-id (##structure-type stx))
