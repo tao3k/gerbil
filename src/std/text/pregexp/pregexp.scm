@@ -898,16 +898,48 @@
                    pat str str-len start end i)
                  (loop (+ i 1))))))))
 
+(define +pregexp-cache-max-entries+ 256)
+(define +pregexp-cache-max-pattern-len+ 256)
+(define __pregexp-cache-mx (make-mutex 'pregexp-cache))
+(define __pregexp-cache-cell (vector (make-hash-table-string)))
+
+(define (%pregexp-make-entry pat)
+  (vector pat (pregexp-has-backref? pat) (pregexp-anchored-bos? pat)))
+
+(define (%pregexp-compile-cached s)
+  (if (> (string-length s) +pregexp-cache-max-pattern-len+)
+    (%pregexp-make-entry (pregexp s))
+    (let* ((snap (__cow-cell-load __pregexp-cache-cell))
+           (hit (hash-get snap s)))
+      (or hit
+          ;; Compile outside the mutex so invalid patterns fail closed without
+          ;; blocking writers or entering the published CoW table.
+          (let ((entry (%pregexp-make-entry (pregexp s))))
+            (with-lock __pregexp-cache-mx
+              (lambda ()
+                (let* ((cur (__cow-cell-load __pregexp-cache-cell))
+                       (again (hash-get cur s)))
+                  (or again
+                      (let ((next-tab (make-hash-table-string)))
+                        (when (< (hash-length cur) +pregexp-cache-max-entries+)
+                          (hash-for-each
+                            (lambda (k v) (hash-put! next-tab k v))
+                            cur))
+                        (hash-put! next-tab (string-copy s) entry)
+                        (__cow-cell-store! __pregexp-cache-cell next-tab)
+                        entry))))))))))
+
 ;; vyzo: opt-lambda and range checking so that fixnum arithmetic and unchecked
 ;;       string-refs  can be used
 (define pregexp-match-positions
   (lambda (pat str (start #f) (end #f))
-    (cond ((string? pat) (set! pat (pregexp pat)))
-          ((pair? pat) #t)
-          (else (pregexp-error 'pregexp-match-positions
-                               'pattern-must-be-compiled-or-string-regexp
-                               pat)))
-    (let* ((str-len (string-length str))
+    (let* ((cached (and (string? pat) (%pregexp-compile-cached pat)))
+           (pat (cond (cached (vector-ref cached 0))
+                      ((pair? pat) pat)
+                      (else (pregexp-error 'pregexp-match-positions
+                                           'pattern-must-be-compiled-or-string-regexp
+                                           pat))))
+           (str-len (string-length str))
            (start
             (if start
               (if (fixnum? start)
@@ -924,8 +956,9 @@
                 (raise-bad-argument 'pregexp "fixnum" end))
               str-len))
            (backrefs (pregexp-make-backref-list pat))
-           (has-backref? (pregexp-has-backref? pat)))
-      (if (pregexp-anchored-bos? pat)
+           (has-backref? (if cached (vector-ref cached 1) (pregexp-has-backref? pat)))
+           (anchored? (if cached (vector-ref cached 2) (pregexp-anchored-bos? pat))))
+      (if anchored?
         (and (<= start end)
              (pregexp-match-positions-aux-fast
                pat str str-len start end start backrefs has-backref?))
@@ -936,8 +969,8 @@
                    (loop (+ i 1)))))))))
 
 (define pregexp-match
-  (lambda (pat str . opt-args)
-    (let ((ix-prs (apply pregexp-match-positions pat str opt-args)))
+  (lambda (pat str (start #f) (end #f))
+    (let ((ix-prs (pregexp-match-positions pat str start end)))
       (and ix-prs
            (map
              (lambda (ix-pr)
@@ -1000,7 +1033,7 @@
 (define pregexp-replace*
   (lambda (pat str ins)
     ;return str with every occurrence of pat replaced by ins in O(N) time
-    (let ((pat (cond ((string? pat) (pregexp pat))
+    (let ((pat (cond ((string? pat) (vector-ref (%pregexp-compile-cached pat) 0))
                      ((pair? pat) pat)
                      (else (pregexp-error 'pregexp-replace*
                                           'pattern-must-be-compiled-or-string-regexp
@@ -1040,16 +1073,32 @@
                             (pregexp-join-reverse chunks tlen))
                         (loop m-n chunks tlen #t #f))))))))))
 
+(define (%pregexp-meta-char? c)
+  (case c
+    ((#\\ #\. #\? #\* #\+ #\| #\^ #\$ #\[ #\] #\{ #\} #\( #\)) #t)
+    (else #f)))
+
 (define pregexp-quote
   (lambda (s)
-    (let loop ((i (- (string-length s) 1)) (r '()))
-      (if (< i 0) (list->string r)
-          (loop (- i 1)
-                (let ((c (string-ref s i)))
-                  (if (memv c '(#\\ #\. #\? #\* #\+ #\| #\^ #\$
-                                    #\[ #\] #\{ #\} #\( #\)))
-                      (cons #\\ (cons c r))
-                      (cons c r))))))))
+    (let ((n (string-length s)))
+      (let count ((i 0) (extra 0))
+        (if (< i n)
+          (count (+ i 1) (if (%pregexp-meta-char? (string-ref s i)) (+ extra 1) extra))
+          (if (= extra 0)
+            s
+            (let ((out (make-string (+ n extra))))
+              (let fill ((i 0) (j 0))
+                (if (< i n)
+                  (let ((c (string-ref s i)))
+                    (if (%pregexp-meta-char? c)
+                      (begin
+                        (##string-set! out j #\\)
+                        (##string-set! out (+ j 1) c)
+                        (fill (+ i 1) (+ j 2)))
+                      (begin
+                        (##string-set! out j c)
+                        (fill (+ i 1) (+ j 1)))))
+                  out)))))))))
 
 
 ;(trace pregexp-read-pattern pregexp-read-char-list pregexp-read-piece)

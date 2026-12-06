@@ -337,7 +337,9 @@
 (define (get-entity entities name)
   (cond
    ((number? name) (integer->utf8-string name))
-   ((string->number name)
+   ((and (string? name) (> (string-length name) 0)
+         (not (char-alphabetic? (string-ref name 0)))
+         (string->number name))
     => (lambda (n) (integer->utf8-string n)))
    ((assoc name entities) => cdr)
    (else #f)))
@@ -428,28 +430,48 @@
 (define (%key-ref ls key default)
   (cond ((memq key ls) => cadr) (else default)))
 
-(define (%make-html-parser . o)
-  (let* ((start (%key-ref o 'start: (lambda (t a s v) s)))
-         (end (%key-ref o 'end: (lambda (t a p s v) s)))
-         (text (%key-ref o 'text: (lambda (t s) s)))
-         (decl (%key-ref o 'decl: (lambda (t a s) s)))
-         (process (%key-ref o 'process: (lambda (t s) s)))
-         (comment (%key-ref o 'comment: (lambda (t s) s)))
-         (entities (%key-ref o 'entities: *default-entities*))
-         (tag-levels (%key-ref o 'tag-levels: *tag-levels*))
-         (unnestables (%key-ref o 'unnestables: *unnestables*))
-         (bodyless (%key-ref o 'bodyless: (current-html-void-tags)))
-         (literals
-          (map (lambda (x)
-                 (cons x (make-string-reader/ci
-                          (string-append "</" (symbol->string x) ">"))))
-               (%key-ref o 'literals: (current-html-raw-tags))))
-         (terminators (%key-ref o 'terminators: *terminators*))
-         (entity (%key-ref o 'entity:
-                           (lambda (t s)
-                             (text (or (get-entity entities t)
-                                       (string-append "&" t ";"))
-                                   s)))))
+(define +default-html-void-tags+ (current-html-void-tags))
+(define +default-html-raw-tags+ (current-html-raw-tags))
+
+(define (%build-literal-readers tags)
+  (map (lambda (x)
+         (cons x (make-string-reader/ci
+                  (string-append "</" (symbol->string x) ">"))))
+       tags))
+
+(define +default-html-raw-readers+
+  (%build-literal-readers +default-html-raw-tags+))
+
+(define (%noop-start t a s v) s)
+(define (%noop-end t a p s v) s)
+(define (%noop-text t s) s)
+(define (%noop-decl t a s) s)
+(define (%noop-process t s) s)
+(define (%noop-comment t s) s)
+
+(define (%make-html-parser-direct
+         start-arg end-arg text-arg comment-arg decl-arg process-arg entity-arg
+         entities tag-levels unnestables bodyless literal-tags terminators)
+  (let* ((start (or start-arg %noop-start))
+         (end (or end-arg %noop-end))
+         (text (or text-arg %noop-text))
+         (decl (or decl-arg %noop-decl))
+         (process (or process-arg %noop-process))
+         (comment (or comment-arg %noop-comment))
+         (entities (or entities *default-entities*))
+         (tag-levels (or tag-levels *tag-levels*))
+         (unnestables (or unnestables *unnestables*))
+         (bodyless (or bodyless (current-html-void-tags)))
+         (raw-tag-names (or literal-tags (current-html-raw-tags)))
+         (literals (if (eq? raw-tag-names +default-html-raw-tags+)
+                     +default-html-raw-readers+
+                     (%build-literal-readers raw-tag-names)))
+         (terminators (or terminators *terminators*))
+         (entity (or entity-arg
+                     (lambda (t s)
+                       (text (or (get-entity entities t)
+                                 (string-append "&" t ";"))
+                             s)))))
     (define (entity->string sxml seed out)
       (if (pair? sxml)
         (if (eq? 'entity (car sxml))
@@ -457,15 +479,21 @@
           (for-each (lambda (x) (entity->string x seed out)) sxml))
         (display sxml out)))
     (define (fix-attrs ls seed)
-      (map
-	(lambda (x)
-          (cons (car x)
-		(if (pair? (cdr x))
-                  (list
-                   (call-with-output-string
-                    (lambda (out) (entity->string (cadr x) seed out))))
-                  (cdr x))))
-	ls))
+      (if (null? ls)
+        '()
+        (let check ((rest ls))
+          (cond
+           ((null? rest) ls)
+           ((and (pair? (cdar rest)) (pair? (cadar rest)))
+            (map
+              (lambda (x)
+                (if (and (pair? (cdr x)) (pair? (cadr x)))
+                  (list (car x)
+                        (call-with-output-string
+                          (lambda (out) (entity->string (cadr x) seed out))))
+                  x))
+              ls))
+           (else (check (cdr rest)))))))
     (define (fix-decl ls seed)
       (map (lambda (x)
              (if (pair? x)
@@ -473,11 +501,8 @@
                 (lambda (out) (entity->string x seed out)))
                x))
            ls))
-    (lambda (seed . o)
-      (parameterize ((current-html-void-tags bodyless)
-		     (current-html-raw-tags (map car literals)))
-	(let* ((src (if (pair? o) (car o) (current-input-port)))
-               (in (if (string? src) (open-input-string src) src)))
+    (define (run-parse seed src)
+      (let ((in (if (string? src) (open-input-string src) src)))
           (let lp ((tok (read-html-token in entities))
                    (seed seed)
                    (seeds '())
@@ -603,31 +628,37 @@
               ((process)
                (lp (read-html-token in entities) (process (cdr tok) seed) seeds tags))
               (else
-               (error "invalid token: " tok)))))))))
+               (error "invalid token: " tok))))))
+    (lambda (seed . o)
+      (let ((src (if (pair? o) (car o) (current-input-port))))
+        (if (and (eq? bodyless (current-html-void-tags))
+                 (eq? raw-tag-names (current-html-raw-tags)))
+          (run-parse seed src)
+          (parameterize ((current-html-void-tags bodyless)
+                         (current-html-raw-tags raw-tag-names))
+            (run-parse seed src)))))))
+
+(define (%make-html-parser . o)
+  (%make-html-parser-direct
+   (%key-ref o 'start: #f)
+   (%key-ref o 'end: #f)
+   (%key-ref o 'text: #f)
+   (%key-ref o 'comment: #f)
+   (%key-ref o 'decl: #f)
+   (%key-ref o 'process: #f)
+   (%key-ref o 'entity: #f)
+   (%key-ref o 'entities: *default-entities*)
+   (%key-ref o 'tag-levels: *tag-levels*)
+   (%key-ref o 'unnestables: *unnestables*)
+   (%key-ref o 'bodyless: (current-html-void-tags))
+   (%key-ref o 'literals: (current-html-raw-tags))
+   (%key-ref o 'terminators: *terminators*)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; simple conversions
 
-(define %html->sxml
-  (let ((parse
-         (%make-html-parser
-          'start: (lambda (tag attrs seed virtual?) '())
-           'end:   (lambda (tag attrs parent-seed seed virtual?)
-                    `((,tag ,@(if (pair? attrs)
-                                  `((@ ,@attrs) ,@(reverse seed))
-                                  (reverse seed)))
-                      ,@parent-seed))
-          'decl:    (lambda (tag attrs seed) `((*DECL* ,tag ,@attrs) ,@seed))
-          'process: (lambda (attrs seed) `((*PI* ,@attrs) ,@seed))
-          'comment: (lambda (text seed) `((*COMMENT* ,text) ,@seed))
-          'text:    (lambda (text seed) (cons text seed))
-          )))
-    (lambda o
-      (cons '*TOP* (reverse (apply parse '() o))))))
-
 (define (html-escape-attr str)
-  (call-with-output-string
-    (lambda (out) (html-display-escaped-string str out))))
+  (%html-escape str html-character-escapes))
 
 (define (html-attr->string attr)
   (string-append
@@ -648,25 +679,51 @@
     (#\" . "&quot;")
     (#\' . "&#39;")))
 
+(define (%html-default-escape-char c)
+  (case c
+    ((#\<) "&lt;")
+    ((#\>) "&gt;")
+    ((#\&) "&amp;")
+    ((#\") "&quot;")
+    ((#\') "&#39;")
+    (else #f)))
+
+(define (%html-display-escaped-from str start end out escape default?)
+  (let lp ((from start) (to start))
+    (if (>= to end)
+      (when (< from to) (write-substring str from to out))
+      (let ((rep (if default?
+                   (%html-default-escape-char (string-ref str to))
+                   (let ((p (assq (string-ref str to) escape)))
+                     (and p (cdr p))))))
+        (if rep
+          (begin
+            (when (< from to) (write-substring str from to out))
+            (display rep out)
+            (lp (+ to 1) (+ to 1)))
+          (lp from (+ to 1)))))))
+
 (define (html-display-escaped-string str out . escapes)
-  (let ((start 0)
-        (end (string-length str))
-        (escape (if (null? escapes) html-character-escapes (car escapes))))
-    (let lp ((from start) (to start))
-      (if (>= to end)
-          (display (substring str from to) out)
-          (cond
-           ((assq (string-ref str to) escape)
-            => (lambda (esc)
-                 (display (substring str from to) out)
-                 (display (cdr esc) out)
-                 (lp (+ to 1) (+ to 1))))
-           (else
-            (lp from (+ to 1))))))))
+  (let* ((end (string-length str))
+         (escape (if (null? escapes) html-character-escapes (car escapes)))
+         (default? (eq? escape html-character-escapes)))
+    (%html-display-escaped-from str 0 end out escape default?)))
 
 (define (%html-escape str . escapes)
-  (call-with-output-string
-    (lambda (out) (apply html-display-escaped-string str out escapes))))
+  (let* ((end (string-length str))
+         (escape (if (null? escapes) html-character-escapes (car escapes)))
+         (default? (eq? escape html-character-escapes)))
+    (let scan ((i 0))
+      (cond
+       ((>= i end) str)
+       ((if default?
+          (%html-default-escape-char (string-ref str i))
+          (assq (string-ref str i) escape))
+        (call-with-output-string
+          (lambda (out)
+            (when (> i 0) (write-substring str 0 i out))
+            (%html-display-escaped-from str i end out escape default?))))
+       (else (scan (+ i 1)))))))
 
 (define (sxml-display-as-html sxml . o)
   (let ((out (if (pair? o) (car o) (current-output-port))))
@@ -677,15 +734,35 @@
   (call-with-output-string
     (lambda (out) (sxml-display-as-html sxml out))))
 
+;; Thread the per-call output port through `seed` so the immutable default
+;; parser can be reused safely across concurrent threads.
+(define (%html-strip-text text out)
+  (display text out)
+  out)
+
+(define +default-html-strip-parser+
+  (%make-html-parser-direct
+   %noop-start %noop-end %html-strip-text
+   %noop-comment %noop-decl %noop-process
+   #f *default-entities* *tag-levels* *unnestables*
+   +default-html-void-tags+ +default-html-raw-tags+ *terminators*))
+
 ;; just strips tags, no whitespace handling or formatting
 (define (html-strip . o)
   (call-with-output-string
    (lambda (out)
-     (let ((parse
-            (%make-html-parser
-             'start: (lambda (tag attrs seed virtual?) seed)
-             'end:   (lambda (tag attrs parent-seed seed virtual?) seed)
-             'text:  (lambda (text seed) (display text out)))))
-       (apply parse (cons #f #f) o)))))
+     (let* ((void-tags (current-html-void-tags))
+            (raw-tags (current-html-raw-tags))
+            (parse (if (and (eq? void-tags +default-html-void-tags+)
+                            (eq? raw-tags +default-html-raw-tags+))
+                     +default-html-strip-parser+
+                     (%make-html-parser-direct
+                      %noop-start %noop-end %html-strip-text
+                      %noop-comment %noop-decl %noop-process
+                      #f *default-entities* *tag-levels* *unnestables*
+                      void-tags raw-tags *terminators*))))
+       (if (pair? o)
+         (parse out (car o))
+         (parse out))))))
 
 ;)

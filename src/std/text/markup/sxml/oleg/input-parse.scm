@@ -155,32 +155,6 @@
 
 (define (input-parse:init-buffer)
   (make-string 64))
-  
-
-		; See a better version below
-(define-opt (next-token-old prefix-skipped-chars break-chars
-			(optional (comment "") (port (current-input-port))) )
-  (let* ((buffer (input-parse:init-buffer))
-	 (curr-buf-len (string-length buffer))
-	 (quantum curr-buf-len))
-    (let loop ((i 0) (c (skip-while prefix-skipped-chars port)))
-      (cond
-        ((memv c break-chars) (substring buffer 0 i))
-    	((eof-object? c)
-    	  (if (memq '*eof* break-chars)
-    	    (substring buffer 0 i)		; was EOF expected?
-    	    (parser-error port "EOF while reading a token " comment)))
-    	(else
-    	  (if (>= i curr-buf-len)	; make space for i-th char in buffer
-    	    (begin			; -> grow the buffer by the quantum
-    	      (set! buffer (string-append buffer (make-string quantum)))
-    	      (set! quantum curr-buf-len)
-    	      (set! curr-buf-len (string-length buffer))))
-    	  (string-set! buffer i c)
-    	  (read-char port)			; move to the next char
-    	  (loop (inc i) (peek-char port))
-    	  )))))
-
 
 ; A better version of next-token, which accumulates the characters
 ; in chunks, and later on reverse-concatenates them, using
