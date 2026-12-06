@@ -12,7 +12,7 @@
         :std/sync/atom)
 (export atomic-test)
 
-(interface M13Ping
+(interface CowPing
   (ping) => :fixnum)
 
 (defstruct atomic-base-box (tag payload))
@@ -265,7 +265,7 @@
       ;;     printable-slots, and dynamic subclass creation
       ;;   - atomic seal-class! + bind-method! flush-caches! + interface index FAA
       (def nthr (smp-nthreads))
-      (def base-cls (make-class-type 'm12-smp-base::t 'm12-smp-base [] '(a b) [] #f))
+      (def base-cls (make-class-type 'smp-atomic-base::t 'smp-atomic-base [] '(a b) [] #f))
       (def samples (list 42 #\x #u8(1 2) (values 1 2) (box 7) #t #f '() #!void #!eof "hi" 'sym a:))
       (def workers
         (for/collect (tid (in-range nthr))
@@ -284,7 +284,7 @@
                    (unless (and (pair? fl) (pair? ps))
                      (error "corrupt MOP properties" fl ps)))
                  (when (fx= (fxmodulo i 16) 0)
-                   (let* ((sub-id (string->symbol (string-append "m12-sub-" (number->string tid) "-" (number->string i))))
+                   (let* ((sub-id (string->symbol (string-append "smp-sub-" (number->string tid) "-" (number->string i))))
                           (sub (make-class-type sub-id sub-id [base-cls] '(c) [] #f)))
                      (bind-method! sub 'ping (lambda (self) tid))
                      (seal-class! sub)
@@ -306,7 +306,7 @@
       ;;     racing against bind-method! (rebind?: #t) without stale specializer or
       ;;     stale negative (#!void) interface prototype caching
       (def nthr (smp-nthreads))
-      (def cls (make-class-type 'm13-cow-cls::t 'm13-cow-cls [] '(v) [] #f))
+      (def cls (make-class-type 'smp-cow-cls::t 'smp-cow-cls [] '(v) [] #f))
       (bind-method! cls 'ping (lambda (self) 0))
       (def inst (make-object cls 2))
       (##unchecked-structure-set! inst 1 1 cls #f)
@@ -317,7 +317,7 @@
            (let loop ((i 1))
              (when (fx<= i 64)
                ;; Bind fresh methods to force multiple symbolic-table rehashes on cls
-               (let ((extra-sym (string->symbol (string-append "m13-extra-" (number->string i)))))
+               (let ((extra-sym (string->symbol (string-append "smp-extra-" (number->string i)))))
                  (bind-method! cls extra-sym (lambda (self) i)))
                ;; Rebind 'ping with rebind?: #t to flush specializer & interface caches
                (bind-method! cls 'ping (lambda (self) i) #t)
@@ -342,10 +342,10 @@
                  (let ((sp (specialize-class cls)))
                    (unless (procedure? (symbolic-table-ref sp 'ping #f))
                      (error "missing ping in specialized table" sp)))
-                 (let ((iface (try-M13Ping inst)))
+                 (let ((iface (try-CowPing inst)))
                    (unless iface
-                     (error "stale negative interface cache for M13Ping"))
-                   (let ((r (&M13Ping-ping iface)))
+                     (error "stale negative interface cache for CowPing"))
+                   (let ((r (&CowPing-ping iface)))
                      (unless (and (fixnum? r) (fx>= r 0) (fx<= r 64))
                        (error "bad interface ping result" r))))
                  (loop (fx+ k 1))))
@@ -356,4 +356,4 @@
       ;; Final state must reflect the last rebind (64), never a stale cached prototype/specializer
       (seal-class! cls)
       (check ((find-method cls inst 'ping) inst) => 64)
-      (check (&M13Ping-ping (M13Ping inst)) => 64))))
+      (check (&CowPing-ping (CowPing inst)) => 64))))

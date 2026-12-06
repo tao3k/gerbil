@@ -694,8 +694,8 @@
             (check status => 0)
             (check (and (pregexp-match "CASE-OK module-context-code is cleared before tests run" output) #t) => #t)))))
 
-    (test-case "M25: compiled gxtest --parallel and --isolate return exit 42 on failing module and isolate worker stdin"
-      (call-with-temporary-directory "gxtest-m25-"
+    (test-case "compiled gxtest --parallel and --isolate return exit 42 on failing module and isolate worker stdin"
+      (call-with-temporary-directory "gxtest-parallel-iso-"
         (lambda (directory)
           (write-fixture directory "fail-test.ss"
             '((import :std/test)

@@ -139,7 +139,7 @@
         (barrier-wait! bar)
         (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers)))
 
-    (test-case "M22: httpd-config-path honors custom base and symlink escape outside root is blocked"
+    (test-case "httpd-config-path honors custom base and symlink escape outside root is blocked"
       (check (httpd-config-path "/custom/base") => "/custom/base/httpd/config")
       (let* ((outside (make-temporary-file-name "gxhttpd-outside"))
              (link (path-expand "content/escape-link.txt" test-directory)))

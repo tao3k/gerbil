@@ -197,7 +197,7 @@ namespace: #f
     (let* ((obj (&interface-instance-object lock))
            (klass (class-of obj))
            ;; Gambit `table` mutates internal gcht on `table-ref` (`##table-resize!`),
-           ;; so shared read locks race under SMP; route reads through write lock (Model 53).
+           ;; so shared read locks race under SMP; route reads through write lock.
            (gambit-tab? (table? (&interface-instance-object table)))
            (with-write (find-method klass obj 'Locker::with-write-lock))
            (with-read (if gambit-tab?
@@ -749,7 +749,7 @@ namespace: #f
 (def (hash-find (proc : :procedure) (h : HashTable) (default-value #f))
   ;; Exit early by raising a private unique tag so handler-based scoped locks
   ;; (SpinLock / RWLock on locked-hash-table) unwind cleanly instead of leaking
-  ;; across a raw undelimited let/cc escape (Model 47).
+  ;; across a raw undelimited let/cc escape.
   (let ((tag (##cons #f #f)))
     (with-catch
      (lambda (e)

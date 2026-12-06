@@ -165,7 +165,7 @@ namespace: #f
 
 (def (with-lock (mx : :mutex) (proc : :procedure))
   ;; Use ##with-exception-handler directly so mx is unlocked uninterruptibly
-  ;; BEFORE any outer Gerbil wrap-runtime-exception handler runs (Model 50).
+  ;; BEFORE any outer Gerbil wrap-runtime-exception handler runs.
   (let ((handler (##current-exception-handler))
         (self (##current-thread))
         (state (##vector 0)))

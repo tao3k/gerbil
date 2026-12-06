@@ -1168,7 +1168,7 @@ namespace: #f
       (__do-inline-lock! __class-type-methods-lock
         (let ((old-ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))))
           ;; Never overwrite an existing entry (especially a concurrently bound procedure)
-          ;; with a stale 'unknown/'resolved memo tag (Model 46).
+          ;; with a stale 'unknown/'resolved memo tag.
           (unless (and old-ht (symbolic-table-ref old-ht id #f))
             (let ((new-ht (if old-ht
                             (raw-table-copy old-ht)
@@ -1263,7 +1263,7 @@ namespace: #f
     (__do-inline-lock! __class-type-specializer-lock
       (begin
         ;; Flush specializers BEFORE bumping epoch / flushing interfaces so no reader
-        ;; can observe the new epoch alongside stale specializer entries (Model 60).
+        ;; can observe the new epoch alongside stale specializer entries.
         (flush-specializers! klass)
         (__do-inline-lock! __class-type-interface-lock
           (begin

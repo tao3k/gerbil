@@ -660,8 +660,8 @@
              (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores))))
         (test-parallel-make-error-unwind cores)))
 
-    (test-case "M29: std-stage-obj honors shared lib/static/std__<mod>.o freshness"
-      (let* ((tmp (make-temporary-file-name "make-m29-static-o"))
+    (test-case "std-stage-obj honors shared lib/static/std__<mod>.o freshness"
+      (let* ((tmp (make-temporary-file-name "make-shared-static-o"))
              (src-dir (path-expand "src/std" tmp))
              (build-dir (path-expand "build" tmp))
              (lib-dir (path-expand "lib" build-dir))
