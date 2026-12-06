@@ -52,7 +52,7 @@
    ;; ordinary synchronous errors, never test-runner escape continuations.
    (defsyntax (renewal-boundary-modules stx)
      (syntax-case stx ()
-       ((_ transport network (connection-path ...) network-path)
+       ((_ transport network (connection-path ...) (network-path ...))
         (let ((names '(connection-activate! connection-parent-start!
                                             connection-parent-reader-thread connection-parent-dispatch!
                                             connection-parent-writer-thread connection-transport-write!
@@ -72,7 +72,7 @@
               (loaded []) (selected 0) (written 0) (encoders 0) (released 0)
               (control-owners 0) (scope-owners 0) (fills 0) (completions 0) (finalizers 0)
               (definition #f) (cancellations 0) (fill-encoders 0) (fill-cancellations 0)
-              (activation-imports 0) (implementations 0))
+              (activation-imports 0) (implementations 0) (seen-net-imports []))
           (def (op-accessor->name sym)
             (and (symbol? sym)
                  (let ((text (symbol->string sym))
@@ -112,18 +112,37 @@
              (else entry)))
           (def (absolute-conn-import form)
             (cons 'import (filter values (map absolute-conn-import-entry (cdr form)))))
-          (def (absolute-import form)
+          (def (absolute-net-import-sym sym)
+            (let (text (symbol->string sym))
+              (cond
+               ((and (>= (string-length text) 6) (equal? (substring text 0 6) "../../"))
+                (string->symbol (string-append ":std/ensemble/" (substring text 6 (string-length text)))))
+               ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
+                (string->symbol (string-append ":std/ensemble/network/" (substring text 3 (string-length text)))))
+               ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
+                #f)
+               (else sym))))
+          (def (absolute-net-import-entry entry)
             (cond
-             ((pair? form) (map absolute-import form))
-             ((symbol? form)
-              (let (text (symbol->string form))
-                (cond
-                 ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
-                  (string->symbol (string-append ":std/ensemble/" (substring text 3 (string-length text)))))
-                 ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
-                  (string->symbol (string-append ":std/ensemble/network/" (substring text 2 (string-length text)))))
-                 (else form))))
-             (else form)))
+             ((symbol? entry) (absolute-net-import-sym entry))
+             ((pair? entry)
+              (let (head (car entry))
+                (if (and (memq head '(only-in except-in rename-in prefix-in))
+                         (pair? (cdr entry)) (symbol? (cadr entry)))
+                  (let (mod (absolute-net-import-sym (cadr entry)))
+                    (and mod (cons head (cons mod (cddr entry)))))
+                  entry)))
+             (else entry)))
+          (def (absolute-import form)
+            (let loop ((rest (cdr form)) (acc []))
+              (if (null? rest)
+                (if (null? acc) '(begin) (cons 'import (reverse acc)))
+                (let (entry (absolute-net-import-entry (car rest)))
+                  (if (and entry (not (member entry seen-net-imports)))
+                    (begin
+                      (set! seen-net-imports (cons entry seen-net-imports))
+                      (loop (cdr rest) (cons entry acc)))
+                    (loop (cdr rest) acc))))))
           (def (instrument form)
             (cond
              ((and (eq? definition 'connection-work-release!)
@@ -222,7 +241,9 @@
           (let ((transport-forms
                  (apply append (map (lambda (p) (load-forms p #f))
                                     (syntax->list #'(connection-path ...)))))
-                (network-forms (load-forms #'network-path #t)))
+                (network-forms
+                 (apply append (map (lambda (p) (load-forms p #t))
+                                    (syntax->list #'(network-path ...))))))
             (unless (and (= (length names) (length loaded))
                          (andmap (lambda (name) (memq name loaded)) names)
                          (= selected 1) (= written 1) (= encoders 1) (= released 1)
@@ -266,7 +287,8 @@
    (renewal-boundary-modules protocol-source protocol-network
      ("connection/scheduler.ss" "connection/parent.ss" "connection/transport.ss"
       "connection/lease.ss" "connection/renewal-state.ss" "connection/renewal-protocol.ss")
-     "network.ss")
+     ("network/owner.ss" "network/types.ss" "network/setup.ss"
+      "network/accept.ss" "network/supervisor.ss"))
    (import (prefix-in protocol-source source#)
            (prefix-in protocol-network network#))
 
