@@ -42,10 +42,17 @@
 (def (aot-tool-sig-path build-prefix tool)
   (path-expand (string-append ".bundle-obj/aot-" tool ".sig") build-prefix))
 
-(def (aot-tool-expected-sig libdir)
-  (object->string (list 'aot-tool-v1 aot-cc-options aot-ld-options libdir)))
+(def (aot-tool-shared-libgerbil? libdir)
+  (and (file-exists? (path-expand "libgerbil_.c" libdir))
+       (file-exists? (path-expand (cond-expand (darwin "libgerbil.dylib") (else "libgerbil.so"))
+                                  libdir))))
 
-(def (aot-tool-fresh? tool srcdir libdir bindir build-prefix)
+(def (aot-tool-expected-sig libdir shared-libgerbil?)
+  (object->string (list 'aot-tool-v2 shared-libgerbil?
+                        (if shared-libgerbil? "" aot-cc-options)
+                        aot-ld-options libdir)))
+
+(def (aot-tool-fresh? tool srcdir libdir bindir build-prefix shared-libgerbil?)
   (let* ((bin-path (path-expand tool bindir))
          (sig-path (aot-tool-sig-path build-prefix tool))
          (shlib (path-expand (cond-expand (darwin "libgerbil.dylib") (else "libgerbil.so")) libdir))
@@ -67,18 +74,18 @@
          (file-exists? sig-path)
          (equal? (with-catch (lambda (_) #f)
                    (lambda () (call-with-input-file sig-path (cut read-line <> #f))))
-                 (aot-tool-expected-sig libdir))
+                 (aot-tool-expected-sig libdir shared-libgerbil?))
          (not (ormap (lambda (dep)
                        (and (file-exists? dep)
                             (file-newer? dep bin-path)))
                      inputs)))))
 
-(def (write-aot-tool-sig! build-prefix libdir tool)
+(def (write-aot-tool-sig! build-prefix libdir tool shared-libgerbil?)
   (let* ((sig-path (aot-tool-sig-path build-prefix tool))
          (tmp-path (string-append sig-path ".tmp")))
     (create-directory* (path-directory sig-path))
     (call-with-output-file tmp-path
-      (lambda (port) (display (aot-tool-expected-sig libdir) port)))
+      (lambda (port) (display (aot-tool-expected-sig libdir shared-libgerbil?) port)))
     (rename-file tmp-path sig-path #t)))
 
 ;; (`inv_SingleVmToolsOrderingSound`): callable both standalone (`./build-aot.ss`)
@@ -88,7 +95,9 @@
          (build-prefix (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
          (libdir (path-expand "lib" build-prefix))
          (bindir (path-expand "bin" build-prefix))
-         (stale-tools (filter (lambda (t) (not (aot-tool-fresh? t srcdir libdir bindir build-prefix)))
+         (shared-libgerbil? (aot-tool-shared-libgerbil? libdir))
+         (stale-tools (filter (lambda (t)
+                                (not (aot-tool-fresh? t srcdir libdir bindir build-prefix shared-libgerbil?)))
                               aot-tools)))
     (if (null? stale-tools)
       (displayln ">>> AOT tools up to date (" (string-join aot-tools " ") ")")
@@ -98,7 +107,13 @@
                (create-temporary-directory
                 [path: (path-expand ".aot-tool" bindir) permissions: #o700]))
               (parallel? (> (available-build-cores) 1))
-              (gsc-opts ["-cc-options" aot-cc-options "-ld-options" aot-ld-options]))
+              ;; When linking against shared `libgerbil.{dylib,so}`, tool modules
+              ;; contain no C FFI needing OpenSSL/zlib headers; omitting static-only
+              ;; `aot-cc-options` lets `compile-exe` reuse 100% of `tools/build.ss`'s
+              ;; freshly staged `.bundle-obj/gerbil/tools/*~0.{c,o}` objects.
+              (gsc-opts (if shared-libgerbil?
+                          ["-ld-options" aot-ld-options]
+                          ["-cc-options" aot-cc-options "-ld-options" aot-ld-options])))
           (unwind-protect
             (begin
               ;; `tools/build.ss` already compiled `.ssi`/`.scm`/`static/*.scm` into `libdir`;
@@ -122,7 +137,7 @@
                 (lambda (tool)
                   (rename-file (path-expand tool staging)
                                (path-expand tool bindir) #t)
-                  (write-aot-tool-sig! build-prefix libdir tool))
+                  (write-aot-tool-sig! build-prefix libdir tool shared-libgerbil?))
                 stale-tools))
             (begin
               (gsc-worker-pool-shutdown!)

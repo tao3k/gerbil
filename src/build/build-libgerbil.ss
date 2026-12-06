@@ -4,7 +4,7 @@
 ;;; libgerbil build script
 
 (import :gerbil/expander
-        (only-in :gerbil/compiler gsc-compile-object gsc-compile-to-c gsc-worker-pool-shutdown!)
+        (only-in :gerbil/compiler gsc-compile-object gsc-compile-to-c gsc-link-incremental gsc-worker-pool-shutdown!)
         (only-in :gerbil/compiler/base available-build-cores available-perf-cores)
         :std/build-config
         :std/make
@@ -551,10 +551,19 @@
             (displayln "... up to date " final-out)
             (begin
               (displayln "... link " final-out)
-              (invoke-gsc ["-link" "-l" gambit-link-c
-                           "-o" libgerbil_-c
-                           "-nopreload"
-                           static-module-c-paths ...])
+              ;; (`inv_ParallelParseDeterministicOrder`, `inv_BaseLinkfileHasValidLinkerInfo`,
+              ;; `inv_AtomicBaseLinkfilePublish`, `inv_FailClosedOnInvalidInput`):
+              ;; Emit `libgerbil_.c` in-process with parallel header parsing and full
+              ;; `#ifdef ___LINKER_INFO` metadata (failing closed to `gsc -link` on mismatch).
+              (gsc-link-incremental (getenv "GERBIL_GSC" default-gerbil-gsc)
+                                    gambit-link-c
+                                    static-module-c-paths
+                                    []
+                                    libgerbil_-c
+                                    []
+                                    #f
+                                    #f
+                                    #t)
               (gsc-compile-object (getenv "GERBIL_GSC" default-gerbil-gsc)
                                   libgerbil_-c
                                   ["-cc-options" "-fPIC"])
