@@ -7,7 +7,9 @@ namespace: gxc
 
 (import "../core/expander"
         "../expander"
-        (only-in "../runtime/util" __atomic-fence-release!)
+        (only-in "../runtime/util"
+                 __atomic-slot-load __atomic-slot-exchange!
+                 __atomic-fence-release! __memory-order-code)
         "base"
         "method"
         "compile"
@@ -22,6 +24,342 @@ namespace: gxc
 (def +optimizer-info-mutex+ (make-mutex 'compiler/optimizer-info))
 (def +shared-optimizer-snapshot-info+ #f)
 (def +shared-optimizer-class-type-keys+ #f)
+
+;; Demand-driven `.ssxi.ss` state:
+;; - `+deferred-ssxi-by-ns-cell+`: lock-free RCU atomic box holding an immutable
+;;   string-keyed HashTable (`ns-str -> list of pending mod-id`).
+;; - `+ssxi-header-cache+`: `(mtime, size)`-validated 1-line header classification
+;;   cache (`path -> #(size mtime-sec 'own-only|'has-ext)`), guarded by
+;;   `+optimizer-info-mutex+`.
+(def +ssxi-own-only-marker+ ";;; @ssxi-own-only")
+(def +deferred-ssxi-by-ns-cell+ (##vector (make-hash-table-string)))
+(def +ssxi-header-cache+ (make-hash-table))
+(def +loading-ssxi-ns+ (make-hash-table-string))
+(def +completed-reentrant-ns+ [])
+(def +ssxi-demand-load-count+ 0)
+
+(def (optimizer-demand-load-count)
+  (with-lock +optimizer-info-mutex+ (lambda () +ssxi-demand-load-count+)))
+
+(def (optimizer-deferred-ns-count)
+  (hash-length (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire))))
+
+(def (ssxi-resolve-file-path id)
+  (let* ((str-id (string-append (module-id->path-string id) ".ssxi"))
+         (artefact-path
+          (alet (odir (current-compile-output-dir))
+            (path-expand (string-append str-id ".ss") odir))))
+    (if (and artefact-path (file-exists? artefact-path))
+      artefact-path
+      (with-catch
+       (lambda (exn)
+         (if (equal? (error-message exn) "cannot find library module")
+           #f
+           (raise exn)))
+       (lambda ()
+         (core-resolve-library-module-path
+          (string->symbol (string-append ":" str-id ".ss"))))))))
+
+;; Caller must hold `+optimizer-info-mutex+`.
+;; Returns `'own-only`, `'has-ext` (fail-closed), or `'missing`.
+(def (ssxi-classify-file id)
+  (let ((file-path (ssxi-resolve-file-path id)))
+    (if (not file-path)
+      'missing
+      (with-catch
+       (lambda (exn)
+         (if (or (no-such-file-or-directory-exception? exn)
+                 (os-exception? exn))
+           'has-ext
+           (raise exn)))
+       (lambda ()
+         (let* ((fi (file-info file-path #t))
+                (sz (file-info-size fi))
+                (mt (time->seconds (file-info-last-modification-time fi)))
+                (cached (hash-get +ssxi-header-cache+ file-path)))
+           (if (and cached
+                    (eqv? (vector-ref cached 0) sz)
+                    (= (vector-ref cached 1) mt))
+             (vector-ref cached 2)
+             (let* ((line (call-with-input-file
+                              [path: file-path char-encoding: 'UTF-8 eol-encoding: 'lf]
+                            read-line))
+                    (cls (if (and (string? line) (equal? line +ssxi-own-only-marker+))
+                           'own-only
+                           'has-ext)))
+               (hash-put! +ssxi-header-cache+ file-path (vector sz mt cls))
+               cls))))))))
+
+;; Extract primary namespace prefix before `#` and optional base module prefix
+;; before `~` or `[` (zero allocation when symbol contains no `#`).
+(def (ssxi-symbol-ns-prefixes sym)
+  (let* ((s (symbol->string sym))
+         (len (string-length s)))
+    (let lp ((i 0) (sub-end #f))
+      (if (fx< i len)
+        (let ((ch (string-ref s i)))
+          (cond
+           ((char=? ch #\#)
+            (if (fx> i 0)
+              (values (substring s 0 i)
+                      (and sub-end (fx> sub-end 0) (substring s 0 sub-end)))
+              (values #f #f)))
+           ((and (not sub-end) (or (char=? ch #\~) (char=? ch #\[)))
+            (lp (fx1+ i) i))
+           (else
+            (lp (fx1+ i) sub-end))))
+        (values #f #f)))))
+
+;; Collect unloaded transitive dependency `(id . ns-or-#f)` records in dependency order.
+(def (optimizer-collect-ssxi-deps ctx ssxi-ht)
+  (let ((visited (make-hash-table-eq))
+        (acc []))
+    (def (visit-list deps)
+      (let lp ((rest deps))
+        (match rest
+          ([hd . rest]
+           (cond
+            ((module-context? hd)
+             (let ((id (expander-context-id hd)))
+               (unless (or (hash-get ssxi-ht id) (hash-get visited id))
+                 (hash-put! visited id #t)
+                 (cond
+                  ((core-context-prelude hd)
+                   => (lambda (pre) (visit-list (cons pre (module-context-import hd)))))
+                  (else
+                   (visit-list (module-context-import hd))))
+                 (unless (list? (module-context-path hd))
+                   (set! acc (cons (cons id (&module-context-ns hd)) acc)))))
+             (lp rest))
+            ((prelude-context? hd)
+             (let ((id (expander-context-id hd)))
+               (unless (or (not id) (hash-get ssxi-ht id) (hash-get visited id))
+                 (hash-put! visited id #t)
+                 (visit-list (prelude-context-import hd))
+                 (set! acc (cons (cons id (symbol->string id)) acc))))
+             (lp rest))
+            ((module-import? hd)
+             (lp (cons (module-import-source hd) rest)))
+            ((module-export? hd)
+             (lp (cons (module-export-context hd) rest)))
+            ((import-set? hd)
+             (lp (cons (import-set-source hd) rest)))
+            (else
+             (error "Unexpected module import" hd))))
+          (else (void)))))
+    (let ((imports (module-context-import ctx)))
+      (visit-list
+       (cond
+        ((core-context-prelude ctx) => (cut cons <> imports))
+        (else imports))))
+    (reverse acc)))
+
+;; Caller must hold `+optimizer-info-mutex+`.
+;; Pass 1: classify unloaded deps & expander builtins, register `'own-only` deps
+;;         in `+deferred-ssxi-by-ns-cell+` BEFORE loading eager deps so an eager
+;;         module inheriting from a deferred superclass triggers on-demand loading.
+;; Pass 2: load non-`own-only` deps eagerly (fail-closed).
+(def (optimizer-prepare-session-ssxi! ctx)
+  (let* ((ssxi-ht (optimizer-info-ssxi (current-compile-optimizer-info)))
+         (modid (expander-context-id ctx))
+         (modid-str (symbol->string modid))
+         (eager-ids [])
+         (pending-defer (make-hash-table-string)))
+    (def (add-defer! ns id)
+      (let ((prev (hash-ref pending-defer ns [])))
+        (unless (memq id prev)
+          (hash-put! pending-defer ns (cons id prev)))))
+    (def (load-eager-id! id)
+      (unless (hash-get ssxi-ht id)
+        (let ((res (optimizer-import-ssxi-by-id id)))
+          (hash-put! ssxi-ht id (or res #!void)))))
+    (def (classify-and-queue! id ns)
+      (unless (hash-get ssxi-ht id)
+        (let ((cls (if (and (string? ns) (fx> (string-length ns) 0))
+                     (ssxi-classify-file id)
+                     'has-ext)))
+          (cond
+           ((eq? cls 'missing)
+            (hash-put! ssxi-ht id #!void))
+           ((eq? cls 'own-only)
+            (add-defer! ns id)
+            (let ((id-str (symbol->string id)))
+              (unless (equal? id-str ns)
+                (add-defer! id-str id))))
+           (else
+            (set! eager-ids (cons id eager-ids)))))))
+
+    ;; 1. Builtin core & runtime ssxi (namespace: #f globals -> eager load)
+    (if (or (string-prefix? "gerbil/runtime" modid-str)
+            (string-prefix? "gerbil/core" modid-str))
+      (for-each load-eager-id!
+                '(gerbil/builtin
+                  gerbil/builtin-inline-rules))
+      (begin
+        (for-each load-eager-id!
+                  '(gerbil/builtin
+                    gerbil/builtin-inline-rules
+                    gerbil/runtime/gambit
+                    gerbil/runtime/util
+                    gerbil/runtime/table
+                    gerbil/runtime/control
+                    gerbil/runtime/system
+                    gerbil/runtime/c3
+                    gerbil/runtime/mop
+                    gerbil/runtime/mop-system-classes
+                    gerbil/runtime/error
+                    gerbil/runtime/interface
+                    gerbil/runtime/hash
+                    gerbil/runtime/thread
+                    gerbil/runtime/syntax
+                    gerbil/runtime/eval
+                    gerbil/runtime/repl
+                    gerbil/runtime/loader
+                    gerbil/runtime/init
+                    gerbil/runtime))
+        ;; Defer gerbil/expander/* under namespace "gx" when marked own-only;
+        ;; any `gx#...` lookup triggers loading all pending expander ssxi together
+        ;; for exact SMP determinism.
+        (unless (string-prefix? "gerbil/expander" modid-str)
+          (for-each (lambda (id) (classify-and-queue! id "gx"))
+                    '(gerbil/expander/common
+                      gerbil/expander/stx
+                      gerbil/expander/core
+                      gerbil/expander/top
+                      gerbil/expander/module
+                      gerbil/expander/compile
+                      gerbil/expander/root
+                      gerbil/expander/stxcase
+                      gerbil/expander/init
+                      gerbil/expander)))))
+
+    ;; 2. Classify transitive module dependencies
+    (for-each
+     (lambda (entry) (classify-and-queue! (car entry) (cdr entry)))
+     (optimizer-collect-ssxi-deps ctx ssxi-ht))
+
+    ;; Pass 1 publish: make all deferred namespaces visible BEFORE Pass 2 eager loads!
+    (when (fx> (hash-length pending-defer) 0)
+      (let* ((cur (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire)))
+             (next (hash-copy cur)))
+        (hash-for-each
+         (lambda (ns ids)
+           (let ((existing (hash-ref next ns [])))
+             (let lp ((rs (reverse ids)) (merged existing))
+               (if (pair? rs)
+                 (lp (cdr rs) (if (memq (car rs) merged) merged (cons (car rs) merged)))
+                 (hash-put! next ns merged)))))
+         pending-defer)
+        (__atomic-slot-exchange! +deferred-ssxi-by-ns-cell+ 0 next (__memory-order-code release))))
+
+    ;; Pass 2: load non-own-only (external-method / cross-module / legacy) deps eagerly
+    (for-each load-eager-id! (reverse eager-ids))))
+
+;; Remove committed namespaces from `+deferred-ssxi-by-ns-cell+` STRICTLY AFTER
+;; `commit-delta-to-snapshot!` has published them (`inv_DeferredRemovedOnlyAfterCommit`).
+;; Caller must hold `+optimizer-info-mutex+`.
+(def (optimizer-purge-committed-deferred-ns! ns-list)
+  (unless (null? ns-list)
+    (let* ((cur (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire)))
+           (next (hash-copy cur)))
+      (for-each (lambda (ns) (when ns (hash-remove! next ns))) ns-list)
+      (__atomic-slot-exchange! +deferred-ssxi-by-ns-cell+ 0 next (__memory-order-code release)))))
+
+;; Re-entrant on-demand loader for deferred namespaces (`inv_NoReentrantDeadlock`,
+;; `inv_DeferredRemovedOnlyAfterCommit`).
+(def (optimizer-demand-load-ns! ns1 ns2)
+  (let ((reentrant? (eq? (mutex-state +optimizer-info-mutex+) (current-thread))))
+    (def (do-load-locked!)
+      (let* ((cur (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire)))
+             (ids1 (if (and ns1 (not (hash-get +loading-ssxi-ns+ ns1))) (or (hash-get cur ns1) []) []))
+             (ids2 (if (and ns2 (not (equal? ns2 ns1)) (not (hash-get +loading-ssxi-ns+ ns2)))
+                     (or (hash-get cur ns2) [])
+                     []))
+             (pending (let lp ((rs (append (reverse ids1) (reverse ids2))) (acc []))
+                        (if (pair? rs)
+                          (lp (cdr rs) (if (memq (car rs) acc) acc (cons (car rs) acc)))
+                          (reverse acc)))))
+        (if (pair? pending)
+          (let ((ssxi-ht (optimizer-info-ssxi +shared-optimizer-snapshot-info+))
+                (marked1? (pair? ids1))
+                (marked2? (pair? ids2)))
+            (when marked1? (hash-put! +loading-ssxi-ns+ ns1 #t))
+            (when marked2? (hash-put! +loading-ssxi-ns+ ns2 #t))
+            (unwind-protect
+              (if reentrant?
+                ;; Already inside an active locked load overlay (e.g. superclass resolution);
+                ;; keep namespaces in `+deferred-ssxi-by-ns-cell+` until outer commit completes!
+                (begin
+                  (for-each
+                   (lambda (id)
+                     (unless (hash-get ssxi-ht id)
+                       (let ((res (optimizer-import-ssxi-by-id id)))
+                         (hash-put! ssxi-ht id (or res #!void))
+                         (set! +ssxi-demand-load-count+ (fx1+ +ssxi-demand-load-count+)))))
+                   pending)
+                  (when marked1? (set! +completed-reentrant-ns+ (cons ns1 +completed-reentrant-ns+)))
+                  (when marked2? (set! +completed-reentrant-ns+ (cons ns2 +completed-reentrant-ns+))))
+                ;; Outer thread demand load: populate temporary overlay, COW-commit FIRST,
+                ;; THEN purge all loaded namespaces (including any re-entrant superclasses)
+                ;; from `+deferred-ssxi-by-ns-cell+`, and refresh caller's private snapshot!
+                (let ((load-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                       (make-hash-table-eq)
+                                                       (make-hash-table-eq)
+                                                       (make-hash-table-eq)))
+                      (load-class-ov (make-hash-table-eq))
+                      (load-delta (box [])))
+                  (set! +completed-reentrant-ns+ [])
+                  (parameterize ((current-compile-optimizer-info +shared-optimizer-snapshot-info+)
+                                 (current-compile-optimizer-overlay load-ov)
+                                 (current-compile-class-methods-overlay load-class-ov)
+                                 (current-compile-optimizer-delta load-delta))
+                    (for-each
+                     (lambda (id)
+                       (unless (hash-get ssxi-ht id)
+                         (let ((res (optimizer-import-ssxi-by-id id)))
+                           (hash-put! ssxi-ht id (or res #!void))
+                           (set! +ssxi-demand-load-count+ (fx1+ +ssxi-demand-load-count+)))))
+                     pending))
+                  (let ((entries (reverse (unbox load-delta))))
+                    (unless (null? entries)
+                      (commit-delta-to-snapshot! entries)))
+                  (let ((to-purge (append (if marked1? [ns1] [])
+                                          (if marked2? [ns2] [])
+                                          +completed-reentrant-ns+)))
+                    (set! +completed-reentrant-ns+ [])
+                    (optimizer-purge-committed-deferred-ns! to-purge))
+                  (let ((cur-ov (current-compile-optimizer-overlay)))
+                    (when cur-ov
+                      (set! (optimizer-overlay-snapshot cur-ov)
+                        (unbox +shared-optimizer-snapshot-box+))))))
+              (begin
+                (when marked1? (hash-remove! +loading-ssxi-ns+ ns1))
+                (when marked2? (hash-remove! +loading-ssxi-ns+ ns2))))
+            #t)
+          ;; Another thread committed this namespace before we acquired the lock (or
+          ;; re-entrant cycle guard hit); refresh private overlay snapshot pointer.
+          (begin
+            (unless reentrant?
+              (let ((cur-ov (current-compile-optimizer-overlay)))
+                (when cur-ov
+                  (set! (optimizer-overlay-snapshot cur-ov)
+                    (unbox +shared-optimizer-snapshot-box+)))))
+            (not reentrant?)))))
+    (if reentrant?
+      (do-load-locked!)
+      (with-lock +optimizer-info-mutex+ do-load-locked!))))
+
+(def (optimizer-demand-load-sym! sym)
+  (and (symbol? sym)
+       (let-values (((ns1 ns2) (ssxi-symbol-ns-prefixes sym)))
+         (and ns1
+              (let ((def-tbl (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire))))
+                (if (or (hash-get def-tbl ns1)
+                        (and ns2 (hash-get def-tbl ns2)))
+                  (optimizer-demand-load-ns! ns1 ns2)
+                  #f))))))
+
+(__set-optimizer-demand-load-sym! optimizer-demand-load-sym!)
 
 (def (ensure-shared-optimizer-state!)
   (unless (unbox +shared-optimizer-info-box+)
@@ -160,15 +498,19 @@ namespace: gxc
             ;; independently from +shared-optimizer-info-box+, so direct callers of
             ;; optimizer-load-builtin-ssxi outside compile-module cannot desync
             ;; the snapshot's loaded-ssxi set.
+            (set! +completed-reentrant-ns+ [])
             (parameterize ((current-compile-optimizer-info snap-info)
                            (current-compile-optimizer-overlay load-ov)
                            (current-compile-class-methods-overlay load-class-ov)
                            (current-compile-optimizer-delta load-delta))
-              (optimizer-load-builtin-ssxi ctx)
-              (optimizer-load-ssxi-deps ctx))
+              (optimizer-prepare-session-ssxi! ctx))
             (let (entries (reverse (unbox load-delta)))
               (unless (null? entries)
                 (commit-delta-to-snapshot! entries)))
+            (unless (null? +completed-reentrant-ns+)
+              (let ((to-purge +completed-reentrant-ns+))
+                (set! +completed-reentrant-ns+ [])
+                (optimizer-purge-committed-deferred-ns! to-purge)))
             (let ((opt-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
                                                   (make-hash-table-eq)
                                                   (make-hash-table-eq)

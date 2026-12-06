@@ -1336,10 +1336,57 @@ namespace: gxc
               (else changed?))))
       (compile-ssi ssi-code phi-changed?))))
 
+;; Pure classifier for emitted `.ssxi.ss` ASTs: returns `#t` iff `ns` is a
+;; non-empty module namespace and every top-level declaration in `code` targets
+;; only symbols owned by `ns`/`idstr` with zero external `declare-method` or
+;; cross-module declarations (enabling sound demand-driven `.ssxi.ss` loading).
+(def (ssxi-sym-owned-by? sym ns idstr)
+  (and (symbol? sym)
+       (let* ((s (symbol->string sym))
+              (len (string-length s)))
+         (let lp ((i 0) (sub-end #f))
+           (and (fx< i len)
+                (let ((ch (string-ref s i)))
+                  (cond
+                   ((char=? ch #\#)
+                    (and (fx> i 0)
+                         (let ((pfx (substring s 0 i)))
+                           (or (equal? pfx ns)
+                               (equal? pfx idstr)
+                               (and sub-end (fx> sub-end 0)
+                                    (let ((base (substring s 0 sub-end)))
+                                      (or (equal? base ns)
+                                          (equal? base idstr))))))))
+                   ((and (not sub-end) (or (char=? ch #\~) (char=? ch #\[)))
+                    (lp (fx1+ i) i))
+                   (else
+                    (lp (fx1+ i) sub-end)))))))))
+
+(def (ssxi-code-own-only? code ns idstr)
+  (and (string? ns)
+       (fx> (string-length ns) 0)
+       (let check ((form code))
+         (match form
+           (['begin . forms]
+            (andmap check forms))
+           (['declare-type sym _]
+            (ssxi-sym-owned-by? sym ns idstr))
+           (['declare-class sym _]
+            (ssxi-sym-owned-by? sym ns idstr))
+           (['declare-type* . decls]
+            (andmap (lambda (d)
+                      (and (pair? d) (ssxi-sym-owned-by? (car d) ns idstr)))
+                    decls))
+           (['declare-inline-rule! sym _]
+            (ssxi-sym-owned-by? sym ns idstr))
+           (else #f)))))
+
 (def (compile-ssxi-code ctx)
   (let* ((path (compile-output-file ctx #f ".ssxi.ss"))
          (code (apply-generate-ssxi (module-context-code ctx)))
          (idstr (symbol->string (expander-context-id ctx)))
+         (ns (module-context-ns ctx))
+         (own-only? (ssxi-code-own-only? code ns idstr))
          (pkg
           (cond
            ((string-rindex idstr #\/)
@@ -1349,6 +1396,8 @@ namespace: gxc
     (verbose "compile " path)
     (with-output-to-scheme-file/if-changed path
       (lambda ()
+        (when own-only?
+          (displayln ";;; @ssxi-own-only"))
         (displayln "prelude: :gerbil/compiler/ssxi")
         (when pkg (displayln "package: " pkg))
         (newline)
@@ -1773,6 +1822,16 @@ namespace: gxc
                      (alet (obj (latest-gambit-object-file (path-strip-extension norm-input)))
                        (not (file-newer? norm-input obj)))))))))
 
+;; Emit generated Scheme code compactly via `write` when debug info is off
+;; (halving `.scm` size, emission CPU, disk I/O, and CAS hashing), preserving
+;; `pretty-print` line layout when `(current-compile-debug)` is active.
+(def (emit-scm-code code)
+  (if (current-compile-debug)
+    (pretty-print code)
+    (begin
+      (write code)
+      (newline))))
+
 (def (compile-scm-file path code (phi? #f) (static-path #f) (ts-sym #f))
   (verbose "compile " path)
   (let* ((rt-cutoff? #f)
@@ -1794,7 +1853,7 @@ namespace: gxc
                             (darwin #t)
                             (else #f)))
                   (pretty-print '(##meta-info cc-options "-D___SINGLE_HOST_LIMIT=8192")))
-                (pretty-print code))
+                (emit-scm-code code))
               #f
               #f)
             (let ((emit-runtime
@@ -1809,7 +1868,7 @@ namespace: gxc
                                  (linux (and static-path (not (gerbil-toolchain-static-path? static-path))))
                                  (else #f)))
                        (pretty-print '(##meta-info cc-options "-D___SINGLE_HOST_LIMIT=8192")))
-                     (pretty-print code))))
+                     (emit-scm-code code))))
               (if ts-sym
 ;; Action-level runtime ~0.scm & static/*.scm Early Cutoff.
                 (let ((tmp (next-atomic-tmp-path path))

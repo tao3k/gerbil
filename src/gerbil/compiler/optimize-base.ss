@@ -45,6 +45,14 @@ namespace: gxc
 (def +shared-optimizer-info-box+ (box #f))
 (def +shared-optimizer-snapshot-box+ (box #f))
 
+;; Demand-driven `.ssxi.ss` loader hook populated by `gerbil/compiler/optimize`.
+;; Returns `#t` when a deferred namespace `.ssxi.ss` was loaded and the calling
+;; thread's private `optimizer-overlay` snapshot pointer was refreshed.
+(def __optimizer-demand-load-sym! (lambda (_sym) #f))
+
+(def (__set-optimizer-demand-load-sym! fn)
+  (set! __optimizer-demand-load-sym! fn))
+
 (defstruct optimizer-overlay (snapshot type classes methods)
   final: #t)
 
@@ -637,13 +645,24 @@ namespace: gxc
         (optimizer-record-delta! ['method-flag sym])
         (verbose "declare-method: unknown class"  type-t)))))
 
+(def (optimizer-overlay-refresh-snapshot! ov)
+  (let ((latest (unbox +shared-optimizer-snapshot-box+)))
+    (and (vector? latest)
+         (not (eq? (optimizer-overlay-snapshot ov) latest))
+         (begin
+           (set! (optimizer-overlay-snapshot ov) latest)
+           #t))))
+
 (def (optimizer-lookup-type sym)
   (or (agetq sym (current-compile-path-type))
       (alet (ht (current-compile-local-type))
         (hash-get ht sym))
       (let (ov (current-compile-optimizer-overlay))
         (if ov
-          (optimizer-overlay-lookup-type ov sym)
+          (or (optimizer-overlay-lookup-type ov sym)
+              (and (or (optimizer-overlay-refresh-snapshot! ov)
+                       (__optimizer-demand-load-sym! sym))
+                   (optimizer-overlay-lookup-type ov sym)))
           (let (info (current-compile-optimizer-info))
             (or (hash-get (optimizer-info-type info) sym)
                 (let (snap (unbox +shared-optimizer-snapshot-box+))
@@ -664,7 +683,11 @@ namespace: gxc
   (let (ov (current-compile-optimizer-overlay))
     (if ov
       (or (hash-get (optimizer-overlay-classes ov) sym)
-          (sharded-get (vector-ref (optimizer-overlay-snapshot ov) 1) sym))
+          (sharded-get (vector-ref (optimizer-overlay-snapshot ov) 1) sym)
+          (and (or (optimizer-overlay-refresh-snapshot! ov)
+                   (__optimizer-demand-load-sym! sym))
+               (or (hash-get (optimizer-overlay-classes ov) sym)
+                   (sharded-get (vector-ref (optimizer-overlay-snapshot ov) 1) sym))))
       (let (info (current-compile-optimizer-info))
         (or (hash-get (optimizer-info-classes info) sym)
             (let (snap (unbox +shared-optimizer-snapshot-box+))
