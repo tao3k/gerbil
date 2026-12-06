@@ -3,7 +3,7 @@
 ;;; B4_SMPResourceBroker: Single Global SMP CPU Credit Budget, One-Shot Capacity Delegation,
 ;;; and Monitored OS Process-Group Execution with Physical Waitpid Drain.
 ;;;
-;;; Implements Model 36 (unified_resource_broker_pipeline.qnt):
+;;; Implements (unified_resource_broker_pipeline.qnt):
 ;;;   - inv_NoOversubscription:       Single global CPU credit budget bounded solely by
 ;;;                                   GERBIL_BUILD_CORES / host CPUs across ALL tiers
 ;;;                                   ('scheme, 'gsc, 'cc, 'link, 'test, 'native).
@@ -117,10 +117,10 @@
 
 (defstruct SMPResourceBroker
   (max-cpu              ; fixnum >= 1 (bounded by GERBIL_BUILD_CORES / host CPUs)
-   max-scheme-cpu       ; fixnum >= 1 (Model 47: min(max-cpu, perf-cores) for STW-GC P-core affinity)
-   max-mem-mb           ; fixnum >= 1 (Model 47: dual-dimension RSS memory admission budget in MB)
-   cpu-sem              ; :std/sync/semaphore (Model 6 lock-free fast-path counting sem)
-   scheme-sem           ; :std/sync/semaphore (Model 47 P-core cap for in-process Scheme frontend)
+   max-scheme-cpu; fixnum >= 1 (min(max-cpu, perf-cores) for STW-GC P-core affinity)
+   max-mem-mb; fixnum >= 1 (dual-dimension RSS memory admission budget in MB)
+   cpu-sem;:std/sync/semaphore (lock-free fast-path counting sem)
+   scheme-sem;:std/sync/semaphore (P-core cap for in-process Scheme frontend)
    mem-mx               ; mutex protecting memory admission condition wait
    mem-cv               ; condvar waking waiters when memory weight is released
    active-cpu           ; atomic-fxbox: currently held CPU credits
@@ -137,7 +137,7 @@
    tier-scheme          ; atomic-fxbox
    tier-native          ; atomic-fxbox (gsc/cc/link/native)
    tier-test            ; atomic-fxbox
-   phys-self-busy)      ; atomic-fxbox: 0=FREE, 1=HELD (Model 64 self-token for 1st OS subprocess)
+   phys-self-busy); atomic-fxbox: 0=FREE, 1=HELD (self-token for 1st OS subprocess)
   final: #t)
 
 (def (atomic-fxbox-record-max! box val)
@@ -177,7 +177,7 @@
      (make-atomic-fxbox 0)
      (make-atomic-fxbox 0))))
 
-;; Model 47 (`inv_SchemeFrontendWithinPCores`):
+;; (`inv_SchemeFrontendWithinPCores`):
 ;; Scale Gambit's SMP virtual processor count (`##cvmr`) monotonically UP to
 ;; `max-scheme-cpu` (P-cores), preventing slow E-core VPs from stalling STW-GC
 ;; rendezvous barriers across P-cores while never retiring live VPs mid-process.
@@ -210,7 +210,7 @@
   (atomic-fxbox-ref (SMPResourceBroker-physical-running broker) (memory-order acquire)))
 
 ;;;----------------------------------------------------------------------------
-;;; Credit + Memory Acquire / Release (Exact-Once CAS Guard: Model 36 + Model 47)
+;;; Credit + Memory Acquire / Release (Exact-Once CAS Guard: +)
 
 (def (broker-bump-tier! (broker :- SMPResourceBroker) tier)
   (cond
@@ -393,7 +393,7 @@
                               lease)))
 
 ;;;----------------------------------------------------------------------------
-;;; Native M:N Capacity Delegation (Model 36 & Model 49 `inv_NativeCapacityDelegationBalanced`)
+;;; Native M:N Capacity Delegation (`inv_NativeCapacityDelegationBalanced`)
 ;;;
 ;;; Thread-local active lease slot: `#(broker credits mem-mb tier lease-box)`.
 ;;; Allows a Gambit native green thread inside `broker-with-credit` to release its
@@ -504,7 +504,7 @@
            (broker-with-credit broker thunk credits: 1 tier: 'scheme))))
     (values on-suspend on-resume on-slice)))
 
-;; Model 47: Key-aware tier & memory-weight hooks for `make-memo-engine` (`on-key-slice:`).
+;; Key-aware tier & memory-weight hooks for `make-memo-engine` (`on-key-slice:`).
 ;; Allows Scheme frontend rules (`'scheme`, bounded to P-cores) and external native C/gsc jobs
 ;; (`'native`, full CPU budget bounded by `max-mem-mb`) to coexist cleanly in one Memo graph!
 (def (broker-memo-key-hooks (broker :- SMPResourceBroker)
@@ -556,7 +556,7 @@
         (t0 (* 1000.0 (time->seconds (current-time)))))
     (unwind-protect
       (begin
-        ;; Model 64: Gate concurrent OS subprocesses across nested brokers via
+;; Gate concurrent OS subprocesses across nested brokers via
         ;; the global POSIX FIFO jobserver. The 1st active subprocess claims the
         ;; process's implicit self-token (`phys-self-busy` CAS 0->1, zero deadlock);
         ;; 2nd+ concurrent subprocesses acquire a FIFO token and return it strictly

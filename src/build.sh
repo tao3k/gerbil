@@ -320,7 +320,7 @@ build_stdlib () {
       _std0_bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std0.o1.link-sig"
       _std_stamp="${GERBIL_BUILD_PREFIX}/.bundle-obj/stdlib.stamp"
       _std_expected="target=${GERBIL_BUILD_TARGET:-C} build=${GERBIL_BUILD_PREFIX} prefix=${GERBIL_PREFIX:-${GERBIL_BUILD_PREFIX}}"
-      # Model 52/54 (`inv_StdlibFastPathSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
+      # (`inv_StdlibFastPathSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
       # skip booting `gxi` on pure NO-OP when stdlib.stamp matches target/prefix, debug is
       # off, both split bundles + verified link-sigs & fastpath DB exist, and no std source,
       # build-bundle.ss, core `.ssi`, `_gambit#.scm`, `gxc`/`gsc`, or emitted `lib/std/*.scm`
@@ -351,7 +351,7 @@ build_stdlib () {
       plan_dir="$(mktemp -d "${TMPDIR:-/tmp}/gerbil-stdlib.XXXXXXXX")" || exit 1
       trap 'rm -rf -- "$plan_dir"' EXIT
       gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" || exit 1
-      # Model 48 (`inv_EmptyNativePlanSkipsExtraVMsSafely`): when zero native
+      # (`inv_EmptyNativePlanSkipsExtraVMsSafely`): when zero native
       # compile jobs were emitted, skip the redundant `--compile-native` VM boot;
       # skip `build-bundle.ss` only when `libgerbil-std.o1` already exists and
       # is strictly newer than every core `.ssi` and emitted `.scm` output.
@@ -361,7 +361,7 @@ build_stdlib () {
         bundle_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std.o1.link-sig"
         std0_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std0.o1"
         std0_sig="${GERBIL_BUILD_PREFIX}/.bundle-obj/libgerbil-std0.o1.link-sig"
-        # Model 50/54 (`inv_BundleVerifiedStampSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
+        # (`inv_BundleVerifiedStampSound`, `inv_SplitBundlePerPhaseFreshnessSound`):
         # when `build-bundle.ss` verified `bundle-up-to-date?` / `std0-up-to-date?` and advanced
         # their link-sig stamps, compare core `.ssi` and `.scm` against the older verified stamp
         # so NO-OP skips redundant `build-bundle.ss` VMs without touching either `.o1` image.
@@ -386,7 +386,7 @@ build_stdlib () {
           echo "... up to date ${bundle} (empty native plan)"
         fi
       else
-        # Model 51 (`inv_SingleVmPlanBundleOrdering`): execute native gsc compilation
+        # (`inv_SingleVmPlanBundleOrdering`): execute native gsc compilation
         # and bundle update sequentially in a single `gxi` VM after the expander exits.
         (cd .. && gxi ./build/build-bundle.ss --after-plan "$plan_dir/output") || exit 1
       fi
@@ -424,7 +424,7 @@ build_libgerbil () {
   if [ -f "$_lg_shlib" ] && [ -f "$_lg_stamp" ] && [ "$_lg_stamp" -nt "$_lg_shlib" ]; then
     _lg_ref="$_lg_stamp"
   fi
-  # Model 51/52 (`inv_LibgerbilFastPathSound`): skip booting `gxi` when libgerbil
+  # (`inv_LibgerbilFastPathSound`): skip booting `gxi` when libgerbil
   # and its verified caches/sigs exist, prefix matches, debug is off, and no
   # spec/config/script/_gambit.c or non-tools/non-polydactyl static/{dir,scm,c,o}
   # input is newer than the verified reference stamp.
@@ -457,7 +457,7 @@ build_lang () {
   _bl_stamp="${GERBIL_BUILD_PREFIX}/.bundle-obj/lang.stamp"
   _bl_expected="build=${GERBIL_BUILD_PREFIX}"
   _bl_bundle="${GERBIL_BUILD_PREFIX}/lib/libgerbil-std.o1"
-  # Model 52 (`inv_LangFastPathAndToolsPolydactylSound`): skip booting `gxi` when
+  # (`inv_LangFastPathAndToolsPolydactylSound`): skip booting `gxi` when
   # `gerbil/polydactyl.{ssi,scm}` exist, lang.stamp matches, and no lang source/dir,
   # `_gambit#.scm`, `libgerbil-std.o1`, or upstream `.ssi` is newer than the stamp.
   if [ -f "$_bl_stamp" ] && \
@@ -482,7 +482,7 @@ build_lang () {
 build_tools () {
   feedback_low "Building gerbil tools"
   enable_gcc_fast_macro_flags
-  # Model 48 (`inv_GxexecFreshnessSound`): recompile gxexec only when missing or stale.
+  # (`inv_GxexecFreshnessSound`): recompile gxexec only when missing or stale.
   if [ ! -x "${GERBIL_BUILD_PREFIX}/bin/gxexec" ] || [ tools/gxexec.c -nt "${GERBIL_BUILD_PREFIX}/bin/gxexec" ]; then
     ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
     mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
@@ -495,7 +495,7 @@ build_tools () {
   _bt_link_c="${GERBIL_BUILD_PREFIX}/lib/libgerbil_.c"
   _bt_stamp="${GERBIL_BUILD_PREFIX}/.bundle-obj/tools.stamp"
   _bt_expected="aot=${GERBIL_BUILD_AOT_TOOLS:-no} build=${GERBIL_BUILD_PREFIX} prefix=${GERBIL_PREFIX:-${GERBIL_BUILD_PREFIX}}"
-  # Model 51 (`inv_ToolsFastPathSound`): skip booting `gxi` when the verified
+  # (`inv_ToolsFastPathSound`): skip booting `gxi` when the verified
   # tools.stamp matches current AOT/prefix mode, all tool outputs & AOT binaries
   # exist, and no tool source/dir, upstream `.ssi`, bundle, or libgerbil is newer.
   _bt_fast=no
@@ -537,7 +537,7 @@ build_tools () {
     echo "... up to date gerbil tools"
     return 0
   fi
-  # Model 50 (`inv_SingleVmToolsOrderingSound`): run `tools/build.ss` followed by
+  # (`inv_SingleVmToolsOrderingSound`): run `tools/build.ss` followed by
   # `build-aot-tools!` in one single `gxi` VM when AOT tools are enabled.
   if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
     (cd tools && gxi -e '(load "./build.ss") (main) (gx#import-module (path-expand "build-aot.ss") #t #t) ((eval (quote gerbil/tools/build-aot#build-aot-tools!)))') || die

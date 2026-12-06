@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 45):
+;;; SMP Verification Test Suite:
 ;;;   1. Deterministic `manifest.lock` extending upstream's `manifest.ss` family:
 ;;;      - Exact commit SHA pinning even after remote repo advances HEAD (`inv_LockedCheckoutMatchesExactCommit`);
 ;;;      - Zero-network-RTT warm locked install skips git fetch/pull (`inv_LockedLocalCommitSkipsNetworkFetch`);
@@ -102,7 +102,7 @@
   (test-suite "Deterministic manifest.lock, Watch-Safe manifest.ss & Unified gerbil build Auto-Attach"
 
     ;; ------------------------------------------------------------------------
-    ;; Test 1: Deterministic `manifest.lock` & `--frozen` CI Mode (Model 45)
+;; Test 1: Deterministic `manifest.lock` & `--frozen` CI Mode
     (test-case "manifest.lock exact commit pinning, zero-network warm install & --frozen drift rejection"
       (let* ((root   (dml-make-tmp-root "lock"))
              (repos  (path-expand "repos" root))

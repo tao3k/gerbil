@@ -3,7 +3,7 @@
 ;;; B2_MemoEngine: Direct-Style Incremental Memo/DICE Engine on Native Gambit M:N Green Threads
 ;;; with Salsa 3.0 Durability Tiers, Backdating, Shallow Value Eviction, Lock-Free Hit Fast Path,
 ;;; Parallel Dependency Fan-Out (`:std/sync/nursery`), Single-Flight Native `:std/sync/completion`,
-;;; Dynamic Cycle Detection, and Zero Userspace Fiber Reinvention (Model 33 & Model 49).
+;;; Dynamic Cycle Detection, and Zero Userspace Fiber Reinvention.
 ;;;
 ;;; Architecture (Rule 4d — Native-First Fidelity):
 ;;;   - Uses Gambit's native C-level M:N green-thread scheduler (`with-nursery`, `nursery-spawn`,
@@ -120,7 +120,7 @@
    on-suspend       ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
    on-resume        ; optional 0-arg (lambda () ...) hook for B4_SMPResourceBroker
    on-slice         ; optional (lambda (thunk) ...) CPU credit scope
-   on-key-slice)    ; optional (lambda (key thunk) ...) key-aware tier+mem scope (Model 47)
+   on-key-slice); optional (lambda (key thunk)...) key-aware tier+mem scope
   final: #t)
 
 (defstruct MemoSession

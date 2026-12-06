@@ -45,7 +45,7 @@
 ;; so every deferred `compile-and-commit-obj` job commits safely under the active lease.
 (def current-make-exe-cas-state (make-parameter #f))
 
-;; Model 62 (`inv_TransitiveBodyEditUsesFastSkipGxc`, `inv_DirectIfaceOrMainEditRunsFullGxc`):
+;; (`inv_TransitiveBodyEditUsesFastSkipGxc`, `inv_DirectIfaceOrMainEditRunsFullGxc`):
 ;; Set to `#t` by `build-worker` ONLY when an `exe:` target needs relinking solely
 ;; because a transitive runtime `static/*.scm` changed (main source, includes, and
 ;; direct/transitive `.ssi`/`.ssxi.ss` are all fresh, and neither `force:` nor FPO
@@ -265,7 +265,16 @@
                (file-exists? (static-path mod settings)))
     (gxc-compile mod gsc-opts settings #f))
   (message "... compile exe " mod " -> " binpath)
-  (gxc#compile-exe srcpath gxc-opts))
+  (let* ((lp0 (load-path))
+         (libdir (path-expand (settings-libdir settings))))
+    (if (or (member (settings-libdir settings) lp0)
+            (member libdir lp0))
+      (gxc#compile-exe srcpath gxc-opts)
+      (unwind-protect
+        (begin
+          (set-load-path! (append lp0 (list libdir)))
+          (gxc#compile-exe srcpath gxc-opts))
+        (set-load-path! lp0)))))
 
 (def (compile/static-linkage mod opts settings compile-e)
   (when (member "--enable-shared" (string-split (configure-command-string) #\'))

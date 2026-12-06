@@ -1,8 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; SMP & Adversarial Verification Suite:
-;;;   - :std/make/cas    (ContentAddressedStore, Model 35)
-;;;   - :std/make/broker (SMPResourceBroker, Model 36)
+;;;   -:std/make/cas (ContentAddressedStore)
+;;;   -:std/make/broker (SMPResourceBroker)
 
 (import :std/crypto/digest
         :std/encoding/hex

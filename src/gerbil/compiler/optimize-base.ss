@@ -36,7 +36,7 @@ namespace: gxc
   (lambda (self)
     (struct-instance-init! self (make-hash-table-eq) (make-hash-table-eq) (make-hash-table-eq) (make-hash-table-eq))))
 
-;; Lock-free 64-shard immutable COW snapshot + thread-private overlay (Model 21 v2).
+;; Lock-free 64-shard immutable COW snapshot + thread-private overlay (v2).
 ;; Published shard tables are strictly immutable; readers never acquire locks and
 ;; commits COW-clone only the touched shards before an atomic snapshot swap.
 (def +optimizer-shard-count+ 64)

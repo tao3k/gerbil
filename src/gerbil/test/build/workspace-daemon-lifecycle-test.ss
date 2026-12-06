@@ -1,9 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; End-to-End Adversarial & SMP Verification Suite:
-;;;   :std/make/daemon (WorkspaceDaemon over core build, Model 38)
+;;;:std/make/daemon (WorkspaceDaemon over core build)
 ;;;
-;;; Verifies ALL 5 Model 38 invariants against real POSIX flock(2), native kqueue(2)
+;;; Verifies ALL 5 invariants against real POSIX flock(2), native kqueue(2)
 ;;; EVFILT_VNODE / inotify, broker physical process drain, and TCP loopback RPC:
 ;;;   1. inv_SingleDaemonOwnerLock: Second daemon on same workspace raises DaemonLockError
 ;;;      (and succeeds cleanly AFTER first daemon calls workspace-daemon-stop!)
@@ -64,7 +64,7 @@
 (def workspace-daemon-lifecycle-test
   (test-suite ":std/make/daemon (Single-Owner Warm Build+Test Workspace Daemon)"
 
-    (test-case "Model 38: Exclusive flock split-brain prevention, kqueue watch coalescing, overflow full-rescan, stale-event drop & warm RPC"
+    (test-case "Exclusive flock split-brain prevention, kqueue watch coalescing, overflow full-rescan, stale-event drop & warm RPC"
       (let* ((tmp (make-temp-dir "gerbil-wd-daemon"))
              (src (path-expand "src" tmp))
              (pkg (string-append "wdpkg" (number->string (getpid)))))
@@ -170,7 +170,7 @@
                 (workspace-daemon-stop! d2))))
           (rm-rf! tmp))))
 
-    (test-case "Model 38: Active-epoch cancel & client disconnect reaps children (physical-running == 0)"
+    (test-case "Active-epoch cancel & client disconnect reaps children (physical-running == 0)"
       (let* ((tmp (make-temp-dir "gerbil-wd-cancel"))
              (src (path-expand "src" tmp))
              (started (make-atomic-fxbox 0))

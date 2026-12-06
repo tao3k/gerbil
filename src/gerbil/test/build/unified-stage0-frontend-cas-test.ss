@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 72: unified_stage0_frontend_cas.qnt):
+;;; Gate 3 semantic tests (unified_stage0_frontend_cas.qnt):
 ;;;   1. 100% hermetic multi-module clean rebuild (`rm -rf lib bin`):
 ;;;        - Cold build commits Stage-0 (`.ssi`/`.ssxi.ss`/`~N.scm`/`static/*.scm`/`jobs.sexp`)
 ;;;          and Stage-1/2 (`.bundle-obj/*.{c,o}`) into the unified `:std/make/cas` store.
@@ -67,7 +67,7 @@
 (def unified-stage0-frontend-cas-test
   (test-suite "unified Stage-0 frontend CAS"
 
-    (test-case "Model 72: cas-stage0-non-hermetic? detects compile-time IO fail-closed"
+    (test-case "cas-stage0-non-hermetic? detects compile-time IO fail-closed"
       (check (cas-stage0-non-hermetic? (string->utf8 "(def (f x) (read-file-string x))") #t) => #f)
       (check (cas-stage0-non-hermetic? (string->utf8 "(defsyntax (m stx) #'42)") #t) => #f)
       (check (cas-stage0-non-hermetic? (string->utf8 "(defsyntax (m stx) (read-file-string \"x\"))") #t) => #t)
@@ -75,7 +75,7 @@
       (check (cas-stage0-non-hermetic? (string->utf8 "(define (macro-fn) (call-with-input-file \"x\" read))") #f) => #t)
       (check (cas-stage0-non-hermetic? (string->utf8 "(define (macro-fn x) (+ x 1))") #f) => #f))
 
-    (test-case "Model 72: 100% hermetic clean rebuild hits Stage-0 CAS with 0 worker runs, plus force: and optimize: isolation"
+    (test-case "100% hermetic clean rebuild hits Stage-0 CAS with 0 worker runs, plus force: and optimize: isolation"
       (let* ((tmp (string-append "/tmp/gerbil-s0cas-herm-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
              (gp  (path-expand "gp" tmp))
@@ -167,7 +167,7 @@
           (set-load-path! orig-lp)
           (s0cas-rm-rf tmp))))
 
-    (test-case "Model 72: non-hermetic compile-time IO macro & its consumers bypass Stage-0 CAS"
+    (test-case "non-hermetic compile-time IO macro & its consumers bypass Stage-0 CAS"
       (let* ((tmp (string-append "/tmp/gerbil-s0cas-nonherm-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
              (gp  (path-expand "gp" tmp))

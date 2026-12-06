@@ -3,7 +3,7 @@
 ;;; B1_SnapshotVFS: Lock-Striped Epoch-Stamped Virtual Filesystem, Salsa Durability Tiers &
 ;;; Stat-Keyed Content Digest Store
 ;;;
-;;; Implements REL-01 & Model 33 (memo_dice_epoch_invalidation.qnt):
+;;; Implements REL-01 & (memo_dice_epoch_invalidation.qnt):
 ;;;   - Lock-free atomic epoch & Salsa 3.0 Durability Tiers (LOW=0, MEDIUM=1, HIGH=2)
 ;;;   - Pure-Scheme lexical path canonicalization (zero path-normalize realpath/getcwd lock!)
 ;;;   - 16-shard lock-striped per-epoch observation cache & stat-keyed digest-db

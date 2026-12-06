@@ -1,9 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; End-to-End Adversarial & SMP Verification Suite:
-;;;   :std/make/test-engine (HermeticTestEngine over core build, Model 37)
+;;;:std/make/test-engine (HermeticTestEngine over core build)
 ;;;
-;;; Verifies ALL 7 Model 37 invariants & Red-Team controls:
+;;; Verifies ALL 7 invariants & Red-Team controls:
 ;;;   1. Zero-hardcoding automatic capability classification (direct & transitive OS-global cap -> 'process)
 ;;;   2. Hermetic subprocess env isolation (ambient non-whitelisted env stripped; whitelisted env bound to key)
 ;;;   3. Strict pass-only CAS caching (inv_NeverCacheFailure: fail/crash/timeout NEVER cached!)
@@ -57,7 +57,7 @@
 (def hermetic-test-engine-cas-test
   (test-suite ":std/make/test-engine (Hermetic Test Sandbox, Capability Isolation & CAS)"
 
-    (test-case "Model 37: Automatic capability isolation, compiler-graph + test-engine runtime ~0 invalidation, env hermeticity & CAS"
+    (test-case "Automatic capability isolation, compiler-graph + test-engine runtime ~0 invalidation, env hermeticity & CAS"
       (let* ((tmp (make-temp-dir "gerbil-hte-real"))
              (src (path-expand "src" tmp))
              (lib (path-expand "lib" tmp))
@@ -172,7 +172,7 @@
                 (setenv "M4_ALLOWED_FLAG"))))
           (rm-rf! tmp))))
 
-    (test-case "Model 37: Strict Pass-Only CAS, Fixture Directory Digest, & Crash Quarantine with Orphan Kill"
+    (test-case "Strict Pass-Only CAS, Fixture Directory Digest, & Crash Quarantine with Orphan Kill"
       (let* ((tmp (make-temp-dir "gerbil-hte-quarantine"))
              (fix-dir (path-expand "fixtures" tmp))
              (fix-file (path-expand "data.txt" fix-dir))

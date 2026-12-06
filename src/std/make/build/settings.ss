@@ -96,7 +96,7 @@
           cand
           default-gerbil-gxi))))
 
-;; Model 68: Critical-Path LPT Priority Ready-Queue (`make-priority-workq`)
+;; Critical-Path LPT Priority Ready-Queue (`make-priority-workq`)
 
 (extern namespace: #f
   ##cvmr
@@ -107,7 +107,7 @@
   ##set-live-percent!
   ##process-statistics)
 
-;; Model 65 (`inv_WatermarkGcBoundsHeap`):
+;; (`inv_WatermarkGcBoundsHeap`):
 ;; Trigger major `(##gc)` only when live heap exceeds 50% of `GAMBOPT` max-heap
 ;; (or 512 MB when uncapped), preventing unnecessary all-VP STW pauses on low heap.
 (def (make-heap-over-watermark?)
@@ -118,7 +118,7 @@
          (limit (if (> cap 0) (* 0.5 cap) 536870912.0)))
     (> heap limit)))
 
-;; Model 48/55 (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
 ;; Delegate to canonical cached `available-perf-cores` in `:gerbil/compiler/base`.
 (def (make-host-perf-cores)
   (available-perf-cores))
@@ -304,7 +304,7 @@ TODO:
     ([copy: file] [(library-path file #f settings)])
     (else (error "unknwon buildspec" spec))))
 
-;; Model 62 (`inv_NoSilentStaleExecutable`, `inv_TransitiveBodyEditUsesFastSkipGxc`):
+;; (`inv_NoSilentStaleExecutable`, `inv_TransitiveBodyEditUsesFastSkipGxc`):
 ;; Predicate identifying executable build specs whose linked binary embeds all
 ;; transitive runtime `static/*.scm` products.
 (def (exe-spec? spec)
@@ -313,7 +313,7 @@ TODO:
        #t))
 
 ;; Outputs whose mtimes always advance on compilation (Ninja restat semantics,
-;; Model 22 v2, Model 32 & Model 62): gxc .ssi/.ssxi.ss and ~0.scm/static/*.scm
+;; v2): gxc.ssi/.ssxi.ss and ~0.scm/static/*.scm
 ;; preserve mtime under early cutoff (and exe static/*.scm preserves mtime under
 ;; `current-make-exe-skip-gxc?`), so freshness comparisons use the pure loader
 ;; `.scm` for libraries and the linked binary for executables, while `spec-outputs`
@@ -326,7 +326,7 @@ TODO:
      [(binary-path modf opts settings)])
     (else (spec-outputs spec settings))))
 
-;; Model 59 (`inv_LazyCasZeroStartupOnLibOnly`, `inv_LeaseHeldAcrossDeferredCompileJobs`):
+;; (`inv_LazyCasZeroStartupOnLibOnly`, `inv_LeaseHeldAcrossDeferredCompileJobs`):
 
 (def (file-timestamp (file : :string))
   => :flonum
@@ -342,7 +342,7 @@ TODO:
         (if (> ts2 ts) ts2 ts))
       ts)))
 
-;; Model 62 (`inv_NoSilentStaleExecutable`): runtime-aware library timestamp
+;; (`inv_NoSilentStaleExecutable`): runtime-aware library timestamp
 ;; for executable freshness — computes max(.ssi, .ssxi.ss, static/<mangled>.scm)
 ;; across `dirs` using native `gxc#static-module-name` (Rule 4d).
 (def (static-library-timestamp/load-path (id : :symbol) (dirs : :list))

@@ -7,7 +7,7 @@
 ;;;   - B4_SMPResourceBroker     (:std/make/broker)         single global CPU + physical waitpid budget
 ;;;   - B5_MultiPhaseCompilerGraph (:std/make/compiler-graph) transitive runtime-body dependency binding
 ;;;
-;;; Implements Model 37 (hermetic_test_action_and_sandbox.qnt):
+;;; Implements (hermetic_test_action_and_sandbox.qnt):
 ;;;   - inv_NeverCacheFailure:        Non-passing verdicts ('fail/'crash/'timeout) NEVER enter CAS.
 ;;;   - inv_FixtureAndAbiDigestSound: Merkle key binds runtime ABI, full transitive runtime (~0) module
 ;;;                                   action-keys (NOT .ssi interface-only!), declared fixtures,
@@ -72,7 +72,7 @@
 ;;; Defaults & Data Structures
 
 ;; OS-process-global capability modules whose direct or transitive import
-;; automatically promotes a test to hermetic OS-subprocess isolation (Model 37).
+;; automatically promotes a test to hermetic OS-subprocess isolation.
 (def +default-global-cap-modules+
   '(:std/os/signal
     :std/os/signal-handler
@@ -401,7 +401,7 @@
          (when msrc (visit-source! msrc #f))))
      (TestSpec-deps spec))
     (let* ((has-cap? (pair? cap-hits))
-           ;; Safety-first classification (Model 37 inv_GlobalCapAutoIsolated):
+;; Safety-first classification (inv_GlobalCapAutoIsolated):
            ;; Explicit 'process OR ANY transitive OS-global capability -> MUST use 'process!
            (mode (if (or (eq? (TestSpec-isolation spec) 'process) has-cap?)
                    'process
@@ -450,7 +450,7 @@
 (def (te-env-sig (eng :- HermeticTestEngine) (spec :- TestSpec))
   (hex-encode (cas-sha256-bytes (string->utf8 (object->string (te-collect-whitelisted-env eng spec))))))
 
-;; Compute deterministic Merkle Test Action Key (Model 37):
+;; Compute deterministic Merkle Test Action Key:
 ;; Binds ABI + test source + includes + FULL transitive runtime (~0) module action-keys +
 ;; declared fixtures + isolation mode + whitelisted env values!
 (def (te-compute-action-key (eng :- HermeticTestEngine)
@@ -470,13 +470,13 @@
                 isolation-mode
                 (and src-obs (cons (VfsObservation-kind src-obs) (VfsObservation-digest src-obs)))
                 (map (lambda (o) (cons (VfsObservation-kind o) (VfsObservation-digest o))) inc-obs)
-                ;; CRITICAL (Model 37 Red-Team #6): bind to FULL ModuleBuildResult-action-key
+;; CRITICAL (Red-Team #6): bind to FULL ModuleBuildResult-action-key
                 ;; (includes ~0 runtime body + transitive runtime deps, NOT interface-digest only!)
                 (map (lambda (r) (cons (ModuleBuildResult-mod-id r) (ModuleBuildResult-action-key r)))
                      dep-results)
                 fixture-obs
                 env-pairs)
-          ;; Model 43 inv_CrossPkgTestKeyIncludesTransitiveRuntime:
+;; inv_CrossPkgTestKeyIncludesTransitiveRuntime:
           ;; Bind cross-package transitive runtime digest into test CAS key!
           (if (and (string? extra-dep-digest) (fx> (string-length extra-dep-digest) 0))
             (list extra-dep-digest)
@@ -535,7 +535,7 @@
              (test-result-ok? res))))))))
 
 ;; Execute a pure test inside a fresh isolated `make-thread-group` with timeout &
-;; deterministic Crash Quarantine (Model 37 inv_CrashQuarantinedNoPoison).
+;; deterministic Crash Quarantine (inv_CrashQuarantinedNoPoison).
 (def (te-run-pure-test! (eng :- HermeticTestEngine) (spec :- TestSpec) action-key)
   (let* ((t0 (now-ms))
          (tg (make-thread-group (string->symbol (string-append "te-" (symbol->string (TestSpec-id spec))))))
@@ -617,7 +617,7 @@
          (sandbox (te-make-sandbox-dir "gerbil-te-proc"))
          (libdir (HermeticTestEngine-libdir eng))
          ;; Construct strictly whitelisted environment (zero ambient secret leakage!)
-         ;; with native Gambit per-worker VP, live-ratio, & hard heap ceiling (Model 56).
+;; with native Gambit per-worker VP, live-ratio, & hard heap ceiling.
          (env-list
           (let* ((base-env
                   (let loop ((ps env-pairs) (acc (list (string-append "TMPDIR=" sandbox))))
@@ -689,7 +689,7 @@
       (proc lease)
       (cas-with-lease (HermeticTestEngine-cas eng) proc))))
 
-;; First-class Memo test action rule over VFS/Memo/CAS/Broker/CompilerGraph (Model 37 & Model 43).
+;; First-class Memo test action rule over VFS/Memo/CAS/Broker/CompilerGraph.
 (def (te-run-test-rule (eng :- HermeticTestEngine) test-id (extra-dep-digest ""))
   (let* ((spec (or (hash-get (HermeticTestEngine-specs-by-id eng) test-id)
                    (error "unknown test id in HermeticTestEngine" test-id)))
@@ -753,7 +753,7 @@
                             (te-run-pure-test! eng spec action-key))))
                  (if (eq? (TestRunResult-verdict res) 'pass)
                    (begin
-                     ;; STRICT PASS-ONLY CAS PUBLICATION (Model 37 inv_NeverCacheFailure)!
+;; STRICT PASS-ONLY CAS PUBLICATION (inv_NeverCacheFailure)!
                      ;; Publishes directly as an atomic 0444 manifest with outputs='() (zero temp
                      ;; files, zero /tmp APFS contention, 16-shard CAS cache).
                      (cas-publish-manifest!

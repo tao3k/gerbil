@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 56):
+;;; Regression Tests:
 ;;;   1. Native per-worker `GAMBOPT` hard heap ceiling (`broker-worker-heap-cap-kb`,
 ;;;      `broker-worker-gambopt`, `gxtest-worker-gambopt`) — dynamically derived from
 ;;;      host RAM / worker slots, preserving explicit user `h<N>`/`max-heap=`/`l<N>`

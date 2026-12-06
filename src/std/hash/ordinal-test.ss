@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Unit tests for `:std/hash/ordinal` (Model 74: compact_scc_ordinal_merkle_graph.qnt)
+;;; Unit tests for `:std/hash/ordinal` (compact_scc_ordinal_merkle_graph.qnt)
 
 (import :std/error
         :std/test

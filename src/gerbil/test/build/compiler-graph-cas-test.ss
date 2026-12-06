@@ -1,9 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; End-to-End Real-Compilation SMP & Adversarial Verification Suite:
-;;;   :std/make/compiler-graph (MultiPhaseCompilerGraph over core build, Model 39)
+;;;:std/make/compiler-graph (MultiPhaseCompilerGraph over core build)
 ;;;
-;;; Verifies ALL 6 Model 39 invariants against REAL `:gerbil/compiler` `compile-module` + `gsc`:
+;;; Verifies ALL 6 invariants against REAL `:gerbil/compiler` `compile-module` + `gsc`:
 ;;;   1. Cold parallel build of a real 5-module Gerbil package (runtime + defsyntax macro + include)
 ;;;   2. Runtime body-only edit -> 100% Early Cutoff on downstream runtime consumers!
 ;;;   3. Macro (~1) body edit -> macro consumer MUST recompile & produce new macro-expanded result!

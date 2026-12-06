@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 69: cross-package exe stage reuse & P-core gsc pool):
+;;; Gate 3 semantic tests (cross-package exe stage reuse & P-core gsc pool):
 ;;;   1. Cross-package external precompiled `.bundle-obj/*.o` stage reuse during
 ;;;      `exe:` linking (`resolve-exe-shared-stage`, `extract-abi-cc-flags`):
 ;;;        - External package compiled with package-local `-O0` / `-D___SINGLE_HOST_LIMIT=512`

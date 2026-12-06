@@ -1,11 +1,11 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 48):
+;;; SMP Verification Test Suite:
 ;;;   1. `:std/make` P-Core VP Cap (`inv_SelfBuildVpsWithinPCores`) & Memoized `shell-config`:
 ;;;      - `shell-config` memoizes repeated invocations cleanly across concurrent SMP threads;
 ;;;      - `make` builds never exceed `broker-host-perf-cores` Gambit VPs.
 ;;;   2. `src/std/build.ss` `compiled-make-fresh?` Model-32 `.ssi` Cutoff Resilience
 ;;;      (`inv_CompiledMakeFreshSound`):
-;;;      - Returns `#t` when `make.ssi` kept an older mtime under Model 32 cutoff while
+;;;      - Returns `#t` when `make.ssi` kept an older mtime cutoff while
 ;;;        `make.scm` and `libgerbil-std.o1` are strictly newer than `driver.ssi` and sources;
 ;;;      - Returns `#f` immediately whenever `driver.ssi` or any bootstrap `.ss` source is
 ;;;        newer than `libgerbil-std.o1` or `make.scm`.
@@ -51,7 +51,7 @@
     (create-directory* dir)
     dir))
 
-;; Local mirror of Model 48 `compiled-make-fresh?` contract for isolated tmpdir verification.
+;; Local mirror `compiled-make-fresh?` contract for isolated tmpdir verification.
 (def (shb-check-compiled-make-fresh? srcdir libdir)
   (let ((make-ssi (path-expand "std/make.ssi" libdir))
         (make-scm (path-expand "std/make.scm" libdir))
@@ -138,7 +138,7 @@
       (check (<= (##current-vm-processor-count) (broker-host-perf-cores)) => #t))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 2: Model 48 `inv_CompiledMakeFreshSound` under Model-32 `.ssi` cutoff
+;; Test 2: `inv_CompiledMakeFreshSound` under Model-32 `.ssi` cutoff
     (test-case "compiled-make-fresh? survives Model-32 .ssi cutoff while catching stale core/sources"
       (let* ((root   (shb-make-tmp-root "makefresh"))
              (srcdir (path-expand "src" root))
@@ -182,7 +182,7 @@
           (when (file-exists? root) (delete-file-or-directory root #t)))))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 3: Model 48 `inv_AotToolIncrementalFreshnessSound`
+;; Test 3: `inv_AotToolIncrementalFreshnessSound`
     (test-case "Incremental AOT tool freshness rejects symlinks, sig mismatch & stale libgerbil"
       (let* ((root   (shb-make-tmp-root "aotfresh"))
              (srcdir (path-expand "src" root))

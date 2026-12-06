@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 57):
+;;; Regression Tests:
 ;;;   1. Single-source canonical `available-host-mem-mb`, `worker-heap-cap-kb`,
 ;;;      `worker-gambopt`, and `env-with-worker-gambopt` in `:gerbil/compiler/base`
 ;;;      (using PATH-resolved `sysctl`, delegated by `:std/make/broker`).

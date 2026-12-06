@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 52):
+;;; Regression Tests:
 ;;;   1. `gxtest-hybrid-budget` P-core, RAM-cap, core-sum, and 1c non-overlap invariants.
 ;;;   2. Concurrent hybrid `gxtest` pure+proc overlap:
 ;;;      - all-pass concurrent run + atomic pass-receipt caching + 2nd-run cache hit;

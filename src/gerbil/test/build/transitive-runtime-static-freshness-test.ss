@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; End-to-End Verification Suite (Model 62: Transitive Runtime-Static
+;;; End-to-End Verification Suite (Transitive Runtime-Static
 ;;; Freshness for `exe:` Targets & Sound `skip-gxc?` Fast Exe Relink):
 ;;;   1. Direct library body-only edit under early-cutoff: `lib` rebuilds
 ;;;      (`static/*.scm` updates while `.ssi`/`.ssxi.ss` preserve mtime);
@@ -97,9 +97,9 @@
     (number->string n)))
 
 (def transitive-runtime-static-freshness-test
-  (test-suite "Transitive Runtime-Static Freshness & Sound skip-gxc? Exe Relink (Model 62)"
+  (test-suite "Transitive Runtime-Static Freshness & Sound skip-gxc? Exe Relink"
 
-    (test-case "Model 62: 16-deep chain body-only root edit skips m01..m15 & main gxc-compile, relinks fresh binary, and preserves 0-edit NO-OP"
+    (test-case "16-deep chain body-only root edit skips m01..m15 & main gxc-compile, relinks fresh binary, and preserves 0-edit NO-OP"
       (let ((tmp (make-temp-dir "trf-chain")))
         (unwind-protect
           (let* ((gxi (path-expand "bin/gxi" (gerbil-home)))

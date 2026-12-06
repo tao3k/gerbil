@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; Selective Dirty-Cone Planner, `.ssi`/Include Fastpath Inspection, and
 ;;; Package-Level WitnessTree NO-OP Snapshot (`:std/make/build/plan`,
-;;; Model 26, 31, 49, 50, 63, 75).
+;;;).
 
 (import :std/sync/completion
         :std/sync/nursery
@@ -15,7 +15,7 @@
   bs-spec-fastpath-fresh?
   bs-plan-selective-build)
 
-;; Single source of truth for full fast-path freshness verification (Model 26, 31, 49 & 63).
+;; Single source of truth for full fast-path freshness verification.
 (def (bs-spec-fastpath-inspect (bs :- BuildState) spec id wait-completions? (known-clean? #f))
   (let* ((settings (BuildState-settings bs))
          (fp-db (BuildState-fp-db bs))
@@ -78,7 +78,7 @@
                            check-ids)))
                     (values (not any-newer?) #f check-ids includes)))))
             (values #f #f [] []))))
-      ;; Model 63: stat-validated `exe:` fastpath checking static includes, direct
+;; stat-validated `exe:` fastpath checking static includes, direct
       ;; `.ssi`/`.ssxi.ss`, AND all transitive runtime `static/*.scm` timestamps.
       (if (and (exe-spec? spec)
                (not (hash-get stale-ids id))
@@ -132,7 +132,7 @@
                 (bs-spec-fastpath-inspect bs spec id wait-completions? known-clean?)))
     (values fresh? inc-newer?)))
 
-;; Unified stat-validated fastpath inspection (Model 31, 49, 50 & 75):
+;; Unified stat-validated fastpath inspection:
 ;;   - Checks O(1) package-level WitnessTree root on 0-edit builds first;
 ;;   - Falls back to parallel per-spec `.ssi`/include inspection + reverse BFS dirty-cone;
 ;;   - Persists settled WitnessTree snapshot into `.make-fastpath.db` on verified clean runs.
@@ -162,7 +162,7 @@
                      (settings-optimize settings)
                      (settings-debug settings)
                      (map (lambda (info) (vector-ref info 1)) pre-info))))
-         ;; Model 75 (`inv_WitnessTreePkgNoopSoundAndExactDirtyCone`):
+;; (`inv_WitnessTreePkgNoopSoundAndExactDirtyCone`):
          ;; O(1) package-level WitnessTree root check on 0-edit clean builds.
          (pkg-wit-hit?
           (and pkg-wit-key

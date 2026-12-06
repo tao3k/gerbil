@@ -43,7 +43,7 @@
 (def +gxtest-worker-max-jobs+ 32)
 (def +gxtest-dispatcher-proto+ "gxtest/dispatcher")
 
-;; Model 47 (`inv_SchemeFrontendWithinPCores`):
+;; (`inv_SchemeFrontendWithinPCores`):
 ;; Scale Gambit SMP VPs monotonically UP to P-cores (`min(cores, broker-host-perf-cores)`),
 ;; preventing slow E-cores from stalling STW-GC barriers across P-cores while never
 ;; retiring live VPs mid-process.
@@ -101,7 +101,7 @@
     (rest-arguments 'args
                     help: "test files or directories to execute tests in; appending /... to a directory will recursively execute or tests in it. If no arguments are passed, all tests in the current directory are executed.")))
 
-;; Model 46/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; (`inv_SingleSourceDaemonProbeLazyAndSafe`):
 ;; Delegate to canonical `workspace-daemon-try-port` in `:std/make/daemon`.
 (def (gxtest-try-daemon-port (state-dir : :string))
   (workspace-daemon-try-port state-dir))
@@ -165,7 +165,7 @@
                 #f))
              (_ #f))))))
 
-;; Model 46 (`inv_RelocatableCasKeyCrossMachineHit`):
+;; (`inv_RelocatableCasKeyCrossMachineHit`):
 ;; Normalize `$GP/` (GERBIL_PATH), `$CWD/` (workspace root), and `$GH/` (GERBIL_HOME)
 ;; path prefixes so identical test suites at different checkout directories share CAS keys!
 (def (gxtest-relocatable-path (path : :string) (roots : :vector))
@@ -189,7 +189,7 @@
           (path-expand ".gerbil/cache/cas" home)
           (path-expand "cache/cas" (gerbil-path))))))
 
-;; Model 46 (`inv_RemoteCasPassOnlyNoFailedReceipt`, `inv_RemoteCasReadOnlyRespectsPushFlag`):
+;; (`inv_RemoteCasPassOnlyNoFailedReceipt`, `inv_RemoteCasReadOnlyRespectsPushFlag`):
 ;; Open unified `:std/make/cas` store for verified read-through (and explicit `--push-cas` write-through).
 (def (gxtest-open-cas-store (incremental? : :boolean)
                             (cas-dir :? :string)
@@ -244,7 +244,7 @@
                              incremental? cache-dir cas
                              #f #f #f #f #f (and .?parallel #t)))
         ((fx> (length (collect-files args)) 1)
-         ;; Model 47 Capability-Aware Hybrid Execution (all core counts 1..N):
+;; Capability-Aware Hybrid Execution (all core counts 1..N):
          ;; Pure unit tests run in-process inside isolated thread-groups sharing ONE warm expander
          ;; (~10x lower RSS, zero Gambit VM fork storm), while global-capability / heavy tests
          ;; (and any crashed pure test retry) run in bounded isolated OS subprocesses!
@@ -266,7 +266,7 @@
     open-process start-process! run-process
     compile-module compile-exe))
 
-;; Model 47/58 (`inv_GlobalCapTestNeverRunsInProcess`, `inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+;; (`inv_GlobalCapTestNeverRunsInProcess`, `inv_GlobalCapAndFfiNeverSharePersistentWorker`):
 ;; Two-tier static + transitive capability taxonomy:
 ;;   - Tier B (`fresh-proc`): process-irreversible native C-FFI / dylib static state,
 ;;     global pool teardown (`shutdown-*`), OS signals, actors, or servers that CANNOT
@@ -368,7 +368,7 @@
            ((datum-matches-cap? form sym-pred) #t)
            (else (lp))))))))
 
-;; Shared fail-closed static + transitive capability walker (Model 47/58).
+;; Shared fail-closed static + transitive capability walker.
 (def (test-file-matches-cap? (file : :string) sym-pred (search-dirs #f))
   => :boolean
   (with-catch
@@ -461,7 +461,7 @@
 
 (def (order-parallel-files (files : :list) (dur-db #f))
   => :list
-  ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
+;; (`inv_HybridPcoreTotalVmBudgetAndLpt`):
   ;; Two-tier interleaved critical-path LPT scheduling: partition compilation/subprocess
   ;; integration tests from pure unit tests, sort each tier by recorded wall duration (ms)
   ;; descending (falling back to file size descending, alphabetical tie-break), and
@@ -548,7 +548,7 @@
   (path-expand "cache/gxtest" (gerbil-path)))
 
 ;; OCaml Dune-style persistent stat-keyed digest, dependency & duration-history DB
-;; (Model 31 + Model 54): persists `(size, mtime, inode) -> (sha256 | deps)` and
+;; (+): persists `(size, mtime, inode) -> (sha256 | deps)` and
 ;; per-test wall durations (ms) in `<cache-dir>/digest-db.v1` via atomic
 ;; `tmp.<pid>.<seq>` + `rename`. Enforces Dune's mtime race-window guard
 ;; (`mtime <= now - 1.0`): never trusts OR persists stat entries modified within
@@ -691,7 +691,7 @@
             (with-catch void (lambda () (delete-file tmp)))))))))
 
 ;; Single-flight Completion-backed memoization cell `(cons mutex hash-table)` for
-;; SMP `parallel-map` cache-key evaluation (Model 29 `inv_SingleFlightAtMostOnce`,
+;; SMP `parallel-map` cache-key evaluation (`inv_SingleFlightAtMostOnce`,
 ;; `inv_SingleFlightNoDeadlockOnError`): the first VP claims a key by installing a
 ;; `Completion` and computes unlocked while peer VPs await the same `Completion`,
 ;; eliminating thundering-herd duplicate SHA-256 / file reads across SMP cores.
@@ -998,7 +998,7 @@
 
 ;; Collect implementation artifacts for a compiled library module (.ssi, .ssxi.ss,
 ;; .scm, ~0.scm, ~1.scm..., static/<mangled>.scm, and compiled object stat sigs)
-;; so body-only Early Cutoff edits ALWAYS invalidate affected tests (Model 25).
+;; so body-only Early Cutoff edits ALWAYS invalidate affected tests.
 (def (cache-module-artifacts file-cache art-cell dir-cell (ssi-path : :string) (root-dir : :string)
                              (db :? cache-digest-db := #f) (norm-cell #f) (rel-roots #f))
   (let ((nssi (if norm-cell (cache-normalize-path norm-cell ssi-path) (path-normalize ssi-path)))
@@ -1092,7 +1092,7 @@
         (else (hex-encode (digest-final! d)))))))
 
 ;; Single-flight Merkle DAG transitive closure digest for compiled `.ssi` library
-;; modules (Model 29): each compiled module's transitive closure (own `.ssi`,
+;; modules: each compiled module's transitive closure (own `.ssi`,
 ;; `.ssxi.ss`, `.scm`, `~N.scm`, `static/<mod>.scm`, `.o` stat sigs, includes,
 ;; and recursive import Merkle digests) is computed ONCE across all SMP VPs,
 ;; reducing multi-test hashing complexity from O(T * M log M) to O(T + M).
@@ -1306,7 +1306,7 @@
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
 
-;; Model 53/56 (`inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`):
+;; (`inv_GxtestWorkerGamboptAndVpBudget`, `inv_WorkerHeapCapBoundedAndPreservesUserConfig`):
 ;; Delegate to canonical `broker-worker-gambopt` in `:std/make/broker`, clamping
 ;; parallel worker subprocesses to `p1`, tighter `l60`, and native `h<cap-KB>` hard
 ;; heap ceiling while preserving paths and explicit user overrides.
@@ -1316,7 +1316,7 @@
   => :string
   (broker-worker-gambopt existing live-ratio max-heap-kb))
 
-;; Model 52 (`inv_HybridCoreBudgetAndPCoreCap`):
+;; (`inv_HybridCoreBudgetAndPCoreCap`):
 ;; Derive OS-subprocess concurrency ceiling natively from host RAM (~1 GB per
 ;; concurrent gxtest worker VM budget) to prevent swap thrashing on smaller hosts.
 (def (gxtest-mem-proc-cap)
@@ -1325,7 +1325,7 @@
          (mb (if (and (fixnum? mem) (fx> mem 1024)) mem 1024)))
     (fxmax 1 (fxquotient mb 1024))))
 
-;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
+;; (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
 ;; Partition total P-core-bounded Gambit VM budget cleanly between in-process pure tests
 ;; and out-of-process global-cap tests (`eff-c = min(cores, pcores)`, `pure-w <= pcores`,
 ;; `proc-w <= mem-cap`, `pure-w + proc-w <= min(cores, pcores)` for `cores >= 2`,
@@ -1380,7 +1380,7 @@
   (def file-keys (or precomputed-keys (make-hash-table)))
   (def cached-count 0)
   (def ran-count 0)
-  ;; Phase 1 (Model 28 + Model 46 + Model 52): evaluate content-addressed relocatable
+;; Phase 1 (+ +): evaluate content-addressed relocatable
   ;; test cache keys in parallel, or reuse `precomputed-ctx`/`precomputed-keys` directly
   ;; when called from `run-hybrid-tests` (avoiding duplicate SHA-256 walks & VP bloat).
   (def files
@@ -1432,7 +1432,7 @@
      ...])
   (def failures [])
   ;; Prevent N x N CPU, VP, & peak-heap oversubscription across parallel worker subprocesses
-  ;; (Model 53/56/64: `GAMBOPT=p1,l60,h<cap>` + cross-process POSIX FIFO token-bucket jobserver).
+;; (`GAMBOPT=p1,l60,h<cap>` + cross-process POSIX FIFO token-bucket jobserver).
   (def clamp-env? (or (fx> cores 1) clamp-child-cores?))
   (def worker-heap-cap-kb
     (broker-worker-heap-cap-kb
@@ -1446,7 +1446,7 @@
                     acc
                     (cons (string-append (car entry) "=" (cdr entry)) acc)))))
       (if clamp-env?
-        ;; Model 64: When the POSIX FIFO jobserver is active, pass `GERBIL_BUILD_CORES=<cores>`
+;; When the POSIX FIFO jobserver is active, pass `GERBIL_BUILD_CORES=<cores>`
         ;; (instead of statically crippling children to `1`) so children stay at 1 self-token while
         ;; sibling slots are busy, and dynamically reclaim freed tokens to parallelize critical-path tails!
         (cons* (string-append "GERBIL_BUILD_CORES="
@@ -1455,7 +1455,7 @@
                env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))
-  ;; Phase 2 (Model 28 + Model 64): nested `:std/actor/nursery` structured supervision
+;; Phase 2 (+): nested `:std/actor/nursery` structured supervision
   ;; governed by a root POSIX FIFO token-bucket jobserver (`jobserver-with-root`).
   (when (pair? files)
     (let ((slot-count (min (max 1 cores) (gxtest-mem-proc-cap) (length files))))
@@ -1572,11 +1572,11 @@
                   (let loop ()
                     (let (file (call-dispatcher dispatcher 'next-job))
                       (when file
-                        ;; Model 64: Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
+;; Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
                         ;; token per test and release immediately on exit so critical-path tails burst!
                         (jobserver-with-token slot-id
                           (lambda ()
-                            ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+;; (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
                             ;; Process-irreversible C-FFI, global teardown, signal, actor & server
                             ;; tests ALWAYS run in a fresh isolated OS subprocess, never sharing a
                             ;; reused persistent `--worker-token` process.
@@ -1745,7 +1745,7 @@
       (force-output)
       42)))
 
-;; Model 47 (`inv_SchemeFrontendWithinPCores`, `inv_GlobalCapTestNeverRunsInProcess`,
+;; (`inv_SchemeFrontendWithinPCores`, `inv_GlobalCapTestNeverRunsInProcess`,
 ;;           `inv_PureTestCrashQuarantinedAndRetried`):
 ;; Capability-Aware Hybrid Scheduler for default multi-file `gxtest`:
 ;;   - Pure unit tests run in-process inside isolated thread-groups across P-cores sharing ONE
@@ -1809,11 +1809,11 @@
           (force-output))
         0)
       (if (and (fx>= cores 3) (fx> (length uncached) 2))
-        ;; Model 64: Shared-Nothing `p1` Persistent Pool + POSIX FIFO Jobserver.
+;; Shared-Nothing `p1` Persistent Pool + POSIX FIFO Jobserver.
         ;; At `cores >= 3` and `n > 2`, bypass single-VM Gambit SMP STW-GC barriers and
         ;; P-core caps by running all suites across shared-nothing `p1` persistent worker
         ;; processes on ALL host cores (P+E), while Tier-B `fresh-proc` tests (FFI/signal/
-        ;; actor/httpd) still execute in fresh isolated subprocesses (Model 58) and nested
+;; actor/httpd) still execute in fresh isolated subprocesses and nested
         ;; compilers/brokers share one global POSIX FIFO token bucket!
         (let* ((slot-cap (max 1 (min cores (gxtest-mem-proc-cap))))
                (rc (run-isolated-tests uncached suite-filter features verbosity global?
@@ -1844,7 +1844,7 @@
           (let ((pure-files (if (and (fx> pure-w 1) (pair? raw-pure-files) (pair? (cdr raw-pure-files)))
                               (order-parallel-files raw-pure-files dur-db)
                               raw-pure-files)))
-            ;; Model 54 (`inv_HybridPcoreTotalVmBudgetAndLpt`):
+;; (`inv_HybridPcoreTotalVmBudgetAndLpt`):
             ;; Size parent Gambit VPs strictly to `pure-w` (NOT `cores`) BEFORE spawning
             ;; any concurrent nursery threads (never invoke `##cvmr` concurrently with
             ;; sibling worker I/O), keeping `pure-w + proc-w <= min(cores, pcores)`.
@@ -1921,12 +1921,12 @@
             (def (run-proc-phase!)
               (when (pair? proc-files)
                 (set! proc-code
-                  ;; Model 58 (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
+;; (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
                   ;; Always run global-capability / FFI `proc-files` with `isolate? = #t`.
                   (run-isolated-tests proc-files suite-filter features verbosity global?
                                       proc-w #f #t incremental? cache-dir cas #t
                                       cache-ctx file-keys (fx> cores 1) dur-db))))
-            ;; Model 52/54 (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
+;; (`inv_HybridCoreBudgetAndPCoreCap`, `inv_HybridPcoreTotalVmBudgetAndLpt`):
             ;; When `min(cores, pcores) >= 2` and both pure and global-cap tests exist, overlap them
             ;; concurrently in one native `:std/sync/nursery` within `pure-w + proc-w <= min(cores, pcores)`;
             ;; at `cores == 1`, run strictly sequentially.
@@ -2047,7 +2047,7 @@
                    (with-catch void (lambda () (restore-env! saved-env)))
                    (with-catch void (lambda () (force-output orig-out)))
                    (with-catch void (lambda () (force-output orig-err)))))
-               ;; Model 58 (`inv_ContaminatedOrBloatedTestWorkerNeverReused`):
+;; (`inv_ContaminatedOrBloatedTestWorkerNeverReused`):
                ;; Run major GC and self-recycle persistent worker if post-GC heap
                ;; exceeds 50% of `GAMBOPT` cap or the job leaked background threads.
                (##gc)
@@ -2166,7 +2166,7 @@
 (def (collect-files-r dir result)
   (for/fold (result result) (arg (get-directory-files dir))
     (cond
-     ;; Model 46 (`inv_RecursiveDiscoverSkipsHiddenDirs`):
+;; (`inv_RecursiveDiscoverSkipsHiddenDirs`):
      ;; Skip `.`, `..`, and hidden dot-directories (`.gerbil/pkg`, `.git`).
      ((or (member arg '("." ".."))
           (string-prefix? "." arg))

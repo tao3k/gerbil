@@ -59,7 +59,7 @@ namespace: gxc
 ;; Apply delta entries into the shared 64-shard immutable COW snapshot.
 ;; Caller must hold +optimizer-info-mutex+. Published shards are NEVER mutated
 ;; in place; only touched shards are cloned, followed by a release fence and
-;; atomic pointer swap of +shared-optimizer-snapshot+ (Model 21 v2).
+;; atomic pointer swap of +shared-optimizer-snapshot+ (v2).
 (def (commit-delta-to-snapshot! entries)
   (unless (null? entries)
     (let* ((snap (unbox +shared-optimizer-snapshot-box+))
@@ -509,7 +509,7 @@ namespace: gxc
           #t))
     (else #f)))
 
-;; Model 56 (`inv_LazyInlineRuleSingleFlightAndDeterministic`):
+;; (`inv_LazyInlineRuleSingleFlightAndDeterministic`):
 ;; Defer macro-expanding & evaluating declarative `.ssxi.ss` `(declare-inline-rule! ...)`
 ;; expressions until the target procedure is actually inlined during optimization,
 ;; keeping 100% of `.ssxi.ss` files on the fast declarative path (~450 ms saved per cold

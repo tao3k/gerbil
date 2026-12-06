@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; ContentAddressedStore Core: Native POSIX/APFS/SIMD FFI, Sharded Blob &
 ;;; ActionManifest Store, Zero-Copy Materialization, and Lease-Protected LRU GC
-;;; (Model 35, Model 42, Model 71, Model 75)
+;;;
 
 (import :std/crypto/libcrypto
         :std/encoding/hex
@@ -145,7 +145,7 @@ static int ffi_cas_is_executable(const char *path)
   return (st.st_mode & 0111) ? 1 : 0;
 }
 
-/* Model 75: Write exact 7-tuple (dev, ino, size, mt_sec, mt_nsec, ct_sec, ct_nsec)
+/* Write exact 7-tuple (dev, ino, size, mt_sec, mt_nsec, ct_sec, ct_nsec)
  * into a 56-byte u8vector so stat-cache verification detects inode swaps and
  * nanosecond edits without allocating intermediate Scheme objects. */
 static int ffi_cas_stat_sig(const char *path, ___SCMOBJ out_u8)
@@ -233,7 +233,7 @@ static int ffi_cas_has_any_io(const unsigned char *buf, size_t len)
   return 0;
 }
 
-/* Model 75: Native libc SIMD marker scanner (100% equivalent to Scheme oracle):
+/* Native libc SIMD marker scanner (100% equivalent to Scheme oracle):
  *   mode 0: C-FFI forms ((##)c-declare, (##)c-initialize, (##)c-define, (##)c-lambda)
  *   mode 1: Stage-0 .ss hermeticity (syntax marker AND io marker; short-circuits!)
  *   mode 2: Stage-0 phi>0 .scm hermeticity (io marker only)
@@ -364,7 +364,7 @@ END-C
    copy-box           ; atomic-fxbox (copy fallbacks)
    gc-blobs-box       ; atomic-fxbox
    gc-bytes-box       ; atomic-fxbox
-   remote-store       ; #f or backing remote CasStore (Model 42 read-through/write-through mirror)
+   remote-store; #f or backing remote CasStore (read-through/write-through mirror)
    write-through?     ; boolean (#t pushes committed manifests to remote-store automatically)
    remote-hits-box    ; atomic-fxbox (transparent read-through pulls from remote-store)
    remote-pushes-box) ; atomic-fxbox (transparent write-through pushes to remote-store)
@@ -423,7 +423,7 @@ END-C
      (string-append "." tag ".tmp." (number->string (getpid)) "." (number->string seq))
      dir)))
 
-;; Model 60 (`inv_ZeroOpenSslCtxLeak`): direct native OpenSSL `libcrypto` SHA-256
+;; (`inv_ZeroOpenSslCtxLeak`): direct native OpenSSL `libcrypto` SHA-256
 ;; without importing `:std/io` or `:std/crypto/digest`, always releasing `EVP_MD_CTX`
 ;; inside `unwind-protect` on normal return and error paths.
 (def (cas-sha256-bytes (bytes : :u8vector))
@@ -534,7 +534,7 @@ END-C
   (CasStore-remote-store store))
 
 ;;;----------------------------------------------------------------------------
-;;; Leases (Model 35 inv_LeaseProtectedGC)
+;;; Leases (inv_LeaseProtectedGC)
 
 (def (cas-acquire-lease! (store :- CasStore))
   (let* ((id (atomic-fxbox-fetch-add! +cas-lease-seq+ 1 (memory-order relaxed)))
@@ -691,7 +691,7 @@ END-C
   (unless (cas-valid-hex-key? action-key)
     (raise-bad-argument cas-publish-manifest! "valid hex action key" action-key))
   (when lease (cas-lease-pin! store lease action-key))
-  ;; Phase 1 (CRITICAL Model 35 invariant): Commit & verify EVERY output blob BEFORE publishing manifest!
+;; Phase 1 (CRITICAL invariant): Commit & verify EVERY output blob BEFORE publishing manifest!
   (let ((entries
          (map
           (lambda (item)
@@ -729,7 +729,7 @@ END-C
           (set! committed? #t)
           (with-lock (CasShard-mx sh)
             (lambda () (hash-put! (CasShard-man-cache sh) action-key manifest)))
-          ;; Model 42 optional write-through push to configured remote mirror AFTER local commit!
+;; optional write-through push to configured remote mirror AFTER local commit!
           (when (and write-through?
                      (CasStore-write-through? store)
                      (CasStore-remote-store store))
@@ -783,7 +783,7 @@ END-C
               (loop (cdr outs))
               #f)))))))
 
-;; Model 42 (`inv_ReadThroughVerifiesBeforeLocalCommit`, `inv_TamperedRemoteNeverPoisonsLocal`):
+;; (`inv_ReadThroughVerifiesBeforeLocalCommit`, `inv_TamperedRemoteNeverPoisonsLocal`):
 ;; Looks up `action-key` in local CAS; on local miss, if `remote-store` is configured,
 ;; transparently pulls & SHA-256-verifies all blobs into local CAS before publishing manifest!
 (def (cas-lookup-manifest (store :- CasStore)
@@ -806,7 +806,7 @@ END-C
 
 ;; Materialize a CAS blob into `dst-path` without ever mutating an existing hardlink target.
 ;; Mode: 'auto (clonefile -> hardlink -> copy), 'hardlink, or 'copy.
-;; Model 71 (`inv_WritableClonedStageNeverHardlinksCasBlob`): when `writable?` is `#t`,
+;; (`inv_WritableClonedStageNeverHardlinksCasBlob`): when `writable?` is `#t`,
 ;; materialize as writable (0644/0755) via APFS COW `clonefile(2)` or `copy-file`,
 ;; strictly skipping `link(2)` so persistent `.bundle-obj` stages never share an inode
 ;; with an immutable CAS blob or trigger EACCES on later incremental overwrites.
@@ -933,7 +933,7 @@ END-C
             (CasLease-pinned lease)))
          (CasStore-leases store))))
     (if (and respect-any-lease? any-active?)
-      ;; Strict Model 35 safety: active lease present -> defer sweep cleanly!
+;; Strict safety: active lease present -> defer sweep cleanly!
       (list reclaimed-blobs: 0 reclaimed-bytes: 0 deferred-by-lease?: #t)
       (let* ((blobs (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3)))
                                (cas-collect-files-under (CasStore-blobs-dir store))))

@@ -8,7 +8,7 @@
 ;;;   - B5_MultiPhaseCompilerGraph (:std/make/compiler-graph) warm pipelined compiler graph
 ;;;   - B6_HermeticTestEngine      (:std/make/test-engine)    warm capability-isolated test engine
 ;;;
-;;; Implements Model 38 (daemon_watch_coalescing_and_drop_recovery.qnt):
+;;; Implements (daemon_watch_coalescing_and_drop_recovery.qnt):
 ;;;   - inv_SingleDaemonOwnerLock:               Exclusive non-blocking POSIX flock(2) LOCK_EX on
 ;;;                                              `<state-dir>/daemon.lock` rejects split-brain daemons.
 ;;;   - inv_OverflowTriggersFullRescan:          Kernel watch queue overflow (IN_Q_OVERFLOW on Linux,
@@ -107,13 +107,13 @@
    cas            ; CasStore
    broker         ; SMPResourceBroker
    compiler-graph ; #f or CompilerGraph
-   exe-specs      ; list of executable build specs (Model 57)
+   exe-specs; list of executable build specs
    bindir         ; canonical executable output directory or #f
    exe-optimized? ; boolean
    exe-release?   ; boolean
    exe-debug?     ; boolean
    test-engine    ; #f or HermeticTestEngine
-   workspace-graph ; #f or WorkspaceGraph (multi-package monorepo mode, Model 41!)
+   workspace-graph; #f or WorkspaceGraph (multi-package monorepo mode)
    watcher        ; KernelWatcher (single or multi-root kqueue/inotify)
    running-box    ; atomic-fxbox (1=running, 0=stopped)
    epoch-box      ; atomic-fxbox (monotonic daemon VFS epoch)
@@ -215,7 +215,7 @@
          (ev (fx+ ev1 (fx+ ev2 ev3))))
     (when (fx> ev 0)
       (atomic-fxbox-fetch-add! (WorkspaceDaemon-memo-evictions-box d) ev (memory-order relaxed)))
-    ;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`): reap any idle `gsc -i` workers before major GC.
+;; (`inv_GscWorkerPoolBoundedAndDrained`): reap any idle `gsc -i` workers before major GC.
     (gsc-worker-pool-shutdown!)
     (##gc)
     (atomic-fxbox-fetch-add! (WorkspaceDaemon-gc-reclaims-box d) 1 (memory-order relaxed))
@@ -233,7 +233,7 @@
 ;;; Native Kernel File Watcher (kqueue EVFILT_VNODE / inotify IN_Q_OVERFLOW)
 
 ;; Collect all watched directories & regular files across a single root or list of roots
-;; (Model 41 inv_MonorepoWatchTracksAllPkgRoots: multi-package monorepo watch!).
+;; (inv_MonorepoWatchTracksAllPkgRoots: multi-package monorepo watch!).
 (def (wd-collect-tree-paths root-or-roots)
   (let ((seen (make-hash-table))
         (acc '()))
@@ -432,7 +432,7 @@
 (def +wd-model38-overflow-signals+ '(EV_EOF NOTE_REVOKE IN_Q_OVERFLOW))
 
 ;;;----------------------------------------------------------------------------
-;;; Thread-Group & Physical Process Drain (Model 38 inv_OldEpochDrainedBeforeNewPublish)
+;;; Thread-Group & Physical Process Drain (inv_OldEpochDrainedBeforeNewPublish)
 
 (def (wd-kill-thread-group! tg)
   (for-each wd-kill-thread-group! (thread-group->thread-group-list tg))
@@ -534,7 +534,7 @@
               (atomic-fxbox-fetch-add! (WorkspaceDaemon-coalesced-box d) coalesced (memory-order relaxed)))
             (cond
              (overflow?
-              ;; Full-stat rescan recovery (Model 38 inv_OverflowTriggersFullRescan):
+;; Full-stat rescan recovery (inv_OverflowTriggersFullRescan):
               ;; refresh kernel watches for new/deleted files, bump epoch with #f (full invalidation).
               (wd-touch-activity! d)
               (wd-watcher-refresh! (WorkspaceDaemon-watcher d))
@@ -570,7 +570,7 @@
      (cg (compiler-graph-advance-epoch! cg dirty-paths))
      (else (vfs-advance-epoch! (WorkspaceDaemon-vfs d) dirty-paths)))))
 
-;; Model 40 (`inv_DaemonFastPathSoundAfterEdit`) + Model 37 (`inv_FailedTestNeverCached`):
+;; (`inv_DaemonFastPathSoundAfterEdit`) + (`inv_FailedTestNeverCached`):
 ;; O(1) warm no-op fast-path for clean epoch build/test/build-and-test calls.
 ;; ALWAYS polls kernel watch FIRST so any pending FS edit advances epoch & invalidates!
 (def (wd-all-tests-passed? results)
@@ -619,7 +619,7 @@
   (with-lock (WorkspaceDaemon-epoch-mx d)
     (lambda ()
       (workspace-daemon-poll-watch! d)
-      ;; Ensure zero active physical processes before starting this epoch (Model 38)!
+;; Ensure zero active physical processes before starting this epoch!
       (when (or (unbox (WorkspaceDaemon-active-tg-box d))
                 (fx> (broker-physical-running (WorkspaceDaemon-broker d)) 0))
         (workspace-daemon-cancel-active! d))
@@ -661,7 +661,7 @@
             (when (fx> (fx- (wd-work-snapshot d) work-before) 0)
               (workspace-daemon-reclaim-memory! d))))))))
 
-;; Model 57 (`inv_DaemonExeBuildConsistentWithMods`):
+;; (`inv_DaemonExeBuildConsistentWithMods`):
 ;; Build both module and executable specs atomically inside the active daemon epoch.
 (def (wd-build-cg! (d :- WorkspaceDaemon) cg target-ids)
   (let ((exes (WorkspaceDaemon-exe-specs d))
@@ -716,7 +716,7 @@
                                   (hermetic-test-run! te target-ids))))
                          (atomic-fxbox-fetch-add! (WorkspaceDaemon-tests-box d) 1 (memory-order relaxed))
                          r)))))
-          ;; Model 37 inv_FailedTestNeverCached: only pin fast-path when ALL tests passed!
+;; inv_FailedTestNeverCached: only pin fast-path when ALL tests passed!
           (when (and (not target-ids) (wd-all-tests-passed? res))
             (wd-record-fast-hit! d 1 (unbox start-ep-box) res))
           res)))))
@@ -812,7 +812,7 @@
     (let ((req (with-catch (lambda (_) #!eof) (lambda () (read conn)))))
       (unless (eof-object? req)
         (atomic-fxbox-fetch-add! (WorkspaceDaemon-rpc-reqs-box d) 1 (memory-order relaxed))
-        ;; O(1) zero-thread-spawn fast-path for clean warm RPC requests (Model 40)!
+;; O(1) zero-thread-spawn fast-path for clean warm RPC requests!
         (let-values (((fast? fast-reply)
                       (match req
                         (['ping] (values #t (list 'pong (workspace-daemon-epoch d))))
@@ -1007,7 +1007,7 @@
          (lock-path (path-expand "daemon.lock" abs-state)))
     (create-directory* abs-state)
     (create-directory* abs-src)
-    ;; Acquire exclusive non-blocking POSIX flock(2) LOCK_EX (Model 38 inv_SingleDaemonOwnerLock)!
+;; Acquire exclusive non-blocking POSIX flock(2) LOCK_EX (inv_SingleDaemonOwnerLock)!
     ;; Split-brain second daemon on the same workspace immediately receives DaemonLockError.
     (let ((lock-dev (open-file-device lock-path (fxior O_RDWR O_CREAT) #o600)))
       (unless (flock lock-dev LOCK_EX)
@@ -1055,7 +1055,7 @@
                                                             vfs: eff-vfs
                                                             cas: eff-cas
                                                             broker: eff-broker))))
-                ;; Model 41 inv_MonorepoWatchTracksAllPkgRoots:
+;; inv_MonorepoWatchTracksAllPkgRoots:
                 ;; Watch ALL package roots when attached to a multi-package WorkspaceGraph!
                 (eff-watch-roots (cond
                                   ((pair? watch-roots)
@@ -1181,7 +1181,7 @@
 (def (workspace-daemon-vfs (d :- WorkspaceDaemon)) (WorkspaceDaemon-vfs d))
 (def (workspace-daemon-cas (d :- WorkspaceDaemon)) (WorkspaceDaemon-cas d))
 
-;; Model 45/46/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; (`inv_SingleSourceDaemonProbeLazyAndSafe`):
 ;; Canonical live-daemon endpoint probe shared by `gxtest`, `gxpkg`, and `build-script`.
 ;; Returns the responsive loopback TCP port, or `#f` if absent/stale/unresponsive.
 (def (workspace-daemon-try-port (state-dir : :string))

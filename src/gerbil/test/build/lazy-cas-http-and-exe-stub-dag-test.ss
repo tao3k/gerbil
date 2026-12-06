@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; End-to-End Verification Suite (Model 60: Lazy CAS HTTP / Native Libcrypto SHA-256
+;;; End-to-End Verification Suite (Lazy CAS HTTP / Native Libcrypto SHA-256
 ;;; & Decoupled Parallel / CAS-Cached Executable Stub Compilation DAG):
 ;;;   1. Importing `:std/make/cas` in a fresh `gxi` NEVER eagerly loads `:std/net/http/client`,
 ;;;      `:std/io`, or `:std/crypto/digest` (`inv_LocalCasNeverLoadsHttp`).
@@ -92,9 +92,9 @@
     (values st out)))
 
 (def lazy-cas-http-and-exe-stub-dag-test
-  (test-suite "Lazy CAS HTTP/Libcrypto & Decoupled Parallel/CAS Exe Stub DAG (Model 60)"
+  (test-suite "Lazy CAS HTTP/Libcrypto & Decoupled Parallel/CAS Exe Stub DAG"
 
-    (test-case "Model 60: local `:std/make/cas` NEVER eagerly loads `:std/net/http/client`, `:std/io`, or `:std/crypto/digest`"
+    (test-case "local `:std/make/cas` NEVER eagerly loads `:std/net/http/client`, `:std/io`, or `:std/crypto/digest`"
       (let ((tmp (make-temp-dir "lch-lazy-imp")))
         (unwind-protect
           (let-values (((st out)
@@ -114,7 +114,7 @@
             (check (count-substr out "http=#f io=#f dig=#f") => 1))
           (rm-rf! tmp))))
 
-    (test-case "Model 60: native libcrypto SHA-256 matches exact NIST vectors for small & >64KB streaming files without ctx leak"
+    (test-case "native libcrypto SHA-256 matches exact NIST vectors for small & >64KB streaming files without ctx leak"
       (let ((tmp (make-temp-dir "lch-sha")))
         (unwind-protect
           (let* ((cas (open-cas-store (path-expand "cas" tmp)))
@@ -140,7 +140,7 @@
               (check raised? => #t)))
           (rm-rf! tmp))))
 
-    (test-case "Model 60: concurrent HTTP remote CAS sync lazily loads `:std/net/http/client` cleanly"
+    (test-case "concurrent HTTP remote CAS sync lazily loads `:std/net/http/client` cleanly"
       (let ((tmp (make-temp-dir "lch-http-lazy")))
         (unwind-protect
           (let* ((srv-cas (open-cas-store (path-expand "srv" tmp)))
@@ -166,7 +166,7 @@
               (stop-cas-http-server! srv)))
           (rm-rf! tmp))))
 
-    (test-case "Model 60: decoupled/CAS-cached exe stub skips `<bin>__exe.c` recompile on leaf edit & isolates multi-exe binaries"
+    (test-case "decoupled/CAS-cached exe stub skips `<bin>__exe.c` recompile on leaf edit & isolates multi-exe binaries"
       (let ((tmp (make-temp-dir "lch-stub-dag")))
         (unwind-protect
           (let* ((src (path-expand "src" tmp))

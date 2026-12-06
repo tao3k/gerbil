@@ -28,7 +28,7 @@
         bs-finalize-package-bundle!
         bs-execute-build-session!)
 
-;; Nested native `:std/sync/nursery` structured concurrency (Model 29):
+;; Nested native `:std/sync/nursery` structured concurrency:
 ;; outer nursery owns build workers, inner nursery owns per-spec coordinators,
 ;; and `workq-close!` is guaranteed on coordinator exit so workers drain cleanly.
 (def (bs-run-nursery-pipeline! bs ordered-pairs)
@@ -68,7 +68,7 @@
            (BuildState-bundle-stale? bs)
            (not (file-exists? (BuildState-pkg-bundle-path bs))))))
 
-;; Enqueue package bundle linking into the parallel compile DAG (Model 70)
+;; Enqueue package bundle linking into the parallel compile DAG
 ;; dependent on active Stage-1/2 object jobs, then drain all pending compile jobs.
 (def (bs-drain-compile-jobs-and-bundle-dag! bs)
   (let ((settings (BuildState-settings bs))

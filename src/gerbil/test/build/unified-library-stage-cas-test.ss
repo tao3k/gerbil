@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 71: unified_library_stage_cas.qnt):
+;;; Gate 3 semantic tests (unified_library_stage_cas.qnt):
 ;;;   1. inv_LazyCasZeroStartupOnSmallLibOnly:
 ;;;        Tiny library-only build (< 4 dirty modules) with fresh GERBIL_PATH
 ;;;        NEVER creates `cache/cas`.
@@ -85,7 +85,7 @@
 (def unified-library-stage-cas-test
   (test-suite "unified persistent library stage CAS"
 
-    (test-case "Model 71: tiny 1-module lib-only build never creates cache/cas"
+    (test-case "tiny 1-module lib-only build never creates cache/cas"
       (let* ((tmp (string-append "/tmp/gerbil-libcas-tiny-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
              (gp  (path-expand "gp" tmp)))
@@ -106,7 +106,7 @@
               (check (file-exists? (path-expand "cache/cas" gp)) => #f)))
           (libcas-rm-rf tmp))))
 
-    (test-case "Model 71: clean rebuild CAS hit, depfile/writable soundness, FFI header & -cc-options invalidation, and in-place overwrite"
+    (test-case "clean rebuild CAS hit, depfile/writable soundness, FFI header & -cc-options invalidation, and in-place overwrite"
       (let* ((tmp (string-append "/tmp/gerbil-libcas-full-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
              (inc (path-expand "inc" tmp))

@@ -57,7 +57,7 @@
       ;; Warm dependency timestamp lookups before changing anything, in this process.
       (check (build) => "")
       (let (before (timestamps))
-        ;; 1a. Runtime ~0.scm early cutoff (Model 32): rewriting upstream with
+;; 1a. Runtime ~0.scm early cutoff: rewriting upstream with
         ;;     identical code preserves BOTH upstream.ssi AND static/upstream.scm
         ;;     (zero gsc/gcc), advances loader upstream.scm, cuts off middle/leaf/
         ;;     unrelated, and leaves a subsequent warm build a clean no-op.
@@ -76,7 +76,7 @@
           (check (build) => "")
           (check (timestamps) => after-rt-cutoff))
 
-        ;; 1b. Interface early cutoff (Model 22 v2): changing upstream's runtime
+;; 1b. Interface early cutoff: changing upstream's runtime
         ;;     body with identical exports recompiles ONLY upstream (advancing its
         ;;     static .scm & loader .scm), preserves upstream.ssi mtime, cuts off
         ;;     middle/leaf/unrelated, and leaves a subsequent warm build a clean no-op.
@@ -97,7 +97,7 @@
           (check (build) => "")
           (check (timestamps) => after-cutoff)
 
-          ;; 2. Transitive early cutoff (Model 22 + Model 32): adding an unused export
+;; 2. Transitive early cutoff: adding an unused export
           ;;    to upstream changes upstream.ssi so middle re-expands, but BOTH
           ;;    middle.ssi AND middle's runtime static .scm stay unchanged (only
           ;;    middle's loader .scm advances), cutting off leaf & skipping middle's C!
@@ -265,7 +265,7 @@
       (build)
       (check (build) => "")
       ;; Modify only the phi=1 macro body while keeping identical exports:
-      ;; Model 24 automatically invalidates stale same-process cached expansion,
+;; automatically invalidates stale same-process cached expansion,
       ;; compile-meta-code emits ~1.scm first and forces .ssi mtime bump so user rebuilds.
       (thread-sleep! 1.1)
       (write-source "macros.ss"
@@ -341,7 +341,7 @@
         (check (and (string-contains s1 "left") #t) => #t)
         (check (and (string-contains s1 "v1") #t) => #t))
       ;; Same-process edit to included extra-inputs file (NO manual registry hack, NO sleep!):
-      ;; Model 24 content fingerprint must invalidate cached expansion and recompile 'west.
+;; content fingerprint must invalidate cached expansion and recompile 'west.
       (write-source "edges.inc" "(def edge-dir 'west)\n")
       (build)
       (let (s2 (read-text rt-scm))
@@ -398,7 +398,7 @@
         (build)
         (check (= (mtime phi-scm) t-phi-scm) => #t)
         (check (= (mtime phi-obj) t-phi-obj) => #t)
-        ;; Delete ~1.o (Model 24 initBug_SkipNativeMissingObj):
+;; Delete ~1.o (initBug_SkipNativeMissingObj):
         ;; Next build must NOT skip native compilation and must recreate ~1.o!
         (delete-file phi-obj)
         (check (file-exists? phi-obj) => #f)
@@ -408,7 +408,7 @@
        (set-load-path! saved-load-path)))))
   (void))
 
-;; Model 26: Verify fast-path incremental expansion bypass skips macro-expanding
+;; Verify fast-path incremental expansion bypass skips macro-expanding
 ;; fresh modules when outputs/deps are up to date, yet conservatively falls back
 ;; to full expansion when an unlisted (include ...) file or upstream macro changes.
 (def (test-fastpath-include-and-dep-invalidation parallelize)
@@ -423,7 +423,7 @@
           (call-with-output-file [path: path create: 'maybe truncate: #t]
             (cut display content <>))))
       (def (build)
-        (make '("m0" "m1")
+        (make '("macro-provider" "macro-consumer")
               srcdir: srcdir
               libdir: libdir
               bindir: (path-expand "bin" root)
@@ -433,50 +433,50 @@
       (create-directory* srcdir)
       (create-directory* libdir)
       (write-source "gerbil.pkg" (object->string '(package: fastpathtest)))
-      (write-source "m0.ss"
-                    "(export m0-mac)\n(defsyntax (m0-mac stx) (syntax-case stx () ((_ x) #'(+ x 1))))\n")
+      (write-source "macro-provider.ss"
+                    "(export prov-mac)\n(defsyntax (prov-mac stx) (syntax-case stx () ((_ x) #'(+ x 1))))\n")
       (write-source "inc.ss" "(def inc-val 10)\n")
-      (write-source "m1.ss"
-                    "(import \"./m0\")\n(export m1-val)\n(include \"inc.ss\")\n(def (m1-val) (m0-mac inc-val))\n")
+      (write-source "macro-consumer.ss"
+                    "(import \"./macro-provider\")\n(export cons-val)\n(include \"inc.ss\")\n(def (cons-val) (prov-mac inc-val))\n")
       (try
         (add-load-path! libdir)
         (build)
-        (let ((m0-src (path-expand "m0.ss" srcdir))
-              (m1-src (path-expand "m1.ss" srcdir))
-              (m1-static (path-expand "static/fastpathtest__m1.scm" libdir)))
+        (let ((prov-src (path-expand "macro-provider.ss" srcdir))
+              (cons-src (path-expand "macro-consumer.ss" srcdir))
+              (cons-static (path-expand "static/fastpathtest__macro-consumer.scm" libdir)))
           (def (mtime p) (time->seconds (file-info-last-modification-time (file-info p))))
-          (let (t0 (mtime m1-static))
+          (let (t0 (mtime cons-static))
             ;; Simulate fresh process: clear in-memory expander cache so pre-cached is empty.
-            (core-invalidate-module! m0-src)
-            (core-invalidate-module! m1-src)
-            (check (core-module-cached? m1-src) => #f)
-            ;; 1. 0-edit rebuild MUST hit fast-path and NOT expand m1.ss!
+            (core-invalidate-module! prov-src)
+            (core-invalidate-module! cons-src)
+            (check (core-module-cached? cons-src) => #f)
+            ;; 1. 0-edit rebuild MUST hit fast-path and NOT expand macro-consumer.ss!
             (build)
-            (check (core-module-cached? m1-src) => #f)
-            (check (= (mtime m1-static) t0) => #t)
+            (check (core-module-cached? cons-src) => #f)
+            (check (= (mtime cons-static) t0) => #t)
             ;; 2. Edit hidden (include "inc.ss") (not in extra-inputs:):
-            ;; Fast-path MUST detect newer include and rebuild m1.ss!
+            ;; Fast-path MUST detect newer include and rebuild macro-consumer.ss!
             (thread-sleep! 1.1)
             (write-source "inc.ss" "(def inc-val 42)\n")
             (build)
-            (check (core-module-cached? m1-src) => #t)
-            (check (> (mtime m1-static) t0) => #t)
-            ;; 3. Simulate fresh process again, then edit upstream macro m0.ss:
-            ;; Fast-path MUST wait for m0 completion, see newer m0.ssi, and rebuild m1!
-            (let (t1 (mtime m1-static))
-              (core-invalidate-module! m0-src)
-              (core-invalidate-module! m1-src)
+            (check (core-module-cached? cons-src) => #t)
+            (check (> (mtime cons-static) t0) => #t)
+            ;; 3. Simulate fresh process again, then edit upstream macro-provider.ss:
+            ;; Fast-path MUST wait for macro-provider completion, see newer .ssi, and rebuild macro-consumer!
+            (let (t1 (mtime cons-static))
+              (core-invalidate-module! prov-src)
+              (core-invalidate-module! cons-src)
               (thread-sleep! 1.1)
-              (write-source "m0.ss"
-                            "(export m0-mac)\n(defsyntax (m0-mac stx) (syntax-case stx () ((_ x) #'(+ x 100))))\n")
+              (write-source "macro-provider.ss"
+                            "(export prov-mac)\n(defsyntax (prov-mac stx) (syntax-case stx () ((_ x) #'(+ x 100))))\n")
               (build)
-              (check (core-module-cached? m1-src) => #t)
-              (check (> (mtime m1-static) t1) => #t))))
+              (check (core-module-cached? cons-src) => #t)
+              (check (> (mtime cons-static) t1) => #t))))
         (finally
          (set-load-path! saved-load-path)))))
   (void))
 
-;; Model 31: Verify `#lang :<reader>` fast-path and zero-thread 0-edit fast-path
+;; Verify `#lang:<reader>` fast-path and zero-thread 0-edit fast-path
 ;; skip macro-expanding fresh `#lang` modules, yet invalidate and rebuild `#lang`
 ;; consumers whenever the `#lang` reader module itself is modified.
 (def (test-lang-reader-and-zero-thread-fastpath parallelize)
@@ -553,7 +553,7 @@
          (set-load-path! saved-load-path)))))
   (void))
 
-;; Model 32: Verify action-level runtime ~0.scm & static/*.scm Early Cutoff
+;; Verify action-level runtime ~0.scm & static/*.scm Early Cutoff
 ;; preserves ~0.scm, static/*.scm, and native ~0.o across comment-only edits
 ;; while still rebuilding when ~0.o or static/*.scm is deleted or body changes.
 (def (test-runtime-scm-early-cutoff-and-missing-obj-recovery parallelize)

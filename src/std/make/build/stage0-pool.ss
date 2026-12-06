@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; Critical-Path Priority Work Queue, Condensation LPT Weights, and
 ;;; Process-Isolated Bounded-Heap Stage-0 Frontend Worker Pool
-;;; (`:std/make/build/stage0-pool`, Model 67, 68, 72, 74).
+;;; (`:std/make/build/stage0-pool`).
 
 (import (only-in :gerbil/compiler/base
                  available-host-mem-mb
@@ -137,7 +137,7 @@
               (lp (fx1+ u)))))))
     memo))
 
-;; Model 67 v3: Process-Isolated Bounded-Heap Stage-0 Worker Pool with
+;; v3: Process-Isolated Bounded-Heap Stage-0 Worker Pool with
 ;; Elastic Work-Conserving Stage-0/Stage-1 Partitioning.
 ;; Expands & emits `.ssi`/`.ssxi.ss`/`~N.scm`/`static/*.scm` inside isolated `gxi`
 ;; subprocesses pinned to `GAMBOPT=p1,l50,h<cap-KB>` using native `current-compilation-output`,

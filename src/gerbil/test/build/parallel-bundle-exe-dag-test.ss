@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 70: parallel bundle/exe DAG overlap & -O0 link-table):
+;;; Gate 3 semantic tests (parallel bundle/exe DAG overlap & -O0 link-table):
 ;;;   1. `-O0` compilation for Gambit auto-generated link-table `<bin>__exe_.c`
 ;;;      (`exe-link-table-cc-opts`): overrides `-O2` to `-O0` on POSIX while
 ;;;      preserving all ABI flags (`-fsanitize=*`, `-arch`, `-D___DEBUG`), without

@@ -6,7 +6,7 @@
 ;;;   - ONE shared B4_SMPResourceBroker     (:std/make/broker)  -- zero P x C oversubscription!
 ;;;   - Per-package CompilerGraph + TestEngine orchestrated via MemoEngine!
 ;;;
-;;; Implements Model 40 (workspace_pkg_dag_and_exe_cas.qnt):
+;;; Implements (workspace_pkg_dag_and_exe_cas.qnt):
 ;;;   - inv_PkgDepsCompletedBeforeBuild:                Upstream dep packages finish before dependents
 ;;;   - inv_CycleDetectedNoDeadlock:                    Kahn's topo validation rejects cycles up front
 ;;;   - inv_CrossPkgEarlyCutoffSound:                   Library dependents cut off on upstream pkg-iface
@@ -120,7 +120,7 @@
    last-ifaces    ; eq? hash-table: id -> last-dep-iface-signature (for cutoff telemetry)
    vfs            ; SINGLE shared SnapshotVFS
    cas            ; SINGLE shared CasStore
-   broker         ; SINGLE shared SMPResourceBroker (Model 40 inv_GlobalBrokerBudgetRespectedAcrossPkgs!)
+   broker; SINGLE shared SMPResourceBroker (inv_GlobalBrokerBudgetRespectedAcrossPkgs!)
    memo           ; workspace-level MemoEngine orchestrating cross-pkg DAG & Early Cutoff
    pkgs-built-box ; atomic-fxbox count of actual package builds executed
    cutoffs-box    ; atomic-fxbox count of cross-package Early Cutoffs
@@ -132,7 +132,7 @@
 ;;; Deterministic Acyclicity & Topological Layer Validation (Kahn's Algorithm)
 
 ;; Validates that all referenced deps exist and that the package graph is a DAG.
-;; Raises `WorkspaceCycleError` on any cycle (Model 40 inv_CycleDetectedNoDeadlock).
+;; Raises `WorkspaceCycleError` on any cycle (inv_CycleDetectedNoDeadlock).
 ;; Returns list of parallel topological layers: `((id ...) (id ...) ...)`.
 (def (workspace-graph-topo-layers (wg :- WorkspaceGraph))
   (let* ((ids (WorkspaceGraph-pkg-order wg))
@@ -183,7 +183,7 @@
   #t)
 
 ;;;----------------------------------------------------------------------------
-;;; Memo Rules: Cross-Package DAG + Early Cutoff Firewall (Model 40)
+;;; Memo Rules: Cross-Package DAG + Early Cutoff Firewall
 
 (def (wg-memo-digest val)
   (cond
@@ -243,7 +243,7 @@
 ;; Builds library modules (with Early Cutoff via `pkg-lib`), folds transitive upstream
 ;; `runtime-digest` values (in O(1) without recompiling cut-off libraries!), and builds
 ;; any executable targets (`exe-specs`) bound to ALL transitive runtime digests
-;; (Model 40 inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags)!
+;; (inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags)!
 (def (wg-pkg-full-rule (wg :- WorkspaceGraph) pkg-id)
   (let* ((pkg (hash-get (WorkspaceGraph-pkgs-by-id wg) pkg-id))
          (cg (hash-get (WorkspaceGraph-cgs-by-id wg) pkg-id))
@@ -367,7 +367,7 @@
                                (make-mutex 'wg-mod-keys)
                                (make-hash-table-eq))))
       (set-box! wg-box wg)
-      ;; Validate acyclicity immediately on construction (Model 40 inv_CycleDetectedNoDeadlock)!
+;; Validate acyclicity immediately on construction (inv_CycleDetectedNoDeadlock)!
       (workspace-graph-validate! wg)
       wg)))
 
@@ -436,7 +436,7 @@
 
 ;; Build dependencies and run hermetic tests across all packages (or `target-pkg-ids`)
 ;; IN PARALLEL over ONE global ResourceBroker, binding each package's transitive runtime digest
-;; into its test CAS key (Model 43 inv_CrossPkgTestKeyIncludesTransitiveRuntime)!
+;; into its test CAS key (inv_CrossPkgTestKeyIncludesTransitiveRuntime)!
 (def (workspace-graph-test! (wg :- WorkspaceGraph) (target-pkg-ids #f))
   (let* ((ids (or target-pkg-ids (WorkspaceGraph-pkg-order wg)))
          (all-needed (wg-transitive-closure wg ids))
@@ -528,7 +528,7 @@
        (WorkspaceGraph-pkg-order wg)))
 
 ;;;----------------------------------------------------------------------------
-;;; Zero-Config Multi-Package Monorepo Auto-Discovery (Model 42)
+;;; Zero-Config Multi-Package Monorepo Auto-Discovery
 ;;;   - inv_AutoDiscoveredWorkspaceAcyclicAndComplete:
 ;;;     Discovers every subdirectory containing `gerbil.pkg`, parses `package:` &
 ;;;     `depend:` plus static `defbuild-script` module/exe specs and `*-test.ss`,

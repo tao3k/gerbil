@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Verification Suite (Model 50 — `incremental_libdir_resolution_and_bundle_stamp.qnt`):
+;;; Verification Suite (`incremental_libdir_resolution_and_bundle_stamp.qnt`):
 ;;;   1. Selective `libdir`-before-`srcdir` incremental resolution under single-file &
 ;;;      simultaneous multi-file edits (`inv_LibdirFirstResolutionSound`, `inv_LoadPathRestoredOnExit`);
 ;;;   2. Post-expansion hidden macro-generated import re-expansion guard

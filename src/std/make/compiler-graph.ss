@@ -6,7 +6,7 @@
 ;;;   - B3_ContentAddressedStore (:std/make/cas)  Merkle ActionManifest + APFS clonefile zero-copy hits
 ;;;   - B4_SMPResourceBroker   (:std/make/broker) single global CPU budget + Capacity Delegation
 ;;;
-;;; Implements Model 39 (compiler_graph_cas_cutoff.qnt):
+;;; Implements (compiler_graph_cas_cutoff.qnt):
 ;;;   - inv_NoStaleMacroCasHit:       Separates interface-digest (.ssi/.ssxi.ss) from
 ;;;                                   macro-digest (.ssi/.ssxi.ss + ~1.scm/~2.scm...)
 ;;;   - inv_NoAbiMismatchCasHit:      Binds gerbil-version, system-type, target, optimize,
@@ -129,8 +129,8 @@
    compiled-box       ; atomic-fxbox
    cas-hits-box       ; atomic-fxbox
    mat-files-box      ; atomic-fxbox
-   exe-obj-hits-box   ; atomic-fxbox (Model 42 per-object .c/.o CAS hits)
-   exe-obj-misses-box) ; atomic-fxbox (Model 42 per-object .c/.o CAS misses)
+   exe-obj-hits-box; atomic-fxbox (per-object.c/.o CAS hits)
+   exe-obj-misses-box); atomic-fxbox (per-object.c/.o CAS misses)
   final: #t)
 
 ;;;----------------------------------------------------------------------------
@@ -391,7 +391,7 @@
            (macro-dig (hex-encode (cas-sha256-bytes (string->utf8 (object->string macro-sorted))))))
       (values iface-dig macro-dig has-macro?))))
 
-;; Compute deterministic Merkle Action Key (Model 39: ABI + flags + src + includes + extras + dep phase digests).
+;; Compute deterministic Merkle Action Key (ABI + flags + src + includes + extras + dep phase digests).
 ;; `dep-ifaces` is a list of `(vector interface-digest macro-digest has-macro?)` matching `dep-pairs`.
 (def (cg-compute-action-key (cg :- CompilerGraph)
                             (sp :- ModuleSpec)
@@ -408,7 +408,7 @@
                    (iface-dig (vector-ref iv 0))
                    (macro-dig (vector-ref iv 1))
                    (has-macro? (vector-ref iv 2)))
-               ;; Sound multi-phase binding (Model 39):
+;; Sound multi-phase binding:
                ;; If consumer imports at phi>=1 OR dependency exports a compile-time macro
                ;; phase (~1.scm), bind to `macro-digest` (still immune to ~0 runtime body edits!);
                ;; otherwise bind strictly to `interface-digest` (.ssi + .ssxi.ss)!
@@ -533,7 +533,7 @@
              ;;    are ready, WITHOUT waiting for upstream runtime ~0.o1 C compilation!
              (dep-iface-keys (map (lambda (dp) (cons 'iface (car dp))) dep-pairs))
              (dep-ifaces (if (null? dep-iface-keys) '() (memo-need-all dep-iface-keys)))
-             ;; 5. Compute deterministic Merkle Action Key (Model 39)
+;; 5. Compute deterministic Merkle Action Key
              (action-key (cg-compute-action-key cg sp src-obs inc-obs extra-obs dep-pairs dep-ifaces))
              (cas (CompilerGraph-cas cg))
              (libdir (CompilerGraph-libdir cg)))
@@ -544,7 +544,7 @@
            (let ((man (cas-lookup-manifest cas action-key lease: lease)))
              (if man
                ;; === FULL CAS HIT: Zero-Copy APFS clonefile materialization ===
-               ;; MUST finish materialization BEFORE returning to downstream consumers (Model 39)!
+;; MUST finish materialization BEFORE returning to downstream consumers!
                (let* ((mat-paths (cas-materialize-manifest! cas man libdir mode: 'auto))
                       (meta (CasManifest-meta man))
                       (iface-dig (pgetq interface-digest: meta))
@@ -577,7 +577,7 @@
                                 (lambda () (compile-module src-path opts)))))
                    ;; Partition captured native jobs:
                    ;;   - phi-jobs (phi? = #t, e.g. ~1.scm): compile BEFORE unblocking macro consumers
-                   ;;     so Model 39 inv_MaterializedBeforeUnblock holds with zero dlopen race!
+;;     so inv_MaterializedBeforeUnblock holds with zero dlopen race!
                    ;;   - rt-jobs  (phi? = #f, e.g. ~0.scm, mod.scm): defer to flat parallel backend wave!
                    (let* ((phi-jobs (filter (lambda (j) (cadddr j)) captured-jobs))
                           (rt-jobs  (filter (lambda (j) (not (cadddr j))) captured-jobs)))
@@ -611,7 +611,7 @@
 ;; Pipelined Phase 2: Full Module Rule `(compile . mod-id)`:
 ;; Demands `(frontend . mod-id)`, fans out all runtime native `.scm -> .o1` jobs in parallel
 ;; via `memo-need-all`, then atomically publishes the COMPLETE module manifest into CAS
-;; (Model 39 inv_NoPartialManifestPublish)!
+;; (inv_NoPartialManifestPublish)!
 (def (cg-compile-rule (cg :- CompilerGraph) mod-id)
   (let* ((fe (memo-need (cons 'frontend mod-id)))
          (sp (hash-get (CompilerGraph-specs-by-id cg) mod-id)))
@@ -703,7 +703,7 @@
        (hash-put! specs-by-src (ModuleSpec-src-path sp) (ModuleSpec-mod-id sp)))
      parsed)
     (vfs-register-durability-prefix! eff-vfs abs-src +vfs-durability-low+)
-    ;; Model 47: Tier-separated Scheme Frontend (P-core capped) vs Native C/gsc Backend
+;; Tier-separated Scheme Frontend (P-core capped) vs Native C/gsc Backend
     ;; (all CPU cores bounded by RSS memory budget `max-mem-mb`)!
     (let*-values (((on-susp on-res on-kslice)
                    (broker-memo-key-hooks
@@ -753,7 +753,7 @@
 ;; Build all modules (or a subset of `target-ids`) in a Two-Phase Pipelined wave over VFS/Memo/CAS/Broker!
 (def (compiler-graph-build! (cg :- CompilerGraph) (target-ids #f))
   (gerbil-load-expander!)
-  ;; Model 47 (`inv_SchemeFrontendWithinPCores`): align Gambit SMP VPs to P-cores!
+;; (`inv_SchemeFrontendWithinPCores`): align Gambit SMP VPs to P-cores!
   (broker-ensure-smp-vps! (CompilerGraph-broker cg))
   (let* ((srcdir (CompilerGraph-srcdir cg))
          (libdir (CompilerGraph-libdir cg))
@@ -777,7 +777,7 @@
                  (memo-eval-batch (CompilerGraph-memo cg) compile-keys))
                (set-box! (CompilerGraph-lease-box cg) #f)))))
         (begin
-          ;; Model 47 (`inv_GscWorkerPoolBoundedAndDrained`): reap idle `gsc -i` OS workers post-wave!
+;; (`inv_GscWorkerPoolBoundedAndDrained`): reap idle `gsc -i` OS workers post-wave!
           (gsc-worker-pool-shutdown!)
           (when need-lp?
             (set-load-path! saved-lp)))))))
@@ -835,7 +835,7 @@
     (_ (error "invalid executable build spec" spec))))
 
 ;; Compute deterministic aggregate (values pkg-iface-digest pkg-runtime-digest)
-;; across all built modules in `cg` (Model 40 cross-package Early Cutoff & Exe CAS).
+;; across all built modules in `cg` (cross-package Early Cutoff & Exe CAS).
 (def (compiler-graph-pkg-digests (cg :- CompilerGraph) (mod-results #f))
   (let* ((results (or mod-results (compiler-graph-build! cg)))
          (sorted (list-sort (lambda (a b)
@@ -877,7 +877,7 @@
       (values (hex-encode (cas-sha256-bytes (string->utf8 if-str)))
               (hex-encode (cas-sha256-bytes (string->utf8 rt-str)))))))
 
-;; Model 42 & Model 59 (`inv_SingleSourceExeObjCasHook`, `inv_NoFfiIncludeModuleInCas`):
+;; (`inv_SingleSourceExeObjCasHook`, `inv_NoFfiIncludeModuleInCas`):
 ;; Delegate to canonical `cas-make-exe-obj-cache-hook` in `:std/make/cas` while preserving
 ;; all `CompilerGraph` hit/miss/materialized atomic counters.
 (def (cg-make-exe-obj-cache-hook (cg :- CompilerGraph) lease)
@@ -893,7 +893,7 @@
               (atomic-fxbox-fetch-add! (CompilerGraph-exe-obj-misses-box cg) 1 (memory-order relaxed)))
    workers: (max 1 (min (available-build-cores) (available-perf-cores)))))
 
-;; Model 40 (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
+;; (`inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags`):
 ;; Build & content-address executable specs (`exe:`, `optimized-exe:`, `static-exe:`,
 ;; `optimized-static-exe:`) into `bindir` using APFS clonefile CAS + ResourceBroker!
 (def (compiler-graph-build-exes! (cg :- CompilerGraph)
@@ -972,9 +972,9 @@
                             (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
                             (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) (length mats) (memory-order relaxed))
                             (ExeBuildResult mod bin-path action-key #t))
-                          ;; === CAS MISS: Parallel compile-exe DAG + Synchronous Drain (Model 41) ===
+;; === CAS MISS: Parallel compile-exe DAG + Synchronous Drain ===
                           (begin
-                            ;; Model 35 inv_CasImmutableNoCorruption: unlink any prior read-only
+;; inv_CasImmutableNoCorruption: unlink any prior read-only
                             ;; (#o555) CAS-materialized binary so ld writes a fresh inode cleanly.
                             (when (file-exists? bin-path)
                               (delete-file bin-path))
@@ -1009,7 +1009,7 @@
                                          (unwind-protect
                                            (begin
                                              (compile-exe src-path exe-opts)
-                                             ;; Model 41 inv_ParallelExeDrainBeforeCasPublish:
+;; inv_ParallelExeDrainBeforeCasPublish:
                                              ;; Drain ALL parallel generate-c/compile-obj/link jobs
                                              ;; synchronously BEFORE publishing executable CAS manifest!
                                              (when par?

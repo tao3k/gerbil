@@ -301,7 +301,7 @@
 
 (extern namespace: #f ##cvmr)
 
-;; Model 48/55 (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
+;; (`inv_SelfBuildVpsWithinPCores`, `inv_SingleSourcePCoreProbeNoRedundantFork`):
 ;; Cap Gambit SMP VPs to canonical `available-perf-cores` and scale monotonically UP only,
 ;; avoiding E-core STW-GC stalls without duplicating `sysctl` probes.
 (def (ensure-smp-libgerbil-runtime! cores)
@@ -310,7 +310,7 @@
       (when (> target (##current-vm-processor-count))
         (##cvmr target)))))
 
-;; Model 48 (`inv_LibgerbilCachedOrderValid`):
+;; (`inv_LibgerbilCachedOrderValid`):
 ;; Compute a deterministic signature over the build-spec + build-libgerbil sources
 ;; and configure flags so no-op incremental runs can verify freshness and skip
 ;; the 400-module serial `(order-modules stdlib-modules)` import walk when every
@@ -328,7 +328,7 @@
 (def (libgerbil-order-cache-path)
   (path-expand ".bundle-obj/libgerbil.order" build-home))
 
-;; Model 51 (`inv_LibgerbilFastPathSound`): resolve build-spec/config/script paths
+;; (`inv_LibgerbilFastPathSound`): resolve build-spec/config/script paths
 ;; relative to `+build-libgerbil-dir+` rather than cwd so edits to `src/std/build-spec.ss`
 ;; or `src/std/build-config.ss` always invalidate the cached module order.
 (def (libgerbil-spec-signature)

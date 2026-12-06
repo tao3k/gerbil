@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 46):
+;;; SMP Verification Test Suite:
 ;;;   1. Relocatable Cross-Machine HTTP Remote CAS for `gxtest`:
 ;;;      - Machine A publishes pass-only receipts via `--remote-cas` + `--push-cas` + write Bearer token;
 ;;;      - Read-only `--remote-cas` without `--push-cas` NEVER issues PUT (`inv_RemoteCasReadOnlyRespectsPushFlag`);

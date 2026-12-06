@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 55):
+;;; Regression Tests:
 ;;;   1. Lock-free RCU `__method-specializers` concurrent read+write linearizability
 ;;;      and immutable prior-snapshot preservation (`raw-table-copy`).
 ;;;   2. Lock-free RCU `__module-registry` & `__module-pkg-cache` concurrent cached

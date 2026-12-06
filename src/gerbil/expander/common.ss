@@ -138,7 +138,7 @@ namespace: gx
 
 ;; Per-module deterministic gensym state `(cons mod-tag (box counter))` bound
 ;; dynamically in `core-expand-module-begin` so concurrent SMP expansion across
-;; N VPs never races on Gambit's process-global gensym counter (Model 30).
+;; N VPs never races on Gambit's process-global gensym counter.
 (def current-expander-module-gensym
   (make-parameter #f))
 

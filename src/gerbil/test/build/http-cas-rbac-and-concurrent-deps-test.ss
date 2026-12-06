@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 44):
+;;; SMP Verification Test Suite:
 ;;;   1. Authenticated HTTP/1.1 Remote CAS Bearer Token RBAC (`401` / `403`) +
 ;;;      Parallel Bulk Sync Pipeline (`cas-sync-push!` / `cas-sync-pull!` concurrency: 8).
 ;;;   2. Native `gxpkg deps -i` Two-Phase Concurrent Install over a real 4-package
@@ -61,7 +61,7 @@
   (test-suite "HTTP CAS Bearer RBAC, Parallel Bulk Sync & Two-Phase Concurrent gxpkg deps -i"
 
     ;; ------------------------------------------------------------------------
-    ;; Test 1: HTTP CAS Bearer Token RBAC (401/403) + Parallel Bulk Sync (Model 44)
+;; Test 1: HTTP CAS Bearer Token RBAC (401/403) + Parallel Bulk Sync
     (test-case "HTTP CAS Bearer read/write RBAC + parallel bulk push & pull"
       (let* ((root     (hcr-make-tmp-root "rbac"))
              (srv-casd (path-expand "srv-cas" root))

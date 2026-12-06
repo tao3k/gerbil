@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 54):
+;;; Regression Tests:
 ;;;   1. Split-phase bundle (`libgerbil-std.o1` + lazy `libgerbil-std0.o1`):
 ;;;      - `libgerbil-std.o1` excludes duplicate `std0` objects (< 110 MB) while
 ;;;        `libgerbil-std0.o1` exists alongside it;

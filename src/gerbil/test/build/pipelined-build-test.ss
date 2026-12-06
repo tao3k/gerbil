@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Pipelined 3-Stage Build & Adaptive gsc Pool Verification Suite (Model 65):
+;;; Pipelined 3-Stage Build & Adaptive gsc Pool Verification Suite:
 ;;;   1. Adaptive `gsc-worker-pool-cap`: scales dynamically with `GERBIL_BUILD_CORES`,
 ;;;      host P-cores (`available-perf-cores`), and host RAM (`available-host-mem-mb`)
 ;;;      with zero hardcoded `min 4` ceiling (`inv_AdaptiveGscPoolNotHardCapped`).
@@ -78,7 +78,7 @@
     out))
 
 (def pipelined-build-test
-  (test-suite "Pipelined 3-stage build & adaptive gsc pool (Model 65)"
+  (test-suite "Pipelined 3-stage build & adaptive gsc pool"
 
     (test-case "Adaptive gsc-worker-pool-cap scales with cores/P-cores/RAM without hardcoded 4 cap"
       (let* ((orig (getenv "GERBIL_BUILD_CORES" #f))

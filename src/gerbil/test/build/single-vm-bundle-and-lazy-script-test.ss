@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 51):
+;;; Regression Tests:
 ;;;   1. Lazy `:std/build-script` zero-eager-import invariant on plain import,
 ;;;      `compile`, `clean`, `spec`, and `meta`.
 ;;;   2. Lazy `:std/build-script` semantic equivalence on `--cas`, `cas stats`,

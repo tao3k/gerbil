@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Cross-Process Nanosecond Stat-Validated Digest Index, Native SIMD Marker
-;;; Classifiers, and Canonical Scheme/C Linker Metadata Memos (Model 61, 63, 71, 72, 75)
+;;; Classifiers, and Canonical Scheme/C Linker Metadata Memos
 
 (import (only-in :gerbil/compiler parse-cc-depfile)
         :std/encoding/hex
@@ -21,6 +21,7 @@
   cas-parse-cc-depfile
   cas-default-exe-abi-sig
   cas-file-stat-sig
+  cas-stat-sig-trustable?
   cas-stat-cache-lookup
   cas-stat-cache-put!
   cas-stat-cache-flush!
@@ -38,22 +39,22 @@
   cas-resolve-ld-native-libs)
 
 ;;;----------------------------------------------------------------------------
-;;; Model 42 & Model 59: Single-Source Content-Addressed Executable Object CAS
+;;; Single-Source Content-Addressed Executable Object CAS
 ;;; (`.c` + `.o` Atomic Pair Cache with Fail-Closed C-FFI `#include` Bypass Guard)
 
 (def (u8vector-contains-ascii? (bv : :u8vector) (needle : :string))
   (>= (ffi-cas-find-ascii bv needle 0) 0))
 
-;; Model 59/75: Native libc SIMD C-include / C-FFI scanners (100% equivalent to reference oracle).
+;; Native libc SIMD C-include / C-FFI scanners (100% equivalent to reference oracle).
 (def (cas-scm-has-c-include? (bytes : :u8vector))
   (fx= (ffi-cas-scan-markers bytes 3) 1))
 
-;; Model 63/75 (`inv_PureSchemeStringLiteralHitsDirectCas`, `inv_SimdScannerExactEquivalence`):
+;; (`inv_PureSchemeStringLiteralHitsDirectCas`, `inv_SimdScannerExactEquivalence`):
 ;; Single-pass SIMD `memchr('(')` + prefix dispatch for Gambit C-FFI forms.
 (def (cas-scm-has-c-ffi? (bytes : :u8vector))
   (fx= (ffi-cas-scan-markers bytes 0) 1))
 
-;; Model 63/66 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleFfiObjAfterHeaderEdit`):
+;; (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleFfiObjAfterHeaderEdit`):
 ;; Delegate `-MD -MF` Makefile depfile parsing to canonical `gxc#parse-cc-depfile`
 ;; (Rule 4d single source of truth) and sort normalized header paths deterministically.
 (def (cas-parse-cc-depfile (depfile : :string) (primary-c : :string))
@@ -87,7 +88,7 @@
                  p))))))))
 
 ;;;----------------------------------------------------------------------------
-;;; Model 75: Cross-Process Nanosecond Stat-Validated Digest Index
+;;; Cross-Process Nanosecond Stat-Validated Digest Index
 ;;;   - Exact 7-tuple (dev, ino, size, mt_sec, mt_nsec, ct_sec, ct_nsec) matching
 ;;;   - Coarse-FS 1.1s racy-git causal guard when both mt_nsec and ct_nsec == 0
 ;;;   - Directory-sharded atomic tmp+rename persistence under `<cas-root>/stat-cache/`
@@ -116,7 +117,7 @@
 (def (cas-stat-sig-size sig)
   (ffi-cas-u8-s64-ref sig 2))
 
-;; Model 75 (`inv_ZeroStaleDigestOnStatCacheHit`):
+;; (`inv_ZeroStaleDigestOnStatCacheHit`):
 ;; On coarse 1-second filesystems (`mt_nsec == 0` AND `ct_nsec == 0`), refuse to
 ;; cache/trust entries within the 1.1s racy-git window. On nanosecond filesystems
 ;; (APFS/ext4/tmpfs), reject future clock skew (`mt_sec > now + 1`).
@@ -276,7 +277,7 @@
                                (cas-safe-unlink! tmp)))))))))
                 dirty))))))))
 
-;; Model 61/75 (`inv_BaseDigestMemoFreshness`, `inv_ZeroStaleDigestOnStatCacheHit`):
+;; (`inv_BaseDigestMemoFreshness`, `inv_ZeroStaleDigestOnStatCacheHit`):
 ;; Exact 7-tuple stat-validated `(abs-path, stat-sig) -> sha256-hex` memo backed by
 ;; optional cross-process persistent stat-cache shard.
 (def +cas-file-sha256-memo-mx+ (make-mutex 'std/make/cas/file-sha256-memo))
@@ -386,7 +387,7 @@
 
 (def +cas-linker-info-max-bytes+ 4194304) ; 4 MiB safety cap for `#ifdef ___LINKER_INFO` header
 
-;; Model 61 (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasBypassOnWarningsOrMalformed`):
+;; (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasBypassOnWarningsOrMalformed`):
 ;; Extract and SHA-256 hash ONLY the exact Gambit `#ifdef ___LINKER_INFO ... #else`
 ;; S-expression header from a generated `.c` file (stops reading immediately at `\n#else`,
 ;; never reading C function bodies). Returns 64-hex digest or #f fail-closed on malformed files.
@@ -445,7 +446,7 @@
 
 ;; Single authoritative executable per-module (`.c`, `.o`) AND Merkle `___LINKER_INFO`
 ;; link-stub (`<bin>__exe_.o`) CAS hook shared by `:std/make` and `:std/make/compiler-graph`.
-;; Model 71 (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
+;; (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
 ;; Atomically synthesize a canonical GCC/Clang-compatible Makefile depfile on CAS hit
 ;; so downstream `gsc-depfile-headers-fresh?` and `resolve-exe-shared-stage` verify
 ;; header freshness cleanly without recompiling.
@@ -497,9 +498,9 @@
       (list (path-normalize gh))
       '())))
 
-;; Model 71 (`inv_DynStageNamespaceAndOptIsolation`):
+;; (`inv_DynStageNamespaceAndOptIsolation`):
 ;; Canonical SHA-256 of a compiler-emitted `.scm` file that normalizes ONLY the
-;; non-deterministic `(define <mod>::timestamp <digits>)` header form (Model 32)
+;; non-deterministic `(define <mod>::timestamp <digits>)` header form
 ;; so unchanged modules hit CAS deterministically across clean `rm -rf lib` rebuilds.
 (def (cas-scm-canonical-sha256 bytes)
   (let* ((len (u8vector-length bytes))
@@ -604,7 +605,7 @@
           (cas-stat-cache-put! cas abs sig 'scm (vector dig ffi? nh?)))
         (values dig ffi? nh?)))))
 
-;; Model 75 (`inv_ManifestPropagatedMemoExact`):
+;; (`inv_ManifestPropagatedMemoExact`):
 ;; Seed `+cas-scm-info-memo+` right after Stage-0 CAS materialization + causal mtime
 ;; refresh so Stage-1/2 CAS reads 0 bytes of materialized `.scm` files from disk.
 (def (cas-memo-record-scm-info! path dig ffi? nh? (cas #f))
@@ -623,7 +624,7 @@
                (hash-put! +cas-scm-info-memo+ abs (vector sig dig (and ffi? #t) (and nh? #t)))))
            (cas-stat-cache-put! cas abs sig 'scm (vector dig (and ffi? #t) (and nh? #t)))))))))
 
-;; Model 75: Cross-process stat-validated `(src-sha256 . non-hermetic?)` memo for `.ss`
+;; Cross-process stat-validated `(src-sha256. non-hermetic?)` memo for `.ss`
 ;; Stage-0 inputs so untouched multi-megabyte sources read 0 bytes on warm CAS rebuilds.
 (def +cas-src-info-memo-mx+ (make-mutex 'std/make/cas/src-info-memo))
 (def +cas-src-info-memo+ (make-hash-table-string))
@@ -694,7 +695,7 @@
                (lp (fx1+ i) n)))))
    (else #f)))
 
-;; Precision compile-time hermeticity check (Model 75 + Model 76):
+;; Precision compile-time hermeticity check (+):
 ;; Fast-path SIMD byte scan rejects 99.6% of pure files in ~0.5 ms; ONLY when
 ;; raw bytes contain BOTH a syntax marker and an I/O marker, inspect parsed
 ;; top-level forms so runtime-only `getenv` next to a pure `defsyntax` does not
@@ -768,7 +769,7 @@
     (values (list-sort (lambda (a b) (string<? (car a) (car b))) acc) max-mt)))
 
 ;;;----------------------------------------------------------------------------
-;;; Model 72: Unified Stage-0 Frontend Content-Addressed Cache
+;;; Unified Stage-0 Frontend Content-Addressed Cache
 
 (def +cas-stage0-syntax-markers+
   '("begin-syntax" "defsyntax" "defmacro" "define-syntax"))
@@ -785,7 +786,7 @@
              (lp (cdr ns))))))
 
 ;; Fail-closed compile-time hermeticity check (`inv_Stage0NonHermeticAndForceBypass`,
-;; Model 75 `inv_SimdScannerExactEquivalence`):
+;; `inv_SimdScannerExactEquivalence`):
 ;; Native libc SIMD scanner (`ffi-cas-scan-markers`).
 (def (cas-stage0-non-hermetic? bytes (src-mode? #t))
   (and (u8vector? bytes)

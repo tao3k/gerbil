@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 68: relative .ssi resolution & LPT workq):
+;;; Gate 3 semantic tests (relative.ssi resolution & LPT workq):
 ;;;   1. Precompiled `.ssi` resolution for relative string imports (`"./dep.ss"`)
 ;;;      and re-exports (`(export (import: "./dep.ss"))`) during compilation,
 ;;;      eliminating quadratic source re-expansion while preserving:

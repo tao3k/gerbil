@@ -70,7 +70,7 @@
                                   (bs-order-active-specs bs buildspec active-specs local-dirty-count)))
                       (let ((orig-load-path (load-path)))
                         (let-values (((use-stage0-pool? dyn-cas-hook)
-                                      (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path)))
+                                      (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path local-dirty-count)))
                           (bs-execute-build-session! bs ordered-pairs active-specs spec-count
                                                      use-stage0-pool? dyn-cas-hook orig-load-path))))
                     (save-make-fastpath-db! fp-db libdir)

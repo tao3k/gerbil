@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Semantic Gate 3 test for Model 66 (bundle-to-exe object sharing):
+;;; Semantic Gate 3 test for (bundle-to-exe object sharing):
 ;;; Unified package bundle-stage `.c`/`.o` sharing & live-DAG `exe:` linking:
 ;;;   1. Single-command cold `libs + 2 exes` build chains `prepare-link` onto in-flight
 ;;;      `c-job`s and `link-executable` onto in-flight `obj-job`s, emits `opt-sig-v2` + `.d`
@@ -50,7 +50,7 @@
                (lp (fx1+ i)))))))
 
 (def bundle-exe-sharing-test
-  (test-suite "unified bundle-stage and exe object sharing (Model 66)"
+  (test-suite "unified bundle-stage and exe object sharing"
 
     (test-case "parse-cc-depfile canonical delegation matches cas-parse-cc-depfile"
       (let* ((tmp (create-temporary-directory [path: "/tmp/gerbil-bshare-dep" permissions: #o700])))

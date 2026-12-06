@@ -359,7 +359,7 @@ namespace: gxc
       configured
       (max 1 (##core-count)))))
 
-;; Model 55/57 (`inv_SingleSourcePCoreProbeNoRedundantFork`,
+;; (`inv_SingleSourcePCoreProbeNoRedundantFork`,
 ;; `inv_SingleSourceGscHeapCapBounded`, `inv_UserExplicitCapPreserved`):
 ;; Single authoritative P-core & host RAM introspection primitives (resolved via
 ;; PATH `sysctl` on Darwin, never hardcoding `/usr/sbin/sysctl` for Nix/sandbox
@@ -487,7 +487,7 @@ namespace: gxc
          (gopt (worker-gambopt existing live-ratio max-heap-kb)))
     (cons (string-append "GAMBOPT=" gopt) filtered)))
 
-;; Model 64: Cross-Process POSIX FIFO Token-Bucket Jobserver (GNU Make / Cargo protocol).
+;; Cross-Process POSIX FIFO Token-Bucket Jobserver (GNU Make / Cargo protocol).
 ;; Single canonical implementation shared across `compile-executor`, `:std/make`,
 ;; `:std/make/broker`, and `gxtest` (Rule 4d — zero C-FFI, 100% native Gambit FIFO I/O).
 ;;
@@ -568,7 +568,7 @@ namespace: gxc
            (lambda ()
              (write-u8 43 p))))))))
 
-;; Model 67: Native OS Pressure Telemetry & Memory-/Load-Weighted Closed-Loop
+;; Native OS Pressure Telemetry & Memory-/Load-Weighted Closed-Loop
 ;; AIMD Admission Governor (single canonical implementation shared across
 ;; `compile-executor`, `:std/make` Stage-0 worker pool, and `gxtest` — Rule 4d).
 ;;
@@ -815,28 +815,26 @@ namespace: gxc
 
 ;; Unified closed-loop AIMD + memory-weighted + POSIX FIFO jobserver admission.
 ;; Returns `#f` when caller should back off, or reservation vector `#(used-fifo? mem-mb implicit?)`.
-;; Every process reserves its 1 GNU-Make implicit self-token (`__admission-implicit-held?`)
-;; exclusively for `slot-index <= 0` (worker 0 forward-progress lane), preventing any
-;; `slot-index >= 1` worker from stealing the self-token and causing a `PEAK=2` double-issue
-;; race when the parent FIFO has 0 free tokens.
+;; Every process holds 1 GNU-Make implicit self-token (`__admission-implicit-held?`),
+;; granted atomically to whichever worker enters while `__admission-active-slots == 0`
+;; (guaranteeing both strict `<= 1` concurrency when the parent FIFO has 0 free tokens
+;; AND deadlock-free forward progress even if worker 0 is idle and worker k >= 1 holds
+;; the only runnable task under memory pressure or 0 free FIFO tokens).
 (def (admission-try-acquire! slot-index configured-cap (mem-mb 128))
   (let ((m (if (and (fixnum? mem-mb) (fx> mem-mb 0)) mem-mb 64)))
     (let ((fast-tok
-           (and (fx<= slot-index 0)
-                (with-lock __admission-mx
-                  (lambda ()
-                    (if (not __admission-implicit-held?)
-                      (begin
-                        (set! __admission-implicit-held? #t)
-                        (set! __admission-active-slots (fx1+ __admission-active-slots))
-                        (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                        (vector #f m #t))
-                      (begin
-                        (set! __admission-active-slots (fx1+ __admission-active-slots))
-                        (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                        (vector #f m #f))))))))
+           (with-lock __admission-mx
+             (lambda ()
+               (if (and (not __admission-implicit-held?)
+                        (fxzero? __admission-active-slots))
+                 (begin
+                   (set! __admission-implicit-held? #t)
+                   (set! __admission-active-slots (fx1+ __admission-active-slots))
+                   (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                   (vector #f m #t))
+                 #f)))))
       (or fast-tok
-          ;; `slot-index >= 1`: enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
+          ;; Extra concurrent slot: enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
           (let ((allowed?
                  (with-lock __admission-mx
                    (lambda ()
@@ -1224,79 +1222,48 @@ namespace: gxc
             (compile-job-est-mem-mb (compile-job-record-name best) best-w)
             128)))))
 
-  ;; Model 64/67: Worker 0 ALWAYS runs on the process's implicit self-token
-  ;; (forward-progress floor, zero deadlock) while accounting its live slot & memory weight.
-  ;; Workers `index >= 1` acquire a unified AIMD + memory-weighted + POSIX FIFO admission
-  ;; reservation ONLY when ready work exists and release exact-once in `unwind-protect`.
+  ;; Every worker acquires a unified AIMD + memory-weighted + POSIX FIFO admission
+  ;; reservation BEFORE claiming ready work and releases exact-once in `unwind-protect`.
+  ;; When `__admission-active-slots == 0`, the first worker to arrive receives the
+  ;; process's single implicit self-token (forward-progress floor, zero deadlock,
+  ;; and strictly `<= 1` concurrency when the parent FIFO has 0 free tokens).
   (def (worker index)
     (let ((cap (max 1 (available-build-cores))))
       (let loop ()
-        (if (fx> index 0)
-          (let ((st (wait-ready-or-closing?)))
-            (when (eq? st 'ready)
-              (let ((admit-tok (admission-try-acquire! index cap (peek-ready-mem-mb))))
-                (if (not admit-tok)
-                  (begin
-                    (thread-sleep! 0.015)
-                    (loop))
-                  (let ((job-box (##vector #f))
-                        (done-box (##vector #f))
-                        (has-err-box (##vector #f))
-                        (err-box (##vector #f)))
-                    (let ((continue?
-                           (unwind-protect
-                             (let ((entry (try-next-job-into! job-box)))
-                               (cond
-                                ((pair? entry)
-                                 (run-claimed-entry! entry done-box has-err-box err-box)
-                                 #t)
-                                ((eq? entry 'empty)
-                                 #t)
-                                (else #f)))
-                             (begin
-                               (let ((job (##vector-ref job-box 0)))
-                                 (when job
-                                   (complete-once! job done-box #f
-                                                   (if (##vector-ref has-err-box 0)
-                                                     (##vector-ref err-box 0)
-                                                     'compile-worker-aborted))))
-                               (when admit-tok
-                                 (let ((t admit-tok))
-                                   (set! admit-tok #f)
-                                   (admission-release! t)))))))
-                      (when continue?
-                        (loop))))))))
-          (let ((job-box (##vector #f))
-                (done-box (##vector #f))
-                (has-err-box (##vector #f))
-                (err-box (##vector #f))
-                (admit-tok #f))
-            (let ((continue?
-                   (unwind-protect
-                     (let ((entry (next-job-into! job-box)))
-                       (if entry
-                         (let ((j (car entry)))
-                           (set! admit-tok
-                                 (admission-try-acquire!
-                                  0 cap
-                                  (compile-job-est-mem-mb (compile-job-record-name j)
-                                                          (compile-job-record-weight j))))
-                           (run-claimed-entry! entry done-box has-err-box err-box)
-                           #t)
-                         #f))
-                     (begin
-                       (let ((job (##vector-ref job-box 0)))
-                         (when job
-                           (complete-once! job done-box #f
-                                           (if (##vector-ref has-err-box 0)
-                                             (##vector-ref err-box 0)
-                                             'compile-worker-aborted))))
-                       (when admit-tok
-                         (let ((t admit-tok))
-                           (set! admit-tok #f)
-                           (admission-release! t)))))))
-              (when continue?
-                (loop))))))))
+        (let ((st (wait-ready-or-closing?)))
+          (when (eq? st 'ready)
+            (let ((admit-tok (admission-try-acquire! index cap (peek-ready-mem-mb))))
+              (if (not admit-tok)
+                (begin
+                  (thread-sleep! 0.015)
+                  (loop))
+                (let ((job-box (##vector #f))
+                      (done-box (##vector #f))
+                      (has-err-box (##vector #f))
+                      (err-box (##vector #f)))
+                  (let ((continue?
+                         (unwind-protect
+                           (let ((entry (try-next-job-into! job-box)))
+                             (cond
+                              ((pair? entry)
+                               (run-claimed-entry! entry done-box has-err-box err-box)
+                               #t)
+                              ((eq? entry 'empty)
+                               #t)
+                              (else #f)))
+                           (begin
+                             (let ((job (##vector-ref job-box 0)))
+                               (when job
+                                 (complete-once! job done-box #f
+                                                 (if (##vector-ref has-err-box 0)
+                                                   (##vector-ref err-box 0)
+                                                   'compile-worker-aborted))))
+                             (when admit-tok
+                               (let ((t admit-tok))
+                                 (set! admit-tok #f)
+                                 (admission-release! t)))))))
+                    (when continue?
+                      (loop)))))))))))
 
   ;; Spawn compiler executor workers in the process `system-thread-group` so
   ;; lazy initialization from inside an ephemeral `:std/sync/nursery` or

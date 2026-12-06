@@ -73,13 +73,13 @@
 (def exe-object-cas-and-cffi-header-guard-test
   (test-suite "test :std/make universal executable object CAS and C-FFI header guard"
 
-    (test-case "Model 59: `cas-scm-has-c-include?` detects `#include` & `c-declare` fail-closed"
+    (test-case "`cas-scm-has-c-include?` detects `#include` & `c-declare` fail-closed"
       (check (cas-scm-has-c-include? (string->utf8 "(define (f x) (+ x 1))")) => #f)
       (check (cas-scm-has-c-include? (string->utf8 "(c-declare \"#include \\\"foo.h\\\"\")")) => #t)
       (check (cas-scm-has-c-include? (string->utf8 "(##c-declare \"static int x = 1;\")")) => #t)
       (check (cas-scm-has-c-include? (string->utf8 "/* #include <stdio.h> */")) => #t))
 
-    (test-case "Model 59: `cas-make-exe-obj-cache-hook` atomic pair hit/miss, C-FFI bypass & batch lookup"
+    (test-case "`cas-make-exe-obj-cache-hook` atomic pair hit/miss, C-FFI bypass & batch lookup"
       (let ((tmp (make-temp-dir "eoc-hook")))
         (unwind-protect
           (let* ((cas (open-cas-store (path-expand "cas" tmp)))
@@ -141,7 +141,7 @@
               (cas-release-lease! cas lease)))
           (rm-rf! tmp))))
 
-    (test-case "Model 59: library-only `:std/make` NEVER eagerly creates CAS (`inv_LazyCasZeroStartupOnLibOnly`)"
+    (test-case "library-only `:std/make` NEVER eagerly creates CAS (`inv_LazyCasZeroStartupOnLibOnly`)"
       (let ((tmp (make-temp-dir "eoc-libonly")))
         (unwind-protect
           (let ((src (path-expand "src" tmp))
@@ -161,7 +161,7 @@
               (check (file-exists? (path-expand "cache/cas" gp)) => #f)))
           (rm-rf! tmp))))
 
-    (test-case "Model 59: live 8-module `defbuild-script` + `exe:` skips ALL unchanged `.c`/`.o` on leaf edit"
+    (test-case "live 8-module `defbuild-script` + `exe:` skips ALL unchanged `.c`/`.o` on leaf edit"
       (let ((tmp (make-temp-dir "eoc-exe-incr")))
         (unwind-protect
           (let ((src (path-expand "src" tmp))
@@ -205,7 +205,7 @@
                 (check (count-substr rout2 "(v2 39)") => 1))))
           (rm-rf! tmp))))
 
-    (test-case "Model 59: live C-FFI `#include` header edit NEVER serves stale `.o` in `exe:`"
+    (test-case "live C-FFI `#include` header edit NEVER serves stale `.o` in `exe:`"
       (let ((tmp (make-temp-dir "eoc-ffi-hdr")))
         (unwind-protect
           (let ((src (path-expand "src" tmp))

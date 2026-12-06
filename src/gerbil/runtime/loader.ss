@@ -104,7 +104,7 @@ namespace: #f
               (loop2 (##fx+ j 1)))))
         (loop1 (##fx+ i 1))))))
 
-;; Model 54 (`inv_DylibHostNeverLoadsStd0Bundle`, `inv_GxiLazyLoadsStd0OnceOnDemand`):
+;; (`inv_DylibHostNeverLoadsStd0Bundle`, `inv_GxiLazyLoadsStd0OnceOnDemand`):
 ;; Single-flight lazy companion bundle loader (e.g. `libgerbil-std0.o1`).
 ;; Executables linking `libgerbil.{dylib,so}` already have `std0` modules registered
 ;; and never invoke this; `gxi`/`gxc` dlopen the companion bundle at most once on

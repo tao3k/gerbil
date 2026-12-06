@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Shared Package Bundle (`libgerbil-bundle.o1`) Linker & Unified Bundle Link CAS
-;;; (`:std/make/build/bundle`, Model 73).
+;;; (`:std/make/build/bundle`).
 
 (import :gerbil/compiler
         :std/list/list
@@ -198,7 +198,7 @@
                                       (path-expand (string-append r ".c") stage-dir)
                                       (path-expand (string-append r ".o") stage-dir)))
                             rels))))
-            ;; Model 73 (`inv_BundleHitZeroNativeLinkAndSingleLease`, `inv_BundleForceBypass`):
+;; (`inv_BundleHitZeroNativeLinkAndSingleLease`, `inv_BundleForceBypass`):
             ;; Probe unified package bundle CAS BEFORE running `gsc -link` / `cc` / `ld`.
             (if (and bundle-cas-hook
                      (not force?)

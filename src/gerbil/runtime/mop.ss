@@ -1175,7 +1175,7 @@ namespace: #f
 (deftable method-specializer-table
   procedure-hash eq?)
 
-;; Model 55 (`inv_RcuMethodSpecializerReadLockFreeAndLinearizable`):
+;; (`inv_RcuMethodSpecializerReadLockFreeAndLinearizable`):
 ;; Lock-free RCU copy-on-write snapshot publication for `__method-specializers`.
 ;; Readers (`__lookup-method-specializer`) perform a single acquire load with
 ;; zero lock contention across SMP cores; writers (`bind-specializer!`) serialize
@@ -1298,7 +1298,7 @@ namespace: #f
 
 ;; shadow classes: these are system class automagically created for builtin types
 ;; to track their methods
-;; Model 53 (`inv_RcuShadowClassPublishBeforeUse`, `inv_ShadowClassCanonicalSingleWinner`,
+;; (`inv_RcuShadowClassPublishBeforeUse`, `inv_ShadowClassCanonicalSingleWinner`,
 ;;           `inv_ShadowClassReadLockFree`):
 ;; `__shadow-classes-cell` holds an immutable `symbolic-table` snapshot published via
 ;; GC-barriered atomic release exchange. Fast-path lookups are 100% lock-free across all

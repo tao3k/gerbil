@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 49):
+;;; SMP Verification Test Suite:
 ;;;   1. Pure Gambit Native M:N Memo Engine + Native Capacity Delegation at `max-cpu = 1`:
 ;;;      - 25-deep nested dependency chain under `max-cpu = 1` completes without nested starvation
 ;;;        deadlock (`inv_NativeCapacityDelegationBalanced`), with balanced suspends/resumes and

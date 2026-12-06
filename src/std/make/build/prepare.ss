@@ -189,16 +189,22 @@
 ;; Decide whether to activate the process-isolated Stage-0 worker pool and
 ;; cross-stage CAS hooks, populate Stage-0 graph metadata, and spawn the pool.
 ;; Returns `(values use-stage0-pool? dyn-cas-hook)`.
-(def (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path)
+(def (bs-activate-stage0-and-cas! bs ordered-pairs pre-scanned-hints orig-load-path
+                                  (local-dirty-count #f))
   (let* ((settings (BuildState-settings bs))
          (pkg-bundle-dir (BuildState-pkg-bundle-dir bs))
-         (dirty-eligible-count
+         (raw-dirty-eligible
           (foldl (lambda (pair acc)
                    (if (and (not (cdr pair))
                             (stage0-pool-spec-eligible? (car pair)))
                      (fx1+ acc)
                      acc))
                  0 ordered-pairs))
+         (dirty-eligible-count
+          (if (fixnum? local-dirty-count)
+            (fxmin raw-dirty-eligible
+                   (fx+ local-dirty-count (hash-length (BuildState-stale-ids bs))))
+            raw-dirty-eligible))
          (use-stage0-pool?
           (and (BuildState-pipeline-parallel? bs)
                (eq? (settings-target settings) 'C)
@@ -260,7 +266,7 @@
         (BuildState-active-pre-deps bs)))))
 
 ;;;----------------------------------------------------------------------------
-;;; Model 76: Whole-Package Coalesced Merkle Snapshot CAS Integration
+;;; Whole-Package Coalesced Merkle Snapshot CAS Integration
 
 (def (bs-spec-snapshot-eligible? spec)
   (or (string? spec)
@@ -318,7 +324,7 @@
     (string-append "pkg-" (number->string (abs h) 16))))
 
 ;; Probe Whole-Package Coalesced Merkle Snapshot CAS before running any per-module
-;; dependency graph scan, Stage-0 pool, nursery, or bundle link (Model 76).
+;; dependency graph scan, Stage-0 pool, nursery, or bundle link.
 ;; Captures the pre-build `libdir`/`bindir` baseline so even on a miss, `bs-publish-pkg-snapshot!`
 ;; diffs cleanly against pre-existing shared-`libdir` packages.
 (def (bs-try-pkg-snapshot-hit! (bs :- BuildState) buildspec spec-count local-dirty-count)
@@ -340,16 +346,17 @@
                   (vector recipe-id canon-sig src-paths ld-opts))
                 (let ((hit ((vector-ref snap-hook 1)
                             recipe-id canon-sig src-paths ld-opts libdir bindir baseline)))
-                  (if (and (pair? hit) (car hit))
+                  (if (and (vector? hit) (fx>= (vector-length hit) 3) (vector-ref hit 0))
                     (begin
-                      (fastpath-seed-includes/db! (BuildState-fp-db bs) (cdr hit))
+                      (fastpath-seed-includes/db! (BuildState-fp-db bs) (vector-ref hit 1))
+                      (fastpath-seed-ssi/db! (BuildState-fp-db bs) libdir (vector-ref hit 2))
                       #t)
                     #f)))))))
 
 ;; Collect all transitive external `GERBIL_LOADPATH` dependency files outside
 ;; `libdir` and `(gerbil-home)/lib`, plus all Scheme `(include ...)` files,
 ;; `gerbil.pkg`, `extra-inputs`, and `#lang` reader files, then publish ONE
-;; Whole-Package Coalesced Snapshot Manifest into CAS (Model 76).
+;; Whole-Package Coalesced Snapshot Manifest into CAS.
 (def (bs-publish-pkg-snapshot! (bs :- BuildState) buildspec)
   (let ((snap-hook (BuildState-pkg-snap-hook bs))
         (baseline (BuildState-pkg-snap-baseline bs))
@@ -366,6 +373,7 @@
              (load-p (BuildState-lib-load-path bs))
              (inc-paths '())
              (inc-alist '())
+             (ssi-alist '())
              (ext-paths '())
              (visited-ids (make-hash-table-eq))
              (bfs-queue '())
@@ -403,6 +411,11 @@
                 (alet (ssi (spec-ssi-path sp settings))
                   (let ((deps (fastpath-read-ssi-deps/db fp-db ssi)))
                     (when (pair? deps)
+                      (let ((nssi (path-normalize (path-expand ssi))))
+                        (when (string-prefix? norm-lib nssi)
+                          (set! ssi-alist
+                            (cons (cons (substring nssi (string-length norm-lib) (string-length nssi)) deps)
+                                  ssi-alist))))
                       (for-each
                         (lambda (did)
                           (when (and (symbol? did)
@@ -474,6 +487,7 @@
          (vector-ref meta 2)
          inc-paths
          inc-alist
+         ssi-alist
          ext-paths
          (vector-ref meta 3)
          libdir

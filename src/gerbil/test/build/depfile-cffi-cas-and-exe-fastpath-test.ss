@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; End-to-End Verification Suite (Model 63: Sound Compiler-Depfile `-MD -MF`
+;;; End-to-End Verification Suite (Sound Compiler-Depfile `-MD -MF`
 ;;; C-FFI Object CAS & Stat-Validated `exe:` `zero-thread-clean?` Fastpath):
 ;;;   1. `cas-scm-has-c-ffi?` distinguishes real Gambit C-FFI forms from pure-Scheme
 ;;;      string literals containing `"#include"` (`inv_PureSchemeStringLiteralHitsDirectCas`).
@@ -96,15 +96,15 @@
     (values st out)))
 
 (def depfile-cffi-cas-and-exe-fastpath-test
-  (test-suite "Sound Depfile-Bound C-FFI CAS & Exe Zero-Thread-Clean Fastpath (Model 63)"
+  (test-suite "Sound Depfile-Bound C-FFI CAS & Exe Zero-Thread-Clean Fastpath"
 
-    (test-case "Model 63: `cas-scm-has-c-ffi?` ignores string-literal `#include` while catching Gambit C-FFI forms"
+    (test-case "`cas-scm-has-c-ffi?` ignores string-literal `#include` while catching Gambit C-FFI forms"
       (check (cas-scm-has-c-ffi? (string->utf8 "(define (emit-c) \"#include <stdio.h>\\n\")")) => #f)
       (check (cas-scm-has-c-ffi? (string->utf8 "(c-declare \"#include \\\"foo.h\\\"\")")) => #t)
       (check (cas-scm-has-c-ffi? (string->utf8 "(##c-declare \"static int x = 1;\")")) => #t)
       (check (cas-scm-has-c-ffi? (string->utf8 "(c-lambda (int) int \"foo\")")) => #t))
 
-    (test-case "Model 63: `cas-parse-cc-depfile` and two-level C-FFI CAS enforce header digest, deletion, and anti-TOCTOU"
+    (test-case "`cas-parse-cc-depfile` and two-level C-FFI CAS enforce header digest, deletion, and anti-TOCTOU"
       (let ((tmp (make-temp-dir "dcf-ffi-cas")))
         (unwind-protect
           (let* ((cas (open-cas-store (path-expand "cas" tmp)))
@@ -175,7 +175,7 @@
               (cas-release-lease! cas lease)))
           (rm-rf! tmp))))
 
-    (test-case "Model 63: live `defbuild-script` + `exe:` caches C-FFI & string-literal modules, invalidates on `.h` edit, and reaches `zero-thread-clean?`"
+    (test-case "live `defbuild-script` + `exe:` caches C-FFI & string-literal modules, invalidates on `.h` edit, and reaches `zero-thread-clean?`"
       (let ((tmp (make-temp-dir "dcf-live")))
         (unwind-protect
           (let* ((gxi (path-expand "bin/gxi" (gerbil-home)))

@@ -10,7 +10,7 @@ namespace: gx
         (only-in "../runtime/util" __atomic-slot-load __atomic-slot-exchange! __memory-order-code))
 (declare (not safe))
 
-;; Model 55 (`inv_RcuModuleRegistryInvalidationLinearizable`):
+;; (`inv_RcuModuleRegistryInvalidationLinearizable`):
 ;; Lock-free RCU copy-on-write snapshot publication for `__module-registry` and
 ;; `__module-pkg-cache`. Cached reads acquire-load immutable snapshots with zero
 ;; mutex contention across SMP cores; mutations & `core-invalidate-module!` hold
@@ -50,7 +50,7 @@ namespace: gx
     plist))
 
 ;; Fast pure-Scheme content fingerprint (byte length + dual rolling hashes)
-;; for same-process incremental source & include/extra-inputs invalidation (Model 24).
+;; for same-process incremental source & include/extra-inputs invalidation.
 (def (core-file-content-fingerprint path)
   (if (and (string? path) (file-exists? path) (eq? (file-type path) 'regular))
     (call-with-input-file [path: path]
@@ -721,7 +721,7 @@ namespace: gx
                  path)))
     (core-resolve-path path (or (stx-source stx-path) rel))))
 
-;; Model 68: Resolve string-imported dependency paths (`(import "./foo.ss")`,
+;; Resolve string-imported dependency paths (`(import "./foo.ss")`,
 ;; `(export (import: "./foo.ss"))`, `prelude: "./pre.ss"`) to their precompiled
 ;; `.ssi` in `(load-path)` when `(current-expander-compiling?)` is active, the
 ;; module belongs to a named package, is not currently expanding or cached as raw

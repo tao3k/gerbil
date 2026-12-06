@@ -3,12 +3,12 @@
 
 (import :gerbil/compiler)
 
-;; Model 29 & Model 48 (`inv_CompiledMakeFallbackWhenStale`, `inv_CompiledMakeFreshSound`):
+;; (`inv_CompiledMakeFallbackWhenStale`, `inv_CompiledMakeFreshSound`):
 ;; use native compiled `:std/make` and `:std/build-config` only when their compiled
 ;; artifacts and shared bundle exist and are strictly fresh against every core `.ssi`
 ;; and bootstrap source they depend on. Compare core `.ssi` and bootstrap sources against
 ;; the compiled `libgerbil-std.o1` bundle and `make.scm` freshness markers (NOT `make.ssi`,
-;; whose mtime is intentionally preserved by Model 32's interface early-cutoff when
+;; whose mtime is intentionally preserved by interface early-cutoff when
 ;; `make.ss`'s interface is unchanged after a core rebuild!).
 (def (compiled-make-fresh? srcdir libdir)
   (let* ((make-ssi  (path-expand "std/make.ssi" libdir))

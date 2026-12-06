@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic tests (Model 73: unified_bundle_link_cas.qnt):
+;;; Gate 3 semantic tests (unified_bundle_link_cas.qnt):
 ;;;   1. Cold multi-module build commits `libgerbil-bundle.o1` into the shared
 ;;;      `:std/make/cas` store (`bundle-link-cas-stats` => `#(0 1 1)`).
 ;;;   2. Clean rebuild (`rm -rf lib bin`) hits Stage-0 CAS, Stage-1/2 CAS, AND
@@ -65,7 +65,7 @@
 (def unified-bundle-link-cas-test
   (test-suite "unified package bundle link CAS"
 
-    (test-case "Model 73: clean rebuild hits Bundle Link CAS with 0 native links, plus force: and edit invalidation"
+    (test-case "clean rebuild hits Bundle Link CAS with 0 native links, plus force: and edit invalidation"
       (let* ((tmp (string-append "/tmp/gerbil-bcas-e2e-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
              (gp  (path-expand "gp" tmp))
@@ -154,7 +154,7 @@
           (set-load-path! orig-lp)
           (bcas-rm-rf tmp))))
 
-    (test-case "Model 73: cas-make-bundle-link-cache-hook isolates pkg-tag, ld-opts/static archive, malformed linker-info, and fresh inode"
+    (test-case "cas-make-bundle-link-cache-hook isolates pkg-tag, ld-opts/static archive, malformed linker-info, and fresh inode"
       (let* ((tmp (string-append "/tmp/gerbil-bcas-unit-" (number->string (##os-getpid))))
              (cas-dir (path-expand "cas" tmp))
              (c0 (path-expand "a.c" tmp))

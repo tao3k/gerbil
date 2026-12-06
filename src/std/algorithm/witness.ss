@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Persistent binary Witness / Merkle Tree and O(V + E) SCC Merkle DAG digests
-;;; (Model 74: compact_scc_ordinal_merkle_graph.qnt)
+;;; (compact_scc_ordinal_merkle_graph.qnt)
 
 (import :std/error
         :std/algorithm/graph

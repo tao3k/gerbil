@@ -33,7 +33,7 @@
    "-cc-options" aot-cc-options
    "-ld-options" aot-ld-options])
 
-;; Model 48 (`inv_AotToolIncrementalFreshnessSound`):
+;; (`inv_AotToolIncrementalFreshnessSound`):
 ;; Check per-tool AOT binary freshness directly against the installed build/bin/<tool>,
 ;; tool/env sources & compiled artifacts, libgerbil shared library, stdlib bundle, and
 ;; compiler/linker options. Only stale tools compile in an isolated staging dir and
@@ -81,7 +81,7 @@
       (lambda (port) (display (aot-tool-expected-sig libdir) port)))
     (rename-file tmp-path sig-path #t)))
 
-;; Model 50 (`inv_SingleVmToolsOrderingSound`): callable both standalone (`./build-aot.ss`)
+;; (`inv_SingleVmToolsOrderingSound`): callable both standalone (`./build-aot.ss`)
 ;; and inside the same `gxi` VM immediately after `tools/build.ss` completes.
 (def (build-aot-tools!)
   (let* ((srcdir (current-directory))

@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Zero-Trust Shared / HTTP Remote CAS Synchronization (Model 41, Model 43, Model 60)
+;;; Zero-Trust Shared / HTTP Remote CAS Synchronization
 ;;; Lazy-loads `:std/net/http/client` on first HTTP operation (zero `:std/io` startup cost).
 
 (import :std/encoding/hex
@@ -18,7 +18,7 @@
   cas-sync-push!
   cas-sync-pull!)
 
-;; Zero-trust HTTP/1.1 REST Remote CAS endpoint (Model 43):
+;; Zero-trust HTTP/1.1 REST Remote CAS endpoint:
 ;;   HEAD/GET/PUT <base-url>/cas/blobs/<digest>
 ;;   HEAD/GET/PUT <base-url>/cas/manifests/<action-key>
 ;;   GET          <base-url>/cas/manifests
@@ -48,7 +48,7 @@
 
 
 ;;;----------------------------------------------------------------------------
-;;; Zero-Trust Shared / Remote Binary Cache Synchronization (Model 41)
+;;; Zero-Trust Shared / Remote Binary Cache Synchronization
 ;;;   - inv_RemotePushBlobsBeforeManifest:       All blobs verified & committed BEFORE manifest write
 ;;;   - inv_RemotePullVerifiesEveryBlobDigest:   Every pulled blob re-hashes SHA-256 before local commit
 ;;;   - inv_RemotePullAtomicManifestLast:        Local manifest published ONLY after all blobs succeed
@@ -93,7 +93,7 @@
          (if (not man)
            (values #f 0)
            (let ((copied 0))
-             ;; Phase 1 (Model 41/42): Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
+;; Phase 1: Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
              (for-each
               (lambda (entry)
                 (let ((dig (vector-ref entry 1))
@@ -101,7 +101,7 @@
                   (when (cas-copy-verified-blob! src dst dig executable?: exec? lease: dst-lease)
                     (set! copied (fx+ copied 1)))))
               (CasManifest-outputs man))
-             ;; Phase 2 (Model 41/42): Atomically publish manifest LAST (write-through?: #f)!
+;; Phase 2: Atomically publish manifest LAST (write-through?: #f)!
              (cas-publish-manifest! dst action-key
                                     (CasManifest-outputs man)
                                     meta: (CasManifest-meta man)
@@ -121,12 +121,12 @@
    (else (cas-ensure-store remote-or-dir))))
 
 ;;;----------------------------------------------------------------------------
-;;; Zero-Trust HTTP/1.1 REST Remote CAS Client (Model 43)
+;;; Zero-Trust HTTP/1.1 REST Remote CAS Client
 ;;;   - inv_HttpPushBlobsBeforeManifest:          HEAD/PUT all blobs BEFORE PUT manifest
 ;;;   - inv_HttpPullVerifiesSha256NoPoison:       Re-hash SHA-256 locally on every GET blob
 ;;;   - inv_LocalNoDanglingManifestAfterHttpPull: Publish local manifest ONLY after all blobs verified
 
-;; Model 60 (`inv_LocalCasNeverLoadsHttp`, `inv_HttpLazyInitAtMostOnce`):
+;; (`inv_LocalCasNeverLoadsHttp`, `inv_HttpLazyInitAtMostOnce`):
 ;; Load `:std/net/http/client` strictly on first `CasHttpRemote` operation via
 ;; native Gerbil `load-module`, serialized by `+cas-http-client-mx+` so local-only
 ;; CAS startup pays zero HTTP/TLS/`:std/io` import cost and concurrent remote sync
@@ -204,7 +204,7 @@
            (if (not man)
              (values #f 0)
              (let ((uploaded 0))
-               ;; Phase 1 (Model 43 inv_HttpPushBlobsBeforeManifest):
+;; Phase 1 (inv_HttpPushBlobsBeforeManifest):
                ;; Upload & verify EVERY output blob BEFORE publishing manifest!
                (for-each
                 (lambda (entry)
@@ -258,7 +258,7 @@
             (let ((entries (caddr data))
                   (meta (cadddr data))
                   (downloaded 0))
-              ;; Phase 1 (Model 43 inv_HttpPullVerifiesSha256NoPoison):
+;; Phase 1 (inv_HttpPullVerifiesSha256NoPoison):
               ;; Fetch & locally SHA-256-verify EVERY blob BEFORE publishing local manifest!
               (for-each
                (lambda (entry)
@@ -280,7 +280,7 @@
                                          lease: dst-lease)
                          (set! downloaded (fx+ downloaded 1)))))))
                entries)
-              ;; Phase 2 (Model 43 inv_LocalNoDanglingManifestAfterHttpPull):
+;; Phase 2 (inv_LocalNoDanglingManifestAfterHttpPull):
               ;; Atomically publish local manifest LAST (write-through?: #f)!
               (cas-publish-manifest! local action-key entries
                                      meta: meta
@@ -326,7 +326,7 @@
          (lambda (llease)
            (cas-transfer-manifest! remote local action-key lease: llease)))))))
 
-;; Model 44 (`inv_ParallelPushBlobsBeforeManifest`, `inv_ParallelPullVerifiesBeforeCommit`):
+;; (`inv_ParallelPushBlobsBeforeManifest`, `inv_ParallelPullVerifiesBeforeCommit`):
 ;; Bounded-concurrency parallel bulk sync over `:std/sync/nursery` + lock-free atomic cursor.
 (def (cas-for-each-parallel keys concurrency proc)
   (let* ((vec (list->vector keys))

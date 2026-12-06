@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Regression Tests (Model 53):
+;;; Regression Tests:
 ;;;   1. `gxtest-worker-gambopt` path & explicit user live-ratio preservation + `p1` clamping.
 ;;;   2. Lock-free RCU copy-on-write `__shadow-class` concurrent multi-VP hammer test
 ;;;      (existing builtin structs + racing cold-miss dynamic Gambit types -> canonical `eq?`).

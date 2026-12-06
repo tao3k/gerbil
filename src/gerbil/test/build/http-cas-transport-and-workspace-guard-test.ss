@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 43):
+;;; SMP Verification Test Suite:
 ;;;   1. Zero-Trust HTTP/1.1 Remote CAS Server + Write-Through & Read-Through Client
 ;;;      (HEAD dedup, 412 dangling manifest reject, 400 upload tamper reject,
 ;;;      client-side SHA-256 pull tamper reject with zero local CAS poisoning).
@@ -73,7 +73,7 @@
                 (check (Request-status req) => 400)
                 (Request-close req)))
 
-            ;; 1b. Server 412 dangling manifest rejection (Model 43 inv_HttpServerNoDanglingManifest)
+;; 1b. Server 412 dangling manifest rejection (inv_HttpServerNoDanglingManifest)
             (let* ((fake-key "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
                    (fake-dig "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
                    (payload (string->utf8
@@ -129,7 +129,7 @@
             (when (file-exists? root) (delete-file-or-directory root #t))))))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 2: Cross-Package Monorepo Test Guard + Monorepo Daemon (Model 43)
+;; Test 2: Cross-Package Monorepo Test Guard + Monorepo Daemon
     (test-case "cross-pkg runtime edit invalidates downstream test CAS & monorepo daemon fast-path"
       (let* ((root (hct-make-tmp-root "monotest"))
              (mono (path-expand "mono" root))

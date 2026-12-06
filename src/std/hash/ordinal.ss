@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Flat u32vector GC-friendly ordinal hash index and persistent Base+Patch overlay
-;;; (Model 74: compact_scc_ordinal_merkle_graph.qnt)
+;;; (compact_scc_ordinal_merkle_graph.qnt)
 
 (import (only-in :gerbil/runtime/table symbolic-hash)
         :std/error

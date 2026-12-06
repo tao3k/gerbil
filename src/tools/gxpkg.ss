@@ -294,7 +294,7 @@
    (unless global?
      (setup-local-pkg-env! #t))
    (when (pair? pkgs)
-     ;; Model 44 + Model 45 Two-Phase Concurrent Install with `manifest.lock`:
+;; + Two-Phase Concurrent Install with `manifest.lock`:
      ;;   Phase 1: Concurrent BFS fetch with single-flight diamond dedup & lockfile pinning (`pkg-fetch-graph!`)
      ;;   Phase 2: Kahn topological parallel build with hybrid in-process WorkspaceGraph CAS (`pkg-build-graph!`)
      (let ((fetched (pkg-fetch-graph! pkgs)))
@@ -334,7 +334,7 @@
 (def (pkg-last-fetch-count)
   (atomic-fxbox-ref +pkg-last-fetch-count+ (memory-order acquire)))
 
-;; Model 45 (`inv_LockfileAtomicNoTornRead`, `inv_ManifestWriteIfChangedNoWatchStorm`):
+;; (`inv_LockfileAtomicNoTornRead`, `inv_ManifestWriteIfChangedNoWatchStorm`):
 ;; Atomic tmp.<pid>.<seq> + POSIX rename(2) write, skipping FS writes completely when
 ;; disk bytes already match (eliminates spurious kqueue/inotify watch storms!).
 (def (pkg-write-file-atomic! path content)
@@ -360,7 +360,7 @@
       (pkg-write-file-atomic! path content))
     (not same?)))
 
-;; Model 45 (`inv_FrozenFailsOnMissingOrDriftedLock`, `inv_LockedCheckoutMatchesExactCommit`,
+;; (`inv_FrozenFailsOnMissingOrDriftedLock`, `inv_LockedCheckoutMatchesExactCommit`,
 ;;           `inv_LockedLocalCommitSkipsNetworkFetch`, `inv_LockfileAtomicNoTornRead`):
 ;; Deterministic `manifest.lock` extending upstream's `manifest.ss` / `<pkg>.manifest` family.
 (def (pkg-manifest-lock-path (dir (current-directory)))
@@ -446,7 +446,7 @@
       (when (pair? all-pkgs)
         (pkg-manifest-lock-write! all-pkgs)))))
 
-;; Model 45/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; (`inv_SingleSourceDaemonProbeLazyAndSafe`):
 ;; Delegate to canonical `workspace-daemon-try-port` in `:std/make/daemon`.
 (def (pkg-try-daemon-port state-dir)
   (workspace-daemon-try-port state-dir))
@@ -633,7 +633,7 @@
                      (car kdr)))))
     (values pkg tag)))
 
-;; Model 44 + Model 45 Phase 1 (`inv_DiamondDepFetchedOncePerSession`,
+;; + Phase 1 (`inv_DiamondDepFetchedOncePerSession`,
 ;; `inv_AllTransitiveDepsFetchedBeforeTopoBuild`, `inv_FrozenFailsOnMissingOrDriftedLock`,
 ;; `inv_LockedCheckoutMatchesExactCommit`, `inv_LockedLocalCommitSkipsNetworkFetch`):
 ;; Concurrent BFS dependency graph fetcher with single-flight diamond deduplication,
@@ -657,7 +657,7 @@
         (reverse ordered)
         (let ((wave '()))
           ;; Deduplicate this frontier wave against session `fetched-tbl`, validate SemVer,
-          ;; and enforce Model 45 `manifest.lock` / `--frozen` invariants BEFORE any mutation!
+;; and enforce `manifest.lock` / `--frozen` invariants BEFORE any mutation!
           (for-each
            (lambda (spec)
              (let-values (((pkg tag) (pkg+tag spec)))
@@ -814,7 +814,7 @@
     (cond
      ((and existed? (file-symbolic-link? dest))
       #f)
-     ;; Model 45 (`inv_LockedLocalCommitSkipsNetworkFetch`):
+;; (`inv_LockedLocalCommitSkipsNetworkFetch`):
      ;; Exact locked commit already checked out locally -> ZERO git network RTT!
      ((and locked-commit existed? (equal? (pkg-git-head-sha dest) locked-commit))
       #f)
@@ -839,7 +839,7 @@
                          coprocess: void
                          stdout-redirection: #f))))
       (if locked-commit
-        ;; Model 45 (`inv_LockedCheckoutMatchesExactCommit`):
+;; (`inv_LockedCheckoutMatchesExactCommit`):
         ;; Pin to exact locked commit SHA; never float to remote HEAD!
         (begin
           (displayln "... checking out locked " pkg "@" (substring locked-commit 0 (min 12 (string-length locked-commit))))
@@ -980,7 +980,7 @@
 
 ;; Compute Kahn's parallel topological layers for a list of packages.
 ;; `deps-of` maps pkg -> list of in-set upstream dependencies.
-;; Rejects cyclic package graphs deterministically (Model 40 inv_CycleDetectedNoDeadlock).
+;; Rejects cyclic package graphs deterministically (inv_CycleDetectedNoDeadlock).
 (def (pkg-topo-layers pkgs deps-of)
   (let ((in-set (make-hash-table))
         (indeg (make-hash-table))
@@ -1046,7 +1046,7 @@
                     options)))
     options))
 
-;; Model 44 Phase 2 (`inv_AllTransitiveDepsFetchedBeforeTopoBuild`, `inv_UpstreamDepBuiltBeforeDependent`):
+;; Phase 2 (`inv_AllTransitiveDepsFetchedBeforeTopoBuild`, `inv_UpstreamDepBuiltBeforeDependent`):
 ;; Build a set of installed packages in Kahn topological layers.
 ;; Standard `defbuild-script` packages execute IN-PROCESS inside ONE shared `B8_WorkspaceGraph`
 ;; (shared SnapshotVFS, shared cross-project CAS + optional authenticated HTTP remote mirror,
@@ -1179,7 +1179,7 @@
      (pkg-build-graph! (pkg-list)))
     ((equal? pkg ".")
      (displayln "... build in current directory")
-     ;; Model 45 (`inv_ManifestWriteIfChangedNoWatchStorm`):
+;; (`inv_ManifestWriteIfChangedNoWatchStorm`):
      ;; Watch-safe manifest update (skips FS write when bytes already match).
      (pkg-manifest! pkg)
      (let* ((cwd (path-normalize (current-directory)))
@@ -1187,7 +1187,7 @@
        (let-values (((mods exes keys pure?) (workspace-parse-build-script-static cwd)))
          (let* ((state-dir (vfs-canonicalize-path
                             (path-expand (or (pgetq daemon-dir: keys) ".gerbil/daemon") cwd)))
-                ;; Model 45/57 (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`,
+;; (`inv_BuildAutoAttachProbesLiveness`, `inv_BuildOverrideBypassesDaemon`,
                 ;; `inv_DaemonExeBuildConsistentWithMods`):
                 ;; Auto-attach to live resident B7_WorkspaceDaemon for pure static module & executable
                 ;; packages when no override flag was given and loopback (ping) succeeds!

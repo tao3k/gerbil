@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Unit tests for `:std/algorithm/{graph,scc,witness}`
-;;; (Model 74: compact_scc_ordinal_merkle_graph.qnt)
+;;; (compact_scc_ordinal_merkle_graph.qnt)
 
 (import :std/test
         :std/hash/ordinal

@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; Dependency Build Ordering, Stat-Validated `.make-fastpath.db`, Source Include
 ;;; & `.ssi` Dep Extraction, and Package-Level WitnessTree NO-OP Snapshot
-;;; (`:std/make/build/fastpath`, Model 31, 49, 63, 75).
+;;; (`:std/make/build/fastpath`).
 
 (import :gerbil/compiler
         :gerbil/expander
@@ -43,7 +43,8 @@
   fastpath-put-exe-deps/db!
   fastpath-read-ssi-deps/db
   fastpath-collect-source-includes/db
-  fastpath-seed-includes/db!)
+  fastpath-seed-includes/db!
+  fastpath-seed-ssi/db!)
 
 ;; Order specs by declared consumer count AND return the extracted per-module
 ;; import/export/prelude hint table in a SINGLE parallel `core-read-module` pass
@@ -313,7 +314,7 @@
    (else #f)))
 
 ;; Read post-expansion dependency module IDs from a compiled .ssi file
-;; without macro-expanding the .ss source (Model 26). Returns
+;; without macro-expanding the.ss source. Returns
 ;; (cons prelude-id import-ids), or #f to trigger conservative full expansion.
 (def (fastpath-read-ssi-deps ssi-path)
   (and (file-exists? ssi-path)
@@ -411,7 +412,7 @@
 
 ;; Recursively collect all static (include ...) / (%#include ...) file paths
 ;; referenced by a Scheme source file, or identify a `#lang :<reader-mod>`
-;; header (Model 26 & Model 31). Returns `(values includes lang-reader-id)`:
+;; header. Returns `(values includes lang-reader-id)`:
 ;;   - Normal Scheme file: `(values (list ...) #f)` or `(values #f #f)` on fallback.
 ;;   - `#lang :<reader>`:  `(values '() reader-id)`.
 ;;   - Unknown `#lang`:    `(values #f #f)` (conservative fallback to full expansion).
@@ -475,7 +476,7 @@
      (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
     (else #t)))
 
-;; Model 49 & Model 63 (`inv_FastpathDbRaceWindowSound`,
+;; (`inv_FastpathDbRaceWindowSound`,
 ;; `inv_ExeFastpathRespectsRaceWindow`, `inv_CleanExeReachesZeroThreadClean`):
 ;; Stat-validated persistent fastpath dependency cache stored at `<libdir>/.make-fastpath.db`.
 ;; Avoids re-parsing hundreds of unchanged `.ss`/`.ssi` files and avoids re-expanding
@@ -497,7 +498,13 @@
                (time->seconds (file-info-last-modification-time fi)))))))
 
 (def (fastpath-stat-stable? st now)
-  (and st (>= (- now (vector-ref st 1)) 1.0)))
+  (and st
+       (let ((mt (vector-ref st 1)))
+         (or (>= (- now mt) 1.0)
+             ;; Sub-second filesystem mtime (APFS/ext4/tmpfs) with no future clock skew
+;; is not subject to 1-second coarse-FS racy-git collisions.
+             (and (<= mt (+ now 1.0))
+                  (not (= (floor mt) mt)))))))
 
 (def (fastpath-stat-match? st entry)
   (and (= (vector-ref st 0) (vector-ref entry 0))
@@ -580,7 +587,7 @@
         (when (and (not moved?) (file-exists? tmp))
           (with-catch void (lambda () (delete-file tmp))))))))
 
-;; Model 75 (`inv_WitnessTreePkgNoopSoundAndExactDirtyCone`):
+;; (`inv_WitnessTreePkgNoopSoundAndExactDirtyCone`):
 ;; Compute a deterministic leaf digest vector for a package's files and external
 ;; dependencies, strictly honoring the 1.0s causal stability guard. Returns
 ;; `(values root-digest #t)` when all tracked files are present and settled, else `#f`.
@@ -614,7 +621,7 @@
 (def (fastpath-exe-key src-path bin-path)
   (string-append src-path "\n" bin-path))
 
-;; Model 63 (`inv_ExeFastpathRespectsRaceWindow`, `inv_CleanExeReachesZeroThreadClean`):
+;; (`inv_ExeFastpathRespectsRaceWindow`, `inv_CleanExeReachesZeroThreadClean`):
 ;; Lookup stat-validated `(direct-ids . transitive-rdep-ids)` for an `exe:` target;
 ;; strictly refuses any entry within the 1.0s filesystem mtime race window.
 (def (fastpath-get-exe-deps/db db src-path bin-path)
@@ -688,8 +695,25 @@
                 (set! (make-fastpath-db-dirty? db) #t)))))
         (values includes lang-reader-id)))))
 
-;; Seed `fp-db` include cache from a verified whole-package snapshot hit so an
-;; immediate post-CAS NO-OP skips re-reading source files (Model 76).
+;; Seed `fp-db` `.ssi` dependency cache from a verified whole-package snapshot
+;; hit so an immediate post-CAS NO-OP skips re-parsing `.ssi` files.
+(def (fastpath-seed-ssi/db! db libdir ssi-alist)
+  (when (and db (pair? ssi-alist))
+    (let ((now (make-fastpath-db-now db)))
+      (with-lock (make-fastpath-db-mx db)
+        (lambda ()
+          (for-each
+            (lambda (entry)
+              (when (and (pair? entry) (string? (car entry)) (pair? (cdr entry)))
+                (let* ((ssi-path (path-expand (car entry) libdir))
+                       (deps (cdr entry))
+                       (st (and (file-exists? ssi-path) (fastpath-file-stat ssi-path))))
+                  (when (and st (fastpath-stat-stable? st now))
+                    (hash-put! (make-fastpath-db-new-ssi db)
+                               ssi-path
+                               (vector (vector-ref st 0) (vector-ref st 1) deps))
+                    (set! (make-fastpath-db-dirty? db) #t)))))
+            ssi-alist))))))
 (def (fastpath-seed-includes/db! db inc-alist)
   (when (and db (pair? inc-alist))
     (let ((now (make-fastpath-db-now db)))

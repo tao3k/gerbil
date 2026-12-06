@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Test Suite: Model 40 (workspace_pkg_dag_and_exe_cas.qnt)
+;;; Test Suite: (workspace_pkg_dag_and_exe_cas.qnt)
 ;;;   1. Executable CAS (`exe:`, `optimized-exe:`, `defbuild-script compile --cas`):
 ;;;      - Clean rebuild materializes runnable binary via APFS clonefile CAS (`cas-hit? == #t`)
 ;;;      - Transitive library runtime-body-only edit invalidates exe CAS (`cas-hit? == #f`)
@@ -11,7 +11,7 @@
 ;;;        downstream executable still re-links with updated runtime body!)
 ;;;      - Upstream interface edit invalidates & rebuilds downstream library package
 ;;;      - Upstream build failure blocks dependent package from building/publishing
-;;;   3. WorkspaceDaemon O(1) Warm No-Op Fast-Path (Model 40 + Model 37):
+;;;   3. WorkspaceDaemon O(1) Warm No-Op Fast-Path:
 ;;;      - Warm build/test/build-and-test & 16 concurrent TCP RPC clients hit `fast-path-hits`
 ;;;      - Live FS edit invalidates fast-path immediately on next RPC (`poll-watch!`)
 ;;;      - Failing test is NEVER cached in fast-path
@@ -67,7 +67,7 @@
     dir))
 
 (def executable-cas-and-workspace-dag-test
-  (test-suite "Executable CAS, WorkspaceGraph Parallel DAG & Daemon O(1) Fast-Path (Model 40)"
+  (test-suite "Executable CAS, WorkspaceGraph Parallel DAG & Daemon O(1) Fast-Path"
 
     (test-case "Executable CAS & defbuild-script exe: clonefile hit, transitive runtime invalidation & flags"
       (let* ((tmp (mk-tmp-dir "execas"))
@@ -110,7 +110,7 @@
                   (check st => 0)
                   (check out => "v1"))
 
-                ;; 3. Model 40 inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags:
+;; 3. inv_ExeCasKeyIncludesTransitiveRuntimeAndFlags:
                 ;;    Edit util.ss runtime body ONLY (interface unchanged!) -> exe MUST re-link!
                 (write-text! (path-expand "util.ss" src)
                              "(export greeting)\n(def (greeting) \"v2\")\n")
@@ -160,7 +160,7 @@
             (write-text! (path-expand "cli.ss" papp)
                          (string-append "(import :" pkb "/mid :" pkc "/indep)\n(export main)\n(def (main . _) (display (+ (mid-val) (indep-val))))\n"))
 
-            ;; 1. Deterministic cycle detection (Model 40 inv_CycleDetectedNoDeadlock)
+;; 1. Deterministic cycle detection (inv_CycleDetectedNoDeadlock)
             (check-exception
              (make-workspace-graph
               root: tmp
@@ -197,7 +197,7 @@
                   (check st => 0)
                   (check out => "114")) ; 10 + 5 + 99
 
-                ;; 3. Cross-Package Early Cutoff (Model 40 inv_CrossPkgEarlyCutoffSound):
+;; 3. Cross-Package Early Cutoff (inv_CrossPkgEarlyCutoffSound):
                 ;;    Edit pkg-a runtime body ONLY (10 -> 20, same interface!)
                 ;;    -> pkg-a recompiles, pkg-b CUTS OFF (only 1 module compiled across whole workspace!),
                 ;;    -> yet pkg-app's executable `cli` RE-LINKS and prints 124 (20 + 5 + 99)!
@@ -228,7 +228,7 @@
                     (check st => 0)
                     (check out => "134"))))
 
-              ;; 5. Failed upstream package blocks dependent from building (Model 40)!
+;; 5. Failed upstream package blocks dependent from building!
               (let ((pb-before (pgetq pkg-builds: (workspace-graph-stats wg))))
                 (write-text! (path-expand "base.ss" pa)
                              "(export base-val)\n(def (base-val) (unbound-broken-sym-xyz))\n")
@@ -273,7 +273,7 @@
                   (let ((fh1 (pgetq fast-path-hits: (workspace-daemon-stats d))))
                     (check (fx>= fh1 16) => #t)
 
-                    ;; Model 40 inv_DaemonFastPathSoundAfterEdit:
+;; inv_DaemonFastPathSoundAfterEdit:
                     ;; Live edit breaking test (val -> 2, test expects 1) MUST invalidate fast-path!
                     (write-text! (path-expand "m.ss" src) "(export val)\n(def (val) 2)\n")
                     (let ((res-fail (workspace-daemon-rpc-request port '(build-and-test))))
@@ -282,7 +282,7 @@
                       (let ((trow (car (pgetq test: (cdr res-fail)))))
                         (check (cadr trow) => 'fail)))
 
-                    ;; Model 37 inv_FailedTestNeverCached:
+;; inv_FailedTestNeverCached:
                     ;; A second call with the failing test MUST NOT hit fast-path!
                     (let ((fh-before (pgetq fast-path-hits: (workspace-daemon-stats d))))
                       (workspace-daemon-rpc-request port '(build-and-test))

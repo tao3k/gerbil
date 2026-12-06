@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 42):
+;;; SMP Verification Test Suite:
 ;;;   1. Per-object (.c, .o) CAS reuse in compile-exe (unchanged transitive modules
 ;;;      hit APFS clonefile CAS; edited module & flag changes miss cleanly; private temp
 ;;;      cleanup leaves CAS blobs intact).
@@ -65,7 +65,7 @@
   (test-suite "Per-Object Exe CAS, Read-Through/Write-Through Mirror & Monorepo Discovery"
 
     ;; ------------------------------------------------------------------------
-    ;; Test 1: Per-object (.c, .o) CAS Hook in compile-exe (Model 42)
+;; Test 1: Per-object (.c,.o) CAS Hook in compile-exe
     (test-case "per-object .c/.o CAS reuse on incremental compile-exe edits & flag sensitivity"
       (let* ((root (poe-make-tmp-root "objcas"))
              (src  (path-expand "src" root))
@@ -182,7 +182,7 @@
           (when (file-exists? root) (delete-file-or-directory root #t)))))
 
     ;; ------------------------------------------------------------------------
-    ;; Test 3: Zero-Config Multi-Package Monorepo Auto-Discovery (Model 42)
+;; Test 3: Zero-Config Multi-Package Monorepo Auto-Discovery
     (test-case "zero-config monorepo auto-discovery builds exes, runs tests & rejects cycles"
       (let* ((root (poe-make-tmp-root "discover"))
              (mono (path-expand "mono" root))

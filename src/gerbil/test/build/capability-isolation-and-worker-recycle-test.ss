@@ -52,7 +52,7 @@
 (def capability-isolation-and-worker-recycle-test
   (test-suite "test :std/make capability isolation, worker recycle, and bounded expand-sem"
 
-    (test-case "Model 58: direct & transitive C-FFI / global-cap classifier (`test-file-requires-process?`)"
+    (test-case "direct & transitive C-FFI / global-cap classifier (`test-file-requires-process?`)"
       (let ((tmp (make-temp-dir "ciw-classify")))
         (unwind-protect
           (let ((pure-f (path-expand "pure-test.ss" tmp))
@@ -89,7 +89,7 @@
             (check (test-file-requires-fresh-process? trans-pure-f) => #f))
           (rm-rf! tmp))))
 
-    (test-case "Model 58: live `gxtest --no-cache --parallel 2` (NO --isolate) isolates FFI/teardown tests into distinct OS PIDs"
+    (test-case "live `gxtest --no-cache --parallel 2` (NO --isolate) isolates FFI/teardown tests into distinct OS PIDs"
       (let ((tmp (make-temp-dir "ciw-parallel-iso")))
         (unwind-protect
           (let* ((pid-log (path-expand "pids.log" tmp))
@@ -131,7 +131,7 @@
                 (check (length uniq) => 3))))
           (rm-rf! tmp))))
 
-    (test-case "Model 58: live persistent `--worker-token` self-recycles (`:recycle`) on lingering background thread"
+    (test-case "live persistent `--worker-token` self-recycles (`:recycle`) on lingering background thread"
       (let ((tmp (make-temp-dir "ciw-worker-recycle")))
         (unwind-protect
           (let* ((pid-log (path-expand "worker-pids.log" tmp))
@@ -184,7 +184,7 @@
                        => #t))))
           (rm-rf! tmp))))
 
-    (test-case "Model 58: `:std/make` bounded `expand-sem` + periodic `(##gc)` is deadlock-free on 20-module DAG"
+    (test-case "`:std/make` bounded `expand-sem` + periodic `(##gc)` is deadlock-free on 20-module DAG"
       (let ((tmp (make-temp-dir "ciw-make-dag")))
         (unwind-protect
           (let* ((srcdir (path-expand "src" tmp))

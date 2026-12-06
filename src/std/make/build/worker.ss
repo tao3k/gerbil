@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Stage-0 Elastic Worker Dispatch, Stage-0 CAS Probe/Commit, and Build Worker
-;;; Loop (`:std/make/build/worker`, Model 65, 67, 72).
+;;; Loop (`:std/make/build/worker`).
 
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
@@ -73,7 +73,7 @@
              (when/list gsc-opts [gsc-options: gsc-opts]) ...])
            (run-once! (vector-ref stage0-pool 0))
            (est-mem-mb (fxmax 128 (fxmin 512 (fxquotient (vector-ref stage0-pool 2) 4096))))
-           ;; Model 72 (`inv_Stage0HitZeroWorkerSpawnAndSingleLease`,
+;; (`inv_Stage0HitZeroWorkerSpawnAndSingleLease`,
            ;; `inv_Stage0WaitActiveDepsBeforeLookup`, `inv_Stage0NonHermeticAndForceBypass`):
            ;; Probe unified Stage-0 CAS BEFORE acquiring/spawning any isolated `gxi` worker.
            (s0-hit
@@ -187,7 +187,7 @@
                            (set! (BuildState-built-count bs) (fx1+ (BuildState-built-count bs)))))
                        (completion-try-post! (hash-ref completions id) 'done)
                        (channel-put resp-ch 'done))
-                     ;; Non-blocking worker release (`Model 67`): return `need-deps` to
+;; Non-blocking worker release (``): return `need-deps` to
                      ;; coordinator so this worker immediately serves other specs!
                      (channel-put resp-ch res)))
                  (begin

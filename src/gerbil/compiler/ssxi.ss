@@ -17,7 +17,7 @@ namespace: gxc
          gensym))
 
 ;; Deterministic per-module gensym for .ssxi.ss declare-inline rules under SMP
-;; compilation (Model 30): routes through current-compile-local-counter instead
+;; compilation: routes through current-compile-local-counter instead
 ;; of Gambit's process-global gensym counter.
 (def (ssxi-gensym (prefix 'g))
   (string->uninterned-symbol

@@ -1,9 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
 ;;; Unified Compiler Build-Stage CAS Hooks:
-;;;   - Stage-1/2 Executable & Dynamic Library Object CAS (Model 42, 59, 63, 71, 75)
-;;;   - Stage-0 Frontend `.ssi`/`.ssxi.ss`/`~N.scm` CAS   (Model 72, 75)
-;;;   - Package Bundle `libgerbil-bundle.o1` Link CAS      (Model 73, 75)
+;;;   - Stage-1/2 Executable & Dynamic Library Object CAS
+;;;   - Stage-0 Frontend `.ssi`/`.ssxi.ss`/`~N.scm` CAS
+;;;   - Package Bundle `libgerbil-bundle.o1` Link CAS
 
 (import :std/encoding/hex
         :std/error
@@ -24,8 +24,8 @@
 ;;   - `batch-lookup-fn`:    `(entries gsc-link-opts cc-sig) -> list-of boolean`
 ;;   - `link-lookup-fn`:     `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-dest) -> boolean`
 ;;   - `link-commit-fn`:     `(base-c plan-c output-c stub-ref gsc-link-opts cc-sig o-path) -> void`
-;;   - `exe-link-lookup-fn`: `(gcc-path obj-paths ld-flags dest-bin) -> boolean` (Model 76)
-;;   - `exe-link-commit-fn`: `(gcc-path obj-paths ld-flags bin-path) -> void`    (Model 76)
+;;   - `exe-link-lookup-fn`: `(gcc-path obj-paths ld-flags dest-bin) -> boolean`
+;;   - `exe-link-commit-fn`: `(gcc-path obj-paths ld-flags bin-path) -> void`
 (def (cas-make-exe-obj-cache-hook (cas :- CasStore) lease
                                   abi: (abi #f)
                                   on-hit: (on-hit! #f)
@@ -159,7 +159,7 @@
                                              (list kind: 'exe-obj ref: ref c-linker-dig: c-linker-dig)
                                              (list kind: 'exe-obj ref: ref))
                                      lease: lease)
-              ;; Model 63 (`inv_FfiCommitRequiresValidDepfileAndNoRace`):
+;; (`inv_FfiCommitRequiresValidDepfileAndNoRace`):
               ;; Commit C-FFI object pair ONLY when compiler emitted a valid `-MD -MF`
               ;; depfile AND every recorded header exists with `header-mtime <= o-mtime`.
               (let ((headers (and (string? depfile)
@@ -247,7 +247,7 @@
                                  (list (cons "link.o" o-path))
                                  meta: (list kind: 'exe-link-obj ref: stub-ref)
                                  lease: lease))))
-    ;; Model 76 (`inv_ExeLinkCasExactAndSound`, `inv_ExeMaterializedExecutableAndCausal`):
+;; (`inv_ExeLinkCasExactAndSound`, `inv_ExeMaterializedExecutableAndCausal`):
     ;; Final linked executable CAS keyed by gcc path, ordered object SHA-256 digests,
     ;; linker flags, and resolved static/shared native libraries (`.a`/`.o`/`.dylib`/`.so`).
     (def (exe-link-key-and-mt gcc-path obj-paths ld-flags)
@@ -310,7 +310,7 @@
 
 
 ;; Returns a 2-element vector `#(stage0-lookup-fn stage0-commit-fn)` sharing the
-;; caller's `CasStore` and `CasLease` (Model 72):
+;; caller's `CasStore` and `CasLease`:
 ;;   - `stage0-lookup-fn`: `(libdir srcdir mod-id srcpath gxc-opts-sig active-tbl completed-tbl)`
 ;;       -> `'miss` | `(cons 'need-deps missing-ids)` | `(cons 'hit jobs)`
 ;;   - `stage0-commit-fn`: `(libdir srcdir mod-id srcpath gxc-opts-sig dep-ids dep-files emitted-files jobs)`
@@ -397,7 +397,7 @@
                   (begin (when on-miss! (on-miss!)) 'miss)
                   (let* ((dep-ids (cadr deps-data))
                          (dep-files (caddr deps-data))
-                         ;; Model 72 (`inv_Stage0WaitActiveDepsBeforeLookup`):
+;; (`inv_Stage0WaitActiveDepsBeforeLookup`):
                          ;; Check active in-buildspec deps BEFORE hashing any dep file!
                          (missing
                           (if active-tbl
@@ -441,7 +441,7 @@
                                   (let ((scm-meta (cas-plist-ref (CasManifest-meta out-man) scm-meta: '())))
                                     ;; Materialize ALL Stage-0 outputs writable with causal mtimes
                                     ;; BEFORE returning ('hit . jobs) (`inv_Stage0WritableMaterializeBeforePublishAndJobs`).
-                                    ;; Model 75: Seed both `+cas-file-sha256-memo+` (for `.ssi`/`.ssxi.ss`) and
+;; Seed both `+cas-file-sha256-memo+` (for `.ssi`/`.ssxi.ss`) and
                                     ;; `+cas-scm-info-memo+` (for `.scm`) directly from manifest metadata so
                                     ;; downstream Stage-1/2 CAS reads 0 bytes of materialized files from disk!
                                     (for-each
@@ -487,7 +487,7 @@
                   (hash-put! job-inputs (path-normalize (path-expand (cadr j))) #t)))
               jobs)
             ;; Verify all emitted files exist under libdir, are hermetic, and were not
-            ;; truncated by Model 32 `rt-cutoff?` (every non-static phase `~N.scm` must be in `jobs`).
+;; truncated `rt-cutoff?` (every non-static phase `~N.scm` must be in `jobs`).
             (let check-outs ((es emitted-files) (rel-pairs '()) (max-out-mt 0.0))
               (if (null? es)
                 (when (pair? rel-pairs)
@@ -508,7 +508,7 @@
                                                          (set! acc (cons nf acc))))))
                                                  dep-files)
                                        (list-sort string<? acc))))
-                    ;; Model 72 (`inv_Stage0NoMidExpandInputRaceCommit`): refuse commit if source raced
+;; (`inv_Stage0NoMidExpandInputRaceCommit`): refuse commit if source raced
                     (when (<= src-mt max-out-mt)
                       (let check-deps ((fs uniq-files) (pairs '()))
                         (if (null? fs)
@@ -523,7 +523,7 @@
                                    (call-with-output-string
                                     (lambda (p) (write (list 'gerbil-stage0-deps-v1 uniq-ids uniq-files) p) (newline p)))))
                                  (deps-dig (cas-put-bytes! cas deps-bytes lease: lease)))
-                            ;; Model 75: attach precomputed canonical `(dig ffi? nh?)` metadata
+;; attach precomputed canonical `(dig ffi? nh?)` metadata
                             ;; for emitted `.scm` files so warm Stage-0 hits seed Stage-1/2 memo
                             ;; with zero disk re-reads!
                             (let ((scm-meta
@@ -577,7 +577,7 @@
     (vector stage0-lookup-fn stage0-commit-fn)))
 
 ;;;----------------------------------------------------------------------------
-;;; Unified Package Bundle Link CAS (Model 73: unified_bundle_link_cas.qnt)
+;;; Unified Package Bundle Link CAS (unified_bundle_link_cas.qnt)
 
 ;; Returns a 2-element vector `#(bundle-lookup-fn bundle-commit-fn)` sharing the
 ;; caller's single `CasStore` and `CasLease`:
@@ -654,7 +654,7 @@
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 1))
               (let ((dig (vector-ref (car (CasManifest-outputs man)) 1)))
-                ;; Model 73 (`inv_BundleAtomicFreshInodeWritableAndCausalMtime`):
+;; (`inv_BundleAtomicFreshInodeWritableAndCausalMtime`):
                 ;; Atomic tmp+rename to fresh writable COW inode + causal mtime stamp.
                 (cas-materialize-file! cas dig dest-path
                                        executable?: #f mode: 'auto writable?: #t)
@@ -669,7 +669,7 @@
                                           rows compiled-pairs final-ld-opts)))
           (when k
             (let ((out-mt (time->seconds (file-info-last-modification-time (file-info bundle-path #t)))))
-              ;; Model 73 (`inv_BundleNoMidLinkInputRaceCommit`): refuse commit on mid-link race.
+;; (`inv_BundleNoMidLinkInputRaceCommit`): refuse commit on mid-link race.
               (when (<= max-in-mt out-mt)
                 (cas-publish-manifest! cas k
                                        (list (cons "libgerbil-bundle.o1" bundle-path))

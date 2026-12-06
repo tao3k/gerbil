@@ -11,7 +11,7 @@
         :std/make)
 (export defbuild-script build-main)
 
-;; Model 51 (`inv_LazyBuildScriptSemanticEquivalence`):
+;; (`inv_LazyBuildScriptSemanticEquivalence`):
 ;; Resolve extended build/test/CAS/daemon modules lazily via native Gerbil
 ;; `import-module` ONLY when `--cas`/`test`/`daemon`/`watch`/`cas` is actually
 ;; invoked, eliminating ~0.8-1.3s of eager HTTPD/SSL/kqueue/CAS startup overhead
@@ -137,7 +137,7 @@
         (['gerbil-daemon-v1 _ port _] port)
         (_ (error "Invalid daemon endpoint file" ep data))))))
 
-;; Model 51/55 (`inv_SingleSourceDaemonProbeLazyAndSafe`):
+;; (`inv_SingleSourceDaemonProbeLazyAndSafe`):
 ;; Check `daemon.endpoint` existence BEFORE resolving `:std/make/daemon` so builds
 ;; without a running daemon pay zero module-load cost, then delegate to canonical
 ;; `workspace-daemon-try-port`.

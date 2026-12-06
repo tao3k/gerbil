@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; Zero-Trust HTTP/1.1 REST Remote CAS Server (`:std/make/cas-http`)
 ;;;
-;;; Implements Model 43 (`http_cas_transport_and_monorepo_test_guard.qnt`):
+;;; Implements (`http_cas_transport_and_monorepo_test_guard.qnt`):
 ;;;   - HEAD /cas/blobs/<digest>         -> 200 OK | 404 Not Found
 ;;;   - GET  /cas/blobs/<digest>         -> 200 OK (raw bytes) | 404 Not Found
 ;;;   - PUT  /cas/blobs/<digest>         -> 201 Created | 400 Bad Request (SHA-256 mismatch!)
@@ -72,7 +72,7 @@
               #f))
           (loop (cdr rest)))))))
 
-;; Model 44 RBAC check (`inv_AuthRequiredForProtectedRead`, `inv_WriteTokenRequiredForPut`):
+;; RBAC check (`inv_AuthRequiredForProtectedRead`, `inv_WriteTokenRequiredForPut`):
 ;; Returns `#f` if authorized, or a `Status` (+status-401+ / +status-403+) on denial!
 (def (cas-http-check-auth method headers auth-token write-token)
   (let ((tok (cas-http-extract-bearer-token headers))
@@ -236,7 +236,7 @@
                   (begin
                     (atomic-fxbox-fetch-add! rejects-box 1 (memory-order relaxed))
                     (resp.write! +status-400+ '() (string->utf8 "invalid manifest payload")))
-                  ;; Model 43 inv_HttpServerNoDanglingManifest:
+;; inv_HttpServerNoDanglingManifest:
                   ;; Server verifies EVERY referenced blob exists BEFORE accepting manifest (412)!
                   (with-catch
                    (lambda (exn)

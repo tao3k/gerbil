@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Gate 3 semantic test (Model 67: bounded-heap Stage-0 pool & AIMD admission):
+;;; Gate 3 semantic test (bounded-heap Stage-0 pool & AIMD admission):
 ;;;   1. Closed-loop AIMD CPU/load & memory-weighted admission governor with
 ;;;      slot-0 forward-progress floor and exact-once FIFO token conservation.
 ;;;   2. Process-isolated bounded-heap Stage-0 worker pool (`make-stage0-worker-pool`)

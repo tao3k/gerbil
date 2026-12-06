@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; Whole-Package Coalesced Merkle Snapshot CAS & Final Linked Executable CAS
-;;; Adversarial Verification Suite (Model 76):
+;;; Adversarial Verification Suite:
 ;;;   1. Precision compile-time hermeticity refinement: pure `defsyntax` + runtime
 ;;;      `getenv` is compile-time hermetic, while `begin-syntax` + `getenv` is rejected.
 ;;;   2. Whole-package coalesced snapshot hit on clean rebuild (`rm -rf lib bin`):
@@ -71,7 +71,7 @@
         (setenv "GERBIL_PATH")))))
 
 (def whole-package-snapshot-and-exe-link-cas-test
-  (test-suite "Whole-Package Coalesced Merkle Snapshot CAS & Final Exe Link CAS (Model 76)"
+  (test-suite "Whole-Package Coalesced Merkle Snapshot CAS & Final Exe Link CAS"
 
     (test-case "Precision compile-time hermeticity distinguishes pure defsyntax + runtime getenv from begin-syntax IO"
       (let ((tmp (ws-mk-tmp "herm")))
@@ -143,6 +143,14 @@
                   (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
                   (check (vector-ref (bundle-link-cas-stats) 2) => 0))
                 (check (file-exists? (path-expand "libgerbil-bundle.o1" lib)) => #t)
+;; uniform causal mtime prevents parallel timestamp inversion
+                ;; (`provider.ssi` is NEVER newer than `consumer.ssi`), so immediate NO-OP compiles 0!
+                (let ((a-ssi (path-expand (string-append pkg "/a.ssi") lib))
+                      (d-ssi (path-expand (string-append pkg "/d.ssi") lib)))
+                  (check (file-newer? a-ssi d-ssi) => #f))
+                (make specs srcdir: src libdir: lib bindir: bin prefix: pkg optimize: #t static: #t parallelize: 4 verbose: #f)
+                (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
+                (check (vector-ref (bundle-link-cas-stats) 2) => 0)
                 (let-values (((rc out) (ws-run-bin (path-expand "ws-app" bin))))
                   (check rc => 0)
                   (check (and (string-contains out "ANS=42") #t) => #t))
@@ -244,15 +252,32 @@
                   (check rc => 0)
                   (check (and (string-contains out "SHARED=115") #t) => #t))
 
-                ;; Clean rebuild both -> BOTH hit whole-package snapshot!
+                ;; Clean rebuild both -> BOTH hit whole-package snapshot (and persist rolling .pkg-baseline.sexp)!
                 (ws-rm-rf! lib) (ws-rm-rf! bin) (create-directory* lib) (create-directory* bin)
                 (pkg-snapshot-reset-stats!)
                 (make sp1 srcdir: src1 libdir: lib bindir: bin prefix: p1 optimize: #t static: #t parallelize: 4 verbose: #f)
+                (check (file-exists? (path-expand ".pkg-baseline.sexp" lib)) => #t)
                 (make sp2 srcdir: src2 libdir: lib bindir: bin prefix: p2 optimize: #t static: #t parallelize: 4 verbose: #f)
                 (check (vector-ref (pkg-snapshot-cas-stats) 0) => 2)
                 (let-values (((rc out) (ws-run-bin (path-expand "dn-app" bin))))
                   (check rc => 0)
                   (check (and (string-contains out "SHARED=115") #t) => #t))
+
+;; Corrupt `.pkg-baseline.sexp` fails closed cleanly & out-of-band file in `lib` is detected!
+                (ws-rm-rf! lib) (ws-rm-rf! bin) (create-directory* lib) (create-directory* bin)
+                (pkg-snapshot-reset-stats!)
+                (make sp1 srcdir: src1 libdir: lib bindir: bin prefix: p1 optimize: #t static: #t parallelize: 4 verbose: #f)
+                (ws-write! (path-expand ".pkg-baseline.sexp" lib) "(((corrupt-stamp")
+                (make sp2 srcdir: src2 libdir: lib bindir: bin prefix: p2 optimize: #t static: #t parallelize: 4 verbose: #f)
+                (check (vector-ref (pkg-snapshot-cas-stats) 0) => 2)
+                (let-values (((rc out) (ws-run-bin (path-expand "dn-app" bin))))
+                  (check rc => 0)
+                  (check (and (string-contains out "SHARED=115") #t) => #t))
+
+                ;; Immediate post-CAS NO-OP on sp2 compiles 0 modules via seeded fp-db!
+                (make sp2 srcdir: src2 libdir: lib bindir: bin prefix: p2 optimize: #t static: #t parallelize: 4 verbose: #f)
+                (check (vector-ref (stage0-worker-pool-stats) 0) => 0)
+                (check (vector-ref (bundle-link-cas-stats) 2) => 0)
 
                 ;; Edit upstream `u1.ss` -> clean rebuild: upstream misses, downstream ALSO misses (shared-libdir baseline changed!)
                 (thread-sleep! 1.1)

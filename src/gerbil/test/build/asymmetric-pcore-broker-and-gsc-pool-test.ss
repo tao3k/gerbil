@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 47):
+;;; SMP Verification Test Suite:
 ;;;   1. Asymmetric P-Core/E-Core Topology & Dual CPU+RSS Memory Admission (`:std/make/broker`):
 ;;;      - `broker-host-perf-cores` and `broker-host-total-mem-mb` return valid native hardware metrics;
 ;;;      - Scheme tier concurrency stays strictly <= `max-scheme-cpu` (P-cores), while native tier
@@ -89,7 +89,7 @@
   (test-suite "Asymmetric P-Core Broker, Dual CPU+RSS Admission, Bounded gsc Pool & Hybrid gxtest"
 
     ;; ------------------------------------------------------------------------
-    ;; Test 1: Asymmetric P-Core Tier Cap + Dual CPU/Memory Admission Control (Model 47)
+;; Test 1: Asymmetric P-Core Tier Cap + Dual CPU/Memory Admission Control
     (test-case "Asymmetric scheme P-core cap, dual CPU+RSS memory budget & exact-once lease safety"
       (check (> (broker-host-perf-cores) 0) => #t)
       (check (>= (broker-host-total-mem-mb) 256) => #t)
@@ -204,7 +204,7 @@
                               "(check (getenv \"M13_CAP_MUTATION\" #f) => \"1\"))))\n"))
 
             ;; Run default multi-file `gxtest --no-cache ./...` (NO --isolate/--parallel!)
-            ;; At cores <= 2, pure tests share ONE warm parent VM PID; at cores >= 3 (Model 64),
+;; At cores <= 2, pure tests share ONE warm parent VM PID; at cores >= 3,
             ;; pure tests scale across shared-nothing `p1` persistent workers while Tier-B
             ;; global-capability tests ALWAYS run in a strictly separate fresh OS subprocess PID.
             (let-values (((st out) (apb-run-gxtest proj env-p ["--no-cache" "./..."])))

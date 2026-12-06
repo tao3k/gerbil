@@ -3,7 +3,7 @@
 ;;; Adversarial & SMP verification suite for the modular `:std/make/cas/*`
 ;;; zero-disk-read CAS pipeline, native SIMD marker scanner, nanosecond
 ;;; cross-process stat-validated digest index, and WitnessTree package NO-OP
-;;; fast-path (Model 75: zero_disk_read_cas_pipeline_and_stat_index.qnt).
+;;; fast-path (zero_disk_read_cas_pipeline_and_stat_index.qnt).
 
 (import :std/build-script
         :std/make

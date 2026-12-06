@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; End-to-End Verification Suite (Model 61: Merkle `___LINKER_INFO` Executable Link-Stub
+;;; End-to-End Verification Suite (Merkle `___LINKER_INFO` Executable Link-Stub
 ;;; CAS & Zero-`:std/io` Single-Source Native `libcrypto` SHA-256 Across `:std/make/*`):
 ;;;   1. `cas-extract-c-linker-info`: identical digest on body-only edits (same symbols/globals),
 ;;;      distinct digest when a new symbol/global is introduced, and fail-closed `#f` on
@@ -94,9 +94,9 @@
     (values st out)))
 
 (def merkle-linker-info-cas-and-zero-io-make-test
-  (test-suite "Merkle ___LINKER_INFO Link-Stub CAS & Zero-:std/io Make Stack (Model 61)"
+  (test-suite "Merkle ___LINKER_INFO Link-Stub CAS & Zero-:std/io Make Stack"
 
-    (test-case "Model 61: `cas-extract-c-linker-info` is invariant to body edits, sensitive to new symbols, fail-closed on malformed files"
+    (test-case "`cas-extract-c-linker-info` is invariant to body edits, sensitive to new symbols, fail-closed on malformed files"
       (let ((tmp (make-temp-dir "mli-linkinfo")))
         (unwind-protect
           (let ((gsc (path-expand "~~bin/gsc"))
@@ -129,7 +129,7 @@
               (check dm => #f)))
           (rm-rf! tmp))))
 
-    (test-case "Model 61: 5-slot link-stub CAS hook honors base-c freshness, stub-ref isolation, cc-sig, and -warnings bypass"
+    (test-case "5-slot link-stub CAS hook honors base-c freshness, stub-ref isolation, cc-sig, and -warnings bypass"
       (let ((tmp (make-temp-dir "mli-linkhook")))
         (unwind-protect
           (let* ((cas (open-cas-store (path-expand "cas" tmp)))
@@ -177,7 +177,7 @@
               (cas-release-lease! cas lease)))
           (rm-rf! tmp))))
 
-    (test-case "Model 61: live `defbuild-script` + `exe:` hits link-stub CAS on body-only edit and cleanly misses on new symbol"
+    (test-case "live `defbuild-script` + `exe:` hits link-stub CAS on body-only edit and cleanly misses on new symbol"
       (let ((tmp (make-temp-dir "mli-live-exe")))
         (unwind-protect
           (let* ((src (path-expand "src" tmp))
@@ -231,7 +231,7 @@
                 (check (count-substr o3 "(brand-new-mli-sym 49)") => 1))))
           (rm-rf! tmp))))
 
-    (test-case "Model 61: importing `:std/make/vfs` NEVER loads `:std/io`, `:std/crypto/digest`, or `:std/net/http/client`"
+    (test-case "importing `:std/make/vfs` NEVER loads `:std/io`, `:std/crypto/digest`, or `:std/net/http/client`"
       (let ((tmp (make-temp-dir "mli-vfs-zero-io")))
         (unwind-protect
           (let-values (((st out)

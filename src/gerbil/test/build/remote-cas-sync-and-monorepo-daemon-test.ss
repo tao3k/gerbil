@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; Test Suite: Model 41 (cas_remote_sync_and_monorepo_daemon.qnt)
+;;; Test Suite: (cas_remote_sync_and_monorepo_daemon.qnt)
 ;;;   1. Zero-Trust Shared/Remote Binary Cache Sync (`cas-sync-push!`, `cas-sync-pull!`, `./build.ss cas`):
 ;;;      - Machine A builds lib + exe -> pushes to shared remote CAS mirror (blobs before manifest)
 ;;;      - Cold Machine B pulls from remote -> clean rebuild hits 100% APFS clonefile CAS!
@@ -60,7 +60,7 @@
     dir))
 
 (def remote-cas-sync-and-monorepo-daemon-test
-  (test-suite "Zero-Trust Remote CAS Sync, Parallel compile-exe & Monorepo Daemon (Model 41)"
+  (test-suite "Zero-Trust Remote CAS Sync, Parallel compile-exe & Monorepo Daemon"
 
     (test-case "Zero-Trust Remote Binary Cache Sync: push/pull, tamper rejection & remote-eviction resilience"
       (let* ((tmp (mk-tmp-dir "cassync"))
@@ -110,7 +110,7 @@
                   (check st => 0)
                   (check out => "synced-ok"))))
 
-            ;; 3. Model 41 inv_RemotePullVerifiesEveryBlobDigest:
+;; 3. inv_RemotePullVerifiesEveryBlobDigest:
             ;;    Tamper a blob inside remote-cas -> Machine C pull MUST raise CasDigestMismatchError
             ;;    and leave Machine C's manifest table completely unpoisoned!
             (let* ((remote-store (open-cas-store remote-dir))
@@ -128,7 +128,7 @@
                 (check (cas-lookup-manifest cas-c (car keys)) => #f)
                 (check (cas-has-blob? cas-c victim-dig) => #f)))
 
-            ;; 4. Model 41 inv_RemoteGcRespectsLocalMaterialization:
+;; 4. inv_RemoteGcRespectsLocalMaterialization:
             ;;    Wipe remote mirror completely -> Machine B STILL materializes runnable exe locally!
             (rm-rf! remote-dir)
             (delete-file (path-expand "tool" bin-b))
@@ -178,7 +178,7 @@
               (unwind-protect
                 (let ((port (workspace-daemon-rpc-port d))
                       (cli-bin (path-expand ".gerbil/bin/cli" tmp)))
-                  ;; 1. Exclusive flock rejects split-brain second monorepo daemon (Model 41)!
+;; 1. Exclusive flock rejects split-brain second monorepo daemon!
                   (check-exception
                    (open-workspace-daemon workspace-root: tmp workspace-graph: wg)
                    DaemonLockError?)

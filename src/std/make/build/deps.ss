@@ -138,7 +138,7 @@
 (def (make-build-state settings libdir fp-db pkg-bundle-dir)
   (let* ((build-worker-count (max 1 (settings-parallelize settings)))
          (pipeline-parallel? (> build-worker-count 1))
-         ;; Model 65 (`inv_TotalConcurrencyConserved`, `inv_PipelineNativeNotStarvedByFrontend`):
+;; (`inv_TotalConcurrencyConserved`, `inv_PipelineNativeNotStarvedByFrontend`):
          ;; Cap in-process Scheme frontend workers & Gambit VPs to `ceil(N / 4)` within P-cores so
          ;; `>= 75%` of cores remain immediately available to native `gsc`+`cc` stages.
          (frontend-worker-count
@@ -146,7 +146,7 @@
             (max 1 (min (make-host-perf-cores)
                         (quotient (fx+ build-worker-count 3) 4)))
             1))
-         ;; Model 67 v3 (`inv_Stage0YieldsToNativeQueue`): Process-isolated Stage-0 workers
+;; v3 (`inv_Stage0YieldsToNativeQueue`): Process-isolated Stage-0 workers
          ;; expand elastically up to `min(P-cores, cap)` when native queue is idle and
          ;; yield back to `frontend-worker-count` whenever native jobs are queued.
          (stage0-worker-count
@@ -346,7 +346,7 @@
         (with-lock mx (lambda () (hash-put! st dep-id (or ts 'missing))))
         ts))))
 
-;; Resolve a `#lang :<reader-mod>` module plus its in-buildspec `.ssi` imports (Model 31).
+;; Resolve a `#lang:<reader-mod>` module plus its in-buildspec `.ssi` imports.
 (def (bs-lang-reader-dep-ids (bs :- BuildState) lang-reader-id)
   (let ((completions (BuildState-completions bs))
         (r-ssi (with-catch false
@@ -366,7 +366,7 @@
                           (cons r-pre r-imps)
                           r-imps))))))))
 
-;; Canonical transitive runtime module dependencies for an `exe:` target (Rule 4d & Model 62).
+;; Canonical transitive runtime module dependencies for an `exe:` target (Rule 4d &).
 (def (exe-transitive-runtime-deps mod self-id)
   (let ((seen (make-hash-table-eq))
         (ids []))
@@ -400,7 +400,7 @@
     (for-each add! (module-context-import mod))
     ids))
 
-;; Abort helper (Model 29 `inv_NurseryCleanAbort`).
+;; Abort helper (`inv_NurseryCleanAbort`).
 (def (bs-abort-build! (bs :- BuildState) err)
   (with-catch void (lambda () (workq-close! (BuildState-workq bs))))
   (hash-for-each
@@ -483,7 +483,7 @@
         (for-each form! (syntax->list body))))
     (hash-keys seen)))
 
-;; Model 67 v5 (`inv_PreWaitGraphAcyclic`) + Model 74 (`compact-graph-scc`):
+;; v5 (`inv_PreWaitGraphAcyclic`) + (`compact-graph-scc`):
 ;; Break intra-SCC cycle edges via exact iterative Tarjan SCC condensation while
 ;; preserving 100% of cross-SCC dependencies.
 (def (prune-active-pre-deps-cycles! deps-tbl)
@@ -549,7 +549,7 @@
               rids)))))
     (values ids files)))
 
-;; Model 58/65 (`inv_ExpandSemBoundedAndDeadlockFree`).
+;; (`inv_ExpandSemBoundedAndDeadlockFree`).
 (def (bs-bounded-import-module (bs :- BuildState) file reload? eval?)
   (let ((sem (BuildState-expand-sem bs)))
     (semaphore-acquire! sem)

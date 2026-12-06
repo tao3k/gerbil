@@ -1,5 +1,5 @@
 ;;; -*- Gerbil -*-
-;;; SMP Verification Test Suite (Model 64):
+;;; SMP Verification Test Suite:
 ;;;   1. Canonical POSIX FIFO token-bucket jobserver (`jobserver-with-root`,
 ;;;      `jobserver-try-acquire!`, `jobserver-release!`, `jobserver-with-token`):
 ;;;      token conservation, saturation, exception safety, self-token zero-deadlock,
@@ -78,7 +78,7 @@
     (values st out)))
 
 (def jobserver-fifo-and-shared-nothing-gxtest-test
-  (test-suite "Cross-Process POSIX FIFO Jobserver & Shared-Nothing p1 gxtest Pool (Model 64)"
+  (test-suite "Cross-Process POSIX FIFO Jobserver & Shared-Nothing p1 gxtest Pool"
 
     (test-case "POSIX FIFO jobserver: token conservation, self-token deadlock freedom, exception safety & FIFO cleanup"
       (let ((captured-fifo #f))

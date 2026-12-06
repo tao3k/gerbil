@@ -201,7 +201,7 @@ namespace: gxc
                           (else #f))))))))))))))
 
 ;; Atomically emit a Scheme file via temp file + rename so concurrent SMP
-;; readers never observe a truncated or partially-written file (Model 20 v2).
+;; readers never observe a truncated or partially-written file (v2).
 (def (with-output-to-scheme-file path fun)
   (let ((tmp (next-atomic-tmp-path path))
         (moved? #f))
@@ -214,7 +214,7 @@ namespace: gxc
       (when (and (not moved?) (file-exists? tmp))
         (with-catch void (lambda () (delete-file tmp)))))))
 
-;; Chez/Buck2 value-based early cutoff atomic writer (Model 22 v2):
+;; Chez/Buck2 value-based early cutoff atomic writer (v2):
 ;; writes to a temp file, compares bytes against the existing target, and
 ;; preserves the existing file's mtime when bytes match (unless force-replace?).
 ;; Returns #t if the target's content changed (or did not previously exist), #f otherwise.
@@ -493,7 +493,7 @@ namespace: gxc
                  (not (member "-static" output-ld-opts))
                  (file-exists? libgerbil_-c)
                  (file-exists? libgerbil-shlib)))
-           ;; Model 66 (`inv_FlagAndStaticLinkSound`, `inv_ZeroTornStageRead`,
+;; (`inv_FlagAndStaticLinkSound`, `inv_ZeroTornStageRead`,
            ;; `inv_PreloadRefMatchesLinkedObject`, `inv_ZeroDuplicateCompileOnMatchingStage`):
            ;; Reuse staged `.bundle-obj/<rel>~0.{c,o}` (in-flight DAG handles OR verified
            ;; on-disk objects) for dynamic shared-libgerbil executables whenever normalized
@@ -508,7 +508,7 @@ namespace: gxc
            (exe-obj-sig      (and allow-shared-stage?
                                   (gsc-dynamic-obj-sig exe-cc-opts gsc-link-opts exe-cc-cfg)))
            (parallel-mode?   (and (current-compile-parallel) #t))
-           ;; Model 69: Identify the executable's own package `libdir` so
+;; Identify the executable's own package `libdir` so
            ;; `resolve-exe-shared-stage` enforces strict `(cc, link, cc-cfg)` matching
            ;; on same-package & entry modules while allowing ABI-verified precompiled
            ;; `.bundle-obj/*.o` reuse for external library packages in other `libdir`s.
@@ -613,7 +613,7 @@ namespace: gxc
                (exe-link-commit (and (vector? obj-cache)
                                      (fx>= (vector-length obj-cache) 7)
                                      (vector-ref obj-cache 6)))
-               ;; Model 59 (`inv_ZeroStaleOrTornExeObjHit`): bind exact Gambit CC/CFLAGS
+;; (`inv_ZeroStaleOrTornExeObjHit`): bind exact Gambit CC/CFLAGS
                ;; config (`gambuild-obj-config`) into `obj-cc-sig` so compiler/flag shifts
                ;; always invalidate cached `.o` objects.
                (obj-cc-sig (and obj-cache
@@ -665,7 +665,7 @@ namespace: gxc
                             resolved-plan))
                (plan-c (map (lambda (e) (vector-ref e 2)) resolved-plan))
                (plan-o (map (lambda (e) (vector-ref e 3)) resolved-plan))
-               ;; Model 60 (`inv_StubCasHitSkipsStubCompile`, `inv_StubCasRefIsolation`):
+;; (`inv_StubCasHitSkipsStubCompile`, `inv_StubCasRefIsolation`):
                ;; Lookup `<bin>__exe.scm` -> (`output-c`, `output-o`) in exe-obj CAS, keyed by
                ;; `stub-ref` so distinct binaries never collide on `___LNK_*` symbols.
                (stub-ref (path-strip-directory (path-strip-extension output-scm)))
@@ -696,7 +696,7 @@ namespace: gxc
             (when obj-commit
               (obj-commit output-scm stub-ref gsc-link-opts obj-cc-sig output-c output-o)))
           (def (prepare-link)
-            ;; Model 61 (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasHitSkipsGscLinkAndStubLinkObj`):
+;; (`inv_LinkCasKeyBindsAllLinkerInfo`, `inv_LinkCasHitSkipsGscLinkAndStubLinkObj`):
             ;; When `shared-libgerbil?` and the `#ifdef ___LINKER_INFO ... #else` headers of
             ;; `plan-c` + `output-c` match a cached `<bin>__exe_.o`, APFS-clone `output_-o`
             ;; directly and skip both `gsc -link` and `clang -c output_-c`.
@@ -712,7 +712,7 @@ namespace: gxc
                 (invoke (gerbil-gsc)
                         ["-link" gsc-link-opts ... libgerbil-c ... plan-c ... output-c]))))
           (def (compile-and-commit-link-stub-obj)
-            ;; Model 70: compile Gambit auto-generated link-table `output_-c` with `-O0`
+;; compile Gambit auto-generated link-table `output_-c` with `-O0`
             ;; (via `link-table? = #t`), preserving all ABI flags while eliminating 9s+ `-O2` tail.
             (unless link-hit?
               (compile-obj #f output_-c #f #t)
@@ -733,7 +733,7 @@ namespace: gxc
                         (if shared-libgerbil? ["-lgerbil"] []) ...
                         "-lgambit"
                         (if shared-libgerbil? [] libgerbil-ld-opts) ...]))
-                  ;; Model 76 (`inv_ExeLinkCasExactAndSound`):
+;; (`inv_ExeLinkCasExactAndSound`):
                   ;; Probe final linked executable CAS before invoking native `gcc`/`ld`.
                   (unless (and exe-link-lookup
                                (exe-link-lookup (gerbil-gcc) all-objs all-ld-flags output-bin))
@@ -741,7 +741,7 @@ namespace: gxc
                             ["-w" "-o" output-bin all-objs ... all-ld-flags ...])
                     (when exe-link-commit
                       (exe-link-commit (gerbil-gcc) all-objs all-ld-flags output-bin))))
-                ;; Model 61 (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
+;; (`inv_LinkExecutableHasFreshLinkObj`): guard cleanup with
                 ;; `file-exists?` because link-stub CAS hits materialize `output_-o`
                 ;; directly without creating `output_-c`.
                 (for-each (lambda (f) (when (file-exists? f) (delete-file f)))
@@ -768,8 +768,8 @@ namespace: gxc
                                                      (fx* 4 (max 1 scm-size)))))
                              [generation object]))
                          miss-plan))
-                   ;; Model 60 (`inv_PrepareLinkRequiresAllCAndStubC`, `inv_LinkExecutableRequiresAllObjs`)
-                   ;; & Model 66 (`inv_ZeroTornStageRead`): chain `prepare-link` on all in-flight
+;; (`inv_PrepareLinkRequiresAllCAndStubC`, `inv_LinkExecutableRequiresAllObjs`)
+;; & (`inv_ZeroTornStageRead`): chain `prepare-link` on all in-flight
                    ;; shared `c-job`s and `link-executable` on all in-flight shared `obj-job`s!
                    (stub-gen
                     (and (not stub-hit?)
@@ -1346,7 +1346,7 @@ namespace: gxc
                  (else #f))))))))))
 
 ;; Compare two emitted ~0.scm files byte-for-byte while ignoring ONLY the
-;; whitespace/digits inside the canonical `(define <ts-sym> <digits>)` header form (Model 32).
+;; whitespace/digits inside the canonical `(define <ts-sym> <digits>)` header form.
 (def (files-byte-equal-ignoring-timestamp? path-a path-b ts-sym)
   (let* ((a (read-file-bytes path-a))
          (b (read-file-bytes path-b))
@@ -1370,8 +1370,8 @@ namespace: gxc
                            (u8vector-range-equal? a ea b eb rem-a))))))))))
 
 ;; Canonical compile-options signature for a dynamic `.scm` unit so runtime
-;; ~0.scm Early Cutoff (Model 32) and unified bundle-to-exe object sharing
-;; (Model 66) automatically invalidate whenever debug mode, -cc-options,
+;; ~0.scm Early Cutoff and unified bundle-to-exe object sharing
+;; automatically invalidate whenever debug mode, -cc-options,
 ;; -ld-options, or Gambit C compiler config change.
 (def (gsc-cc-sig cc-opts)
   (or (flatten-gsc-cc-options cc-opts) cc-opts))
@@ -1382,14 +1382,14 @@ namespace: gxc
 (def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
   (object->string (list 'opt-sig-v2 (gsc-cc-sig cc-opts) ld-opts link-opts cc-cfg)))
 
-;; Model 70: Append `-O0` strictly for Gambit's auto-generated link-table
+;; Append `-O0` strictly for Gambit's auto-generated link-table
 ;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
 (def (exe-link-table-cc-opts cc-opts)
   (cond-expand
     (visualc cc-opts)
     (else (append cc-opts ["-cc-options" "-O0"]))))
 
-;; Model 69: Extract ABI-affecting C compiler flags from a normalized cc-sig
+;; Extract ABI-affecting C compiler flags from a normalized cc-sig
 ;; so cross-package external precompiled `.bundle-obj/*.o` reuse rejects ABI mismatches
 ;; (`-fsanitize*`, `-m32`/`-m64`, `-arch`/`-target`, `-fabi-*`, `-fshort-enums`,
 ;; `-fpack-struct*`, `-D___DEBUG*`, `-D___ENABLE_*`, `-U___*`) while ignoring
@@ -1419,7 +1419,7 @@ namespace: gxc
         ([flag]
          (loop [] (if (abi-flag? flag) (cons flag acc) acc)))))))
 
-;; Model 63/66 (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleSrcOrHeaderReuse`):
+;; (`inv_FfiCommitRequiresValidDepfileAndNoRace`, `inv_NoStaleSrcOrHeaderReuse`):
 ;; Single canonical GCC/Clang `-MD -MF` Makefile depfile parser shared by `driver.ss`
 ;; and `:std/make/cas` (Rule 4d). Returns a deduplicated list of normalized absolute
 ;; header paths (excluding `primary-c`), or `#f` fail-closed on missing/malformed files.
@@ -1508,7 +1508,7 @@ namespace: gxc
          (and (pair? headers)
               (not (ormap (lambda (h) (file-newer? h out-o)) headers))))))
 
-;; Model 66 (`inv_ZeroTornStageRead`, `inv_NoCrossExecutorHandleLeak`):
+;; (`inv_ZeroTornStageRead`, `inv_NoCrossExecutorHandleLeak`):
 ;; Per-executor registry mapping normalized `.bundle-obj/<rel>.c` paths to
 ;; `#(executor c-job obj-job mod-ref obj-sig runtime-scm stage-o)` so `exe:`
 ;; links in the same build chain directly onto in-flight `(c-job, obj-job)`
@@ -1519,7 +1519,7 @@ namespace: gxc
   (with-driver-mutex
    (set! +active-dynamic-stage-jobs+ (make-hash-table))))
 
-;; Model 70: Snapshot all live `obj-job` handles in `+active-dynamic-stage-jobs+`
+;; Snapshot all live `obj-job` handles in `+active-dynamic-stage-jobs+`
 ;; targeting `<libdir>/.bundle-obj/` on the active compile-executor so `link-package-bundle`
 ;; can depend strictly on library `.o` jobs and overlap concurrently with `exe:` linking.
 (def (active-dynamic-stage-obj-jobs libdir-in)
@@ -1541,7 +1541,7 @@ namespace: gxc
 
 (register-compile-executor-cleanup! clear-active-dynamic-stage-jobs!)
 
-;; Model 66/69 (`inv_ZeroTornStageRead`, `inv_FlagAndStaticLinkSound`,
+;; (`inv_ZeroTornStageRead`, `inv_FlagAndStaticLinkSound`,
 ;; `inv_NoStaleSrcOrHeaderReuse`, `inv_PreloadRefMatchesLinkedObject`,
 ;; `inv_ExternalPkgRejectsAbiOrLinkOrCfgMismatch`, `inv_ExternalPkgReusesValidPrecompiledStage`):
 ;; Resolve whether `dep-ctx` / `scm` can safely reuse its staged `.bundle-obj`
@@ -1622,7 +1622,7 @@ namespace: gxc
 
 ;; Verify that existing ~0.scm, static/<mod>.scm, compile-options signature,
 ;; and native .c/.o (or .o1) outputs are all present and fresh before allowing
-;; runtime ~0.scm Early Cutoff (Model 32).
+;; runtime ~0.scm Early Cutoff.
 (def (runtime-native-output-fresh? path static-path)
   (and (or (not static-path)
            (and (file-exists? static-path)
@@ -1733,7 +1733,7 @@ namespace: gxc
                        (pretty-print '(##meta-info cc-options "-D___SINGLE_HOST_LIMIT=8192")))
                      (pretty-print code))))
               (if ts-sym
-                ;; Model 32: Action-level runtime ~0.scm & static/*.scm Early Cutoff.
+;; Action-level runtime ~0.scm & static/*.scm Early Cutoff.
                 (let ((tmp (next-atomic-tmp-path path))
                       (done? #f))
                   (unwind-protect
@@ -1924,7 +1924,7 @@ namespace: gxc
 ;; (declare ...), nested (begin ...), and (load-module "<string>") forms.
 ;; Returns the ordered list of dependency strings if pure, or #f otherwise.
 ;; Streams forms and aborts on the first non-loader form so large compiled
-;; `.scm` files are rejected in O(1) without reading their full bodies (Model 30).
+;; `.scm` files are rejected in O(1) without reading their full bodies.
 (def (extract-pure-loader-deps path)
   (with-catch
    (lambda (_) #f)
@@ -2109,7 +2109,7 @@ namespace: gxc
 (def +gsc-worker-max-jobs+ 64)
 (def +pending-exe-temp-dirs+ [])
 
-;; Model 47/65/69 (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`,
+;; (`inv_GscWorkerPoolBoundedAndDrained`, `inv_AdaptiveGscPoolNotHardCapped`,
 ;; `inv_GscPoolBoundedByPCoresAndRam`):
 ;; Scale persistent `gsc -i` worker pool adaptively to `min(cores, P-cores, RAM-GB)`
 ;; under the unified AIMD + memory-weighted + POSIX FIFO admission governor (removing
@@ -2301,7 +2301,7 @@ namespace: gxc
                       (proc (open-process
                              [path: program
                               ;; Pin each persistent gsc -i worker to 1 OS processor with native
-                              ;; Gambit GAMBOPT live-ratio & hard max-heap ceiling (Model 57).
+;; Gambit GAMBOPT live-ratio & hard max-heap ceiling.
                               arguments: (append (if (gerbil-runtime-smp?) '("-:p1" "-i") '("-i"))
                                                  init-e-args ["-e" +gsc-worker-loop-expr+])
                               environment: worker-env
@@ -2609,7 +2609,7 @@ namespace: gxc
                 (subu8vector buf 0 off)))
             buf))))))
 
-;; Native phi>=1 early-cutoff freshness check (Model 24):
+;; Native phi>=1 early-cutoff freshness check:
 ;; True only when the compiled native object already exists on disk and is
 ;; at least as new as the unchanged phi .scm file (deleted .o forces recompile).
 (def (phi-native-output-fresh? path)
@@ -2780,7 +2780,7 @@ namespace: gxc
 ;; skip linking redundant standalone .o1 images; loader.ss resolves them directly
 ;; from libgerbil-std.o1 / libgerbil-bundle.o1 with zero disk SHA-256 reads while
 ;; still honoring any manual standalone gxc disk .oN override.
-;; Model 65: Decouple dynamic module native compilation into two independent
+;; Decouple dynamic module native compilation into two independent
 ;; DAG stages (`generate-module-c` -> `compile-module-object`) so Stage 1 persistent
 ;; `gsc -i` workers immediately release their pool & jobserver slots upon `.c` emission
 ;; and Stage 2 `cc` jobs are scheduled by LPT (`4x` weight) across all P+E cores.
@@ -2915,7 +2915,7 @@ namespace: gxc
     (visualc "-D___DYNAMIC")
     (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC"))))
 
-;; Model 71 (`inv_DynStageNamespaceAndOptIsolation`):
+;; (`inv_DynStageNamespaceAndOptIsolation`):
 ;; Namespaced dynamic-stage CAS signature isolating `.bundle-obj/*.{c,o}`
 ;; from `exe:` objects and capturing `phi?`, `-cc-options`, and Gambit C config.
 (def (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)
@@ -2974,12 +2974,12 @@ namespace: gxc
       (begin
         (cond
          (cas-hit?
-          ;; Model 71 (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
+;; (`inv_CasHitMaterializesDepfileAndCausalMtimes`):
           ;; `stage-c`, `stage-o`, and `stage-d` were already materialized
           ;; writable with causal mtimes by `gsc-try-dynamic-cas-lookup!`.
           (void))
          (c-unchanged?
-          ;; Content-addressed C early cutoff (Model 24): generated C is
+;; Content-addressed C early cutoff: generated C is
           ;; byte-identical to prior build and out-o is valid; skip gcc
           ;; and refresh object mtimes so freshness invariants stay intact.
           (file-last-access-and-modification-times-set! out-o)

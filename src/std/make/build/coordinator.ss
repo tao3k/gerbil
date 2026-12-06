@@ -2,7 +2,7 @@
 ;;; © Gerbil Contributors
 ;;; Per-Spec Build Coordinator: Dependency Completion Waiting, Stage-0 Pool
 ;;; Handoff, Hidden-Macro Late-Dep Re-Expansion, and Transitive Exe Freshness
-;;; (`:std/make/build/coordinator`, Model 50, 62, 63, 67).
+;;; (`:std/make/build/coordinator`).
 
 (import :gerbil/expander
         :std/sync/channel
@@ -74,7 +74,7 @@
                        (unless (eq? rdr-top id)
                          (alet (completion (hash-get completions rdr-top))
                            (completion-wait! completion)))))))
-               ;; Model 50 (`inv_LibdirFirstResolutionSound`): wait for all known
+;; (`inv_LibdirFirstResolutionSound`): wait for all known
                ;; in-`active-ids` dependencies BEFORE calling `import-module`.
                (when libdir-first?
                  (for-each
@@ -83,7 +83,7 @@
                        (alet (completion (hash-get completions dep-top))
                          (completion-wait! completion))))
                    (hash-ref active-pre-deps id [])))
-               ;; Model 67 (`inv_CoordHeapBounded`): eligible `gxc:` modules execute
+;; (`inv_CoordHeapBounded`): eligible `gxc:` modules execute
                ;; inside bounded-heap isolated `gxi` workers; `exe:` targets wait for
                ;; all non-exe modules first.
                (cond
@@ -145,7 +145,7 @@
                        (collect-and-wait! prelude))
                      (for (in (module-context-import mod))
                        (collect-and-wait! in))
-                     ;; Model 50 (`inv_HiddenMacroImportReexpandSound`): reload late active
+;; (`inv_HiddenMacroImportReexpandSound`): reload late active
                      ;; syntax phases & re-expand ONCE now that every discovered dep finished!
                      (when (and libdir-first? active-id-set pre-done)
                        (let ((late-deps
@@ -186,7 +186,7 @@
                              (bs-consider-import bs prelude expanded-id))
                            (for (in (module-context-import mod))
                              (bs-consider-import bs in expanded-id))))))
-                   ;; Model 62: transitive runtime dependency & skip-gxc? check for `exe:` targets.
+;; transitive runtime dependency & skip-gxc? check for `exe:` targets.
                    (let* ((exe? (exe-spec? spec))
                           (exe-rdeps
                            (if exe?
@@ -274,7 +274,7 @@
                            (core-invalidate-module! file))
                          (workq-put! workq (hash-ref cp-weights id 0) spec))
                        (begin
-                         ;; Model 63: persist stat-validated `exe:` dependency closure.
+;; persist stat-validated `exe:` dependency closure.
                          (when (and exe? exe-bin exe-inc-known?)
                            (fastpath-put-exe-deps/db! fp-db file exe-bin
                                                       (bs-exe-direct-dep-ids bs mod expanded-id)

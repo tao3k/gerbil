@@ -162,7 +162,7 @@
                 (when (not (excluded-bundle-rel? rel))
                   (let-values (((src-scm obj-c obj-o mod-ref)
                                 (bundle-entry-targets prefix stage-dir mod-prefix rel std-mode?)))
-                    ;; Model 30 (`inv_BundlePureLoaderSound`): when compiled `obj-c`/`obj-o`
+;; (`inv_BundlePureLoaderSound`): when compiled `obj-c`/`obj-o`
                     ;; already exist and `norm` is not newer than `obj-o`, skip opening `norm`
                     ;; for pure-loader inspection (re-scans automatically whenever `norm` changes).
                     (let* ((obj-fresh? (and (file-exists? obj-c)
@@ -608,7 +608,7 @@ END
                          (string-append "@" img-rsp)
                          ld-opts ...]))
               (rename-file img-tmp img-final #t))))
-      ;; Model 54: Companion `libgerbil-std0.o1` holds the `std/*~0` objects shared with
+;; Companion `libgerbil-std0.o1` holds the `std/*~0` objects shared with
       ;; `libgerbil.{dylib,so}`, keeping `libgerbil-std.o1` ~50% smaller and never dlopen'd
       ;; by executables that already link `libgerbil.{dylib,so}` (`gxtest`, `gxpkg`, `gxtags`).
       (when (pair? std0-entries)
@@ -680,7 +680,7 @@ END
                                primary-os)))))
         (if bundle-up-to-date?
           (begin
-            ;; Model 50 (`inv_BundleVerifiedStampSound`): advance the verified `link-sig-path`
+;; (`inv_BundleVerifiedStampSound`): advance the verified `link-sig-path`
             ;; stamp mtime WITHOUT touching `final-out`, so subsequent NO-OP `build.sh stdlib`
             ;; runs skip `build-bundle.ss` while downstream `libgerbil`/`tools` stay fresh!
             (write-bundle-link-sig!)
@@ -703,7 +703,7 @@ END
                        (length disk-entries) " disk-verified, "
                        (length pure-entries) " manifest loaders)")))))))
 
-;; Model 51 (`inv_SingleVmPlanBundleOrdering`): `--after-plan <plan>` runs
+;; (`inv_SingleVmPlanBundleOrdering`): `--after-plan <plan>` runs
 ;; `execute-compilation-output` first and invokes `build-bundle` in the same
 ;; `gxi` VM only if native compilation succeeds.
 (def (main . args)
