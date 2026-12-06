@@ -193,4 +193,33 @@
          (BufferedReader-read-field r))
        IOError?))
 
+    (test-case "M28: 32-bit scalar varint codecs enforce int32/uint32/sint32 bounds"
+      (defmessage Pb32
+        optional: (i 1 int32)
+        optional: (u 2 uint32)
+        optional: (s 3 sint32))
+      (let ((min32 (- (expt 2 31)))
+            (max32 (- (expt 2 31) 1))
+            (maxu32 (- (expt 2 32) 1)))
+        (check-marshal-unmarshal (Pb32 i: min32 u: maxu32 s: min32)
+                                 BufferedReader-read-Pb32 BufferedWriter-write-Pb32)
+        (check-marshal-unmarshal (Pb32 i: max32 u: 0 s: max32)
+                                 BufferedReader-read-Pb32 BufferedWriter-write-Pb32)
+        ;; Negative int32 encodes as 10-byte sign-extended two's complement varint (+ 1 tag byte = 11).
+        (check (u8vector-length (marshal-protobuf (Pb32 i: -1) BufferedWriter-write-Pb32)) => 11)
+        ;; Negative sint32 uses compact 32-bit zigzag (<= 5 bytes + 1 tag byte = 6).
+        (check (u8vector-length (marshal-protobuf (Pb32 s: min32) BufferedWriter-write-Pb32)) => 6)
+        ;; Out-of-range writes raise ContractViolation.
+        (check-exception (marshal-protobuf (Pb32 i: (expt 2 31)) BufferedWriter-write-Pb32) ContractViolation?)
+        (check-exception (marshal-protobuf (Pb32 i: (- min32 1)) BufferedWriter-write-Pb32) ContractViolation?)
+        (check-exception (marshal-protobuf (Pb32 u: (expt 2 32)) BufferedWriter-write-Pb32) ContractViolation?)
+        (check-exception (marshal-protobuf (Pb32 u: -1) BufferedWriter-write-Pb32) ContractViolation?)
+        (check-exception (marshal-protobuf (Pb32 s: (expt 2 31)) BufferedWriter-write-Pb32) ContractViolation?)
+        (check-exception (marshal-protobuf (Pb32 s: (- min32 1)) BufferedWriter-write-Pb32) ContractViolation?)
+        ;; Out-of-range wire varints raise IOError on decode.
+        (let ((over-u32 (marshal-protobuf (expt 2 32) BufferedWriter-write-varuint64)))
+          (check-exception (unmarshal-protobuf over-u32 BufferedReader-read-varuint32) IOError?)
+          (check-exception (unmarshal-protobuf over-u32 BufferedReader-read-varint32) IOError?)
+          (check-exception (unmarshal-protobuf over-u32 BufferedReader-read-varint-zigzag32) IOError?))))
+
     ))

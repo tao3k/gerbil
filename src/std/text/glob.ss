@@ -65,8 +65,22 @@
       (loop (fx1+ p) (fx1+ i)))
      (else #f))))
 
+;; Return -1 if pattern[pstart..pend) (no '*') matches str[spos..), or the first
+;; mismatching pattern index so callers can cache a last-mismatch witness.
+(def (%glob-match-anchored-fail (pattern :- :string) (pstart :- :fixnum) (pend :- :fixnum)
+                                (str :- :string) (spos :- :fixnum))
+  (declare (not safe))
+  (let loop ((p pstart) (i spos))
+    (cond
+     ((fx>= p pend) -1)
+     ((let ((c (##string-ref pattern p)))
+        (or (eq? c #\?) (eq? c (##string-ref str i))))
+      (loop (fx1+ p) (fx1+ i)))
+     (else p))))
+
 ;; Find earliest match of pattern[pstart..pend) (contains '?' but no '*') in str[sstart..slimit).
-;; Anchors on the longest contiguous literal sub-run via KMP so long '?' segments avoid O(M*N).
+;; Anchors on the longest contiguous literal sub-run via KMP and caches the last mismatching
+;; literal position as an O(1) pre-filter so repeating-prefix '?' patterns avoid O(M*N).
 (def (%glob-qmark-find (pattern :- :string) (pstart :- :fixnum) (pend :- :fixnum)
                        (str :- :string) (sstart :- :fixnum) (slimit :- :fixnum))
   (declare (not safe))
@@ -74,8 +88,8 @@
          (max-start (fx- slimit plen)))
     (if (fx> sstart max-start)
       #f
-      ;; Locate longest contiguous non-'?' sub-run [best-s..best-e)
-      (let find-run ((p pstart) (cur-s pstart) (best-s pstart) (best-len 0))
+      ;; Locate longest contiguous non-'?' sub-run [best-s..best-e) and last literal index
+      (let find-run ((p pstart) (cur-s pstart) (best-s pstart) (best-len 0) (last-lit -1))
         (cond
          ((fx>= p pend)
           (let* ((tail-len (fx- p cur-s))
@@ -87,20 +101,29 @@
               sstart)
              ((fx= alen 1)
               (let ((off (fx- as pstart))
-                    (c (##string-ref pattern as)))
-                (let loop ((i sstart))
+                    (c (##string-ref pattern as))
+                    (w-init (if (fx>= last-lit 0) last-lit as)))
+                (let loop ((i sstart)
+                           (w-off (fx- w-init pstart))
+                           (w-ch (##string-ref pattern w-init)))
                   (cond
                    ((fx> i max-start) #f)
-                   ((and (eq? (##string-ref str (fx+ i off)) c)
-                         (%glob-match-anchored? pattern pstart pend str i))
-                    i)
-                   (else (loop (fx1+ i)))))))
+                   ((and (eq? (##string-ref str (fx+ i w-off)) w-ch)
+                         (eq? (##string-ref str (fx+ i off)) c))
+                    (let ((fp (%glob-match-anchored-fail pattern pstart pend str i)))
+                      (if (fx< fp 0)
+                        i
+                        (loop (fx1+ i) (fx- fp pstart) (##string-ref pattern fp)))))
+                   (else (loop (fx1+ i) w-off w-ch))))))
              (else
               ;; Build KMP lps once for anchor pattern[as..as+alen) and stream matches
               (let* ((off (fx- as pstart))
                      (ae (fx+ as alen))
                      (search-end (fx+ max-start off alen))
-                     (lps (make-vector alen 0)))
+                     (lps (make-vector alen 0))
+                     (w-init (if (fx>= last-lit 0) last-lit as))
+                     (w-off (fx- w-init pstart))
+                     (w-ch (##string-ref pattern w-init)))
                 (let build ((i 1) (k 0))
                   (when (fx< i alen)
                     (let ((pi (##string-ref pattern (fx+ as i))))
@@ -125,9 +148,20 @@
                           (let ((j1 (fx1+ j)))
                             (if (fx= j1 alen)
                               (let ((cand (fx- (fx1+ (fx- i alen)) off)))
-                                (if (and (%glob-match-anchored? pattern pstart as str cand)
-                                         (%glob-match-anchored? pattern ae pend str (fx+ cand off alen)))
-                                  cand
+                                (if (eq? (##string-ref str (fx+ cand w-off)) w-ch)
+                                  (let ((fp1 (%glob-match-anchored-fail pattern pstart as str cand)))
+                                    (if (fx< fp1 0)
+                                      (let ((fp2 (%glob-match-anchored-fail pattern ae pend str (fx+ cand off alen))))
+                                        (if (fx< fp2 0)
+                                          cand
+                                          (begin
+                                            (set! w-off (fx- fp2 pstart))
+                                            (set! w-ch (##string-ref pattern fp2))
+                                            (search (fx1+ i) (##vector-ref lps (fx1- alen))))))
+                                      (begin
+                                        (set! w-off (fx- fp1 pstart))
+                                        (set! w-ch (##string-ref pattern fp1))
+                                        (search (fx1+ i) (##vector-ref lps (fx1- alen))))))
                                   (search (fx1+ i) (##vector-ref lps (fx1- alen)))))
                               (search (fx1+ i) j1))))
                          ((fx> j 0)
@@ -137,10 +171,10 @@
          ((eq? (##string-ref pattern p) #\?)
           (let ((rlen (fx- p cur-s)))
             (if (fx> rlen best-len)
-              (find-run (fx1+ p) (fx1+ p) cur-s rlen)
-              (find-run (fx1+ p) (fx1+ p) best-s best-len))))
+              (find-run (fx1+ p) (fx1+ p) cur-s rlen last-lit)
+              (find-run (fx1+ p) (fx1+ p) best-s best-len last-lit))))
          (else
-          (find-run (fx1+ p) cur-s best-s best-len)))))))
+          (find-run (fx1+ p) cur-s best-s best-len p)))))))
 
 ;; Whether the whole of str matches the glob pattern.
 ;; Anchored prefix/suffix checks + KMP literal-segment search guarantee O(M + N)

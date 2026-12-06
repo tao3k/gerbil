@@ -84,43 +84,61 @@
       (if (if (##fx= required 0)
             (##fx> d 0)
             (##fx= (##fxand d required) required))
-        (let ((next (##fx+ old 4)))
-          (if (##fx= (:- (struct-atomic-cas! OSDevice dev dir old next acquire-release) :fixnum) old)
-            (begin
-              (##vector-set! held-box 0 #t)
-              #t)
-            (loop)))
+        (let ((next (##fx+? old 4)))
+          (if next
+            (if (##fx= (:- (struct-atomic-cas! OSDevice dev dir old next acquire-release) :fixnum) old)
+              (begin
+                (##vector-set! held-box 0 #t)
+                #t)
+              (loop))
+            'overflow))
         #f))))
 
-(def (%device-release-dir! (dev :- OSDevice) held-box)
-  (let ((close-raw #f))
-    (let ()
-      (declare (not interrupts-enabled))
-      (when (##vector-ref held-box 0)
-        (##vector-set! held-box 0 #f)
-        (let loop ()
-          (let* ((old (:- (struct-atomic-ref OSDevice dev dir acquire) :fixnum))
-                 (next (##fx- old 4)))
-            (if (##fx= (:- (struct-atomic-cas! OSDevice dev dir old next sequentially-consistent) :fixnum) old)
-              (when (##fx= next 0)
-                (set! close-raw (struct-atomic-swap! OSDevice dev raw #f sequentially-consistent)))
-              (loop))))))
-    (when close-raw
+(def (%device-drain-close-box! close-box)
+  (let ((raw (let ()
+               (declare (not interrupts-enabled))
+               (let ((v (##vector-ref close-box 0)))
+                 (##vector-set! close-box 0 #f)
+                 v))))
+    (when raw
       (unwind-protect!
-        (close-port close-raw)
-        (%device-signal-io-condvars! close-raw DIRECTION-INOUT)))))
+        (close-port raw)
+        (%device-signal-io-condvars! raw DIRECTION-INOUT)))))
+
+(def (%device-release-dir! (dev :- OSDevice) held-box)
+  (let ((close-box (##vector #f)))
+    (unwind-protect!
+      (begin
+        (let ()
+          (declare (not interrupts-enabled))
+          (when (##vector-ref held-box 0)
+            (##vector-set! held-box 0 #f)
+            (let loop ()
+              (let* ((old (:- (struct-atomic-ref OSDevice dev dir acquire) :fixnum))
+                     (next (##fx- old 4)))
+                (if (##fx= (:- (struct-atomic-cas! OSDevice dev dir old next sequentially-consistent) :fixnum) old)
+                  (when (##fx= next 0)
+                    (##vector-set! close-box 0
+                      (struct-atomic-swap! OSDevice dev raw #f sequentially-consistent)))
+                  (loop))))))
+        (%device-drain-close-box! close-box))
+      (%device-drain-close-box! close-box))))
 
 ;; Hold an active-syscall refcount on dev.dir across expr so concurrent device-close
-;; defers closing the underlying fd until the last in-flight syscall exits (Model 61).
+;; defers closing the underlying fd until the last in-flight syscall exits (Models 61, 63).
 (defsyntax-case do-check-device-open ()
   ((_ where dev expr)
    (identifier? #'dev)
    #'(let ((__dev dev)
            (__held (##vector #f)))
-       (unless (%device-acquire-dir! __dev 0 __held)
-         (raise-io-closed where "device closed"))
        (unwind-protect!
-         expr
+         (let ((__acq (%device-acquire-dir! __dev 0 __held)))
+           (cond
+            ((##eq? __acq #t) expr)
+            ((##eq? __acq 'overflow)
+             (raise-io-error where "device active syscall count overflow" __dev))
+            (else
+             (raise-io-closed where "device closed"))))
          (%device-release-dir! __dev __held))))
   ((_ where dev expr rest ...)
    #'(do-check-device-open where dev (begin expr rest ...))))
@@ -131,10 +149,14 @@
    #'(let ((__dev dev)
            (__req direction)
            (__held (##vector #f)))
-       (unless (%device-acquire-dir! __dev __req __held)
-         (raise-io-closed where "device does not allow io" device: __dev direction: (__device-dir __dev)))
        (unwind-protect!
-         expr
+         (let ((__acq (%device-acquire-dir! __dev __req __held)))
+           (cond
+            ((##eq? __acq #t) expr)
+            ((##eq? __acq 'overflow)
+             (raise-io-error where "device active syscall count overflow" __dev))
+            (else
+             (raise-io-closed where "device does not allow io" device: __dev direction: (__device-dir __dev)))))
          (%device-release-dir! __dev __held))))
   ((_ where dev direction expr rest ...)
    #'(do-check-device-direction where dev direction (begin expr rest ...))))
@@ -184,35 +206,61 @@
 
 (def (device-close (dev : OSDevice) (direction : :fixnum := DIRECTION-INOUT))
   => :void
-  (let ((mask (fxand direction DIRECTION-INOUT)))
-    (let loop ()
-      (let* ((old (:- (struct-atomic-ref OSDevice dev dir acquire) :fixnum))
-             (cleared (fxand old mask)))
-        (unless (fx= cleared 0)
-          (let ((new (fxand old (fxnot mask))))
-            (if (fx= (:- (struct-atomic-cas! OSDevice dev dir old new sequentially-consistent) :fixnum) old)
-              (if (fx= (fxand new DIRECTION-INOUT) 0)
-                ;; Full close: close raw immediately when active refcount == 0,
-                ;; otherwise signal condvars and let the last exiting syscall close raw (Model 61).
-                (if (fx= new 0)
-                  (let ((raw (struct-atomic-swap! OSDevice dev raw #f sequentially-consistent)))
-                    (when raw
-                      (unwind-protect!
-                        (close-port raw)
-                        (%device-signal-io-condvars! raw DIRECTION-INOUT))))
-                  (let ((raw (struct-atomic-ref OSDevice dev raw acquire)))
-                    (when raw
-                      (%device-signal-io-condvars! raw DIRECTION-INOUT))))
-                ;; Half-close: mark the closed direction in Gambit without closing the fd,
-                ;; then broadcast its device condvar to wake any already-parked waiter.
-                (let ((raw (struct-atomic-ref OSDevice dev raw acquire)))
-                  (when raw
-                    (when (fx> (fxand cleared DIRECTION-IN) 0)
-                      (ignore-errors (close-input-port raw)))
-                    (when (fx> (fxand cleared DIRECTION-OUT) 0)
-                      (ignore-errors (close-output-port raw)))
-                    (%device-signal-io-condvars! raw cleared))))
-              (loop))))))))
+  (let ((mask (fxand direction DIRECTION-INOUT))
+        (close-box (##vector #f))
+        (wake-raw-box (##vector #f))
+        (wake-mask-box (##vector 0))
+        (half-raw-box (##vector #f))
+        (half-mask-box (##vector 0)))
+    (def (drain-wake!)
+      (let ((raw #f) (cmask 0))
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! raw (##vector-ref wake-raw-box 0))
+          (set! cmask (##vector-ref wake-mask-box 0))
+          (##vector-set! wake-raw-box 0 #f)
+          (##vector-set! wake-mask-box 0 0))
+        (when (and raw (fx> cmask 0))
+          (%device-signal-io-condvars! raw cmask))))
+    (unwind-protect!
+      (begin
+        ;; Run direction CAS and raw-port ownership swap uninterruptibly so an async
+        ;; ##thread-intr! between dir->0 and close-port cannot orphan the OS fd (Model 63).
+        (let ()
+          (declare (not interrupts-enabled))
+          (let loop ()
+            (let* ((old (:- (struct-atomic-ref OSDevice dev dir acquire) :fixnum))
+                   (cleared (##fxand old mask)))
+              (unless (##fx= cleared 0)
+                (let ((new (##fxand old (##fxnot mask))))
+                  (if (##fx= (:- (struct-atomic-cas! OSDevice dev dir old new sequentially-consistent) :fixnum) old)
+                    (if (##fx= (##fxand new DIRECTION-INOUT) 0)
+                      (if (##fx= new 0)
+                        (##vector-set! close-box 0
+                          (struct-atomic-swap! OSDevice dev raw #f sequentially-consistent))
+                        (let ((r (struct-atomic-ref OSDevice dev raw acquire)))
+                          (when r
+                            (##vector-set! wake-raw-box 0 r)
+                            (##vector-set! wake-mask-box 0 DIRECTION-INOUT))))
+                      (let ((r (struct-atomic-ref OSDevice dev raw acquire)))
+                        (when r
+                          (##vector-set! half-raw-box 0 r)
+                          (##vector-set! half-mask-box 0 cleared)
+                          (##vector-set! wake-raw-box 0 r)
+                          (##vector-set! wake-mask-box 0 cleared))))
+                    (loop)))))))
+        (let ((hraw (##vector-ref half-raw-box 0))
+              (hmask (:- (##vector-ref half-mask-box 0) :fixnum)))
+          (when hraw
+            (when (fx> (fxand hmask DIRECTION-IN) 0)
+              (ignore-errors (close-input-port hraw)))
+            (when (fx> (fxand hmask DIRECTION-OUT) 0)
+              (ignore-errors (close-output-port hraw)))))
+        (%device-drain-close-box! close-box)
+        (drain-wake!))
+      (unwind-protect!
+        (%device-drain-close-box! close-box)
+        (drain-wake!)))))
 
 (defrule (with-error-device-close dev body rest ...)
   (with-error (device-close dev)

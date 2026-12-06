@@ -588,9 +588,9 @@
             unchecked-io-methods: [(quote-syntax &bio-read-e) (quote-syntax &bio-write-e)]))))))
 
 (defscalar-type bool     VARINT  boolean)
-(defscalar-type int32    VARINT  varint*)
-(defscalar-type uint32   VARINT  varuint64)
-(defscalar-type sint32   VARINT  varint-zigzag*)
+(defscalar-type int32    VARINT  varint32)
+(defscalar-type uint32   VARINT  varuint32)
+(defscalar-type sint32   VARINT  varint-zigzag32)
 (defscalar-type int64    VARINT  varint*)
 (defscalar-type uint64   VARINT  varuint64)
 (defscalar-type sint64   VARINT  varint-zigzag*)

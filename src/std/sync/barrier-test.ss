@@ -107,4 +107,15 @@
         ;; Late error must NOT overwrite passed state (tripped=1 -> 2)
         (barrier-error! b (Error "late-error"))
         (check (using (b :- Barrier) b.tripped) => 1)
-        (check (barrier-wait! b) => (void)))))))
+        (check (barrier-wait! b) => (void)))))
+
+    (test-case "M28: barrier-post! post-trip saturation bounds count at limit"
+      (let* ((b (make-barrier 3))
+             (ts (for/collect (_ (in-range 8))
+                   (spawn (lambda ()
+                            (for (_ (in-range 200))
+                              (barrier-post! b)))))))
+        (for-each thread-join! ts)
+        (check (barrier-wait! b) => (void))
+        (check (using (b :- Barrier) b.tripped) => 1)
+        (check (using (b :- Barrier) b.count) => 3)))))

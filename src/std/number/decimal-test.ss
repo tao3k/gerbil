@@ -126,4 +126,8 @@
     (test-case "M24: EOF after digits with exponent-allowed and huge exponent DoS guard"
       (check (string->decimal "42" exponent-allowed: "eE") => 42)
       (check (string->decimal "3.5" exponent-allowed: "eE") => 7/2)
-      (check-exception (string->decimal "1e999999999" exponent-allowed: #t) ParseError?))))
+      (check-exception (string->decimal "1e999999999" exponent-allowed: #t) ParseError?))
+
+    (test-case "M28: decimal mantissa digit cap rejects oversized input cleanly"
+      (check (string->decimal (make-string 200 #\9)) => (- (expt 10 200) 1))
+      (check-exception (string->decimal (make-string 100005 #\9)) ParseError?))))

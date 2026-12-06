@@ -626,8 +626,12 @@
                 (postgres-log.debugf "UNMARSHAL %a" tag)
                 (let* ((body (unmarshal payload-reader))
                        (msg (cons tag body)))
-                  ;; skip left-over input in the delimited reader
-                  (while (not (eof-object? (payload-reader.read-u8))))
+                  ;; skip left-over input in the delimited reader in chunks (avoid byte-by-byte overhead)
+                  (unless (eof-object? (payload-reader.peek-u8))
+                    (let ((discard (make-u8vector 2048)))
+                      (let drain ()
+                        (when (fx> (payload-reader.read discard 0 2048 0) 0)
+                          (drain)))))
                   (postgres-log.debugf "RECEIVE %a" (postgresql-redact-msg msg))
                   msg))))
          (else
@@ -719,6 +723,32 @@
   (let (tag (unmarshal-string buf))
     [tag]))
 
+(def (read-bounded-bytes (buf :- BufferedReader) (len :- :fixnum))
+  (when (> len +max-backend-message-length+)
+    (raise-io-error postgresql-recv! "column length exceeds maximum backend message length" len))
+  (cond
+   ((fx= len 0) (make-u8vector 0))
+   ((fx<= len 65536)
+    (let ((bytes (make-u8vector len)))
+      (buf.read bytes 0 len len)
+      bytes))
+   (else
+    ;; Stream large claimed columns in 64 KiB chunks so truncated frames cannot OOM upfront.
+    (let loop ((rem len) (chunks '()))
+      (if (fx= rem 0)
+        (let ((out (make-u8vector len)))
+          (let copy ((cs (reverse! chunks)) (off 0))
+            (when (pair? cs)
+              (let* ((c (car cs))
+                     (clen (u8vector-length c)))
+                (subu8vector-move! c 0 clen out off)
+                (copy (cdr cs) (fx+ off clen)))))
+          out)
+        (let* ((take (if (fx< rem 65536) rem 65536))
+               (chunk (make-u8vector take)))
+          (buf.read chunk 0 take take)
+          (loop (fx- rem take) (cons chunk chunks))))))))
+
 (def (unmarshal-data-row buf)
   (using (buf :- BufferedReader)
     (let (count (buf.read-u16))
@@ -729,9 +759,7 @@
              ((fx= len -1)
               (lp (fx+ i 1) (cons #f r))) ; NULL
              ((fx>= len 0)
-              (let ((bytes (make-u8vector len)))
-                (when (fx> len 0)
-                  (buf.read bytes 0 len len))
+              (let ((bytes (read-bounded-bytes buf len)))
                 (lp (fx+ i 1) (cons (utf8->string bytes) r))))
              (else
               (raise-io-error postgresql-recv! "invalid negative column length in DataRow" len))))

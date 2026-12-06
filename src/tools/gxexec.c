@@ -114,7 +114,8 @@ static int close_extra_via_dir(const char *path) {
     closedir(dir);
     if (!closed_any) return 0;
   }
-  return 0;
+  /* Still closing FDs after 8 passes; fall back to getrlimit sweep. */
+  return -1;
 }
 
 static void close_extra(void) {
@@ -186,18 +187,20 @@ static int write_setting(int fd, char value) {
 }
 
 static int prepare_cgroup(const char *root) {
+  int dir = -1, limit = -1, created = 0;
   group_root = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (group_root < 0) return -1;
   struct statfs fs;
-  if (fstatfs(group_root, &fs) < 0) return -1;
-  if (fs.f_type != CGROUP2_SUPER_MAGIC) { errno = ENODEV; return -1; }
+  if (fstatfs(group_root, &fs) < 0) goto fail;
+  if (fs.f_type != CGROUP2_SUPER_MAGIC) { errno = ENODEV; goto fail; }
   snprintf(group_name, sizeof group_name, "gxexec-%ld", (long)getpid());
-  if (mkdirat(group_root, group_name, 0755) < 0) return -1;
-  int dir = openat(group_root, group_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (mkdirat(group_root, group_name, 0755) < 0) goto fail;
+  created = 1;
+  dir = openat(group_root, group_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   if (dir >= 0) {
     /* This is a leaf for one incarnation. Descendant processes can fork and
      * change sessions, but need no nested cgroup directories. */
-    int limit = openat(dir, "cgroup.max.descendants", O_WRONLY | O_CLOEXEC);
+    limit = openat(dir, "cgroup.max.descendants", O_WRONLY | O_CLOEXEC);
     if (limit >= 0 && write_setting(limit, '0') == 0 &&
         (group_procs = openat(dir, "cgroup.procs", O_WRONLY | O_CLOEXEC)) >= 0 &&
         (group_events = openat(dir, "cgroup.events", O_RDONLY | O_CLOEXEC)) >= 0 &&
@@ -207,8 +210,15 @@ static int prepare_cgroup(const char *root) {
       return 0;
     }
   }
+fail:;
   int error = errno;
-  unlinkat(group_root, group_name, AT_REMOVEDIR);
+  if (limit >= 0) close(limit);
+  if (dir >= 0) close(dir);
+  if (group_kill >= 0) { close(group_kill); group_kill = -1; }
+  if (group_events >= 0) { close(group_events); group_events = -1; }
+  if (group_procs >= 0) { close(group_procs); group_procs = -1; }
+  if (created) unlinkat(group_root, group_name, AT_REMOVEDIR);
+  if (group_root >= 0) { close(group_root); group_root = -1; }
   errno = error;
   return -1;
 }
@@ -303,11 +313,19 @@ int main(int argc, char **argv) {
   close(error_pipe[1]);
   close(0); close(1); close(2);
   int error = 0;
-  ssize_t n;
-  do { n = read(error_pipe[0], &error, sizeof error); } while (n < 0 && errno == EINTR);
+  char *ep = (char *)&error;
+  size_t got = 0;
+  ssize_t n = 0;
+  while (got < sizeof error) {
+    n = read(error_pipe[0], ep + got, sizeof error - got);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    got += (size_t)n;
+  }
   close(error_pipe[0]);
-  if (n != 0) {
+  if (got != 0 || n < 0) {
     if (n < 0) error = errno;
+    else if (got < sizeof error) error = EIO;
     kill(child, SIGKILL);
     while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
     if (remove_cgroup() < 0) error = errno;

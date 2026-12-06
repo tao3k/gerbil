@@ -402,4 +402,22 @@
             (check (TestConnectionFactory-count factory) => 2)
             (connection-pool-put pool a)
             (connection-pool-put pool b))
-          (connection-pool-close pool))))))
+          (connection-pool-close pool))))
+
+    (test-case "M28: at-most-once close on post-close put/release & interrupt-resilient close sweep"
+      (let* ((factory (TestConnectionFactory 0))
+             (pool (make-connection-pool (lambda () (test-connection-connect factory)) 3))
+             (c1 (connection-pool-get pool))
+             (c2 (connection-pool-get pool))
+             (c3 (connection-pool-get pool)))
+        (connection-pool-put pool c1)
+        (connection-pool-release pool c2)
+        ;; Double release must not close c2 a second time.
+        (connection-pool-release pool c2)
+        (check (TestConnection-close-count (:- (&interface-instance-object c2) TestConnection)) => 1)
+        (connection-pool-close pool)
+        ;; Post-close put and release must not double-close already-closed connections.
+        (connection-pool-put pool c3)
+        (connection-pool-release pool c3)
+        (check (TestConnection-close-count (:- (&interface-instance-object c1) TestConnection)) => 1)
+        (check (TestConnection-close-count (:- (&interface-instance-object c3) TestConnection)) => 1)))))

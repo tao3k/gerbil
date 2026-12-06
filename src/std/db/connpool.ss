@@ -200,110 +200,125 @@
         (when wake?
           (%cv-signal! cv))))))
 
-(def (connection-pool-get (cp : ConnectionPool)
-                          (timeo : :t := !NoTimeout))
+(def (%cp-raise-closed!)
+  (raise-io-closed connection-pool-get "connection pool has been closed"))
+
+(def (%cp-get-slow (cp :- ConnectionPool) timeo)
   => Driver
+  (let ((tm (if (or (##not timeo) (##eq? timeo !NoTimeout))
+              #t
+              (timeout->abs-timeout timeo #t)))
+        (state (vector #f))
+        (pending-box (vector #f))
+        (out-box (vector #f))
+        (conn #f)
+        (done? #f))
+    (let ((res
+           (unwind-protect
+             (let loop ()
+               (let ((r (%cp-get-wait-step! cp tm state pending-box out-box)))
+                 (cond
+                  ((##eq? r %cp-woke-sentinel)
+                   (loop))
+                  ((##eq? r %cp-connect-sentinel)
+                   (using (c (:- (cp.connect) Driver) :- Driver)
+                     (let ()
+                       (declare (not interrupts-enabled))
+                       (set! conn c))
+                     (if (%cp-connect-commit! cp c pending-box out-box)
+                       (begin
+                         (set! done? #t)
+                         c)
+                       (begin
+                         ;; Clear conn/done? before closing so an async interrupt inside
+                         ;; c.close cannot trigger a duplicate close in unwind-protect (Model 64).
+                         (let ()
+                           (declare (not interrupts-enabled))
+                           (set! conn #f)
+                           (set! done? #t))
+                         (ignore-errors (c.close))
+                         %cp-closed-sentinel))))
+                  (else
+                   (set! done? #t)
+                   r))))
+             (let ((to-close #f))
+               (let ()
+                 (declare (not interrupts-enabled))
+                 (when (##vector-ref pending-box 0)
+                   (%cp-connect-abort! cp pending-box))
+                 (unless done?
+                   (let ((checked (##vector-ref out-box 0)))
+                     (cond
+                      (checked
+                       (set! to-close (%cp-return-aborted! cp out-box)))
+                      (conn
+                       (set! to-close conn))))
+                   (%cp-get-wait-abort! cp state)))
+               (when to-close
+                 (using (c to-close :- Driver)
+                   (ignore-errors (c.close))))))))
+      (cond
+       ((##eq? res %cp-closed-sentinel)
+        (%cp-raise-closed!))
+       ((##eq? res %cp-timeout-sentinel)
+        (raise-timeout connection-pool-get
+          "Error getting connection; timeout"))
+       (else
+        (:- res Driver))))))
+
+;; Uninterruptible tail-dispatch: zero ___POLL between idle fast-checkout and
+;; returning Driver directly to connection-pool-get's caller (Model 64 / Rule 3p).
+(def (%cp-get-dispatch (cp :- ConnectionPool) timeo)
+  (declare (not interrupts-enabled))
   (let ((fast (%cp-get-idle-fast! cp)))
     (cond
      ((##eq? fast %cp-closed-sentinel)
-      (raise-io-closed connection-pool-get "connection pool has been closed"))
-     ((##not (##eq? fast %cp-full-sentinel))
-      (:- fast Driver))
+      (%cp-raise-closed!))
+     ((##eq? fast %cp-full-sentinel)
+      (%cp-get-slow cp timeo))
      (else
-      (let ((tm (if (or (##not timeo) (##eq? timeo !NoTimeout))
-                  #t
-                  (timeout->abs-timeout timeo #t)))
-            (state (vector #f))
-            (pending-box (vector #f))
-            (out-box (vector #f))
-            (conn #f)
-            (done? #f))
-        (let ((res
-               (unwind-protect
-                 (let loop ()
-                   (let ((r (%cp-get-wait-step! cp tm state pending-box out-box)))
-                     (cond
-                      ((##eq? r %cp-woke-sentinel)
-                       (loop))
-                      ((##eq? r %cp-connect-sentinel)
-                       (using (c (:- (cp.connect) Driver) :- Driver)
-                         (set! conn c)
-                         (if (%cp-connect-commit! cp c pending-box out-box)
-                           (begin
-                             (set! done? #t)
-                             c)
-                           (begin
-                             (ignore-errors (c.close))
-                             (set! conn #f)
-                             (set! done? #t)
-                             %cp-closed-sentinel))))
-                      (else
-                       (set! done? #t)
-                       r))))
-                 (let ((to-close #f))
-                   (let ()
-                     (declare (not interrupts-enabled))
-                     (when (##vector-ref pending-box 0)
-                       (%cp-connect-abort! cp pending-box))
-                     (unless done?
-                       (let ((checked (##vector-ref out-box 0)))
-                         (cond
-                          (checked
-                           (set! to-close (%cp-return-aborted! cp out-box)))
-                          (conn
-                           (set! to-close conn))))
-                       (%cp-get-wait-abort! cp state)))
-                   (when to-close
-                     (using (c to-close :- Driver)
-                       (ignore-errors (c.close))))))))
-          (cond
-           ((##eq? res %cp-closed-sentinel)
-            (raise-io-closed connection-pool-get "connection pool has been closed"))
-           ((##eq? res %cp-timeout-sentinel)
-            (raise-timeout connection-pool-get
-              "Error getting connection; timeout"))
-           (else
-            (:- res Driver)))))))))
+      (:- fast Driver)))))
+
+(def (connection-pool-get (cp : ConnectionPool)
+                          (timeo : :t := !NoTimeout))
+  => Driver
+  (:- (%cp-get-dispatch cp timeo) Driver))
 
 (def (connection-pool-put (cp : ConnectionPool) (conn : Driver))
-  => :void
-  (let ((closed?
-         (let ((mx cp.mx)
-               (cv cp.cv))
-           (with-internal-mutex-uninterruptible! mx
-             (if cp.closed?
-               (begin
-                 (%mx-unlock! mx)
-                 #t)
-               (if (##table-ref cp.out conn #f)
-                 (begin
-                   (##table-set! cp.out conn)
-                   (set! cp.conns (##cons conn cp.conns))
-                   (let ((wake? (##fx> cp.waiters 0)))
-                     (%mx-unlock! mx)
-                     (when wake?
-                       (%cv-signal! cv)))
-                   #f)
-                 (begin
-                   (%mx-unlock! mx)
-                   #f)))))))
-    (when closed?
-      (ignore-errors (conn.close)))
-    (void)))
-
-(def (connection-pool-release (cp : ConnectionPool) (conn : Driver))
   => :void
   (let ((mx cp.mx)
         (cv cp.cv))
     (with-internal-mutex-uninterruptible! mx
-      (let ((was-out? (##table-ref cp.out conn #f)))
-        (when was-out?
-          (##table-set! cp.out conn))
-        (let ((wake? (and was-out? (##not cp.closed?) (##fx> cp.waiters 0))))
-          (%mx-unlock! mx)
-          (when wake?
-            (%cv-signal! cv))))))
-  (ignore-errors (conn.close)))
+      ;; When cp.closed?, connection-pool-close already claimed and closes every
+      ;; connection from cp.conns and cp.out; do not double-close here (Model 64).
+      (if (and (##not cp.closed?) (##table-ref cp.out conn #f))
+        (begin
+          (##table-set! cp.out conn)
+          (set! cp.conns (##cons conn cp.conns))
+          (let ((wake? (##fx> cp.waiters 0)))
+            (%mx-unlock! mx)
+            (when wake?
+              (%cv-signal! cv))))
+        (%mx-unlock! mx))))
+  (void))
+
+(def (connection-pool-release (cp : ConnectionPool) (conn : Driver))
+  => :void
+  (let ((should-close?
+         (let ((mx cp.mx)
+               (cv cp.cv))
+           (with-internal-mutex-uninterruptible! mx
+             (let ((was-out? (and (##not cp.closed?) (##table-ref cp.out conn #f))))
+               (when was-out?
+                 (##table-set! cp.out conn))
+               (let ((wake? (and was-out? (##fx> cp.waiters 0))))
+                 (%mx-unlock! mx)
+                 (when wake?
+                   (%cv-signal! cv)))
+               was-out?)))))
+    (when should-close?
+      (ignore-errors (conn.close)))
+    (void)))
 
 (def (connection-pool-close (cp : ConnectionPool))
   => :void
@@ -314,26 +329,64 @@
      (catch (e)
        (connection-pool-log.error "error closing connection" exception: e))))
 
-  (let ((empty-out (make-table test: eq?)))
-    (let-values (((idle checked-out)
-                  (let ((mx cp.mx)
-                        (cv cp.cv))
-                    (with-internal-mutex-uninterruptible! mx
-                      (if cp.closed?
-                        (begin
-                          (%mx-unlock! mx)
-                          (values [] #f))
-                        (let ((old-conns cp.conns)
-                              (old-out cp.out)
-                              (wake? (##fx> cp.waiters 0)))
-                          (set! cp.closed? #t)
-                          (set! cp.conns [])
-                          (set! cp.out empty-out)
-                          (%mx-unlock! mx)
-                          (when wake?
-                            (%cv-broadcast! cv))
-                          (values old-conns old-out)))))))
-      (for-each close-connection idle)
-      (when checked-out
-        (table-for-each (lambda (conn _) (close-connection conn)) checked-out))
-      (void))))
+  (let ((empty-out (make-table test: eq?))
+        (raw-idle-box (##vector '()))
+        (raw-out-box (##vector #f))
+        (pending (##vector '())))
+    (def (unpack-pending!)
+      (let ((idle '()) (out #f))
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! idle (##vector-ref raw-idle-box 0))
+          (set! out (##vector-ref raw-out-box 0))
+          (##vector-set! raw-idle-box 0 '())
+          (##vector-set! raw-out-box 0 #f))
+        (when (or (##pair? idle) out)
+          (let ((acc idle))
+            (when out
+              (table-for-each (lambda (conn _) (set! acc (##cons conn acc))) out))
+            (let ()
+              (declare (not interrupts-enabled))
+              (##vector-set! pending 0 (append acc (##vector-ref pending 0))))))))
+    (def (pop-pending!)
+      (declare (not interrupts-enabled))
+      (let ((xs (##vector-ref pending 0)))
+        (if (##pair? xs)
+          (begin
+            (##vector-set! pending 0 (##cdr xs))
+            (##car xs))
+          #f)))
+    (def (drain-pending!)
+      (unpack-pending!)
+      (let loop ()
+        (let ((c (pop-pending!)))
+          (when c
+            (let ((ok? #f))
+              (unwind-protect
+                (begin
+                  (close-connection c)
+                  (set! ok? #t))
+                (unless ok?
+                  (drain-pending!))))
+            (loop)))))
+    (unwind-protect
+      (begin
+        (let ((mx cp.mx)
+              (cv cp.cv))
+          (with-internal-mutex-uninterruptible! mx
+            (if cp.closed?
+              (%mx-unlock! mx)
+              (let ((old-conns cp.conns)
+                    (old-out cp.out)
+                    (wake? (##fx> cp.waiters 0)))
+                (set! cp.closed? #t)
+                (set! cp.conns [])
+                (set! cp.out empty-out)
+                (##vector-set! raw-idle-box 0 old-conns)
+                (##vector-set! raw-out-box 0 old-out)
+                (%mx-unlock! mx)
+                (when wake?
+                  (%cv-broadcast! cv))))))
+        (drain-pending!))
+      (drain-pending!))
+    (void)))

@@ -84,6 +84,7 @@
                             (string-index exponent-allowed group-separator)))
                   "group-separator not in exponent-allowed" [group-separator exponent-allowed])
   (def +max-decimal-exp+ 100000)
+  (def +max-decimal-digits+ 100000)
   (def +fast-mantissa-digits+ (if (fixnum? 1000000000000000) 15 8))
   (def fast-num 0)
   (def fast-digits 0)
@@ -103,8 +104,11 @@
       (set! has-nonzero? #t)
       (cond
        (mbuf
+        (when (fx>= mlen +max-decimal-digits+)
+          (raise-parse-error ll1-decimal "Mantissa exceeds safe digit limit" mlen reader))
         (when (fx= mlen mcap)
-          (let* ((ncap (fx* mcap 2))
+          (let* ((dbl (##fx+? mcap mcap))
+                 (ncap (if (and dbl (fx<= dbl +max-decimal-digits+)) dbl +max-decimal-digits+))
                  (nbuf (make-string ncap)))
             (substring-move! mbuf 0 mlen nbuf 0)
             (set! mbuf nbuf)

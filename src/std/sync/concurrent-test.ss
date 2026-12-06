@@ -364,4 +364,34 @@
         (for (i (in-range total))
           (unless (fx= (vector-atomic-ref seen i (memory-order acquire)) 1)
             (set! bad (fx+ bad 1))))
-        (check bad => 0))))))
+        (check bad => 0))))
+
+    (test-case "M28: WSDeque last-pop slot clear, non-fixnum hash check & single-pass table update!"
+      ;; 1. WSDeque clears slots[b & mask] to #f even when popping the final element (t == b).
+      (let ((dq (make-ws-deque 16))
+            (payload (list 'unique-payload)))
+        (ws-deque-push! dq payload)
+        (let-values (((ok v) (ws-deque-try-pop! dq)))
+          (check ok => #t)
+          (check (eq? v payload) => #t))
+        (let ((slots (using (d dq :- WSDeque) d.slots)))
+          (check (let scan ((i 0))
+                   (cond
+                    ((fx>= i (vector-length slots)) #t)
+                    ((eq? (vector-ref slots i) payload) #f)
+                    (else (scan (fx+ i 1)))))
+                 => #t)))
+      ;; 2. Non-fixnum hash function raises ContractViolation cleanly.
+      (let ((bad-ct (make-concurrent-table 16 eq? (lambda (_) "not-a-fixnum"))))
+        (check-exception (concurrent-table-set! bad-ct 'k 1) ContractViolation?))
+      ;; 3. Single-pass concurrent-table-update!: insert, modify, identity no-op & exact size.
+      (let ((ct (make-concurrent-table 16 equal? equal?-hash)))
+        (check (concurrent-table-update! ct "a" (lambda (f? v) (check f? => #f) 10)) => 10)
+        (check (concurrent-table-size ct) => 1)
+        (check (concurrent-table-update! ct "a" (lambda (f? v) (check f? => #t) v)) => 10)
+        (check (concurrent-table-size ct) => 1)
+        (check (concurrent-table-update! ct "a" (lambda (f? v) (fx+ v 5))) => 15)
+        (check (concurrent-table-ref ct "a" #f) => 15)
+        (check (concurrent-table-size ct) => 1)
+        (check (concurrent-table-delete! ct "a") => #t)
+        (check (concurrent-table-size ct) => 0)))))

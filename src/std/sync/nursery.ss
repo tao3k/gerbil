@@ -190,7 +190,8 @@
   (declare (not safe) (not interrupts-enabled))
   (let loop ()
     (let ((cur (:- (struct-atomic-ref Nursery n spawning sequentially-consistent) :fixnum)))
-      (if (##fx= (##fxand cur %NURSERY-CLOSED-BIT) 0)
+      (if (and (##fx= (##fxand cur %NURSERY-CLOSED-BIT) 0)
+               (##fx< (##fxand cur %NURSERY-SPAWN-MASK) %NURSERY-SPAWN-MASK))
         (if (##fx= (:- (struct-atomic-cas! Nursery n spawning cur (##fx+ cur 1) sequentially-consistent) :fixnum) cur)
           (begin
             (##vector-set! entered-box 0 #t)
@@ -275,52 +276,60 @@
     (:- (apply nursery-spawn/name n 'nursery-task f args) :thread)))
 
 (def (with-nursery (proc : :procedure) name: (name : :t := 'nursery))
-  (let* ((parent-tg (current-thread-group))
-         (tgroup (make-thread-group name parent-tg))
-         (n (Nursery tgroup 1 0 #f 0 0 #f 0))
-         (parent-res #f))
-    ;; Single-site unwind-protect teardown guarantees thread-group-kill! and
-    ;; %tgroup-detach-from-parent! each run at most once on both normal and abort paths.
+  (let ((parent-tg (current-thread-group))
+        (tgroup #f)
+        (n #f)
+        (parent-res #f))
+    ;; Allocate tgroup inside unwind-protect and nest drain/kill guards so an async
+    ;; interrupt during creation or drain yield can never orphan children or leak tgroup (Model 66).
     (unwind-protect
       (begin
-        (with-catch
-         (lambda (e) (%nursery-record-error! n e))
-         (lambda () (set! parent-res (proc n))))
-        ;; Release parent scope token
-        (%nursery-active-add! n -1)
-        ;; Brief SMP-gated spin catches empty / fast-completing nurseries with zero mutex allocation
-        (let spin ((k (if (fx> (##current-vm-processor-count) 1) 32 0)))
-          (cond
-           ((or (fx> (:- (struct-atomic-ref Nursery n cancelled sequentially-consistent) :fixnum) 0)
-                (fx> (:- (struct-atomic-ref Nursery n err-state sequentially-consistent) :fixnum) 0)
-                (fx<= (:- (struct-atomic-ref Nursery n active sequentially-consistent) :fixnum) 0))
-            (void))
-           ((fx> k 0)
-            (__cpu-relax!)
-            (spin (fx- k 1)))
-           (else
-            ;; Lazy (mx . cv) published BEFORE waiters = 1 (SeqCst Dekker)
-            (let* ((sync (%nursery-ensure-sync! n))
-                   (mx (##car sync))
-                   (cv (##cdr sync)))
-              (struct-atomic-set! Nursery n waiters 1 sequentially-consistent)
-              (let wait-loop ()
-                (unless (%nursery-park-step! n mx cv)
-                  (wait-loop)))
-              (struct-atomic-set! Nursery n waiters 0 release))))))
-      (unwind-protect
-        (begin
-          (%nursery-close-and-drain-spawns! n)
-          (thread-group-kill! tgroup))
-        (%tgroup-detach-from-parent! tgroup parent-tg)))
-    ;; Wait if a faulting child is mid-claim (interrupts disabled -> nanoseconds)
-    (let spin-err ()
-      (when (fx= (:- (struct-atomic-ref Nursery n err-state acquire) :fixnum) 1)
-        (__cpu-relax!)
-        (spin-err)))
-    (if (fx= (:- (struct-atomic-ref Nursery n err-state acquire) :fixnum) 2)
-      (raise (&Nursery-first-err n))
-      parent-res)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let ((tg (make-thread-group name parent-tg)))
+            (set! tgroup tg)
+            (set! n (Nursery tg 1 0 #f 0 0 #f 0))))
+        (using (nr n :- Nursery)
+          (with-catch
+           (lambda (e) (%nursery-record-error! nr e))
+           (lambda () (set! parent-res (proc nr))))
+          ;; Release parent scope token
+          (%nursery-active-add! nr -1)
+          ;; Brief SMP-gated spin catches empty / fast-completing nurseries with zero mutex allocation
+          (let spin ((k (if (fx> (##current-vm-processor-count) 1) 32 0)))
+            (cond
+             ((or (fx> (:- (struct-atomic-ref Nursery nr cancelled sequentially-consistent) :fixnum) 0)
+                  (fx> (:- (struct-atomic-ref Nursery nr err-state sequentially-consistent) :fixnum) 0)
+                  (fx<= (:- (struct-atomic-ref Nursery nr active sequentially-consistent) :fixnum) 0))
+              (void))
+             ((fx> k 0)
+              (__cpu-relax!)
+              (spin (fx- k 1)))
+             (else
+              ;; Lazy (mx . cv) published BEFORE waiters = 1 (SeqCst Dekker)
+              (let* ((sync (%nursery-ensure-sync! nr))
+                     (mx (##car sync))
+                     (cv (##cdr sync)))
+                (struct-atomic-set! Nursery nr waiters 1 sequentially-consistent)
+                (let wait-loop ()
+                  (unless (%nursery-park-step! nr mx cv)
+                    (wait-loop)))
+                (struct-atomic-set! Nursery nr waiters 0 release)))))))
+      (when tgroup
+        (unwind-protect
+          (unwind-protect
+            (when n (%nursery-close-and-drain-spawns! (:- n Nursery)))
+            (thread-group-kill! tgroup))
+          (%tgroup-detach-from-parent! tgroup parent-tg))))
+    (using (nr n :- Nursery)
+      ;; Wait if a faulting child is mid-claim (interrupts disabled -> nanoseconds)
+      (let spin-err ()
+        (when (fx= (:- (struct-atomic-ref Nursery nr err-state acquire) :fixnum) 1)
+          (__cpu-relax!)
+          (spin-err)))
+      (if (fx= (:- (struct-atomic-ref Nursery nr err-state acquire) :fixnum) 2)
+        (raise (&Nursery-first-err nr))
+        parent-res))))
 
 ;;;============================================================================
 ;;; 2. Lock-Free Dynamic Chunk-Stealing Parallel Combinators on Native Threads
@@ -445,7 +454,7 @@
              (err-box (vector #f))
              (sync-box (vector #f))
              (parent-tg (current-thread-group))
-             (tgroup (make-thread-group 'parallel-for parent-tg))
+             (tgroup #f)
              (waited? #f)
              (run-worker
               (lambda ()
@@ -474,6 +483,9 @@
         (##vector-set! ctrl 48 (fx- nw 1))
         (unwind-protect
           (begin
+            (let ()
+              (declare (not interrupts-enabled))
+              (set! tgroup (make-thread-group 'parallel-for parent-tg)))
             (let spawn-loop ((w 1))
               (when (fx< w nw)
                 (spawn-thread helper-thunk 'parallel-worker tgroup)
@@ -482,11 +494,12 @@
             (run-worker)
             (%pfor-wait-helpers! ctrl sync-box)
             (set! waited? #t))
-          (unwind-protect
-            (when (or (not waited?)
-                      (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-              (thread-group-kill! tgroup))
-            (%tgroup-detach-from-parent! tgroup parent-tg)))
+          (when tgroup
+            (unwind-protect
+              (when (or (not waited?)
+                        (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+                (thread-group-kill! tgroup))
+              (%tgroup-detach-from-parent! tgroup parent-tg))))
         (%pfor-check-error! ctrl err-box)
         (void))))))
 
@@ -541,7 +554,7 @@
              (err-box (vector #f))
              (sync-box (vector #f))
              (parent-tg (current-thread-group))
-             (tgroup (make-thread-group 'parallel-reduce parent-tg))
+             (tgroup #f)
              (waited? #f)
              (run-slice
               (lambda (wid)
@@ -563,6 +576,9 @@
         (##vector-set! ctrl 48 (fx- nw 1))
         (unwind-protect
           (begin
+            (let ()
+              (declare (not interrupts-enabled))
+              (set! tgroup (make-thread-group 'parallel-reduce parent-tg)))
             (let spawn-loop ((w 1))
               (when (fx< w nw)
                 (let ((wid w))
@@ -579,11 +595,12 @@
             (run-slice 0)
             (%pfor-wait-helpers! ctrl sync-box)
             (set! waited? #t))
-          (unwind-protect
-            (when (or (not waited?)
-                      (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
-              (thread-group-kill! tgroup))
-            (%tgroup-detach-from-parent! tgroup parent-tg)))
+          (when tgroup
+            (unwind-protect
+              (when (or (not waited?)
+                        (fx> (:- (__atomic-fx-load ctrl 16 (__memory-order-code sequentially-consistent)) :fixnum) 0))
+                (thread-group-kill! tgroup))
+              (%tgroup-detach-from-parent! tgroup parent-tg))))
         (%pfor-check-error! ctrl err-box)
         (let fold ((w 0) (acc init))
           (if (fx< w nw)

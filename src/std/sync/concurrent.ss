@@ -388,6 +388,7 @@
     (if (fx> d 0) d 0)))
 
 (def (%wsd-push-interp! (slots :- :vector) (meta :- :vector) (cap :- :fixnum) (mask :- :fixnum) val)
+  (declare (not interrupts-enabled))
   (let ((b (:- (__atomic-fx-load meta 16 (__memory-order-code relaxed)) :fixnum))
         (ct (:- (##vector-ref meta 17) :fixnum)))
     (if (fx< (fx- b ct) cap)
@@ -445,6 +446,7 @@
     (%wsd-push-interp! slots meta cap mask val)))
 
 (def (%wsd-pop-interp! (slots :- :vector) (meta :- :vector) (mask :- :fixnum) empty-tag)
+  (declare (not interrupts-enabled))
   (let* ((b (fx- (:- (__atomic-fx-load meta 16 (__memory-order-code relaxed)) :fixnum) 1))
          (idx (fxand b mask)))
     (__atomic-fx-store! meta 16 b (__memory-order-code relaxed))
@@ -459,6 +461,8 @@
        ((fx= t b)
         (let* ((val (__atomic-slot-load slots idx (__memory-order-code acquire)))
                (prev (:- (__atomic-fx-cas! meta 0 t (fx+ t 1) (__memory-order-code sequentially-consistent)) :fixnum)))
+          (when (fx= prev t)
+            (__atomic-slot-exchange! slots idx #f (__memory-order-code relaxed)))
           (__atomic-fx-store! meta 16 (fx+ b 1) (__memory-order-code relaxed))
           (##vector-set! meta 17 (fx+ t 1))
           (if (fx= prev t) val empty-tag)))
@@ -487,8 +491,13 @@
         ___GC_WRITE_BARRIER(___ps, ___ARG1, ___slot, ___FAL);
         ___WORD_STORE_RELAXED(___slot, ___FAL);
       } else if (___t == ___b) {
-        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slots_p + (___b & ___mask), ___SRFI230_ORDER_ACQUIRE);
+        ___WORD *___slot = ___slots_p + (___b & ___mask);
+        ___SCMOBJ ___val = ___gc_atomic_slot_load(___slot, ___SRFI230_ORDER_ACQUIRE);
         ___WORD ___prev = ___INT(___atomic_word_cas(___top_p, ___FIX(___t), ___FIX(___t + 1), ___SRFI230_ORDER_SEQ_CST));
+        if (___prev == ___t) {
+          ___GC_WRITE_BARRIER(___ps, ___ARG1, ___slot, ___FAL);
+          ___WORD_STORE_RELAXED(___slot, ___FAL);
+        }
         ___atomic_word_store(___bot_p, ___FIX(___b + 1), ___SRFI230_ORDER_RELAXED);
         ___meta[17] = ___FIX(___t + 1);
         ___RESULT = (___prev == ___t) ? ___val : ___ARG4;
@@ -506,6 +515,7 @@
     (%wsd-pop-interp! slots meta mask empty-tag)))
 
 (def (%wsd-steal-interp! (slots :- :vector) (meta :- :vector) (mask :- :fixnum) empty-tag)
+  (declare (not interrupts-enabled))
   (let ((t (:- (__atomic-fx-load meta 0 (__memory-order-code acquire)) :fixnum)))
     (atomic-fence! sequentially-consistent)
     (let ((b (:- (__atomic-fx-load meta 16 (__memory-order-code acquire)) :fixnum)))
@@ -594,7 +604,10 @@
 (defalias concurrent-table? ConcurrentTable?)
 
 (definline (%ct-bucket-idx (ct :- ConcurrentTable) key)
-  (fxand (:- (ct.hash-fn key) :fixnum) ct.mask))
+  (let ((h (ct.hash-fn key)))
+    (unless (fixnum? h)
+      (raise-bad-argument %ct-bucket-idx "fixnum hash code" h))
+    (fxand (:- h :fixnum) ct.mask)))
 
 (definline (%ct-count-slot (ct :- ConcurrentTable))
   (fxarithmetic-shift-left (fxand (##current-processor-id) ct.cmask) 4))
@@ -613,16 +626,22 @@
      ((eq-fn (##caar xs) key) (##car xs))
      (else (loop (##cdr xs))))))
 
+;; Reverse freshly-allocated private `prefix` onto `tail` before CAS publication.
+(def (%alist-splice-rev! prefix tail)
+  (let loop ((p prefix) (res tail))
+    (if (##null? p)
+      res
+      (let ((nxt (##cdr p)))
+        (##set-cdr! p res)
+        (loop nxt p)))))
+
 (def (%alist-replace-eq alist key val)
   (let loop ((xs alist) (prefix '()))
     (cond
      ((##null? xs)
       (values (cons (cons key val) alist) #f))
      ((##eq? (##caar xs) key)
-      (let rebuild ((p prefix) (res (cons (cons key val) (##cdr xs))))
-        (if (##null? p)
-          (values res #t)
-          (rebuild (##cdr p) (cons (##car p) res)))))
+      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t))
      (else
       (loop (##cdr xs) (cons (##car xs) prefix))))))
 
@@ -632,10 +651,37 @@
      ((##null? xs)
       (values (cons (cons key val) alist) #f))
      ((eq-fn (##caar xs) key)
-      (let rebuild ((p prefix) (res (cons (cons key val) (##cdr xs))))
-        (if (##null? p)
-          (values res #t)
-          (rebuild (##cdr p) (cons (##car p) res)))))
+      (values (%alist-splice-rev! prefix (cons (cons key val) (##cdr xs))) #t))
+     (else
+      (loop (##cdr xs) (cons (##car xs) prefix))))))
+
+(def (%alist-update-eq alist key updater)
+  (let loop ((xs alist) (prefix '()))
+    (cond
+     ((##null? xs)
+      (let ((new-val (updater #f #f)))
+        (values (cons (cons key new-val) alist) #f new-val #t)))
+     ((##eq? (##caar xs) key)
+      (let* ((old-val (##cdar xs))
+             (new-val (updater #t old-val)))
+        (if (##eq? new-val old-val)
+          (values alist #t new-val #f)
+          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t))))
+     (else
+      (loop (##cdr xs) (cons (##car xs) prefix))))))
+
+(def (%alist-update alist key updater eq-fn)
+  (let loop ((xs alist) (prefix '()))
+    (cond
+     ((##null? xs)
+      (let ((new-val (updater #f #f)))
+        (values (cons (cons key new-val) alist) #f new-val #t)))
+     ((eq-fn (##caar xs) key)
+      (let* ((old-val (##cdar xs))
+             (new-val (updater #t old-val)))
+        (if (##eq? new-val old-val)
+          (values alist #t new-val #f)
+          (values (%alist-splice-rev! prefix (cons (cons key new-val) (##cdr xs))) #t new-val #t))))
      (else
       (loop (##cdr xs) (cons (##car xs) prefix))))))
 
@@ -645,10 +691,7 @@
      ((##null? xs)
       (values alist #f))
      ((##eq? (##caar xs) key)
-      (let rebuild ((p prefix) (res (##cdr xs)))
-        (if (##null? p)
-          (values res #t)
-          (rebuild (##cdr p) (cons (##car p) res)))))
+      (values (%alist-splice-rev! prefix (##cdr xs)) #t))
      (else
       (loop (##cdr xs) (cons (##car xs) prefix))))))
 
@@ -658,10 +701,7 @@
      ((##null? xs)
       (values alist #f))
      ((eq-fn (##caar xs) key)
-      (let rebuild ((p prefix) (res (##cdr xs)))
-        (if (##null? p)
-          (values res #t)
-          (rebuild (##cdr p) (cons (##car p) res)))))
+      (values (%alist-splice-rev! prefix (##cdr xs)) #t))
      (else
       (loop (##cdr xs) (cons (##car xs) prefix))))))
 
@@ -684,9 +724,26 @@
                   (%alist-find alist key ct.eq-fn))))
     (if entry (##cdr entry) default)))
 
+;; Execute winning bucket CAS and striped counter delta together with interrupts
+;; disabled and release ordering (paired with acquire in concurrent-table-size, Model 65).
+(def (%ct-cas-and-count! (buckets :- :vector) (idx :- :fixnum) cur nxt
+                         (counts :- :vector) (cslot :- :fixnum) (delta :- :fixnum))
+  (declare (not interrupts-enabled))
+  (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
+    (if (##eq? prev cur)
+      (begin
+        (cond
+         ((##fx> delta 0)
+          (__atomic-fx-fetch-add! counts cslot delta (__memory-order-code release)))
+         ((##fx< delta 0)
+          (__atomic-fx-fetch-sub! counts cslot (##fx- 0 delta) (__memory-order-code release))))
+        #t)
+      #f)))
+
 (def (concurrent-table-set! (ct : ConcurrentTable) key val)
   (let ((buckets ct.buckets)
         (idx (%ct-bucket-idx ct key))
+        (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
@@ -695,41 +752,33 @@
                       (if eq-fast?
                         (%alist-replace-eq cur key val)
                         (%alist-replace cur key val eq-fn))))
-          (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
-            (if (##eq? prev cur)
-              (begin
-                (unless existed
-                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed)))
-                val)
-              (loop))))))))
+          (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) (if existed 0 1))
+            val
+            (loop)))))))
 
 (def (concurrent-table-update! (ct : ConcurrentTable) key (updater : :procedure))
   (let ((buckets ct.buckets)
         (idx (%ct-bucket-idx ct key))
+        (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
-      (let* ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire)))
-             (entry (if eq-fast?
-                      (%alist-find-eq cur key)
-                      (%alist-find cur key eq-fn)))
-             (new-val (if entry (updater #t (##cdr entry)) (updater #f #f))))
-        (let-values (((nxt existed)
+      (let ((cur (__atomic-slot-load buckets idx (__memory-order-code acquire))))
+        (let-values (((nxt existed new-val changed?)
                       (if eq-fast?
-                        (%alist-replace-eq cur key new-val)
-                        (%alist-replace cur key new-val eq-fn))))
-          (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
-            (if (##eq? prev cur)
-              (begin
-                (unless existed
-                  (__atomic-fx-fetch-add! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed)))
-                new-val)
+                        (%alist-update-eq cur key updater)
+                        (%alist-update cur key updater eq-fn))))
+          (if (not changed?)
+            new-val
+            (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) (if existed 0 1))
+              new-val
               (loop))))))))
 
 (def (concurrent-table-delete! (ct : ConcurrentTable) key)
   => :boolean
   (let ((buckets ct.buckets)
         (idx (%ct-bucket-idx ct key))
+        (counts ct.counts)
         (eq-fast? ct.eq-fast?)
         (eq-fn ct.eq-fn))
     (let loop ()
@@ -740,9 +789,6 @@
                         (%alist-delete cur key eq-fn))))
           (if (not found)
             #f
-            (let ((prev (__atomic-slot-cas! buckets idx cur nxt (__memory-order-code acquire-release))))
-              (if (##eq? prev cur)
-                (begin
-                  (__atomic-fx-fetch-sub! ct.counts (%ct-count-slot ct) 1 (__memory-order-code relaxed))
-                  #t)
-                (loop)))))))))
+            (if (%ct-cas-and-count! buckets idx cur nxt counts (%ct-count-slot ct) -1)
+              #t
+              (loop))))))))

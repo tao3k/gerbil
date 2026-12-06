@@ -299,14 +299,33 @@
 (defwriter-ext (write-varuint64 buf x)
   (when (or (< x 0) (>= x 2^64))
     (raise-bad-argument BufferedWriter-write-varuint64 "uint64 out of range" x))
-  (let loop ((bits x) (wr 0 :- :fixnum))
-    => :fixnum
-    (if (< bits 128)
-      (fx+ (buf.write-u8 bits) wr)
-      (let* ((limb (bitwise-and bits #x7f))
-             (obits (fxior limb #x80)))
-        (buf.write-u8 obits)
-        (loop (arithmetic-shift bits -7) (fx+ wr 1))))))
+  (if (fixnum? x)
+    (let fxloop ((bits (:- x :fixnum)) (wr 0 :- :fixnum))
+      => :fixnum
+      (if (fx< bits 128)
+        (fx+ (buf.write-u8 bits) wr)
+        (begin
+          (buf.write-u8 (fxior (fxand bits #x7f) #x80))
+          (fxloop (fxarithmetic-shift-right bits 7) (fx+ wr 1)))))
+    (let loop ((bits x) (wr 0 :- :fixnum))
+      => :fixnum
+      (if (< bits 128)
+        (fx+ (buf.write-u8 bits) wr)
+        (let* ((limb (bitwise-and bits #x7f))
+               (obits (fxior limb #x80)))
+          (buf.write-u8 obits)
+          (loop (arithmetic-shift bits -7) (fx+ wr 1)))))))
+
+(defreader-ext (read-varuint32 buf)
+  (let ((r (buf.read-varuint64)))
+    (when (>= r 2^32)
+      (raise-io-error BufferedReader-read-varuint32 "uint32 varint exceeds 32 bits" r))
+    r))
+
+(defwriter-ext (write-varuint32 buf x)
+  (when (or (< x 0) (>= x 2^32))
+    (raise-bad-argument BufferedWriter-write-varuint32 "uint32 out of range" x))
+  (buf.write-varuint64 x))
 
 (defreader-ext (read-varint* buf)
   (let ((r (buf.read-varuint64)))
@@ -322,6 +341,18 @@
                 x)))
     (buf.write-varuint64 bits)))
 
+(defreader-ext (read-varint32 buf)
+  (let ((r (buf.read-varint*)))
+    (when (or (< r (- 2^31)) (>= r 2^31))
+      (raise-io-error BufferedReader-read-varint32 "int32 varint out of range" r))
+    r))
+
+(defwriter-ext (write-varint32 buf x)
+  (when (or (< x (- 2^31)) (>= x 2^31))
+    (raise-bad-argument BufferedWriter-write-varint32 "int32 out of range" x))
+  ;; Per protobuf wire spec, negative int32 encodes as 10-byte sign-extended two's complement.
+  (buf.write-varint* x))
+
 (defreader-ext (read-varint-zigzag* buf)
   (let (y (buf.read-varuint64))
     (if (even? y)
@@ -332,6 +363,20 @@
   (let (y (if (negative? x)
             (- (+ (* x 2) 1))
             (* x 2)))
+    (buf.write-varuint64 y)))
+
+(defreader-ext (read-varint-zigzag32 buf)
+  (let ((y (buf.read-varuint32)))
+    (if (even? y)
+      (quotient y 2)
+      (- (quotient (1+ y) 2)))))
+
+(defwriter-ext (write-varint-zigzag32 buf x)
+  (when (or (< x (- 2^31)) (>= x 2^31))
+    (raise-bad-argument BufferedWriter-write-varint-zigzag32 "sint32 out of range" x))
+  (let ((y (if (negative? x)
+             (- (+ (* x 2) 1))
+             (* x 2))))
     (buf.write-varuint64 y)))
 
 (def (bio-read-fixed-uint buf n)

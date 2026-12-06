@@ -36,18 +36,23 @@
       (begin
         (set! new-reader (open-buffered-reader (sock.reader)))
         (set! new-writer (smtp-data-writer (open-buffered-writer (sock.writer))))
-        (set! self.sock sock)
-        (set! self.reader new-reader)
-        (set! self.writer new-writer)
-        (set! ok? #t))
+        ;; Swap all transport fields and commit flag uninterruptibly so an async
+        ;; interrupt cannot publish a closed socket alongside old buffers (Model 66).
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! self.sock sock)
+          (set! self.reader new-reader)
+          (set! self.writer new-writer)
+          (set! ok? #t)))
       (if ok?
-        (begin
+        (unwind-protect
           (when old-reader (ignore-errors (buffer-detach! old-reader)))
           (when old-writer (ignore-errors (buffer-detach! old-writer))))
-        (begin
+        (unwind-protect
           (ignore-errors (Socket-close sock))
-          (when new-reader (ignore-errors (Closer-close new-reader)))
-          (when new-writer (ignore-errors (Closer-close new-writer))))))))
+          (unwind-protect
+            (when new-reader (ignore-errors (Closer-close new-reader)))
+            (when new-writer (ignore-errors (Closer-close new-writer)))))))))
 
 (def (session-close! (self : session))
   => :void

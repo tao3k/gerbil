@@ -132,23 +132,28 @@
 
 (def (barrier-post! (b : Barrier))
   => :void
-  ;; Keep count increment, tripped publish, and Dekker waiter wake uninterruptible (Model 45).
-  (let ()
-    (declare (not interrupts-enabled))
-    (let ((next
-           (let loop ()
-             (let* ((cur (:- (struct-atomic-ref Barrier b count acquire) :fixnum))
-                    (nxt (##fx+ cur 1)))
-               (if (##eq? (struct-atomic-cas! Barrier b count cur nxt acquire-release) cur)
-                 nxt
-                 (begin
-                   (__cpu-relax!)
-                   (loop)))))))
-      (unless (##fx< next b.limit)
-        ;; Publish tripped=1 via SeqCst CAS (preserving failed=2) before Dekker waiters load.
-        (struct-atomic-cas! Barrier b tripped 0 1 sequentially-consistent)
-        (when (##fx> (:- (struct-atomic-ref Barrier b waiters sequentially-consistent) :fixnum) 0)
-          (%barrier-broadcast! b)))))
+  ;; Already-tripped fast path avoids post-trip CAS cache-line traffic and fixnum wrap (Model 66).
+  (when (##fx= (:- (struct-atomic-ref Barrier b tripped acquire) :fixnum) 0)
+    ;; Keep count increment, tripped publish, and Dekker waiter wake uninterruptible (Model 45).
+    (let ()
+      (declare (not interrupts-enabled))
+      (let ((limit b.limit))
+        (let ((next
+               (let loop ()
+                 (let ((cur (:- (struct-atomic-ref Barrier b count acquire) :fixnum)))
+                   (if (##fx>= cur limit)
+                     cur
+                     (let ((nxt (##fx+ cur 1)))
+                       (if (##eq? (struct-atomic-cas! Barrier b count cur nxt acquire-release) cur)
+                         nxt
+                         (begin
+                           (__cpu-relax!)
+                           (loop)))))))))
+          (unless (##fx< next limit)
+            ;; Publish tripped=1 via SeqCst CAS (preserving failed=2) before Dekker waiters load.
+            (struct-atomic-cas! Barrier b tripped 0 1 sequentially-consistent)
+            (when (##fx> (:- (struct-atomic-ref Barrier b waiters sequentially-consistent) :fixnum) 0)
+              (%barrier-broadcast! b)))))))
   (void))
 
 ;; Preserve the first failure even when its value is #f.

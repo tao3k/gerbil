@@ -380,13 +380,16 @@ namespace: gxc
       (remove-duplicates (append gerbil-runtime-scm libgerbil-scm))))
 
   (def (remove-duplicates strlst)
-    (let loop ((rest strlst) (result []))
-      (match rest
-        ([path . rest]
-         (if (member path result)
-           (loop rest result)
-           (loop rest (cons path result))))
-        (else (reverse! result)))))
+    (let ((seen (make-hash-table)))
+      (let loop ((rest strlst) (result []))
+        (match rest
+          ([path . rest]
+           (if (hash-get seen path)
+             (loop rest result)
+             (begin
+               (hash-put! seen path #t)
+               (loop rest (cons path result)))))
+          (else (reverse! result))))))
 
   (def (compile-stub output-scm output-bin)
     (let* ((gerbil-home      (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
@@ -669,7 +672,10 @@ namespace: gxc
            (deps (find-runtime-module-deps ctx))
            (deps (map find-static-module-file deps))
            (deps (filter (? (not file-empty?)) deps))
-           (deps (filter (lambda (f) (not (member f runtime))) deps))
+           (runtime-set (let ((ht (make-hash-table)))
+                          (for-each (lambda (r) (hash-put! ht r #t)) runtime)
+                          ht))
+           (deps (filter (lambda (f) (not (hash-get runtime-set f))) deps))
            (output-base (string-append (path-strip-extension output-scm)))
            (output-c (string-append output-base ".c"))
            (output-o (string-append output-base compiler-obj-suffix))

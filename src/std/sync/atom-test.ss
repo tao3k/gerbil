@@ -266,4 +266,36 @@
       (check-exception (atom-compare-and-set! 'not-an-atom 0 1) ContractViolation?)
       (check-exception (atom-add-watch! 'not-an-atom 'k void) ContractViolation?)
       (check-exception (atom-remove-watch! 'not-an-atom 'k) ContractViolation?)
-      (check-exception (atom-increment! 'not-an-atom 1) ContractViolation?)))))
+      (check-exception (atom-increment! 'not-an-atom 1) ContractViolation?)))
+
+    (test-case "M28: managed Atom re-entrant swap!, cross-atom ABBA freedom & validator procedure check"
+      (check-exception (atom 0 validator: 'not-a-proc) ContractViolation?)
+      (let ((a (atom 0)))
+        (check-exception (atom-validator-set! a 'not-a-proc) ContractViolation?))
+      ;; Re-entrant swap! inside managed swap-values! must not deadlock or lose nested update.
+      (let* ((a (atom 0 validator: fixnum?))
+             (did-nested? #f))
+        (let-values (((ov nv)
+                      (atom-swap-values! a
+                        (lambda (x)
+                          (unless did-nested?
+                            (set! did-nested? #t)
+                            (atom-swap! a (lambda (y) (fx+ y 10))))
+                          (fx+ x 1)))))
+          (check-equal? ov 10)
+          (check-equal? nv 11)
+          (check-equal? (atom-deref a) 11)))
+      ;; Cross-atom ABBA concurrent swaps on two managed atoms must never deadlock.
+      (let ((a (atom 0 validator: fixnum?))
+            (b (atom 0 validator: fixnum?)))
+        (let ((t1 (spawn (lambda ()
+                           (for (_ (in-range 100))
+                             (atom-swap! a (lambda (x) (fx+ x (fxand (atom-deref b) 1) 1)))))))
+              (t2 (spawn (lambda ()
+                           (for (_ (in-range 100))
+                             (atom-swap! b (lambda (y)
+                                             (atom-swap! a (lambda (x) x))
+                                             (fx+ y 1))))))))
+          (check-equal? (thread-join! t1 5.0 'deadlock) (void))
+          (check-equal? (thread-join! t2 5.0 'deadlock) (void))
+          (check-equal? (atom-deref b) 100))))))
