@@ -6,8 +6,15 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx" (only-in "../runtime/util" __atomic-fence-release! __memory-order-code))
-(extern namespace: #f __compile-top __compile-top-source __eval-import)
+(import "common" "stx"
+        (only-in "../runtime/util"
+                 __atomic-slot-load __atomic-slot-exchange!
+                 __atomic-fence-release! __memory-order-code))
+(extern namespace: #f
+  __compile-top __compile-top-source __eval-import
+  HashTable::t symbol-hash-table::t
+  symbolic-table-ref symbolic-table-set! make-symbolic-table
+  __gc-table::t make-gc-table gc-table-ref gc-table-set! gc-table-clear!)
 (declare (not safe))
 
 ;;; expander environment
@@ -43,6 +50,27 @@ namespace: gx
 (def current-compilation-target
   (make-parameter #f))
 
+;; Per-expansion thread-private resolution cache for strictly immutable `'frozen`
+;; contexts (`#(epoch gc-table[ctx -> symbolic-table])`), guarded by the global
+;; monotonic invalidation epoch (`inv_EpochGuardSound`, `inv_ThreadCacheIsolation`).
+(def current-expander-lazy-cache
+  (make-parameter #f))
+
+(def __expander-invalidation-epoch-cell (##vector 0))
+(def +lazy-cache-absent+ (##vector 'lazy-cache-absent))
+(def +lazy-cache-miss+ (##vector 'lazy-cache-miss))
+
+(def (core-expander-invalidation-epoch)
+  (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire)))
+
+;; Caller must hold `__module-registry-mutex`.
+(def (core-expander-bump-invalidation-epoch!)
+  (let ((cur (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire))))
+    (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))
+
+(def (make-expander-lazy-cache)
+  (##vector (core-expander-invalidation-epoch) (make-gc-table 16 __gc-table::t)))
+
 ;; expander context
 (defstruct expander-context (id table)
   constructor: :init!
@@ -60,11 +88,11 @@ namespace: gx
 
 (defmethod {:init! phi-context}
   (lambda (self id (super (current-expander-context)))
-    (struct-instance-init! self id (make-hash-table-eq) super)))
+    (struct-instance-init! self id (make-hash-table-symbolic) super)))
 
 (defmethod {:init! local-context}
   (lambda (self (super (current-expander-context)))
-    (struct-instance-init! self (gensym 'L) (make-hash-table-eq size: 4) super)))
+    (struct-instance-init! self (gensym 'L) (make-hash-table-symbolic size: 4) super)))
 
 ;; bindings
 (defstruct binding (id key phi properties)
@@ -693,7 +721,7 @@ namespace: gx
 ;; Wait-free symbol lookup against a published immutable substitution snapshot.
 (def (core-expander-mark-subst-ref mark id)
   (let (subst (core-expander-mark-subst-snapshot mark))
-    (and subst (hash-get subst id))))
+    (and subst (expander-table-ref subst id))))
 
 (def (core-context-shift-existing ctx phi)
   (let K ((ctx ctx) (phi phi))
@@ -708,12 +736,22 @@ namespace: gx
      (else ctx))))
 
 (def (core-context-resolve-at ctx phi key)
-  (let lp ((ctx ctx))
-    (cond
-     ((let (shifted (core-context-shift-existing ctx phi))
-        (and shifted (core-context-get shifted key))))
-     ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-     (else #f))))
+  (if (fxzero? phi)
+    (let lp ((ctx ctx))
+      (cond
+       ((##eq? (##structure-type ctx) local-context::t)
+        (or (expander-table-ref (&expander-context-table ctx) key)
+            (let ((sup (&phi-context-super ctx)))
+              (and sup (lp sup)))))
+       ((core-context-get/lazy ctx key))
+       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
+       (else #f)))
+    (let lp ((ctx ctx))
+      (cond
+       ((let (shifted (core-context-shift-existing ctx phi))
+          (and shifted (core-context-get/lazy shifted key))))
+       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
+       (else #f)))))
 
 (def (core-resolve-binding-in ctx phi src-phi key)
   (let lp ((phi phi) (dphi (fx- phi src-phi)))
@@ -779,7 +817,7 @@ namespace: gx
            (with-lock __expander-mark-subst-mutex
              (lambda ()
                (let (cur (core-expander-mark-subst-snapshot mark))
-                 (or (and cur (hash-get cur id))
+                 (or (and cur (expander-table-ref cur id))
                      ;; Clone into a fresh immutable symbolic raw-table (permanent
                      ;; symbol hash, zero GC lazy rehash on concurrent readers) and
                      ;; release-publish so readers stay wait-free.
@@ -893,19 +931,43 @@ namespace: gx
             (core-context-shift-alloc ctx -1 core-context-shift-down phi)))))
      (else ctx))))
 
+;; Direct symbolic-table lookup/store with transparent fallback to `hash-get` /
+;; `hash-put!` for non-symbol keys or custom tables (`inv_SymbolicFallbackSafe`).
+(def (expander-table-ref tab key)
+  (if (and (##structure? tab)
+           (##eq? (##structure-type tab) HashTable::t))
+    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+      (if (and (##structure? obj)
+               (##eq? (##structure-type obj) symbol-hash-table::t)
+               (symbol? key))
+        (symbolic-table-ref obj key #f)
+        (hash-get tab key)))
+    (hash-get tab key)))
+
+(def (expander-table-set! tab key val)
+  (if (and (##structure? tab)
+           (##eq? (##structure-type tab) HashTable::t))
+    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+      (if (and (##structure? obj)
+               (##eq? (##structure-type obj) symbol-hash-table::t)
+               (symbol? key))
+        (symbolic-table-set! obj key val)
+        (hash-put! tab key val)))
+    (hash-put! tab key val))
+  val)
+
 (def (core-context-get ctx key)
-  (hash-get (&expander-context-table ctx) key))
+  (expander-table-ref (&expander-context-table ctx) key))
 
 (def (core-context-put! ctx key val)
   ;;(displayln `(core-context-put! ,(expander-context-id ctx) ,key ,val))
-  (hash-put! (&expander-context-table ctx) key val)
-  val)
+  (expander-table-set! (&expander-context-table ctx) key val))
 
-;; Private non-identifier sentinel keys stored inside compiled `.ssi` context tables
-;; BEFORE publication (preserving exact `phi-context`/`module-context` struct ABI and
-;; automatic GC reclamation on `core-invalidate-module!`).
-(def +lazy-imports-key+ (##vector 'lazy-imports))
-(def +export-index-key+ (##vector 'export-index))
+;; Private uninterned symbol sentinel keys stored inside compiled `.ssi` context tables
+;; BEFORE publication (preserving exact `phi-context`/`module-context` struct ABI,
+;; `symbolic-table` compatibility, and automatic GC reclamation on invalidation).
+(def +lazy-imports-key+ (gensym 'lazy-imports))
+(def +export-index-key+ (gensym 'export-index))
 
 ;; Lock-free read-only lazy import resolver hook populated by `gerbil/expander/module`.
 ;; Compiled `.ssi` contexts attach immutable lazy import descriptors under `+lazy-imports-key+`
@@ -916,6 +978,37 @@ namespace: gx
 (def (__set-core-context-resolve-lazy! fn)
   (set! __core-context-resolve-lazy fn))
 
+(def (core-context-get/lazy ctx key)
+  (let ((tab (&expander-context-table ctx)))
+    (if (##eq? (##structure-type ctx) local-context::t)
+      (expander-table-ref tab key)
+      (or (expander-table-ref tab key)
+          (and (&phi-context? ctx)
+               (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                 (and lazy
+                      (let ((cache (and (vector? lazy)
+                                        (eq? (vector-ref lazy 0) 'frozen)
+                                        (symbol? key)
+                                        (current-expander-lazy-cache))))
+                        (if cache
+                          (let ((live-ep (core-expander-invalidation-epoch))
+                                (cmap (vector-ref cache 1)))
+                            (unless (fx= (vector-ref cache 0) live-ep)
+                              (gc-table-clear! cmap)
+                              (vector-set! cache 0 live-ep))
+                            (let* ((ctab (or (gc-table-ref cmap ctx #f)
+                                             (let ((t (make-symbolic-table 32 0)))
+                                               (gc-table-set! cmap ctx t)
+                                               t)))
+                                   (hit (symbolic-table-ref ctab key +lazy-cache-absent+)))
+                              (cond
+                               ((eq? hit +lazy-cache-miss+) #f)
+                               ((not (eq? hit +lazy-cache-absent+)) hit)
+                               (else
+                                (let ((res (__core-context-resolve-lazy ctx lazy key)))
+                                  (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
+                                  res)))))
+                          (__core-context-resolve-lazy ctx lazy key))))))))))
 (def (core-context-resolve ctx key)
   (let lp ((ctx ctx))
     (let ((tab (&expander-context-table ctx)))

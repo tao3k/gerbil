@@ -169,7 +169,8 @@ namespace: gx
                     (let (v (hash-get reg k))
                       (when (or (eq? v ctx) (and pre (eq? v pre)))
                         (hash-remove! reg k))))
-                  (hash-keys reg)))))))))
+                  (hash-keys reg)))))))
+        (core-expander-bump-invalidation-epoch!)))
     (when removed-ctx
       (let ((cur (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire))))
         (when (hash-get cur removed-ctx)
@@ -221,14 +222,14 @@ namespace: gx
 
 (defmethod {:init! module-context}
   (lambda (self id super ns path)
-    (struct-instance-init! self id (make-hash-table-eq) super #f #f
+    (struct-instance-init! self id (make-hash-table-symbolic) super #f #f
                            ns path [] [] #f #f)))
 
 ;; Zero-copy lock-free lazy `prelude-context` initialization:
 ;; stores a 1-element `import-set` dependency record and pre-attaches immutable
-;; `prelude-weak` lazy descriptors on all exported phases BEFORE publication,
-;; eliminating eager `core-bind-weak-import!` materialization while preserving
-;; weak-binding semantics and zero post-publish mutation.
+;; `'frozen` `prelude-weak` direct phase-table descriptors on all exported phases
+;; BEFORE publication, eliminating eager `core-bind-weak-import!` materialization
+;; while preserving weak-binding semantics and zero post-publish mutation.
 (defmethod {:init! prelude-context}
   (lambda (self ctx (root #f))
     (let (super (or root (core-context-root) (make-root-context)))
@@ -237,17 +238,18 @@ namespace: gx
               (path (module-context-path ctx))
               (in   [(make-import-set ctx 0 #f)])
               (e    (delay-atomic (eval-module ctx))))
-          (struct-instance-init! self id (make-hash-table-eq size: 4)
+          (struct-instance-init! self id (make-hash-table-symbolic size: 4)
                                  super #f #f
                                  path in e)
           (for-each
            (lambda (pair)
              (let* ((phi (car pair))
+                    (src-ht (cdr pair))
                     (pctx (core-context-shift self phi)))
                (core-context-put! pctx +lazy-imports-key+
-                                  (cons phi (list (vector 'prelude-weak ctx phi))))))
+                                  (vector 'frozen phi (list (vector 'prelude-weak src-ht))))))
            (core-module-export-index ctx)))
-        (struct-instance-init! self #f (make-hash-table-eq)
+        (struct-instance-init! self #f (make-hash-table-symbolic)
                                super #f #f
                                #f [] #f)))))
 
@@ -360,17 +362,17 @@ namespace: gx
               (pair (assq phi by-phi))
               (ht (if pair
                     (cdr pair)
-                    (let ((t (make-hash-table-eq)))
+                    (let ((t (make-hash-table-symbolic)))
                       (set! by-phi (cons (cons phi t) by-phi))
                       t)))
-              (prev (hash-get ht name)))
+              (prev (expander-table-ref ht name)))
          (when (or (not prev) (&module-export-weak? prev))
-           (hash-put! ht name out))))
+           (expander-table-set! ht name out))))
      (&module-context-export ctx))
     by-phi))
 
 (def (core-module-export-index ctx)
-  (or (hash-get (&expander-context-table ctx) +export-index-key+)
+  (or (expander-table-ref (&expander-context-table ctx) +export-index-key+)
       (hash-get (__atomic-slot-load __ss-export-index-cell 0 (__memory-order-code acquire)) ctx)
       (with-lock __export-index-mutex
         (lambda ()
@@ -384,23 +386,23 @@ namespace: gx
 
 (def (core-module-export-index-ref/idx idx phi name)
   (let ((pair (assq phi idx)))
-    (and pair (hash-get (cdr pair) name))))
+    (and pair (expander-table-ref (cdr pair) name))))
 
 ;; Wait-free, strictly read-only lazy import resolver for compiled `.ssi`,
 ;; `prelude-context` (`prelude-weak`), and `top-context` (`top-lazy`) contexts.
+;; Descriptor format: `#(tag target-phi entries)` where `tag` is `'frozen` or
+;; `'mutable` and every entry holds a pre-resolved direct phase export table
+;; (eliminating repeated `core-module-export-index` and `assq` scans).
 ;; Never mutates any published `phi-context`, `prelude-context`, or `module-context`.
 (def (core-context-resolve-lazy _ctx lazy key)
-  (let ((target-phi (car lazy)))
-    (let lp ((rest (cdr lazy)) (best-weak #f))
+  (let ((target-phi (vector-ref lazy 1)))
+    (let lp ((rest (vector-ref lazy 2)) (best-weak #f))
       (if (pair? rest)
         (let ((entry (car rest)))
           (cond
            ((vector? entry)
             (let* ((kind (vector-ref entry 0))
-                   (out (core-module-export-index-ref/idx
-                         (core-module-export-index (vector-ref entry 1))
-                         (vector-ref entry 2)
-                         key)))
+                   (out (expander-table-ref (vector-ref entry 1) key)))
               (cond
                ((not out)
                 (lp (cdr rest) best-weak))
@@ -419,12 +421,7 @@ namespace: gx
                (else
                 (lp (cdr rest) best-weak)))))
            (else
-            (let ((out (if (pair? entry)
-                         (core-module-export-index-ref/idx
-                          (core-module-export-index (car entry))
-                          (cdr entry)
-                          key)
-                         (hash-get entry key))))
+            (let ((out (expander-table-ref entry key)))
               (cond
                ((not out)
                 (lp (cdr rest) best-weak))
@@ -585,13 +582,13 @@ namespace: gx
                       (set-cdr! cell (cons entry (cdr cell)))
                       (set! lazy-by-phi (cons (cons tphi (list entry)) lazy-by-phi)))))
 
-                (def (sync-lazy!)
+                (def (sync-lazy! tag)
                   (for-each
                    (lambda (cell)
                      (let* ((tphi (car cell))
                             (pctx (shift-ctx tphi)))
                        (core-context-put! pctx +lazy-imports-key+
-                                          (cons tphi (reverse (cdr cell))))))
+                                          (vector tag tphi (reverse (cdr cell))))))
                    lazy-by-phi))
 
                 (def (process-import! cur-phi specs)
@@ -615,7 +612,7 @@ namespace: gx
                         (set! form-items (cons iset form-items))
                         (for-each
                          (lambda (pair)
-                           (add-form-lazy! (fx+ (car pair) dphi) (cons src (car pair))))
+                           (add-form-lazy! (fx+ (car pair) dphi) (cdr pair)))
                          idx)
                         (when (fxpositive? dphi)
                           (add-eval-dep! src))))
@@ -668,12 +665,12 @@ namespace: gx
                                         (let* ((cell (assq tphi spec-tables))
                                                (ht (if cell
                                                      (cdr cell)
-                                                     (let ((t (make-hash-table-eq)))
+                                                     (let ((t (make-hash-table-symbolic)))
                                                        (set! spec-tables (cons (cons tphi t) spec-tables))
                                                        t)))
-                                               (prev (hash-get ht name)))
+                                               (prev (expander-table-ref ht name)))
                                           (when (or (not prev) (&module-export-weak? prev))
-                                            (hash-put! ht name out)))
+                                            (expander-table-set! ht name out)))
                                         (set! form-items
                                           (cons (core-module-export->import out name (fx- tphi sphi))
                                                 form-items))
@@ -700,7 +697,7 @@ namespace: gx
                      form-lazy-by-phi)
                     (set! (&module-context-import cur-ctx)
                       (append form-items (&module-context-import cur-ctx)))
-                    (sync-lazy!)
+                    (sync-lazy! 'mutable)
                     (when (fxzero? cur-phi)
                       (set! runtime-actions (cons (reverse form-items) runtime-actions)))
                     (for-each eval-module (reverse eval-deps))))
@@ -1005,11 +1002,13 @@ namespace: gx
                                 'gerbil-module 0
                                 (make-private-feature-expander 'gerbil-module)))
                   (for-each (lambda (form) (process-form! 0 form)) forms)
-                  (sync-lazy!)
+                  (sync-lazy! 'mutable)
                   ;; Pass 2: resolve deferred exports after all locals & lazy imports exist
                   (for-each (lambda (pair) (process-export! (car pair) (cdr pair)))
                             (reverse deferred-exports)))
-                ;; Pass 3: finalize immutable export index, runtime thunk, and minimal code
+                ;; Pass 3: freeze lazy descriptors strictly after all table writes,
+                ;; finalize immutable export index, runtime thunk, and minimal code.
+                (sync-lazy! 'frozen)
                 (core-context-put! cur-ctx +export-index-key+
                                    (core-build-module-export-index cur-ctx))
                 (let ((acts (reverse runtime-actions)))
@@ -1103,11 +1102,14 @@ namespace: gx
     (let-values (((ctx fps) (expand-source path)))
       (with-module-registry-lock
        (lambda ()
-         (__module-registry-publish!
-          (lambda (reg)
-            (hash-put! reg path ctx)
-            (hash-put! reg (expander-context-id ctx) ctx)))
-         (hash-put! __module-source-fingerprints path fps)))
+         (let ((replaced? (and (hash-get (__module-registry-snapshot) path) #t)))
+           (__module-registry-publish!
+            (lambda (reg)
+              (hash-put! reg path ctx)
+              (hash-put! reg (expander-context-id ctx) ctx)))
+           (when replaced?
+             (core-expander-bump-invalidation-epoch!))
+           (hash-put! __module-source-fingerprints path fps))))
       ctx))
 
   (def (import-submodule rpath)
@@ -1785,7 +1787,10 @@ namespace: gx
                  (current-expander-phi 0)
                  (current-expander-module-gensym
                   (cons (core-module-tag-hash (expander-context-id ctx))
-                        (box 0))))
+                        (box 0)))
+                 (current-expander-lazy-cache
+                  (or (current-expander-lazy-cache)
+                      (make-expander-lazy-cache))))
     (core-bind-feature! 'gerbil-module #t)
     (let (stx (core-expand-head (cons '%%begin-module body)))
       (core-syntax-case stx (%#begin-module)
@@ -2001,21 +2006,21 @@ namespace: gx
                   (tphi (fx+ sphi dphi))
                   (pctx (core-context-shift current-ctx tphi))
                   (tab (&expander-context-table pctx))
-                  (entry (vector 'top-lazy src sphi)))
+                  (entry (vector 'top-lazy src-ht)))
              (let ((to-remove []))
                (hash-for-each
                 (lambda (k _v)
                   (when (and (not (eq? k +lazy-imports-key+))
                              (not (eq? k +export-index-key+))
-                             (hash-key? src-ht k))
+                             (expander-table-ref src-ht k))
                     (set! to-remove (cons k to-remove))))
                 tab)
                (for-each (lambda (k) (hash-remove! tab k)) to-remove))
-             (let ((prev (hash-get tab +lazy-imports-key+)))
-               (hash-put! tab +lazy-imports-key+
-                          (if prev
-                            (cons tphi (cons entry (cdr prev)))
-                            (cons tphi (list entry)))))))
+             (let ((prev (expander-table-ref tab +lazy-imports-key+)))
+               (expander-table-set! tab +lazy-imports-key+
+                                    (if prev
+                                      (vector 'mutable tphi (cons entry (vector-ref prev 2)))
+                                      (vector 'mutable tphi (list entry)))))))
          idx)))
 
     (let lp ((rest rbody) (body []))
