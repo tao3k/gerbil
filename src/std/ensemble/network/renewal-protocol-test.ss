@@ -52,7 +52,7 @@
    ;; ordinary synchronous errors, never test-runner escape continuations.
    (defsyntax (renewal-boundary-modules stx)
      (syntax-case stx ()
-       ((_ transport network connection-path network-path)
+       ((_ transport network (connection-path ...) network-path)
         (let ((names '(connection-activate! connection-parent-start!
                                             connection-parent-reader-thread connection-parent-dispatch!
                                             connection-parent-writer-thread connection-transport-write!
@@ -73,6 +73,45 @@
               (control-owners 0) (scope-owners 0) (fills 0) (completions 0) (finalizers 0)
               (definition #f) (cancellations 0) (fill-encoders 0) (fill-cancellations 0)
               (activation-imports 0) (implementations 0))
+          (def (op-accessor->name sym)
+            (and (symbol? sym)
+                 (let ((text (symbol->string sym))
+                       (pfx "&%ConnectionOps-"))
+                   (and (> (string-length text) (string-length pfx))
+                        (equal? (substring text 0 (string-length pfx)) pfx)
+                        (string->symbol (string-append "connection-"
+                                                       (substring text (string-length pfx)
+                                                                  (string-length text))))))))
+          (def (unwrap-ops form)
+            (cond
+             ((and (pair? form) (eq? (car form) '%call-conn-op) (pair? (cdr form)))
+              (let ((target (op-accessor->name (cadr form))))
+                (if (and target (memq target names))
+                  (cons target (map unwrap-ops (cddr form)))
+                  (map unwrap-ops form))))
+             ((and (pair? form) (eq? (car form) 'cut) (pair? (cdr form))
+                   (pair? (cadr form)) (equal? (cdadr form) '((%connection-ops))))
+              (let ((target (op-accessor->name (caadr form))))
+                (if (and target (memq target names))
+                  (cons 'cut (cons target (map unwrap-ops (cddr form))))
+                  (map unwrap-ops form))))
+             ((pair? form) (cons (unwrap-ops (car form)) (unwrap-ops (cdr form))))
+             (else form)))
+          (def (absolute-conn-import-entry entry)
+            (cond
+             ((symbol? entry)
+              (let (text (symbol->string entry))
+                (cond
+                 ((and (>= (string-length text) 6) (equal? (substring text 0 6) "../../"))
+                  (string->symbol (string-append ":std/ensemble/" (substring text 6 (string-length text)))))
+                 ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
+                  (string->symbol (string-append ":std/ensemble/network/" (substring text 3 (string-length text)))))
+                 ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
+                  #f)
+                 (else entry))))
+             (else entry)))
+          (def (absolute-conn-import form)
+            (cons 'import (filter values (map absolute-conn-import-entry (cdr form)))))
           (def (absolute-import form)
             (cond
              ((pair? form) (map absolute-import form))
@@ -159,6 +198,7 @@
                              [(car method) (string->symbol (substring binding 2 (string-length binding)))]))
                          (cdddr form))))
               (else form)))
+          (def conn-imported? #f)
           (def (load-forms path
                            network?)
             (call-with-input-file (gx#core-resolve-path path (stx-source stx))
@@ -169,14 +209,19 @@
                      ((eof-object? form) (reverse result))
                      (network? (loop (cons (network-form form) result)))
                      ((and (pair? form) (eq? (car form) 'import))
-                      (loop (cons (absolute-import form) result)))
+                      (if conn-imported?
+                        (loop result)
+                        (begin (set! conn-imported? #t)
+                               (loop (cons (absolute-conn-import form) result)))))
                      ((and (pair? form) (eq? (car form) 'def) (pair? (cadr form))
                            (memq (caadr form) names))
                       (set! loaded (cons (caadr form) loaded))
                       (set! definition (caadr form))
-                      (loop (cons (instrument form) result)))
+                      (loop (cons (instrument (unwrap-ops form)) result)))
                      (else (loop result))))))))
-          (let ((transport-forms (load-forms #'connection-path #f))
+          (let ((transport-forms
+                 (apply append (map (lambda (p) (load-forms p #f))
+                                    (syntax->list #'(connection-path ...)))))
                 (network-forms (load-forms #'network-path #t)))
             (unless (and (= (length names) (length loaded))
                          (andmap (lambda (name) (memq name loaded)) names)
@@ -191,7 +236,8 @@
             (datum->syntax #'transport
               `(begin
                  (module ,(stx-e #'transport)
-                   (import (except-in :std/ensemble/network/connection
+                   (import :std/ensemble/network/connection/types
+                           (except-in :std/ensemble/network/connection
                                       connection-activate!
                                       connection-control-fill!
                                       connection-work-release!
@@ -217,7 +263,10 @@
                    (export new-network)
                    ,@network-forms))))))))
 
-   (renewal-boundary-modules protocol-source protocol-network "connection.ss" "network.ss")
+   (renewal-boundary-modules protocol-source protocol-network
+     ("connection/scheduler.ss" "connection/parent.ss" "connection/transport.ss"
+      "connection/lease.ss" "connection/renewal-state.ss" "connection/renewal-protocol.ss")
+     "network.ss")
    (import (prefix-in protocol-source source#)
            (prefix-in protocol-network network#))
 

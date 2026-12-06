@@ -73,6 +73,7 @@
                  (import :std/error
                          :std/io/interface
                          :std/time/time
+                         :std/ensemble/network/connection/types
                          (except-in :std/ensemble/network/stream
                                     stream-wake-signal!)
                          (except-in :std/ensemble/network/connection
@@ -111,7 +112,7 @@
                    ((current-wake-hook)))
                  ,@forms)))))))
 
-   (transport-test-fault-module transport-fault "connection.ss" "stream.ss")
+   (transport-test-fault-module transport-fault "connection/parent.ss" "stream.ss")
    (import (prefix-in transport-fault fault#))
 
    ;; A real private establishment driver, not election/publication or a dispatcher.

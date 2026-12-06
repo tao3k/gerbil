@@ -23,7 +23,7 @@
 ;; or renewal completion. REQUEST encoding below uses the real allocator/codec.
 (defsyntax (renewal-limits-source-module stx)
   (syntax-case stx ()
-    ((_ name path)
+    ((_ name (path ...))
      (let ((names '(connection-parent-check-live!
                     connection-protect-renewal-locked!
                     connection-renewal-entry
@@ -55,18 +55,43 @@
            '(error "Renewal limits unit must not start a worker"))
           ((pair? form) (cons (instrument (car form)) (instrument (cdr form))))
           (else form)))
-       (let (forms
-             (call-with-input-file (gx#core-resolve-path #'path (stx-source stx))
-               (lambda (port)
-                 (let loop ((result []))
-                   (let (form (read port))
-                     (cond
-                      ((eof-object? form) (reverse result))
-                      ((and (pair? form) (eq? (car form) 'def)
-                            (pair? (cadr form)) (memq (caadr form) names))
-                       (set! loaded (cons (caadr form) loaded))
-                       (loop (cons (instrument form) result)))
-                      (else (loop result))))))))
+       (def (op-accessor->name sym)
+         (and (symbol? sym)
+              (let ((text (symbol->string sym))
+                    (pfx "&%ConnectionOps-"))
+                (and (> (string-length text) (string-length pfx))
+                     (equal? (substring text 0 (string-length pfx)) pfx)
+                     (string->symbol (string-append "connection-"
+                                                    (substring text (string-length pfx)
+                                                               (string-length text))))))))
+       (def (unwrap-ops form)
+         (cond
+          ((and (pair? form) (eq? (car form) '%call-conn-op) (pair? (cdr form)))
+           (let ((target (op-accessor->name (cadr form))))
+             (if (and target (memq target names))
+               (cons target (map unwrap-ops (cddr form)))
+               (map unwrap-ops form))))
+          ((and (pair? form) (eq? (car form) 'cut) (pair? (cdr form))
+                (pair? (cadr form)) (equal? (cdadr form) '((%connection-ops))))
+           (let ((target (op-accessor->name (caadr form))))
+             (if target
+               (cons 'cut (cons target (map unwrap-ops (cddr form))))
+               (map unwrap-ops form))))
+          ((pair? form) (cons (unwrap-ops (car form)) (unwrap-ops (cdr form))))
+          (else form)))
+       (def (load-file p)
+         (call-with-input-file (gx#core-resolve-path p (stx-source stx))
+           (lambda (port)
+             (let loop ((result []))
+               (let (form (read port))
+                 (cond
+                  ((eof-object? form) (reverse result))
+                  ((and (pair? form) (eq? (car form) 'def)
+                        (pair? (cadr form)) (memq (caadr form) names))
+                   (set! loaded (cons (caadr form) loaded))
+                   (loop (cons (instrument (unwrap-ops form)) result)))
+                  (else (loop result))))))))
+       (let (forms (apply append (map load-file (syntax->list #'(path ...)))))
          (unless (and (= (length loaded) (length names))
                       (andmap (lambda (name) (memq name loaded)) names)
                       (= clocks 9) (= reservations 1) (= spawns 1))
@@ -78,6 +103,7 @@
                       :std/sync/mutex-guard
                       :std/time/time
                       :std/ensemble/network/auth
+                      :std/ensemble/network/connection/types
                       :std/ensemble/network/connection
                       :std/ensemble/network/renewal
                       :std/ensemble/network/stream
@@ -98,7 +124,8 @@
                 (make-parameter (lambda (owner round) (void))))
               ,@forms)))))))
 
-(renewal-limits-source-module limits-source "connection.ss")
+(renewal-limits-source-module limits-source
+  ("connection/parent.ss" "connection/renewal-state.ss" "connection/renewal-protocol.ss"))
 (import (prefix-in limits-source source#))
 
 (def renewal-limits-maxu64 #xffffffffffffffff)

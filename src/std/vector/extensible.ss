@@ -26,6 +26,7 @@
 ;; or you can insist on controlling what size they grow to.
 
 (import
+  (only-in :gerbil/runtime/util __cow-cell-load __cow-cell-store!)
   :std/error
   :std/vector/u8vector
   :std/number/misc)
@@ -141,26 +142,25 @@
 (def (memoize-recursive-sequence (fun : :procedure)
                                  init: (init : :list := [])
                                  cache: (cache : ExtensibleVector := (list->ExtensibleVector init)))
-  (let ((mx (make-mutex 'memoize-recursive-sequence)))
+  ;; Wait-free acquire reads over immutable CoW snapshots; writers serialize
+  ;; under `mx`, push only after `(fun m)` returns, and release-publish a copy.
+  (let ((mx (make-mutex 'memoize-recursive-sequence))
+        (snap-cell (vector (__ExtensibleVector->vector cache))))
     (lambda ((n :~ nonnegative-fixnum? :- :fixnum))
-      ;; Compute incrementally and push each element AFTER computation so exceptions
-      ;; never leave stale #!void entries below fill-pointer.
-      (let ((cached
-             (do-with-lock mx
-               (if (fx< n cache.fill-pointer)
-                 (cons #t (##vector-ref cache.vector n))
-                 #f))))
-        (if cached
-          (cdr cached)
+      (let ((snap (:- (__cow-cell-load snap-cell) :vector)))
+        (if (fx< n (##vector-length snap))
+          (##vector-ref snap n)
           (let loop ()
-            (let ((m (do-with-lock mx cache.fill-pointer)))
+            (let* ((cur (:- (__cow-cell-load snap-cell) :vector))
+                   (m (##vector-length cur)))
               (if (fx< n m)
-                (do-with-lock mx (##vector-ref cache.vector n))
+                (##vector-ref cur n)
                 (let* ((v (fun m))
                        (canon
                         (do-with-lock mx
                           (when (fx= cache.fill-pointer m)
-                            (ExtensibleVector-push! cache v))
+                            (ExtensibleVector-push! cache v)
+                            (__cow-cell-store! snap-cell (__ExtensibleVector->vector cache)))
                           (##vector-ref cache.vector m))))
                   (if (fx= m n) canon (loop)))))))))))
 
