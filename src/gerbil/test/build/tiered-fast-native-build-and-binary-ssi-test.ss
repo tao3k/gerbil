@@ -172,7 +172,9 @@
                              lib)))
                 (check rc => 0)
                 (check (call-with-input-string out read) => 34))
-              ;; 3. Atomic inode replacement of .ssi with stale .ssib (even same size!) -> fails closed
+              ;; 3. Portable .ssib v2: atomic copy to new inode with identical bytes
+              ;;    STILL HITS (survives install.sh / CAS / APFS CoW), while editing
+              ;;    even 1 byte (same size!) with stale .ssib strictly FAILS CLOSED.
               (let* ((old-ssib-bytes
                       (call-with-input-file [path: ssib-a]
                         (lambda (p)
@@ -182,12 +184,19 @@
                             buf))))
                      (ssi-text (call-with-input-file ssi-a (cut read-line <> #f)))
                      (tmp-ssi (string-append ssi-a ".atomic-swap")))
-                ;; Atomically replace ssi-a with a new inode while restoring old ssib-a
+                ;; (a) Identical bytes on a brand-new inode must still hit .ssib v2
                 (write-text! tmp-ssi ssi-text)
                 (rename-file tmp-ssi ssi-a #t)
                 (call-with-output-file [path: ssib-a truncate: #t]
                   (lambda (p) (write-subu8vector old-ssib-bytes 0 (u8vector-length old-ssib-bytes) p)))
-                ;; Inode mismatch must reject old ssib-a (0 binary hits on ssi-a) and load text cleanly
-                (check (gx#core-try-read-binary-ssi ssi-a) => #f))))
+                (check (list? (gx#core-try-read-binary-ssi ssi-a)) => #t)
+                ;; (b) Same-size 1-byte content mutation with stale .ssib must fail closed (#f)
+                (let ((mut-text (string-copy ssi-text)))
+                  (string-set! mut-text (fx1- (string-length mut-text)) #\space)
+                  (when (equal? mut-text ssi-text)
+                    (string-set! mut-text (fx1- (string-length mut-text)) #\tab))
+                  (write-text! tmp-ssi mut-text)
+                  (rename-file tmp-ssi ssi-a #t)
+                  (check (gx#core-try-read-binary-ssi ssi-a) => #f)))))
           (set-load-path! saved-lp)
           (rm-rf! tmp))))))

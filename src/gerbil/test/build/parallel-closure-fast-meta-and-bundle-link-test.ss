@@ -61,7 +61,8 @@
       (check (gsc-skip-phi-native? '("GERBIL_FAST_META=native") '() #t) => #f)
       (check (gsc-skip-phi-native? '("GERBIL_FAST_META=0") '() #t) => #f)
       (check (gsc-skip-phi-native? '() '("-cc-options" "-O1") #t) => #f)
-      (check (gsc-skip-phi-native? '() '("-cc-options" "-O0") #t) => #f))
+      (check (gsc-skip-phi-native? '() '("-cc-options" "-O2") #t) => #f)
+      (check (gsc-skip-phi-native? '() '("-cc-options" "-O0") #t) => #t))
 
     (test-case "discover-module-closure parallel BFS handles diamonds, cycles, excludes, explicit gxc: options, and fail-closed opaque headers"
       (let ((tmp (mktemp-dir "gerbil-par-closure")))

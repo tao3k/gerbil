@@ -29,6 +29,7 @@ namespace: gx
 (def __module-source-fingerprints (make-hash-table))
 (def __module-pkg-cache (make-hash-table))
 (def __module-pkg-cache-cell (##vector __module-pkg-cache))
+(def __module-pkg-dir-cell (##vector (make-hash-table)))
 (def __module-registry-mutex (make-mutex 'expander/module-registry))
 (def __module-in-flight (make-hash-table))
 (def __module-waiting-on (make-hash-table-eq))
@@ -458,11 +459,14 @@ namespace: gx
 (def (core-compiled-ssi-binary-hit-count)
   (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-binary-hit-count+)))
 
-;; Fail-closed binary `.ssib` snapshot reader for compiled `.ssi` interfaces.
-;; Validates `(inode, size, mtime-seconds)` against live `file-info` of `path`
-;; and deserializes via Gambit's native C `u8vector->object`; any missing,
-;; stale, oversized, or corrupt snapshot strictly returns `#f` for text fallback.
-(def (core-try-read-binary-ssi path)
+;; Fail-closed portable binary `.ssib` v2 snapshot reader for compiled `.ssi`
+;; interfaces (`inv_PortableSsibSurvivesCopyInstall`,
+;; `inv_SsibNeverReturnsStaleOrCorrupt`). Validates the exact 60-bit content
+;; fingerprint `#(total-bytes h1 h2)` (reusing `expected-fp` already computed by
+;; `core-import-module` for zero double-read of `.ssi`) so snapshots stay valid
+;; across `./install.sh`, CAS restore, and APFS CoW while strictly failing closed
+;; on same-second edits or corruption.
+(def (core-try-read-binary-ssi path (expected-fp #f))
   (let ((ssib-path (and (string? path) (string-append path "b"))))
     (and ssib-path
          (file-exists? ssib-path)
@@ -472,42 +476,39 @@ namespace: gx
               (raise exn)
               #f))
           (lambda ()
-            (let* ((ssi-fi (file-info path #t))
-                   (ssi-ino (file-info-inode ssi-fi))
-                   (ssi-sz (file-info-size ssi-fi))
-                   (ssi-mt (time->seconds (file-info-last-modification-time ssi-fi)))
-                   (ssib-fi (file-info ssib-path #t))
-                   (ssib-sz (file-info-size ssib-fi)))
-              (and (fixnum? ssib-sz)
-                   (fx> ssib-sz 0)
-                   (fx<= ssib-sz 33554432)
-                   (let* ((buf (make-u8vector ssib-sz))
-                          (n (call-with-input-file [path: ssib-path]
-                               (lambda (p) (read-subu8vector buf 0 ssib-sz p)))))
-                     (and (fixnum? n)
-                          (fx= n ssib-sz)
-                          (let ((v (u8vector->object buf)))
-                            (and (vector? v)
-                                 (fx= (vector-length v) 5)
-                                 (eq? (vector-ref v 0) 'gerbil-ssib-v1)
-                                 (eqv? (vector-ref v 1) ssi-ino)
-                                 (eqv? (vector-ref v 2) ssi-sz)
-                                 (= (vector-ref v 3) ssi-mt)
-                                 (list? (vector-ref v 4))
-                                 (begin
-                                   (with-lock __compiled-ssi-stats-mx
-                                     (lambda ()
-                                       (set! +compiled-ssi-binary-hit-count+
-                                         (fx1+ +compiled-ssi-binary-hit-count+))))
-                                   (vector-ref v 4)))))))))))))
+            (let ((fp (or expected-fp (core-file-content-fingerprint path))))
+              (and (vector? fp)
+                   (fx= (vector-length fp) 3)
+                   (let* ((ssib-fi (file-info ssib-path #t))
+                          (ssib-sz (file-info-size ssib-fi)))
+                     (and (fixnum? ssib-sz)
+                          (fx> ssib-sz 0)
+                          (fx<= ssib-sz 33554432)
+                          (let* ((buf (make-u8vector ssib-sz))
+                                 (n (call-with-input-file [path: ssib-path]
+                                      (lambda (p) (read-subu8vector buf 0 ssib-sz p)))))
+                            (and (fixnum? n)
+                                 (fx= n ssib-sz)
+                                 (let ((v (u8vector->object buf)))
+                                   (and (vector? v)
+                                        (fx= (vector-length v) 3)
+                                        (eq? (vector-ref v 0) 'gerbil-ssib-v2)
+                                        (equal? (vector-ref v 1) fp)
+                                        (list? (vector-ref v 2))
+                                        (begin
+                                          (with-lock __compiled-ssi-stats-mx
+                                            (lambda ()
+                                              (set! +compiled-ssi-binary-hit-count+
+                                                (fx1+ +compiled-ssi-binary-hit-count+))))
+                                          (vector-ref v 2)))))))))))))))
 
 ;; Direct two-pass loader for compiled `.ssi` module interface files.
 ;; Bypasses `read-syntax-from-file` AST wrapping, general macro expansion, and
 ;; eager `core-bind-import!` materialization while preserving exact two-pass
 ;; deferred exports, multi-phi shifts, hygienic macro resolution, and fail-closed
 ;; fallback to standard `core-read-module` + `core-expand-module-begin`.
-(def (core-try-load-compiled-ssi path)
-  (let ((raw (or (core-try-read-binary-ssi path)
+(def (core-try-load-compiled-ssi path (primary-fp #f))
+  (let ((raw (or (core-try-read-binary-ssi path primary-fp)
                  (with-catch
                   (lambda (exn)
                     (if (datum-parsing-exception? exn)
@@ -1090,7 +1091,7 @@ namespace: gx
   (def (expand-source path)
     (let* ((primary-fp (core-file-content-fingerprint path))
            (fast-ctx (and (string-suffix? ".ssi" path)
-                          (core-try-load-compiled-ssi path))))
+                          (core-try-load-compiled-ssi path primary-fp))))
       (if fast-ctx
         (begin
           (with-lock __compiled-ssi-stats-mx
@@ -1527,36 +1528,58 @@ namespace: gx
      (else
       (raise-syntax-error #f "Malformed package info; unexpected datum" e))))
 
-  (let lp ((dir (path-directory path))
-           (pkg-path []))
-    (let (gerbil.pkg (path-expand "gerbil.pkg" dir))
-      (if (file-exists? gerbil.pkg)
-        (let (plist (core-library-package-plist dir #t))
-          (cond
-           ((null? plist)               ; empty
-            (let (pkg (and (not (null? pkg-path))
-                           (string-join pkg-path "/")))
-              (values pre ns pkg)))
-           ((list? plist)               ; property list
-            (let* ((root (pgetq package: plist))
-                   (pkg (let (pkg-path
-                              (if root
-                                (cons (string-e root) pkg-path)
-                                pkg-path))
-                          (and (not (null? pkg-path))
-                               (string-join pkg-path "/"))))
-                   (ns (let (ns (or ns (pgetq namespace: plist)))
-                         (and ns (not (void? ns)) (string-e ns))))
-                   (pre (or pre (pgetq prelude: plist))))
-              (values pre ns pkg)))
-           (else
-            (raise-syntax-error #f "Malformed package info; unexpected datum" plist))))
-        (let (dir* (path-strip-trailing-directory-separator dir))
-          (if (or (string-empty? dir*) (equal? dir dir*))
-            (values pre ns #f)         ; reached root -- no gerbil.pkg
-            (let ((xpath (path-strip-directory dir*))
-                  (xdir (path-directory dir*)))
-              (lp xdir (cons xpath pkg-path)))))))))
+  (def (apply-pkg-dir pkg-dir pkg-path)
+    (if (not pkg-dir)
+      (values pre ns #f)
+      (let (plist (core-library-package-plist pkg-dir #t))
+        (cond
+         ((null? plist)               ; empty
+          (let (pkg (and (not (null? pkg-path))
+                         (string-join pkg-path "/")))
+            (values pre ns pkg)))
+         ((list? plist)               ; property list
+          (let* ((root (pgetq package: plist))
+                 (pkg (let (pkg-path
+                            (if root
+                              (cons (string-e root) pkg-path)
+                              pkg-path))
+                        (and (not (null? pkg-path))
+                             (string-join pkg-path "/"))))
+                 (ns (let (ns (or ns (pgetq namespace: plist)))
+                       (and ns (not (void? ns)) (string-e ns))))
+                 (pre (or pre (pgetq prelude: plist))))
+            (values pre ns pkg)))
+         (else
+          (raise-syntax-error #f "Malformed package info; unexpected datum" plist))))))
+
+  (let* ((start-dir (path-directory path))
+         (snap (__atomic-slot-load __module-pkg-dir-cell 0 (__memory-order-code acquire)))
+         (cached (hash-get snap start-dir)))
+    (if (and (vector? cached)
+             (let ((pdir (vector-ref cached 0)))
+               (and (string? pdir)
+                    (file-exists? (path-expand "gerbil.pkg" pdir)))))
+      (apply-pkg-dir (vector-ref cached 0) (vector-ref cached 1))
+      (let lp ((dir start-dir)
+               (pkg-path []))
+        (let (gerbil.pkg (path-expand "gerbil.pkg" dir))
+          (if (file-exists? gerbil.pkg)
+            (begin
+              (with-lock __module-pkg-mx
+                (lambda ()
+                  (let* ((cur (__atomic-slot-load __module-pkg-dir-cell 0 (__memory-order-code acquire)))
+                         (next (if (fx>= (hash-length cur) 1024)
+                                 (make-hash-table)
+                                 (hash-copy cur))))
+                    (hash-put! next start-dir (vector dir pkg-path))
+                    (__atomic-slot-exchange! __module-pkg-dir-cell 0 next (__memory-order-code release)))))
+              (apply-pkg-dir dir pkg-path))
+            (let (dir* (path-strip-trailing-directory-separator dir))
+              (if (or (string-empty? dir*) (equal? dir dir*))
+                (values pre ns #f)         ; reached root -- no gerbil.pkg
+                (let ((xpath (path-strip-directory dir*))
+                      (xdir (path-directory dir*)))
+                  (lp xdir (cons xpath pkg-path)))))))))))
 
 (def (core-module-path->namespace path)
   (path-strip-extension (path-strip-directory path)))

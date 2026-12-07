@@ -704,14 +704,47 @@ END
                        (length disk-entries) " disk-verified, "
                        (length pure-entries) " manifest loaders)")))))))
 
+;; Backfill portable binary `.ssib` v2 snapshots for every `.ssi` under `root`
+;; (including `stage1` `gerbil/*` interfaces built by bootstrap `stage0`) so
+;; installed `$PREFIX/lib` achieves 100% binary `.ssib` hit rate.
+(def (backfill-compiled-ssib! root)
+  (when (and (string? root) (file-exists? root) (eq? (file-type root) 'directory))
+    (let lp ((dirs [root]))
+      (when (pair? dirs)
+        (let ((d (car dirs))
+              (rest (cdr dirs)))
+          (let lp2 ((entries (with-catch (lambda (_) '()) (lambda () (directory-files d))))
+                    (next rest))
+            (if (null? entries)
+              (lp next)
+              (let* ((name (car entries))
+                     (full (path-expand name d)))
+                (cond
+                 ((or (string=? name ".bundle-obj") (string=? name "static"))
+                  (lp2 (cdr entries) next))
+                 ((eq? (with-catch (lambda (_) #f) (lambda () (file-type full))) 'directory)
+                  (lp2 (cdr entries) (cons full next)))
+                 ((string-suffix? ".ssi" name)
+                  (let ((ssib (string-append full "b")))
+                    (when (or (not (file-exists? ssib))
+                              (file-newer? full ssib)
+                              (not (gx#core-try-read-binary-ssi full)))
+                      (emit-compiled-ssib! full #t)))
+                  (lp2 (cdr entries) next))
+                 (else
+                  (lp2 (cdr entries) next)))))))))))
+
 ;; (`inv_SingleVmPlanBundleOrdering`): `--after-plan <plan>` runs
 ;; `execute-compilation-output` first and invokes `build-bundle` in the same
 ;; `gxi` VM only if native compilation succeeds.
 (def (main . args)
   (match args
-    ([] (build-bundle))
+    ([]
+     (build-bundle)
+     (backfill-compiled-ssib! gerbil-libdir))
     (["--after-plan" plan-path]
      (execute-compilation-output plan-path)
-     (build-bundle))
+     (build-bundle)
+     (backfill-compiled-ssib! gerbil-libdir))
     ([libdir] (build-bundle libdir))
     (else (error "usage: build-bundle.ss [--after-plan plan | libdir]" args))))

@@ -6,7 +6,7 @@ package: gerbil/runtime
 namespace: #f
 
 (export #t)
-(import "gambit" "util" "mop" "error" "system")
+(import "gambit" "util" "mop" "error" "system" "hash" "thread")
 
 (declare (not safe))
 
@@ -267,15 +267,88 @@ namespace: #f
       (__AST-e e)
       e)))
 
+;; Stat-validated bounded AST cache for `read-syntax-from-file`
+;; (`inv_AstCacheFreshEditNeverStale`, `inv_AstCacheMatchesOracleAndCustomRtBypass`,
+;; `inv_AstCacheBoundedCapacity`).
+;; Only active for the default Gerbil readtable (`__*readtable*`), enforces a
+;; 2.0s mtime stability window (strictly exceeding Gambit's 1s integer
+;; `file-info-last-modification-time` resolution) so same-second same-size
+;; overwrites are never cached stale, re-verifies stat after reading, and
+;; returns a fresh top-level list spine copy.
+(def +syntax-read-cache-max+ 512)
+(def __syntax-read-cache-mx (make-mutex 'runtime/syntax-read-cache))
+(def __syntax-read-cache (make-hash-table))
+(def __syntax-read-cache-hits 0)
+(def __syntax-read-cache-misses 0)
+
+(def (syntax-read-cache-stats)
+  (with-lock __syntax-read-cache-mx
+    (lambda ()
+      (vector __syntax-read-cache-hits
+              __syntax-read-cache-misses
+              (hash-length __syntax-read-cache)))))
+
+(def (syntax-read-cache-clear!)
+  (with-lock __syntax-read-cache-mx
+    (lambda ()
+      (hash-clear! __syntax-read-cache)
+      (set! __syntax-read-cache-hits 0)
+      (set! __syntax-read-cache-misses 0)))
+  (void))
+
+(def (__syntax-file-stat-if-stable norm-path)
+  (with-catch
+   (lambda (exn)
+     (if (terminated-thread-exception? exn)
+       (raise exn)
+       #f))
+   (lambda ()
+     (let ((fi (file-info norm-path #t)))
+       (and (eq? (file-info-type fi) 'regular)
+            (let ((mt (time->seconds (file-info-last-modification-time fi)))
+                  (now (time->seconds (current-time))))
+              (and (< (+ mt 2.0) now)
+                   (vector (file-info-device fi)
+                           (file-info-inode fi)
+                           (file-info-size fi)
+                           mt))))))))
+
 (def (read-syntax-from-file path)
-  (let (r (##read-all-as-a-begin-expr-from-path
-            (__path-normalize-fast path)
-            (current-readtable)
-            __wrap-syntax
-            __unwrap-syntax))
-    (if (vector? r)
-      (cdr (__AST-e (vector-ref r 1)))
-      (error (err-code->string r) path))))
+  (let* ((norm (__path-normalize-fast path))
+         (rt (current-readtable))
+         (default-rt? (eq? rt __*readtable*))
+         (st (and default-rt? (__syntax-file-stat-if-stable norm)))
+         (cached
+          (and st
+               (with-lock __syntax-read-cache-mx
+                 (lambda ()
+                   (let ((entry (hash-get __syntax-read-cache norm)))
+                     (if (and entry (equal? (car entry) st))
+                       (begin
+                         (set! __syntax-read-cache-hits (fx1+ __syntax-read-cache-hits))
+                         (cdr entry))
+                       #f)))))))
+    (if cached
+      (append cached '())
+      (let (r (##read-all-as-a-begin-expr-from-path
+               norm
+               rt
+               __wrap-syntax
+               __unwrap-syntax))
+        (if (vector? r)
+          (let ((forms (cdr (__AST-e (vector-ref r 1)))))
+            (when (and default-rt? st)
+              (let ((st2 (__syntax-file-stat-if-stable norm)))
+                (when (and st2 (equal? st st2))
+                  (let ((snap (append forms '())))
+                    (with-lock __syntax-read-cache-mx
+                      (lambda ()
+                        (set! __syntax-read-cache-misses (fx1+ __syntax-read-cache-misses))
+                        (when (fx>= (hash-length __syntax-read-cache) +syntax-read-cache-max+)
+                          (hash-clear! __syntax-read-cache))
+                        (hash-put! __syntax-read-cache norm (cons st snap))))))))
+            forms)
+          (error (err-code->string r) path))))))
 
 (def (__wrap-syntax re e)
   (if (eof-object? e) e

@@ -338,6 +338,34 @@
       (zygote-child-exit! 2))
     (set-load-path! ext-load-path)
     (with-catch void (lambda () (optimizer-info-init!)))
+    ;; Pre-warm strictly immutable builtin/runtime `.ssxi.ss` inside the CoW
+    ;; Zygote seed so every forked worker inherits them with zero re-parsing.
+    (with-catch void
+      (lambda ()
+        (for-each
+          (lambda (id)
+            (when (zygote-single-threaded?)
+              (with-catch void (lambda () (gxc#optimizer-import-ssxi-by-id id)))))
+          '(gerbil/builtin
+            gerbil/builtin-inline-rules
+            gerbil/runtime/gambit
+            gerbil/runtime/util
+            gerbil/runtime/table
+            gerbil/runtime/control
+            gerbil/runtime/system
+            gerbil/runtime/c3
+            gerbil/runtime/mop
+            gerbil/runtime/mop-system-classes
+            gerbil/runtime/error
+            gerbil/runtime/interface
+            gerbil/runtime/hash
+            gerbil/runtime/thread
+            gerbil/runtime/syntax
+            gerbil/runtime/eval
+            gerbil/runtime/repl
+            gerbil/runtime/loader
+            gerbil/runtime/init
+            gerbil/runtime))))
     (for-each
       (lambda (mod-sym)
         (when (zygote-single-threaded?)

@@ -17,6 +17,7 @@ namespace: gxc
         gambuild-obj-config
         gsc-resolve-fast-o0-cc-plan gsc-fast-o0-cc-sig
         gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode gsc-skip-phi-native?
+        emit-compiled-ssib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
@@ -1319,45 +1320,47 @@ namespace: gxc
           (compile1 ctx)))
       all-modules)))
 
-;; Atomically emit a binary `.ssib` snapshot alongside a compiled `.ssi` file.
-;; Captures the exact `(inode, size, mtime-seconds)` tuple of the freshly written
-;; `.ssi` and serializes the exact `read-all` datum list so readers achieve
-;; bit-identical results with zero text parsing overhead, failing closed by
-;; removing any stale `.ssib` if serialization fails.
+;; Atomically emit a portable binary `.ssib` v2 snapshot alongside a compiled
+;; `.ssi` file (`inv_PortableSsibSurvivesCopyInstall`,
+;; `inv_SsibNeverReturnsStaleOrCorrupt`). Captures the exact 60-bit content
+;; fingerprint `#(total-bytes h1 h2)` of the freshly written `.ssi` and
+;; serializes the exact `read-all` datum list so readers achieve bit-identical
+;; results across `./install.sh`, CAS restore, and APFS CoW with zero text
+;; parsing overhead, failing closed by removing any stale `.ssib` on error.
 (def (emit-compiled-ssib! path changed?)
   (let ((ssib-path (string-append path "b")))
-    (when (and (file-exists? path)
-               (or changed? (not (file-exists? ssib-path))))
-      (let ((tmp (next-atomic-tmp-path ssib-path))
-            (moved? #f))
-        (unwind-protect
-          (with-catch
-           (lambda (exn)
-             (if (terminated-thread-exception? exn)
-               (raise exn)
-               (when (file-exists? ssib-path)
-                 (with-catch void (lambda () (delete-file ssib-path))))))
-           (lambda ()
-             (let* ((fi (file-info path #t))
-                    (ino (file-info-inode fi))
-                    (sz (file-info-size fi))
-                    (mt (time->seconds (file-info-last-modification-time fi)))
-                    (raw (call-with-input-source-file path
-                           (lambda (port)
-                             (if (eqv? (peek-char port) #\#)
-                               #f
-                               (read-all port read))))))
-               (if (list? raw)
-                 (let ((bytes (object->u8vector (vector 'gerbil-ssib-v1 ino sz mt raw))))
-                   (call-with-output-file [path: tmp permissions: #o644]
-                     (lambda (out)
-                       (write-subu8vector bytes 0 (u8vector-length bytes) out)))
-                   (rename-file tmp ssib-path #t)
-                   (set! moved? #t))
+    (when (file-exists? path)
+      (when (or changed? (not (file-exists? ssib-path)))
+        (let ((tmp (next-atomic-tmp-path ssib-path))
+              (moved? #f))
+          (unwind-protect
+            (with-catch
+             (lambda (exn)
+               (if (terminated-thread-exception? exn)
+                 (raise exn)
                  (when (file-exists? ssib-path)
-                   (with-catch void (lambda () (delete-file ssib-path))))))))
-          (when (and (not moved?) (file-exists? tmp))
-            (with-catch void (lambda () (delete-file tmp)))))))))
+                   (with-catch void (lambda () (delete-file ssib-path))))))
+             (lambda ()
+               (let* ((fp (core-file-content-fingerprint path))
+                      (raw (and (vector? fp)
+                                (call-with-input-source-file path
+                                  (lambda (port)
+                                    (if (eqv? (peek-char port) #\#)
+                                      #f
+                                      (read-all port read)))))))
+                 (if (list? raw)
+                   (let ((bytes (object->u8vector (vector 'gerbil-ssib-v2 fp raw))))
+                     (call-with-output-file [path: tmp permissions: #o644]
+                       (lambda (out)
+                         (write-subu8vector bytes 0 (u8vector-length bytes) out)))
+                     (rename-file tmp ssib-path #t)
+                     (set! moved? #t))
+                   (when (file-exists? ssib-path)
+                     (with-catch void (lambda () (delete-file ssib-path))))))))
+            (when (and (not moved?) (file-exists? tmp))
+              (with-catch void (lambda () (delete-file tmp)))))))
+      (when (file-exists? ssib-path)
+        (record-compilation-file! ssib-path)))))
 
 (def (compile-meta-code ctx)
   (def (compile-ssi code phi-changed?)
@@ -2099,7 +2102,7 @@ namespace: gxc
          (not env-opt)
          (not (eq? env-tier 'release))
          (not (eq? env-tier 'balanced))
-         (not user-opt)
+         (or (not user-opt) (equal? user-opt "-O0"))
          (not (equal? meta-mode "native"))
          (not (equal? meta-mode "0"))
          (not (equal? meta-mode "false"))
