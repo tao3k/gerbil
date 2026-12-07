@@ -492,4 +492,199 @@ static int gerbil_zygote_getuid(void) {
 #endif
 }
 
+#if GERBIL_ZYGOTE_POSIX
+static int gerbil_zygote_sigchld_pipe[2] = { -1, -1 };
+
+static void gerbil_zygote_sigchld_handler(int sig) {
+  (void)sig;
+  int saved_errno = errno;
+  if (gerbil_zygote_sigchld_pipe[1] >= 0) {
+    char b = 'C';
+    ssize_t r = write(gerbil_zygote_sigchld_pipe[1], &b, 1);
+    (void)r;
+  }
+  errno = saved_errno;
+}
+#endif
+
+/* Install async-signal-safe SIGCHLD self-pipe for sub-millisecond child-exit wakeups. */
+static int gerbil_zygote_sigchld_init(void) {
+#if GERBIL_ZYGOTE_POSIX
+  if (gerbil_zygote_sigchld_pipe[0] >= 0) {
+    return gerbil_zygote_sigchld_pipe[0];
+  }
+  int p[2];
+  if (pipe(p) < 0) return -1;
+  for (int i = 0; i < 2; i++) {
+    (void)fcntl(p[i], F_SETFD, FD_CLOEXEC);
+    int fl = fcntl(p[i], F_GETFL, 0);
+    if (fl >= 0) (void)fcntl(p[i], F_SETFL, fl | O_NONBLOCK);
+  }
+  gerbil_zygote_sigchld_pipe[0] = p[0];
+  gerbil_zygote_sigchld_pipe[1] = p[1];
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = gerbil_zygote_sigchld_handler;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+  if (sigaction(SIGCHLD, &sa, NULL) < 0) {
+    close(p[0]);
+    close(p[1]);
+    gerbil_zygote_sigchld_pipe[0] = -1;
+    gerbil_zygote_sigchld_pipe[1] = -1;
+    return -1;
+  }
+  return p[0];
+#else
+  return -1;
+#endif
+}
+
+static void gerbil_zygote_sigchld_drain(int rfd) {
+#if GERBIL_ZYGOTE_POSIX
+  if (rfd < 0) return;
+  char buf[64];
+  while (read(rfd, buf, sizeof(buf)) > 0) {
+    /* drain all pending wakeup bytes */
+  }
+#else
+  (void)rfd;
+#endif
+}
+
+static void gerbil_zygote_sigchld_reset_child(void) {
+#if GERBIL_ZYGOTE_POSIX
+  (void)signal(SIGCHLD, SIG_DFL);
+  if (gerbil_zygote_sigchld_pipe[0] >= 0) {
+    close(gerbil_zygote_sigchld_pipe[0]);
+    gerbil_zygote_sigchld_pipe[0] = -1;
+  }
+  if (gerbil_zygote_sigchld_pipe[1] >= 0) {
+    close(gerbil_zygote_sigchld_pipe[1]);
+    gerbil_zygote_sigchld_pipe[1] = -1;
+  }
+#endif
+}
+
+/* Single poll(2) over listen_fd, sigchld_rfd, and n_clients client FDs.
+ * out_masks must have length >= 2 + n_clients:
+ *   out_masks[0]: listen_fd  (1 = POLLIN)
+ *   out_masks[1]: sigchld_rfd (1 = POLLIN)
+ *   out_masks[2+i]: client_fds[i] (1 = POLLIN, 4 = POLLHUP|POLLERR|POLLNVAL)
+ */
+static int gerbil_zygote_poll_many(int listen_fd, int sigchld_rfd,
+                                   const int *client_fds, int n_clients,
+                                   int timeout_ms, int *out_masks) {
+#if GERBIL_ZYGOTE_POSIX
+  int total = 2 + (n_clients > 0 ? n_clients : 0);
+  struct pollfd stack_pfds[66];
+  struct pollfd *pfds = stack_pfds;
+  if (total > 66) {
+    pfds = (struct pollfd *)malloc((size_t)total * sizeof(struct pollfd));
+    if (!pfds) return -1;
+  }
+  for (int i = 0; i < total; i++) {
+    out_masks[i] = 0;
+  }
+  nfds_t nfds = 0;
+  int idx_map_stack[66];
+  int *idx_map = idx_map_stack;
+  if (total > 66) {
+    idx_map = (int *)malloc((size_t)total * sizeof(int));
+    if (!idx_map) {
+      free(pfds);
+      return -1;
+    }
+  }
+  if (listen_fd >= 0) {
+    idx_map[nfds] = 0;
+    pfds[nfds].fd = listen_fd;
+    pfds[nfds].events = POLLIN;
+    pfds[nfds].revents = 0;
+    nfds++;
+  }
+  if (sigchld_rfd >= 0) {
+    idx_map[nfds] = 1;
+    pfds[nfds].fd = sigchld_rfd;
+    pfds[nfds].events = POLLIN;
+    pfds[nfds].revents = 0;
+    nfds++;
+  }
+  for (int i = 0; i < n_clients; i++) {
+    if (client_fds[i] >= 0) {
+      idx_map[nfds] = 2 + i;
+      pfds[nfds].fd = client_fds[i];
+      pfds[nfds].events = POLLIN;
+      pfds[nfds].revents = 0;
+      nfds++;
+    }
+  }
+  int rc = 0;
+  if (nfds == 0) {
+    if (timeout_ms > 0) usleep((useconds_t)timeout_ms * 1000U);
+  } else {
+    do {
+      rc = poll(pfds, nfds, timeout_ms);
+    } while (rc < 0 && errno == EINTR);
+    if (rc > 0) {
+      for (nfds_t k = 0; k < nfds; k++) {
+        int slot = idx_map[k];
+        short rev = pfds[k].revents;
+        int m = 0;
+        if (rev & POLLIN) m |= 1;
+        if (slot >= 2 && (rev & (POLLHUP | POLLERR | POLLNVAL))) m |= 4;
+        out_masks[slot] = m;
+      }
+    }
+  }
+  if (total > 66) {
+    free(idx_map);
+    free(pfds);
+  }
+  return rc;
+#else
+  (void)listen_fd; (void)sigchld_rfd; (void)client_fds; (void)n_clients;
+  (void)timeout_ms; (void)out_masks;
+  return -1;
+#endif
+}
+
+/* Non-blocking chunk read for multiplexed server client FDs.
+ * *out_status: >0 bytes read, 0 EOF, -2 EAGAIN/would-block, -1 error.
+ */
+static char *gerbil_zygote_fd_read_nonblock(int fd, int *out_status) {
+#if GERBIL_ZYGOTE_POSIX
+  char tmp[16384];
+  ssize_t n;
+  do {
+    n = recv(fd, tmp, sizeof(tmp), 0);
+  } while (n < 0 && errno == EINTR);
+  if (n > 0) {
+    char *buf = (char *)malloc((size_t)n + 1);
+    if (!buf) {
+      *out_status = -1;
+      return NULL;
+    }
+    memcpy(buf, tmp, (size_t)n);
+    buf[n] = '\0';
+    *out_status = (int)n;
+    return buf;
+  } else if (n == 0) {
+    *out_status = 0;
+    return NULL;
+  } else {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      *out_status = -2;
+      return NULL;
+    }
+    *out_status = -1;
+    return NULL;
+  }
+#else
+  (void)fd;
+  *out_status = -1;
+  return NULL;
+#endif
+}
+
 #endif /* GERBIL_STD_OS_ZYGOTE_NATIVE_H */

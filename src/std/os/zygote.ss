@@ -31,7 +31,12 @@
   zygote-stat-signature
   zygote-watch-table-stale?
   zygote-setsid-detach!
-  zygote-getuid)
+  zygote-getuid
+  zygote-sigchld-init!
+  zygote-sigchld-drain!
+  zygote-sigchld-reset-child!
+  zygote-poll-many
+  zygote-fd-read-nonblock)
 
 (C-ffi-macrology)
 (C-include-file "zygote-native.h")
@@ -50,6 +55,60 @@
 (def-C-lambda zygote-kill-pid! (int int) int "gerbil_zygote_kill_pid")
 (def-C-lambda zygote-setsid-detach! () int "gerbil_zygote_setsid_detach")
 (def-C-lambda zygote-getuid () int "gerbil_zygote_getuid")
+(def-C-lambda zygote-sigchld-init! () int "gerbil_zygote_sigchld_init")
+(def-C-lambda zygote-sigchld-drain! (int) void "gerbil_zygote_sigchld_drain")
+(def-C-lambda zygote-sigchld-reset-child! () void "gerbil_zygote_sigchld_reset_child")
+
+(def-C-lambda zygote-poll-many (int int scheme-object int) scheme-object
+  "___SCMOBJ ___temp = ___FAL; (void)___temp;
+   int lfd = ___arg1, sfd = ___arg2, timeout_ms = ___arg4;
+   ___SCMOBJ cvec = ___arg3;
+   int n = (___VECTORP(cvec)) ? (int)___INT(___VECTORLENGTH(cvec)) : 0;
+   int total = 2 + n;
+   int stack_fds[64], stack_masks[66];
+   int *fds = (n > 64) ? (int *)malloc((size_t)n * sizeof(int)) : stack_fds;
+   int *masks = (total > 66) ? (int *)malloc((size_t)total * sizeof(int)) : stack_masks;
+   if (!fds || !masks) {
+     if (n > 64 && fds) free(fds);
+     if (total > 66 && masks) free(masks);
+     ___return(___FAL);
+   }
+   for (int i = 0; i < n; i++) {
+     ___SCMOBJ elt = ___VECTORREF(cvec, ___FIX(i));
+     fds[i] = ___FIXNUMP(elt) ? (int)___INT(elt) : -1;
+   }
+   int rc = gerbil_zygote_poll_many(lfd, sfd, fds, n, timeout_ms, masks);
+   if (n > 64) free(fds);
+   if (rc < 0) {
+     if (total > 66) free(masks);
+     ___return(___FAL);
+   }
+   ___SCMOBJ out = ___EXT(___alloc_scmobj)(___ps, ___sVECTOR, (size_t)total * sizeof(___SCMOBJ));
+   if (___FIXNUMP(out)) {
+     if (total > 66) free(masks);
+     ___return(___FAL);
+   }
+   for (int i = 0; i < total; i++) {
+     ___VECTORSET(out, ___FIX(i), ___FIX(masks[i]));
+   }
+   if (total > 66) free(masks);
+   ___EXT(___release_scmobj)(out);
+   ___return(out);")
+
+(def-C-lambda zygote-fd-read-nonblock (int) scheme-object
+  "int st = 0;
+   char *s = gerbil_zygote_fd_read_nonblock(___arg1, &st);
+   if (s == NULL) {
+     if (st == 0) ___return(___EOF);
+     if (st == -2) ___return(___FAL);
+     ___return(___FIX(-1));
+   }
+   ___SCMOBJ out = ___FAL;
+   ___SCMOBJ err = ___EXT(___NONNULLCHARSTRING_to_SCMOBJ)(___ps, s, &out, ___RETURN_POS);
+   free(s);
+   if (err != ___FIX(___NO_ERR)) ___return(___FIX(-1));
+   ___EXT(___release_scmobj)(out);
+   ___return(out);")
 
 (def-C-lambda ffi-zygote-fd-write-all (int nonnull-UTF-8-string) int
   "___return(gerbil_zygote_fd_write_all(___arg1, ___arg2, strlen(___arg2)));")

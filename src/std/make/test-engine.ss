@@ -85,7 +85,7 @@
 
 ;; Minimal hermetic environment allowlist passed to isolated test subprocesses.
 (def +default-test-env-allowlist+
-  '("PATH" "GERBIL_HOME" "GERBIL_LOADPATH" "HOME"))
+  '("PATH" "GERBIL_HOME" "GERBIL_PATH" "GERBIL_LOADPATH" "HOME"))
 
 (def +te-tmp-seq+ (make-atomic-fxbox 0))
 
