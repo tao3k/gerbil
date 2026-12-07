@@ -24,6 +24,7 @@
         :std/make/vfs
         :std/os/pid
         :std/os/process
+        :std/os/zygote
         :std/sync/atomic
         :std/sync/completion
         :std/sync/nursery
@@ -36,7 +37,12 @@
         gxtest-try-daemon-port gxtest-relocatable-path
         gxtest-cas-hit? gxtest-cas-publish-pass!
         gxtest-mem-proc-cap gxtest-hybrid-budget gxtest-worker-gambopt
-        load-cache-digest-db cache-digest-db-lookup-dur cache-digest-db-record-dur!)
+        load-cache-digest-db cache-digest-db-lookup-dur cache-digest-db-record-dur!
+        gxtest-zygote-key gxtest-zygote-socket-paths
+        gxtest-zygote-ffi-or-side-effect-module?
+        gxtest-zygote-collect-prewarm-imports
+        gxtest-zygote-record-watched!
+        gxtest-zygote-eligible?)
 
 (extern namespace: #f ##cvmr ##process-statistics ##get-max-heap)
 
@@ -93,6 +99,14 @@
             help: "Bearer token for authenticated HTTP remote CAS")
     (flag 'no-daemon "--no-daemon"
           help: "bypass resident workspace daemon auto-attach")
+    (flag 'no-zygote "--no-zygote"
+          help: "bypass resident copy-on-write fork zygote")
+    (option 'zygote-server "--zygote-server"
+            help: "internal resident copy-on-write zygote unix socket path")
+    (option 'zygote-lock "--zygote-lock"
+            help: "internal resident copy-on-write zygote lock path")
+    (option 'zygote-idle "--zygote-idle"
+            help: "internal resident zygote idle timeout in seconds")
     ;; TODO this should be a multi-option for multiple feature when getopt supports it
     (option 'features "-D"
             value: features->list
@@ -233,10 +247,23 @@
            (cas (gxtest-open-cas-store incremental? .?cas-dir .?remote-cas (and .?push-cas #t) .?auth-token)))
       (exit
        (cond
+        (.?zygote-server
+         (run-zygote-server .zygote-server
+                            (or .?zygote-lock (string-append .zygote-server ".lock"))
+                            .features
+                            (if .?zygote-idle (or (string->number .zygote-idle) 300.0) 300.0)))
         (.?worker-token
          (run-worker .worker-token .?run .features verbosity))
         ((and (not has-daemon-override?)
               (gxtest-try-daemon-test args verbosity))
+         => identity)
+        ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token)
+              (or .?parallel
+                  (fx>= default-cores 3)
+                  (fx<= (length (collect-files args)) 1))
+              (run-zygote-tests args .?run .features verbosity .?global-env
+                                (or .?parallel default-cores)
+                                incremental? cache-dir cas))
          => identity)
         ((or .?isolate .?parallel .?cgroup)
          (run-isolated-tests args .?run .features verbosity .?global-env
@@ -2286,3 +2313,728 @@
 (def (eval-export exported)
   (let (bind (core-resolve-module-export exported))
     (eval (binding-id bind))))
+
+;;; ============================================================================
+;;; Fail-Closed Resident POSIX Copy-on-Write Fork-Zygote Engine
+;;; Implements `gxtest_cow_zygote_and_resident_pool.qnt`:
+;;;   - `inv_NeverForkMultiThreaded`: verifies `zygote-os-thread-count == 1` in C
+;;;     immediately before every `fork()`, tainting and falling back on >1 threads.
+;;;   - `inv_PureMetadataOnlyForFFIModules`: FFI/actor/signal/httpd/db/process
+;;;     modules are strictly metadata-only (`.ssi` only, zero runtime init in Zygote).
+;;;   - `inv_StatValidatedZeroStaleCode`: validates `stat(2)` signatures across all
+;;;     loaded `.ssi` files, bundle `.o1` libraries, and `gxtest` binary before every
+;;;     batch, recycling cleanly on any edit/rebuild.
+;;;   - `inv_SingleOwnerZygoteLock`: exclusive `flock LOCK_EX` ownership per key.
+;;;   - `inv_ZeroOrphanChildrenOnDisconnectOrRecycle`: `POLLHUP` immediately kills
+;;;     and physically reaps (`waitpid`) all children of a disconnected client.
+;;;   - `inv_SignalCrashQuarantineRetryNoFalseFailure`: any signaled Zygote child
+;;;     is automatically retried once in a fresh `execve` subprocess.
+;;; ============================================================================
+
+(def +gxtest-zygote-max-prewarm+ 256)
+(def +gxtest-zygote-default-idle-sec+ 300.0)
+(def +gxtest-zygote-out-seq+ (make-atomic-fxbox 0))
+
+(def (gxtest-zygote-eligible? no-zygote? no-daemon? cgroup isolate? worker-token)
+  => :boolean
+  (and (zygote-supported?)
+       (not no-zygote?)
+       (not no-daemon?)
+       (not cgroup)
+       (not isolate?)
+       (not worker-token)
+       #t))
+
+(def (gxtest-zygote-key (features : :list) (global? : :boolean))
+  => :string
+  (let* ((d (Digest::sha256))
+         (feed! (lambda (s)
+                  (digest-update! d (string->utf8 (or s "")))
+                  (digest-update! d #u8(0)))))
+    (feed! "gxtest-zygote-v1")
+    (feed! (gerbil-version-string))
+    (feed! (number->string (zygote-getuid)))
+    (feed! (gerbil-home))
+    (feed! (gerbil-path))
+    (feed! (or (getenv "GERBIL_LOADPATH" #f) ""))
+    (feed! (or (getenv "DYLD_FALLBACK_LIBRARY_PATH" #f) ""))
+    (feed! (or (getenv "DYLD_LIBRARY_PATH" #f) ""))
+    (feed! (or (getenv "LD_LIBRARY_PATH" #f) ""))
+    (feed! (if global? "g1" "g0"))
+    (for-each (lambda (f) (feed! (symbol->string f)))
+              (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
+                         features))
+    (substring (hex-encode (digest-final! d)) 0 16)))
+
+;; Keep Unix domain socket paths strictly under macOS's 104-byte `sun_path` limit.
+(def (gxtest-zygote-socket-paths (features : :list) (global? : :boolean))
+  (let* ((key (gxtest-zygote-key features global?))
+         (uid (number->string (zygote-getuid)))
+         (raw-tmp (or (getenv "TMPDIR" #f) "/tmp"))
+         (clean-tmp (if (and (fx> (string-length raw-tmp) 1)
+                             (eqv? (string-ref raw-tmp (fx1- (string-length raw-tmp))) #\/))
+                      (substring raw-tmp 0 (fx1- (string-length raw-tmp)))
+                      raw-tmp))
+         (base (if (and (fx<= (string-length clean-tmp) 56) (file-exists? clean-tmp))
+                 clean-tmp
+                 "/tmp"))
+         (stem (string-append base "/gz-" uid "-" key)))
+    (values (string-append stem ".sock")
+            (string-append stem ".lock"))))
+
+;; (`inv_PureMetadataOnlyForFFIModules`):
+;; Any module touching native C-FFI, signals, actors, HTTP servers, DB drivers,
+;; subprocesses, or zygote itself is strictly metadata-only (`.ssi` only) during
+;; Zygote prewarming so zero native/Metal/GCD/pthread state initializes before `fork()`.
+(def (gxtest-zygote-ffi-or-side-effect-module? (sym : :symbol))
+  => :boolean
+  (let ((s (symbol->string sym)))
+    (or (string-contains-sub? s "/csrc/")
+        (string-contains-sub? s "/ffi")
+        (string-prefix? ":std/ffi" s)
+        (string-prefix? ":std/foreign" s)
+        (string-prefix? ":std/actor" s)
+        (string-prefix? ":std/os/signal" s)
+        (string-prefix? ":std/os/process" s)
+        (string-prefix? ":std/os/pty" s)
+        (string-prefix? ":std/os/zygote" s)
+        (string-prefix? ":std/net/httpd" s)
+        (string-prefix? ":std/net/http/server" s)
+        (string-prefix? ":std/db/" s)
+        (string-prefix? ":std/misc/process" s)
+        (string-prefix? ":std/make/daemon" s))))
+
+(def (gxtest-zygote-collect-prewarm-imports (files : :list))
+  => :list
+  (let ((counts (make-hash-table-eq)))
+    (for-each
+      (lambda (file)
+        (let-values (((imports _includes) (cache-read-file-deps file)))
+          (when imports
+            (for-each
+              (lambda (imp)
+                (when (and (symbol? imp)
+                           (fx> (string-length (symbol->string imp)) 1)
+                           (eqv? (string-ref (symbol->string imp) 0) #\:))
+                  (let ((s (symbol->string imp)))
+                    (unless (or (string-suffix? "-test" s)
+                                (string-contains-sub? s "-test-support"))
+                      (hash-put! counts imp (fx1+ (hash-ref counts imp 0)))))))
+              imports))))
+      files)
+    (let* ((pairs (list-sort (lambda (a b) (fx> (cdr a) (cdr b)))
+                             (hash->list counts)))
+           (ordered (map car pairs)))
+      (if (fx> (length ordered) +gxtest-zygote-max-prewarm+)
+        (take ordered +gxtest-zygote-max-prewarm+)
+        ordered))))
+
+;; Record stat(2) signatures of all loaded expander modules, their sibling compiled
+;; objects (`.oN`/`.scm`) and parent directories (catching Early Cutoff body-only
+;; edits and newly created `.oN` disk overrides), shared bundles, and `gxtest`.
+(def (gxtest-zygote-record-watched! watch-tbl)
+  (def (watch! p)
+    (when (and (string? p) (fx> (string-length p) 0) (not (hash-key? watch-tbl p)))
+      (let ((sig (zygote-stat-signature p)))
+        (when sig
+          (hash-put! watch-tbl p sig)))))
+  (def (watch-ssi-siblings! ssi-path)
+    (let* ((dir (path-directory ssi-path))
+           (stem (path-strip-extension (path-strip-directory ssi-path)))
+           (tilde-pfx (string-append stem "~"))
+           (dot-o-pfx (string-append stem ".o"))
+           (scm-name (string-append stem ".scm")))
+      (watch! dir)
+      (when (and (file-exists? dir) (eq? (file-type dir) 'directory))
+        (with-catch
+          void
+          (lambda ()
+            (for-each
+              (lambda (name)
+                (when (or (string=? name scm-name)
+                          (string-prefix? tilde-pfx name)
+                          (string-prefix? dot-o-pfx name))
+                  (watch! (path-expand name dir))))
+              (directory-files dir)))))))
+  (watch! (path-expand "~~bin/gxtest"))
+  (let* ((home-lib (with-catch (lambda (_) #f)
+                     (lambda () (path-expand "" (path-normalize (path-expand "lib" (gerbil-home)))))))
+         (in-home-lib? (lambda (p) (and home-lib (string-prefix? home-lib p))))
+         (snap (gx#__module-registry-snapshot)))
+    (when home-lib
+      (for-each
+        (lambda (bname) (watch! (path-expand bname home-lib)))
+        '("libgerbil.dylib" "libgerbil.so" "libgerbil-std.o1" "libgerbil-std0.o1")))
+    (hash-for-each
+      (lambda (k _v)
+        (when (and (string? k) (not (in-home-lib? k)))
+          (cond
+           ((string-suffix? ".ssi" k)
+            (watch! k)
+            (watch-ssi-siblings! k))
+           ((string-suffix? ".ss" k)
+            (watch! k)))))
+      snap))
+  (for-each
+    (lambda (dir)
+      (when (and (string? dir) (file-exists? dir))
+        (for-each
+          (lambda (bname)
+            (watch! (path-expand bname dir)))
+          '("libgerbil-bundle.o1" "libgerbil-bundle-delta.o1"
+            "libgerbil-std.o1" "libgerbil-std0.o1"))))
+    (gxtest-default-search-dirs))
+  (hash-length watch-tbl))
+
+(def (gxtest-zygote-prewarm-module-safe? (sym : :symbol) (dirs : :list))
+  => :boolean
+  (if (gxtest-zygote-ffi-or-side-effect-module? sym)
+    #f
+    (let ((hit (cache-resolve-library dirs sym)))
+      (if (not hit)
+        #f
+        (let-values (((imports _includes) (cache-read-file-deps (car hit))))
+          (and imports
+               (not (ormap (lambda (imp)
+                             (and (symbol? imp)
+                                  (gxtest-zygote-ffi-or-side-effect-module? imp)))
+                           imports))))))))
+
+(def (gxtest-zygote-apply-env! (target-env : :list) (max-par : :fixnum))
+  (let ((desired (make-hash-table)))
+    (for-each
+      (lambda (kv)
+        (when (and (pair? kv) (string? (car kv)) (string? (cdr kv)))
+          (hash-put! desired (car kv) (cdr kv))))
+      target-env)
+    (for-each
+      (lambda (entry)
+        (let ((k (car entry)) (v (cdr entry)))
+          (if (hash-key? desired k)
+            (let ((nv (hash-ref desired k)))
+              (unless (string=? v nv) (setenv k nv)))
+            (setenv k))))
+      (get-environment-variables))
+    (hash-for-each
+      (lambda (k v)
+        (unless (equal? (getenv k #f) v)
+          (setenv k v)))
+      desired)))
+
+(def (gxtest-zygote-reap-all! running)
+  (when (fx> (hash-length running) 0)
+    (hash-for-each (lambda (pid _info) (zygote-kill-pid! pid 15)) running)
+    (let ((deadline (+ (time->seconds (current-time)) 0.25)))
+      (let lp ()
+        (when (fx> (hash-length running) 0)
+          (let ((res (zygote-waitpid-any)))
+            (cond
+             (res
+              (hash-remove! running (vector-ref res 0))
+              (lp))
+             ((< (time->seconds (current-time)) deadline)
+              (thread-sleep! 0.005)
+              (lp))
+             (else
+              (hash-for-each (lambda (pid _info) (zygote-kill-pid! pid 9)) running)
+              (let kill-lp ()
+                (when (fx> (hash-length running) 0)
+                  (let ((r2 (zygote-waitpid-any)))
+                    (if r2
+                      (begin (hash-remove! running (vector-ref r2 0)) (kill-lp))
+                      (begin (thread-sleep! 0.005) (kill-lp))))))))))))))
+
+(def (gxtest-zygote-run-child! (file : :string) (out-path : :string) (cwd : :string)
+                               (verbosity : :fixnum) (filter :? :string)
+                               (env-alist : :list) (max-par : :fixnum)
+                               (sock-path : :string)
+                               (lock-fd : :fixnum) (listen-fd : :fixnum) (client-fd : :fixnum))
+  (let ((prep-rc (zygote-child-prepare-io! out-path cwd lock-fd listen-fd client-fd)))
+    (unless (fxzero? prep-rc)
+      (zygote-child-exit! 42)))
+  (let ((code
+         (with-catch
+           (lambda (e)
+             (with-catch void (lambda () (display-exception e (current-error-port))))
+             42)
+           (lambda ()
+             (gxtest-zygote-apply-env! env-alist max-par)
+             ;; Prevent re-entrant self-deadlock if a test spawns a nested `gxtest`
+             ;; targeting the exact same parent Zygote socket while this batch is active.
+             (setenv "GERBIL_ZYGOTE_ACTIVE_SOCK" sock-path)
+             (when (and (string? cwd) (fx> (string-length cwd) 0))
+               (current-directory cwd))
+             (let* ((allow (if filter
+                             (let ((rx (pregexp filter)))
+                               (lambda (sym)
+                                 (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
+                             (lambda (_sym) #t)))
+                    (mod (prepare-module file allow #t))
+                    (harness (TestHarness (object->string [file])
+                                          (TestConfig verbosity: verbosity capture-output?: #f)
+                                          [mod]))
+                    (result (test-run! harness)))
+               (if (test-result-ok? result)
+                 (begin
+                   (displayln 'OK)
+                   0)
+                 (begin
+                   (notice-error `(HARNESS (,file)) result)
+                   42)))))))
+    (with-catch void (lambda () (force-output (current-output-port))))
+    (with-catch void (lambda () (force-output (current-error-port))))
+    (zygote-child-exit! code)))
+
+(def (run-zygote-server (sock-path : :string) (lock-path : :string)
+                        (features : :list) (idle-sec : :flonum := +gxtest-zygote-default-idle-sec+))
+  => :fixnum
+  (unless (zygote-single-threaded?)
+    (exit 0))
+  ;; Double-fork detach so spawning client's `child.wait` returns immediately with 0 zombies.
+  (let ((dpid (zygote-fork-safe)))
+    (cond
+     ((fx< dpid 0) 1)
+     ((fx> dpid 0) (zygote-child-exit! 0))
+     (else
+      (zygote-setsid-detach!)
+      (let ((lock-fd (zygote-lock-open lock-path)))
+        (if (fx< lock-fd 0)
+          (zygote-child-exit! 0)
+          (let ((listen-fd (zygote-unix-listen sock-path)))
+            (if (fx< listen-fd 0)
+              (begin (zygote-fd-close lock-fd) (zygote-child-exit! 1))
+              (let ((watch-tbl (make-hash-table))
+                    (prewarmed (make-hash-table-eq))
+                    (dirs (gxtest-default-search-dirs))
+                    (last-act (time->seconds (current-time)))
+                    (tainted? #f))
+                (def (cleanup-and-exit! code)
+                  (with-catch void (lambda () (zygote-fd-close listen-fd)))
+                  (with-catch void (lambda () (when (file-exists? sock-path) (delete-file sock-path))))
+                  (with-catch void (lambda () (zygote-fd-close lock-fd)))
+                  (zygote-child-exit! code))
+                (with-catch
+                  (lambda (_) (cleanup-and-exit! 1))
+                  (lambda ()
+                    (gerbil-load-expander!)
+                    (when features
+                      (let ((root (core-context-root)))
+                        (for (feature features)
+                          (core-bind-feature! feature #f 0 root))))
+                    (with-catch void (lambda () (import-module ':std/test #f #t)))
+                    (with-catch void (lambda () (import-module ':std/test/base #f #t)))
+                    (hash-put! prewarmed ':std/test #t)
+                    (hash-put! prewarmed ':std/test/base #t)
+                    (gxtest-zygote-record-watched! watch-tbl)
+                    (##gc)
+                    (unless (zygote-single-threaded?)
+                      (cleanup-and-exit! 0))
+                    (let accept-loop ()
+                      (cond
+                       ((or tainted? (not (zygote-single-threaded?)))
+                        (cleanup-and-exit! 0))
+                       ((> (- (time->seconds (current-time)) last-act) idle-sec)
+                        (cleanup-and-exit! 0))
+                       (else
+                        ;; Reap any stray child before polling
+                        (let drain-lp () (when (zygote-waitpid-any) (drain-lp)))
+                        (let ((ev (zygote-poll-two listen-fd -1 200)))
+                          (if (fxzero? (fxand ev 1))
+                            (accept-loop)
+                            (let ((cfd (zygote-unix-accept listen-fd)))
+                              (if (fx< cfd 0)
+                                (accept-loop)
+                                (let ((recycle? #f))
+                                  (set! last-act (time->seconds (current-time)))
+                                  (unwind-protect
+                                    (let ((line (zygote-fd-read-line cfd 10000)))
+                                      (when (string? line)
+                                        (let ((req (with-catch (lambda (_) #f)
+                                                     (lambda () (call-with-input-string line read)))))
+                                          (match req
+                                            (['ping]
+                                             (zygote-fd-write-all
+                                              cfd
+                                              (string-append
+                                               (object->string
+                                                (list 'pong (getpid) (zygote-os-thread-count) (hash-length watch-tbl)))
+                                               "\n")))
+                                            (['shutdown]
+                                             (zygote-fd-write-all cfd "(bye)\n")
+                                             (set! recycle? #t))
+                                            (['run-batch cwd verbosity filter max-par env-alist prewarm-imps jobs]
+                                             (cond
+                                              ((not (zygote-single-threaded?))
+                                               (zygote-fd-write-all cfd "(unsafe)\n")
+                                               (set! tainted? #t)
+                                               (set! recycle? #t))
+                                              ((zygote-watch-table-stale? watch-tbl)
+                                               (zygote-fd-write-all cfd "(stale)\n")
+                                               (set! recycle? #t))
+                                              (else
+                                               ;; Pre-warm newly seen imports safely (metadata-only for FFI/actor/etc.)
+                                               (let ((warmed-any? #f))
+                                                 (for-each
+                                                   (lambda (sym)
+                                                     (when (and (not tainted?)
+                                                                (symbol? sym)
+                                                                (not (hash-key? prewarmed sym)))
+                                                       (hash-put! prewarmed sym #t)
+                                                       (let ((run-eval? (gxtest-zygote-prewarm-module-safe? sym dirs)))
+                                                         (with-catch void (lambda () (import-module sym #f run-eval?)))
+                                                         (set! warmed-any? #t)
+                                                         (unless (zygote-single-threaded?)
+                                                           (set! tainted? #t)))))
+                                                   prewarm-imps)
+                                                 (when warmed-any?
+                                                   (gxtest-zygote-record-watched! watch-tbl)
+                                                   (##gc)))
+                                               (if (or tainted? (not (zygote-single-threaded?)))
+                                                 (begin
+                                                   (zygote-fd-write-all cfd "(unsafe)\n")
+                                                   (set! tainted? #t)
+                                                   (set! recycle? #t))
+                                                 (let ((running (make-hash-table-eq))
+                                                       (pending jobs)
+                                                       (par-cap (max 1 max-par))
+                                                       (aborted? #f))
+                                                   (unwind-protect
+                                                     (let batch-lp ()
+                                                       ;; Fork up to `par-cap` concurrent children (`0.4ms` CoW each)
+                                                       (let spawn-lp ()
+                                                         (when (and (not aborted?)
+                                                                    (not tainted?)
+                                                                    (pair? pending)
+                                                                    (fx< (hash-length running) par-cap))
+                                                           (let* ((job (car pending))
+                                                                  (jid (car job))
+                                                                  (file (cadr job))
+                                                                  (out-path (caddr job))
+                                                                  (pid (zygote-fork-safe)))
+                                                             (cond
+                                                              ((fx= pid 0)
+                                                               (gxtest-zygote-run-child!
+                                                                file out-path cwd verbosity filter
+                                                                env-alist par-cap sock-path lock-fd listen-fd cfd))
+                                                              ((fx> pid 0)
+                                                               (set! pending (cdr pending))
+                                                               (hash-put! running pid jid)
+                                                               (spawn-lp))
+                                                              ((fx= pid -2)
+                                                               (set! tainted? #t)
+                                                               (set! aborted? #t)
+                                                               (set! recycle? #t)
+                                                               (zygote-fd-write-all cfd "(unsafe)\n"))
+                                                              (else
+                                                               (set! aborted? #t)
+                                                               (zygote-fd-write-all cfd "(error fork-failed)\n"))))))
+                                                       ;; Check client disconnect (POLLHUP) & reap finished children
+                                                       (unless aborted?
+                                                         (let ((cev (zygote-poll-two -1 cfd 2)))
+                                                           (when (not (fxzero? (fxand cev 4)))
+                                                             (set! aborted? #t))))
+                                                       (unless aborted?
+                                                         (let reap-lp ()
+                                                           (let ((res (zygote-waitpid-any)))
+                                                             (when res
+                                                               (let* ((cpid (vector-ref res 0))
+                                                                      (ex (vector-ref res 1))
+                                                                      (sig (vector-ref res 2))
+                                                                      (jid (hash-get running cpid)))
+                                                                 (when jid
+                                                                   (hash-remove! running cpid)
+                                                                   (unless (zygote-fd-write-all
+                                                                            cfd
+                                                                            (string-append
+                                                                             (object->string (list 'done jid ex sig))
+                                                                             "\n"))
+                                                                     (set! aborted? #t))))
+                                                               (unless aborted? (reap-lp))))))
+                                                       (when (and (not aborted?)
+                                                                  (or (pair? pending) (fx> (hash-length running) 0)))
+                                                         (batch-lp)))
+                                                     (gxtest-zygote-reap-all! running))
+                                                   (unless aborted?
+                                                     (zygote-fd-write-all cfd "(batch-done)\n"))
+                                                   (##gc)
+                                                   ;; Self-recycle if post-GC heap exceeds 50% of cap
+                                                   (let* ((ps (##process-statistics))
+                                                          (heap (max (f64vector-ref ps 15)
+                                                                     (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))
+                                                          (cap (##get-max-heap))
+                                                          (limit (if (> cap 0) (* 0.5 cap) 536870912.0)))
+                                                     (when (> heap limit)
+                                                       (set! recycle? #t))))))))
+                                            (_ (void))))))
+                                    (zygote-fd-close cfd))
+                                  (set! last-act (time->seconds (current-time)))
+                                  (if recycle?
+                                    (cleanup-and-exit! 0)
+                                    (accept-loop)))))))))))))))))))))
+
+(def (gxtest-zygote-spawn! (sock-path : :string) (lock-path : :string)
+                           (features : :list) (global? : :boolean) (cores : :fixnum))
+  (let* ((program (path-expand "~~bin/gxtest"))
+         (heap-cap-kb (broker-worker-heap-cap-kb 1))
+         (zenv (cons* (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60 heap-cap-kb))
+                      (for/fold (acc []) (entry (get-environment-variables))
+                        (if (string=? (car entry) "GAMBOPT")
+                          acc
+                          (cons (string-append (car entry) "=" (cdr entry)) acc)))))
+         (args [program "--zygote-server" sock-path "--zygote-lock" lock-path
+                (if global? ["-g"] []) ...
+                (if (pair? features)
+                  ["-D" (string-join (map symbol->string features) ",")]
+                  []) ...]))
+    (with-catch
+      (lambda (_) #f)
+      (lambda ()
+        (using (child (start-process! program args
+                        environment: zenv
+                        gxexec: #t
+                        stdin-redirection: #f
+                        stderr-to-stdout: #t) : Process)
+          (unwind-protect!
+            (begin (child.wait) #t)
+            (child.close)))))))
+
+(def (gxtest-zygote-connect-or-spawn! (sock-path : :string) (lock-path : :string)
+                                      (features : :list) (global? : :boolean) (cores : :fixnum))
+  (let ((fd (zygote-unix-connect sock-path)))
+    (if (fx>= fd 0)
+      fd
+      (begin
+        (gxtest-zygote-spawn! sock-path lock-path features global? cores)
+        (let ((deadline (+ (time->seconds (current-time)) 3.0)))
+          (let lp ()
+            (let ((fd2 (zygote-unix-connect sock-path)))
+              (cond
+               ((fx>= fd2 0) fd2)
+               ((< (time->seconds (current-time)) deadline)
+                (thread-sleep! 0.01)
+                (lp))
+               (else -1)))))))))
+
+;; Binary-safe raw byte relay from a child's captured output file to stdout.
+(def (gxtest-zygote-relay-output! (out-path : :string) (file : :string) (prefix? : :boolean))
+  (when (file-exists? out-path)
+    (with-catch
+      void
+      (lambda ()
+        (let ((raw (call-with-input-file out-path
+                     (lambda (p)
+                       (let ((acc (open-output-u8vector))
+                             (buf (make-u8vector 8192)))
+                         (let lp ()
+                           (let ((n (read-subu8vector buf 0 8192 p)))
+                             (if (fx> n 0)
+                               (begin (write-subu8vector buf 0 n acc) (lp))
+                               (get-output-u8vector acc)))))))))
+          (when (fx> (u8vector-length raw) 0)
+            (if (not prefix?)
+              (begin
+                (write-u8vector raw (current-output-port))
+                (force-output))
+              (let ((pfx (string->utf8 (string-append "[" file "] ")))
+                    (len (u8vector-length raw)))
+                (let lp ((start 0) (i 0))
+                  (cond
+                   ((fx>= i len)
+                    (when (fx< start len)
+                      (write-u8vector pfx (current-output-port))
+                      (write-subu8vector raw start len (current-output-port))
+                      (write-u8 10 (current-output-port))))
+                   ((fx= (u8vector-ref raw i) 10)
+                    (write-u8vector pfx (current-output-port))
+                    (write-subu8vector raw start i (current-output-port))
+                    (write-u8 10 (current-output-port))
+                    (lp (fx1+ i) (fx1+ i)))
+                   (else (lp start (fx1+ i)))))
+                (force-output)))))))))
+
+(def (run-zygote-tests (args : :list) (filter :? :string) (features : :list)
+                       (verbosity : :fixnum) (global? : :boolean) (cores : :fixnum)
+                       (incremental? : :boolean := #f)
+                       (cache-dir : :string := (default-gxtest-cache-dir))
+                       (cas #f))
+  (let* ((all-files (collect-files args))
+         (cache-ctx (and incremental? (make-cache-context cache-dir)))
+         (dur-db (if cache-ctx (vector-ref cache-ctx 12) (and cache-dir (load-cache-digest-db cache-dir))))
+         (file-keys (make-hash-table))
+         (cached-count 0)
+         (uncached
+          (if (not incremental?)
+            all-files
+            (let* ((eval-one
+                    (lambda (file)
+                      (let* ((key (compute-test-cache-key file filter features global? #f cache-ctx))
+                             (local-hit? (cache-receipt-hit? cache-dir key))
+                             (remote-hit? (and (not local-hit?) (gxtest-cas-hit? cas key))))
+                        (vector file key local-hit? remote-hit?))))
+                   (p-workers (max 1 (min cores (broker-host-perf-cores) (max 1 (length all-files)))))
+                   (evaluated
+                    (if (and (fx> p-workers 1) (pair? all-files) (pair? (cdr all-files)))
+                      (begin
+                        (ensure-smp-test-runtime! p-workers)
+                        (parallel-map eval-one all-files workers: p-workers))
+                      (map eval-one all-files))))
+              (save-cache-context-db! cache-ctx cache-dir)
+              (let lp ((rest evaluated) (run []))
+                (match rest
+                  ([entry . tail]
+                   (let ((file (vector-ref entry 0))
+                         (key (vector-ref entry 1))
+                         (local-hit? (vector-ref entry 2))
+                         (remote-hit? (vector-ref entry 3)))
+                     (when key (hash-put! file-keys file key))
+                     (if (or local-hit? remote-hit?)
+                       (begin
+                         (when remote-hit? (cache-receipt-write! cache-dir key file cache-ctx))
+                         (set! cached-count (fx1+ cached-count))
+                         (when (fx> verbosity VERBOSITY-QUIET)
+                           (displayln "[" file "] " (if remote-hit? "[cas-cached]" "[cached]") " OK")
+                           (force-output))
+                         (lp tail run))
+                       (lp tail (cons file run)))))
+                  (else (reverse run))))))))
+    (if (null? uncached)
+      (begin
+        (when (and incremental? (fx> cached-count 0))
+          (displayln "gxtest cached: " cached-count " cached, 0 executed")
+          (force-output))
+        0)
+      (let* ((ordered (if (and (fx> cores 1) (pair? (cdr uncached)))
+                        (order-parallel-files uncached dur-db)
+                        uncached))
+             (multi? (and (pair? all-files) (pair? (cdr all-files))))
+             (par-cap (max 1 (min cores (gxtest-mem-proc-cap) (length ordered))))
+             (prewarm-imps (gxtest-zygote-collect-prewarm-imports ordered))
+             (cwd (current-directory))
+             (tmp-base (or (getenv "TMPDIR" #f) "/tmp"))
+             (pid-str (number->string (getpid)))
+             (out-files (make-hash-table-eq))
+             (id->file (make-hash-table-eq))
+             (jobs
+              (let lp ((rest ordered) (idx 1) (acc []))
+                (if (null? rest)
+                  (reverse acc)
+                  (let* ((f (car rest))
+                         (seq (atomic-fxbox-fetch-add! +gxtest-zygote-out-seq+ 1 (memory-order relaxed)))
+                         (outp (path-expand (string-append "gz-out-" pid-str "-" (number->string seq) ".log") tmp-base)))
+                    (hash-put! out-files idx outp)
+                    (hash-put! id->file idx f)
+                    (lp (cdr rest) (fx1+ idx) (cons (list idx f outp) acc)))))))
+        (def (cleanup-out-files!)
+          (hash-for-each
+            (lambda (_k p)
+              (with-catch void (lambda () (when (file-exists? p) (delete-file p)))))
+            out-files))
+        (let-values (((sock-path lock-path) (gxtest-zygote-socket-paths features global?)))
+          (if (equal? (getenv "GERBIL_ZYGOTE_ACTIVE_SOCK" #f) sock-path)
+            (begin (cleanup-out-files!) #f)
+            (let ((run-body
+                   (lambda ()
+                     (let ((env-alist (get-environment-variables)))
+                       (unwind-protect
+            (let attempt ((tries 0))
+              (if (fx>= tries 2)
+                #f
+                (let ((fd (gxtest-zygote-connect-or-spawn! sock-path lock-path features global? par-cap)))
+                  (if (fx< fd 0)
+                    #f
+                    (let ((req-str
+                           (string-append
+                            (object->string
+                             (list 'run-batch cwd verbosity filter par-cap env-alist prewarm-imps jobs))
+                            "\n"))
+                          (t0 (time->seconds (current-time)))
+                          (failures [])
+                          (quarantine [])
+                          (ran-count 0)
+                          (status 'ok))
+                      (unwind-protect
+                        (if (not (zygote-fd-write-all fd req-str))
+                          (set! status 'retry)
+                          (let read-lp ()
+                            (let ((line (zygote-fd-read-line fd 600000)))
+                              (cond
+                               ((not (string? line))
+                                (set! status 'fallback))
+                               (else
+                                (let ((msg (with-catch (lambda (_) #f)
+                                             (lambda () (call-with-input-string line read)))))
+                                  (match msg
+                                    (['stale]
+                                     (set! status 'stale))
+                                    (['unsafe]
+                                     (set! status 'fallback))
+                                    (['error _]
+                                     (set! status 'fallback))
+                                    (['done jid ex sig]
+                                     (let ((file (hash-get id->file jid))
+                                           (outp (hash-get out-files jid)))
+                                       (when file
+                                         (set! ran-count (fx1+ ran-count))
+                                         (cond
+                                          ;; (`inv_SignalCrashQuarantineRetryNoFalseFailure`):
+                                          ;; Any fatal signal in a Zygote child is retried cleanly in fresh execve!
+                                          ((fx> sig 0)
+                                           (set! quarantine (cons file quarantine)))
+                                          ((fx= ex 0)
+                                           (when outp
+                                             (gxtest-zygote-relay-output! outp file multi?)
+                                             (with-catch void (lambda () (when (file-exists? outp) (delete-file outp)))))
+                                           (when (and incremental? cache-ctx)
+                                             (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0))
+                                             (let ((key (hash-get file-keys file)))
+                                               (cache-receipt-write! cache-dir key file cache-ctx)
+                                               (gxtest-cas-publish-pass! cas key file))))
+                                          (else
+                                           (when outp
+                                             (gxtest-zygote-relay-output! outp file multi?)
+                                             (with-catch void (lambda () (when (file-exists? outp) (delete-file outp)))))
+                                           (let ((detail (string-append "exit status " (number->string ex))))
+                                             (set! failures (cons (cons file detail) failures))
+                                             (when multi?
+                                               (displayln "ERROR MODULE " file " " detail)
+                                               (force-output)))))))
+                                     (read-lp))
+                                    (['batch-done]
+                                     (set! status 'done))
+                                    (_
+                                     (set! status 'fallback)))))))))
+                        (zygote-fd-close fd))
+                      (cond
+                       ((or (eq? status 'stale) (eq? status 'retry))
+                        (thread-sleep! 0.05)
+                        (attempt (fx1+ tries)))
+                       ((eq? status 'done)
+                        (let ((q-code
+                               (if (null? quarantine)
+                                 0
+                                 (run-isolated-tests (reverse quarantine) filter features verbosity global?
+                                                     (max 1 (min par-cap (length quarantine)))
+                                                     #f #t incremental? cache-dir cas #t
+                                                     cache-ctx file-keys (fx> cores 1) dur-db #f))))
+                          (when (and incremental? cache-ctx)
+                            (save-cache-context-db! cache-ctx cache-dir))
+                          (when (and incremental? (fx> cached-count 0))
+                            (displayln "gxtest cached: " cached-count " cached, " ran-count " executed")
+                            (force-output))
+                          (cond
+                           ((and (null? failures) (fx= q-code 0)) 0)
+                           ((pair? failures)
+                            (when multi?
+                              (displayln "FAILED MODULES (" (length failures) "):")
+                              (for-each
+                                (lambda (failure)
+                                  (displayln "  " (car failure) ": " (cdr failure)))
+                                (reverse! failures))
+                              (force-output))
+                            42)
+                           (else q-code))))
+                       (else #f)))))))
+                         (cleanup-out-files!))))))
+              (if (fx> par-cap 1)
+                (jobserver-with-root par-cap run-body #f)
+                (run-body)))))))))

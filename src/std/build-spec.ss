@@ -75,6 +75,8 @@
     (gxc: "os/sockopt" "-cc-options" "-D _GNU_SOURCE")
     (gxc: "os/hostname" "-cc-options" "-D _GNU_SOURCE")
     "os/pid"
+    (gxc: "os/zygote" (extra-inputs: ("os/zygote-native.h"))
+          "-cc-options" "-D_GNU_SOURCE")
     (gxc: "os/pty" (extra-inputs: ("os/pty-native.h"))
           "-cc-options" "-D_GNU_SOURCE"
           "-ld-options" ,(cond-expand (darwin "") (else "-lutil")))
