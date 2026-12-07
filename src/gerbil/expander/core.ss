@@ -13,9 +13,9 @@ namespace: gx
 (extern namespace: #f
   ##primordial-thread
   __compile-top __compile-top-source __eval-import
-  HashTable::t symbol-hash-table::t unused-obj
+  HashTable::t symbol-hash-table::t make-symbol-hash-table symbolic-hash unused-obj
   make-local-symbolic-hash-table make-symbolic-hash-table/unseeded
-  symbolic-table-ref symbolic-table-set! make-symbolic-table
+  symbolic-table-ref symbolic-table-set! make-symbolic-table raw-table-for-each
   __gc-table::t make-gc-table gc-table-ref gc-table-set! gc-table-clear!)
 (declare (not safe))
 
@@ -179,7 +179,30 @@ namespace: gx
   print: ())
 (defstruct (prelude-context top-context) (path import e)
   print: ())
-(defstruct (local-context phi-context) ())
+;; 60-bit (64-bit host) / 28-bit (32-bit host) 2-hash Bloom signature for local-context keys.
+;; Zero heap allocation, zero division, pure fixnum shifts and bitmasks.
+(def +local-bloom-wide?+ (fixnum? (fxarithmetic-shift-left 1 59)))
+(defrules local-bloom-sig ()
+  ((_ sym)
+   (let ((h (##symbol-hash sym)))
+     (if +local-bloom-wide?+
+       (fxior (fxarithmetic-shift-left 1 (fxand h 31))
+              (fxarithmetic-shift-left 1 (fx+ 28 (fxand (fxarithmetic-shift-right h 5) 31))))
+       (fxior (fxarithmetic-shift-left 1 (fxand h 15))
+              (fxarithmetic-shift-left 1 (fx+ 12 (fxand (fxarithmetic-shift-right h 4) 15))))))))
+
+;; Local lexical scope context with:
+;;   - O(1) `boundary` pointer to first non-local ancestor (`inv_BoundaryPointsToNonLocal`)
+;;   - Per-scope-tree `root-box` `#(mut-ver phi-shifted?)` for zero cross-tree pollution
+;;     (`inv_NoCrossTreePollution`) and wait-free `phi != 0` skip (`inv_PhiShiftedFlagPrecedesUpPublish`)
+;;   - Hierarchical 2-hash Bloom masks (`self-bloom`, `chain-bloom`) guarded by `snap-ver`
+;;     (`inv_ChainBloomSupersetWhenFresh`, `inv_StaleParentTaintsChild`)
+;;   - Zero-allocation 2-slot inline storage (`k0/v0`, `k1/v1`) spilling lazily to a bare
+;;     unwrapped `symbol-hash-table::t` (`inv_SpillPreservesAllInlineBindings`,
+;;     `inv_RebindInlineDoesNotDuplicateOrSpill`).
+(defstruct (local-context phi-context)
+  (boundary root-box snap-ver self-bloom chain-bloom has-child? k0 v0 k1 v1)
+  print: ())
 
 (defmethod {:init! phi-context}
   (lambda (self id (super (current-expander-context)))
@@ -187,7 +210,33 @@ namespace: gx
 
 (defmethod {:init! local-context}
   (lambda (self (super (current-expander-context)))
-    (struct-instance-init! self (gensym 'L) (make-local-symbolic-hash-table) super)))
+    (set! (&expander-context-id self) 'L)
+    (set! (&expander-context-table self) #f)
+    (set! (&phi-context-super self) super)
+    (set! (&phi-context-up self) #f)
+    (set! (&phi-context-down self) #f)
+    (set! (&local-context-self-bloom self) 0)
+    (set! (&local-context-has-child? self) #f)
+    (set! (&local-context-k0 self) unused-obj)
+    (set! (&local-context-v0 self) #f)
+    (set! (&local-context-k1 self) unused-obj)
+    (set! (&local-context-v1 self) #f)
+    (if (and (##structure? super)
+             (##eq? (##structure-type super) local-context::t))
+      (begin
+        (set! (&local-context-has-child? super) #t)
+        (let* ((rbox (&local-context-root-box super))
+               (cur-ver (__atomic-slot-load rbox 0 (__memory-order-code acquire)))
+               (fresh? (fx= (&local-context-snap-ver super) cur-ver)))
+          (set! (&local-context-boundary self) (&local-context-boundary super))
+          (set! (&local-context-root-box self) rbox)
+          (set! (&local-context-snap-ver self) (if fresh? cur-ver -1))
+          (set! (&local-context-chain-bloom self) (if fresh? (&local-context-chain-bloom super) 0))))
+      (begin
+        (set! (&local-context-boundary self) super)
+        (set! (&local-context-root-box self) (##vector 0 #f))
+        (set! (&local-context-snap-ver self) 0)
+        (set! (&local-context-chain-bloom self) 0)))))
 
 ;; bindings
 (defstruct binding (id key phi properties)
@@ -948,6 +997,7 @@ namespace: gx
 (def __phi-context-shift-mutex (make-mutex 'expander/phi-shift))
 
 (def __expander-mark-slot-subst 1)
+(def __expander-context-slot-table 2)
 (def __phi-context-slot-up 4)
 (def __phi-context-slot-down 5)
 
@@ -1068,14 +1118,36 @@ namespace: gx
         (let ((t (and (##structure? ctx) (##structure-type ctx))))
           (cond
            ((##eq? t local-context::t)
-            (let ((tab (&expander-context-table ctx)))
-              (or (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                        (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                             (fast-symtab-ref obj key #f))
-                        (hash-get tab key)))
-                    (expander-table-ref tab key))
+            (if sym?
+              (let* ((sig (local-bloom-sig key))
+                     (rbox (&local-context-root-box ctx))
+                     (cur-ver (##vector-ref rbox 0)))
+                (let loc-lp ((c ctx))
+                  (if (and (fx= (&local-context-snap-ver c) cur-ver)
+                           (not (fx= (fxand (&local-context-chain-bloom c) sig) sig)))
+                    ;; O(1) Bloom-proven jump directly to non-local boundary (`inv_FastResolvePhi0MatchesOracle`)
+                    (let ((b (&local-context-boundary c)))
+                      (and b (lp b cache)))
+                    (or (and (fx= (fxand (&local-context-self-bloom c) sig) sig)
+                             (let ((tab (&expander-context-table c)))
+                               (cond
+                                ((not tab)
+                                 (cond
+                                  ((##eq? (&local-context-k0 c) key) (&local-context-v0 c))
+                                  ((##eq? (&local-context-k1 c) key) (&local-context-v1 c))
+                                  (else #f)))
+                                ((and (##structure? tab)
+                                      (##eq? (##structure-type tab) symbol-hash-table::t))
+                                 (fast-symtab-ref tab key #f))
+                                (else
+                                 (expander-table-ref tab key)))))
+                        (let ((sup (&phi-context-super c)))
+                          (and sup
+                               (if (and (##structure? sup)
+                                        (##eq? (##structure-type sup) local-context::t))
+                                 (loc-lp sup)
+                                 (lp sup cache))))))))
+              (or (local-context-get ctx key)
                   (let ((sup (&phi-context-super ctx)))
                     (and sup (lp sup cache))))))
            ((and (##eq? t module-context::t) (core-source-module-context? ctx))
@@ -1214,27 +1286,32 @@ namespace: gx
       (let lp ((ctx ctx) (cache init-cache))
         (let ((t (and (##structure? ctx) (##structure-type ctx))))
           (if (##eq? t local-context::t)
-            (let ((next-phi
-                   (if (fxpositive? phi)
-                     (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire))
-                     (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))))
-              (or (and next-phi
-                       (let ((shifted (if (fx= phi 1)
-                                        next-phi
-                                        (if (fx= phi -1)
+            (if (not (##vector-ref (&local-context-root-box ctx) 1))
+              ;; O(1) wait-free skip over all local-context frames when no local in this scope
+              ;; tree has ever been phi-shifted (`inv_PhiShiftedFlagPrecedesUpPublish`).
+              (let ((b (&local-context-boundary ctx)))
+                (and b (lp b cache)))
+              (let ((next-phi
+                     (if (fxpositive? phi)
+                       (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire))
+                       (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))))
+                (or (and next-phi
+                         (let ((shifted (if (fx= phi 1)
                                           next-phi
-                                          (core-context-shift-existing next-phi (if (fxpositive? phi) (fx1- phi) (fx1+ phi)))))))
-                         (and shifted
-                              (let ((tab (&expander-context-table shifted)))
-                                (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                                  (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                    (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                                      (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                                           (fast-symtab-ref obj key #f))
-                                      (hash-get tab key)))
-                                  (expander-table-ref tab key))))))
-                  (let ((sup (&phi-context-super ctx)))
-                    (and sup (lp sup cache)))))
+                                          (if (fx= phi -1)
+                                            next-phi
+                                            (core-context-shift-existing next-phi (if (fxpositive? phi) (fx1- phi) (fx1+ phi)))))))
+                           (and shifted
+                                (let ((tab (&expander-context-table shifted)))
+                                  (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
+                                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+                                        (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
+                                             (fast-symtab-ref obj key #f))
+                                        (hash-get tab key)))
+                                    (expander-table-ref tab key))))))
+                    (let ((sup (&phi-context-super ctx)))
+                      (and sup (lp sup cache))))))
             (let* ((is-phi? (and t
                                  (or (##eq? t module-context::t)
                                      (##eq? t prelude-context::t)
@@ -1479,9 +1556,13 @@ namespace: gx
     (or existing
         (let (super (&phi-context-super ctx))
           (if super
-            (let* ((super (core-context-shift/locked super delta))
-                   (ctx+d (make-delta-context ctx super)))
-              ctx+d)
+            (let ((super (core-context-shift/locked super delta)))
+              ;; Mark scope-tree `phi-shifted?` BEFORE release-publishing `up`/`down`
+              ;; (`inv_PhiShiftedFlagPrecedesUpPublish`).
+              (when (and (##structure? ctx) (##eq? (##structure-type ctx) local-context::t))
+                (__atomic-slot-exchange! (&local-context-root-box ctx) 1 #t
+                                         (__memory-order-code release)))
+              (make-delta-context ctx super))
             (error "Bad context" ctx))))))
 
 (def (core-context-shift/locked ctx phi)
@@ -1521,37 +1602,133 @@ namespace: gx
             (core-context-shift-alloc ctx -1 core-context-shift-down phi)))))
      (else ctx))))
 
-;; Direct symbolic-table lookup/store with transparent fallback to `hash-get` /
-;; `hash-put!` for non-symbol keys or custom tables (`inv_SymbolicFallbackSafe`).
+;; Direct symbolic-table lookup/store supporting both bare unwrapped
+;; `symbol-hash-table::t` and `HashTable::t`-wrapped tables, with transparent
+;; fallback to `hash-get` / `hash-put!` for non-symbol keys or custom tables
+;; (`inv_SymbolicFallbackSafe`).
 (def (expander-table-ref tab key)
-  (if (and (##structure? tab)
-           (##eq? (##structure-type tab) HashTable::t))
-    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-      (if (and (##structure? obj)
-               (##eq? (##structure-type obj) symbol-hash-table::t)
-               (symbol? key))
-        (fast-symtab-ref obj key #f)
-        (hash-get tab key)))
+  (if (##structure? tab)
+    (let ((st (##structure-type tab)))
+      (cond
+       ((##eq? st symbol-hash-table::t)
+        (and (symbol? key) (fast-symtab-ref tab key #f)))
+       ((##eq? st HashTable::t)
+        (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+          (if (and (##structure? obj)
+                   (##eq? (##structure-type obj) symbol-hash-table::t)
+                   (symbol? key))
+            (fast-symtab-ref obj key #f)
+            (hash-get tab key))))
+       (else
+        (hash-get tab key))))
     (hash-get tab key)))
 
 (def (expander-table-set! tab key val)
-  (if (and (##structure? tab)
-           (##eq? (##structure-type tab) HashTable::t))
-    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-      (if (and (##structure? obj)
-               (##eq? (##structure-type obj) symbol-hash-table::t)
-               (symbol? key))
-        (symbolic-table-set! obj key val)
-        (hash-put! tab key val)))
+  (if (##structure? tab)
+    (let ((st (##structure-type tab)))
+      (cond
+       ((##eq? st symbol-hash-table::t)
+        (symbolic-table-set! tab key val))
+       ((##eq? st HashTable::t)
+        (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+          (if (and (##structure? obj)
+                   (##eq? (##structure-type obj) symbol-hash-table::t)
+                   (symbol? key))
+            (symbolic-table-set! obj key val)
+            (hash-put! tab key val))))
+       (else
+        (hash-put! tab key val))))
     (hash-put! tab key val))
   val)
 
+(def (local-context-get ctx key)
+  (let ((tab (&expander-context-table ctx)))
+    (cond
+     ((not tab)
+      (cond
+       ((##eq? (&local-context-k0 ctx) key) (&local-context-v0 ctx))
+       ((##eq? (&local-context-k1 ctx) key) (&local-context-v1 ctx))
+       (else #f)))
+     ((and (symbol? key)
+           (##structure? tab)
+           (##eq? (##structure-type tab) symbol-hash-table::t))
+      (fast-symtab-ref tab key #f))
+     (else
+      (expander-table-ref tab key)))))
+
+(def (local-context-spill-to-hash! ctx key val)
+  (let ((ht (make-hash-table-eq))
+        (tab (&expander-context-table ctx)))
+    (if (not tab)
+      (let ((k0 (&local-context-k0 ctx))
+            (k1 (&local-context-k1 ctx)))
+        (unless (##eq? k0 unused-obj)
+          (hash-put! ht k0 (&local-context-v0 ctx)))
+        (unless (##eq? k1 unused-obj)
+          (hash-put! ht k1 (&local-context-v1 ctx))))
+      (if (and (##structure? tab) (##eq? (##structure-type tab) symbol-hash-table::t))
+        (raw-table-for-each tab (lambda (k v) (hash-put! ht k v)))
+        (hash-for-each (lambda (k v) (hash-put! ht k v)) tab)))
+    (hash-put! ht key val)
+    ;; Release-publish populated table without clearing inline slots (`inv_SpillPreservesAllInlineBindings`).
+    (__atomic-struct-set! ctx __expander-context-slot-table ht (__memory-order-code release))
+    val))
+
+(def (local-context-put! ctx key val)
+  (let* ((sym? (symbol? key))
+         (sig (if sym? (local-bloom-sig key) 0)))
+    (when sym?
+      (set! (&local-context-self-bloom ctx) (fxior (&local-context-self-bloom ctx) sig))
+      (set! (&local-context-chain-bloom ctx) (fxior (&local-context-chain-bloom ctx) sig)))
+    (let ((tab (&expander-context-table ctx)))
+      (cond
+       ((not tab)
+        (if sym?
+          (let ((k0 (&local-context-k0 ctx)))
+            (cond
+             ((or (##eq? k0 unused-obj) (##eq? k0 key))
+              ;; In-place insert/rebind in slot 0 (`inv_RebindInlineDoesNotDuplicateOrSpill`)
+              (set! (&local-context-v0 ctx) val)
+              (set! (&local-context-k0 ctx) key))
+             (else
+              (let ((k1 (&local-context-k1 ctx)))
+                (if (or (##eq? k1 unused-obj) (##eq? k1 key))
+                  (begin
+                    (set! (&local-context-v1 ctx) val)
+                    (set! (&local-context-k1 ctx) key))
+                  ;; 3rd distinct symbol key: prepare bare unwrapped `symbol-hash-table::t`
+                  ;; containing k0, k1, and key BEFORE release-publishing (`inv_SpillPreservesAllInlineBindings`).
+                  (let ((raw (make-symbol-hash-table (make-vector 8 unused-obj) 0 4 symbolic-hash eq? 0 #f)))
+                    (symbolic-table-set! raw k0 (&local-context-v0 ctx))
+                    (symbolic-table-set! raw k1 (&local-context-v1 ctx))
+                    (symbolic-table-set! raw key val)
+                    (__atomic-struct-set! ctx __expander-context-slot-table raw
+                                          (__memory-order-code release))))))))
+          (local-context-spill-to-hash! ctx key val)))
+       ((and (##structure? tab) (##eq? (##structure-type tab) symbol-hash-table::t))
+        (if sym?
+          (symbolic-table-set! tab key val)
+          (local-context-spill-to-hash! ctx key val)))
+       (else
+        (expander-table-set! tab key val))))
+    ;; Late outer mutation after child creation: atomically bump per-tree version
+    ;; (`inv_ChainBloomSupersetWhenFresh`, `inv_StaleParentTaintsChild`).
+    (when (&local-context-has-child? ctx)
+      (let* ((rbox (&local-context-root-box ctx))
+             (cur (__atomic-slot-load rbox 0 (__memory-order-code acquire))))
+        (__atomic-slot-exchange! rbox 0 (fx1+ cur) (__memory-order-code release))))
+    val))
+
 (def (core-context-get ctx key)
-  (expander-table-ref (&expander-context-table ctx) key))
+  (if (and (##structure? ctx) (##eq? (##structure-type ctx) local-context::t))
+    (local-context-get ctx key)
+    (expander-table-ref (&expander-context-table ctx) key)))
 
 (def (core-context-put! ctx key val)
   ;;(displayln `(core-context-put! ,(expander-context-id ctx) ,key ,val))
-  (expander-table-set! (&expander-context-table ctx) key val))
+  (if (and (##structure? ctx) (##eq? (##structure-type ctx) local-context::t))
+    (local-context-put! ctx key val)
+    (expander-table-set! (&expander-context-table ctx) key val)))
 
 ;; Private uninterned symbol sentinel keys stored inside compiled `.ssi` context tables
 ;; BEFORE publication (preserving exact `phi-context`/`module-context` struct ABI,
@@ -1642,9 +1819,9 @@ namespace: gx
     (__core-context-resolve-lazy ctx lazy key)))
 
 (def (core-context-get/lazy ctx key)
-  (let ((tab (&expander-context-table ctx)))
-    (if (##eq? (##structure-type ctx) local-context::t)
-      (expander-table-ref tab key)
+  (if (##eq? (##structure-type ctx) local-context::t)
+    (local-context-get ctx key)
+    (let ((tab (&expander-context-table ctx)))
       (or (expander-table-ref tab key)
           (and (fast-phi-context? ctx)
                (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
@@ -1653,18 +1830,21 @@ namespace: gx
                        ctx lazy key (current-expander-lazy-cache)))))))))
 (def (core-context-resolve ctx key)
   (let lp ((ctx ctx))
-    (let ((tab (&expander-context-table ctx)))
-      (cond
-       ((hash-get tab key))
-       ((and (&phi-context? ctx)
-             (not (local-context? ctx))
-             (hash-get tab +lazy-imports-key+))
-        => (lambda (lazy)
-             (or (__core-context-resolve-lazy ctx lazy key)
-                 (let ((sup (&phi-context-super ctx)))
-                   (and sup (lp sup))))))
-       ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-       (else #f)))))
+    (if (and (##structure? ctx) (##eq? (##structure-type ctx) local-context::t))
+      (or (local-context-get ctx key)
+          (let ((sup (&phi-context-super ctx)))
+            (and sup (lp sup))))
+      (let ((tab (&expander-context-table ctx)))
+        (cond
+         ((expander-table-ref tab key))
+         ((and (&phi-context? ctx)
+               (expander-table-ref tab +lazy-imports-key+))
+          => (lambda (lazy)
+               (or (__core-context-resolve-lazy ctx lazy key)
+                   (let ((sup (&phi-context-super ctx)))
+                     (and sup (lp sup))))))
+         ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
+         (else #f))))))
 
 (def (core-context-bind! ctx key val rebind)
   (cond
@@ -1675,7 +1855,11 @@ namespace: gx
 
 (def (core-context-top (ctx (current-expander-context))
                        (stop? top-context?))
-  (let lp ((ctx ctx))
+  (let lp ((ctx (if (and (##eq? stop? top-context?)
+                         (##structure? ctx)
+                         (##eq? (##structure-type ctx) local-context::t))
+                  (&local-context-boundary ctx)
+                  ctx)))
     (cond
      ((stop? ctx) ctx)
      ((phi-context? ctx)
@@ -1683,7 +1867,10 @@ namespace: gx
      (else #f))))
 
 (def (core-context-root (ctx (current-expander-context)))
-  (let lp ((ctx ctx))
+  (let lp ((ctx (if (and (##structure? ctx)
+                         (##eq? (##structure-type ctx) local-context::t))
+                  (&local-context-boundary ctx)
+                  ctx)))
     (if (phi-context? ctx)
       (lp (&phi-context-super ctx))
       ctx)))

@@ -40,11 +40,20 @@
              (base (import-module ':gerbil/base #f #f))
              (pre  (make-prelude-context base root))
              (gkey (gensym 'probe-sym)))
-        ;; Standard expander contexts are backed by symbol-hash-table::t
+        ;; Standard expander contexts are backed by symbol-hash-table::t;
+        ;; local-context starts zero-alloc inline (#f table) and spills lazily
+        ;; to a bare unwrapped symbol-hash-table::t on the 3rd distinct symbol key.
         (check (symbolic-backed-hash-table? (&expander-context-table root)) => #t)
         (check (symbolic-backed-hash-table? (&expander-context-table top)) => #t)
         (check (symbolic-backed-hash-table? (&expander-context-table mod)) => #t)
-        (check (symbolic-backed-hash-table? (&expander-context-table loc)) => #t)
+        (check (&expander-context-table loc) => #f)
+        (core-context-put! loc 'loc-a 1)
+        (core-context-put! loc 'loc-b 2)
+        (check (&expander-context-table loc) => #f)
+        (core-context-put! loc 'loc-c 3)
+        (check (and (##structure? (&expander-context-table loc))
+                    (##eq? (##structure-type (&expander-context-table loc)) symbol-hash-table::t))
+               => #t)
         (check (symbolic-backed-hash-table? (&expander-context-table pre)) => #t)
 
         ;; Export index phase tables are also symbolic-backed
