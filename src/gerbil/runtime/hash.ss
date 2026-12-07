@@ -609,6 +609,23 @@ namespace: #f
    (else
     (apply make-hash-table test: eqv? args))))
 
+;; Compact zero-PRNG symbolic hash tables for ephemeral compiler/expander
+;; lexical scopes (`local-context` and mark substitutions). Avoids global PRNG
+;; contention (`random-integer`) and 32-slot over-allocation for 1-4 binding frames.
+(def (make-local-symbolic-hash-table)
+  => HashTable
+  (HashTable
+   (make-symbol-hash-table (make-vector 8 (macro-unused-obj)) 0 4 symbolic-hash eq? 0 #f)))
+
+(def (make-symbolic-hash-table/unseeded size-hint)
+  => HashTable
+  (let* ((size (if (and (fixnum? size-hint) (fx<= size-hint 2))
+                 8
+                 (raw-table-size-hint->size size-hint)))
+         (table (make-vector size (macro-unused-obj))))
+    (HashTable
+     (make-symbol-hash-table table 0 (fxarithmetic-shift-right size 1) symbolic-hash eq? 0 #f))))
+
 (def (make-hash-table-symbolic . args)
   (cond
    ((null? args)

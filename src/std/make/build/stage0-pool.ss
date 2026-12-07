@@ -21,6 +21,7 @@
   +stage0-worker-max-jobs+
   +stage0-pool-min-dirty+
   stage0-worker-pool-stats
+  stage0-zygote-fork-count
   stage0-reset-stats!
   stage0-inc-runs!
   stage0-inc-recycles!
@@ -28,6 +29,7 @@
   stage0-inc-need-deps!
   stage0-pool-spec-eligible?
   stage0-spec-modf-and-opts
+  stage0-external-prewarm-ids
   make-stage0-worker-pool)
 
 ;; and Transitive Critical-Path Weight Estimator (`compute-critical-path-weights`).
@@ -152,6 +154,8 @@
 (def +stage0-last-recycles+ 0)
 (def +stage0-last-overflow-retries+ 0)
 (def +stage0-last-need-deps+ 0)
+(def +stage0-last-zygote-forks+ 0)
+(def +stage0-zygote-dir-seq+ 0)
 
 (def (stage0-worker-pool-stats)
   (with-lock +stage0-stats-mx+
@@ -161,6 +165,9 @@
               +stage0-last-overflow-retries+
               +stage0-last-need-deps+))))
 
+(def (stage0-zygote-fork-count)
+  (with-lock +stage0-stats-mx+
+    (lambda () +stage0-last-zygote-forks+)))
 
 (def (stage0-reset-stats!)
   (with-lock +stage0-stats-mx+
@@ -168,7 +175,18 @@
       (set! +stage0-last-runs+ 0)
       (set! +stage0-last-recycles+ 0)
       (set! +stage0-last-overflow-retries+ 0)
-      (set! +stage0-last-need-deps+ 0))))
+      (set! +stage0-last-need-deps+ 0)
+      (set! +stage0-last-zygote-forks+ 0))))
+
+(def (stage0-inc-zygote-forks!)
+  (with-lock +stage0-stats-mx+
+    (lambda () (set! +stage0-last-zygote-forks+ (fx1+ +stage0-last-zygote-forks+)))))
+
+(def (stage0-next-zygote-dir-seq!)
+  (with-lock +stage0-stats-mx+
+    (lambda ()
+      (set! +stage0-zygote-dir-seq+ (fx1+ +stage0-zygote-dir-seq+))
+      +stage0-zygote-dir-seq+)))
 
 (def (stage0-inc-runs!)
   (with-lock +stage0-stats-mx+
@@ -186,172 +204,93 @@
   (with-lock +stage0-stats-mx+
     (lambda () (set! +stage0-last-need-deps+ (fx1+ +stage0-last-need-deps+)))))
 
-(defstruct stage0-worker (proc seq jobs cap-kb closed?))
+(defstruct stage0-worker (kind proc sock reader writer seq jobs cap-kb closed?))
 
-(def +stage0-worker-loop-expr+
-  (string-append
-   "(import :gerbil/expander :gerbil/compiler :gerbil/compiler/base) "
-   "(let ((out-port (current-output-port)) "
-   "      (home-lib (path-expand \"\" (path-normalize (path-expand \"lib\" (gerbil-home)))))) "
-   "  (define (strip-nest id) "
-   "    (let* ((s (symbol->string id)) (len (string-length s))) "
-   "      (let lp ((i 0)) "
-   "        (cond ((fx>= i len) id) "
-   "              ((eqv? (string-ref s i) #\\~) (string->symbol (substring s 0 i))) "
-   "              (else (lp (fx1+ i))))))) "
-   "  (define (ctx-path-str ctx) "
-   "    (let ((mp (and (module-context? ctx) (module-context-path ctx)))) "
-   "      (cond ((string? mp) mp) "
-   "            ((and (pair? mp) (string? (car mp))) (car mp)) "
-   "            (else #f)))) "
-   "  (define (collect-deps mod self-id) "
-   "    (let ((seen (make-hash-table-eq)) (acc (quote ())) (ss-paths (quote ()))) "
-   "      (define (add! in) "
-   "        (cond "
-   "         ((or (module-context? in) (prelude-context? in)) "
-   "          (let ((did (expander-context-id in))) "
-   "            (when did "
-   "              (let ((top (strip-nest did))) "
-   "                (when (and (not (eq? top self-id)) (not (hash-get seen top))) "
-   "                  (hash-put! seen top #t) (set! acc (cons top acc)) "
-   "                  (let ((p (ctx-path-str in))) "
-   "                    (when (and p (string-suffix? \".ss\" p)) "
-   "                      (set! ss-paths (cons p ss-paths))))))))) "
-   "         ((module-import? in) (add! (module-import-source in))) "
-   "         ((module-export? in) (add! (module-export-context in))) "
-   "         ((import-set? in) (add! (import-set-source in))))) "
-   "      (let ((pre (core-context-prelude mod))) (when pre (add! pre))) "
-   "      (for-each add! (module-context-import mod)) "
-   "      (cons acc ss-paths))) "
-   "  (define (collect-transitive-cas-deps mod self-id srcpath) "
-   "    (let ((visited (make-hash-table-eq)) (dep-ids (make-hash-table-eq)) (dep-files (make-hash-table))) "
-   "      (define (add-file! p) "
-   "        (when (and (string? p) (file-exists? p)) "
-   "          (let ((np (path-normalize (path-expand p)))) "
-   "            (unless (string-prefix? home-lib np) "
-   "              (hash-put! dep-files np #t))))) "
-   "      (define (add-fps! np) "
-   "        (let ((fps (hash-get gx#__module-source-fingerprints np))) "
-   "          (when (list? fps) "
-   "            (for-each (lambda (e) (when (pair? e) (add-file! (car e)))) fps)))) "
-   "      (define (visit-ctx! c) "
-   "        (when (and c (not (hash-get visited c))) "
-   "          (hash-put! visited c #t) "
-   "          (let ((did (expander-context-id c))) "
-   "            (when did "
-   "              (let ((top (strip-nest did))) "
-   "                (unless (eq? top self-id) "
-   "                  (hash-put! dep-ids top #t) "
-   "                  (let ((p (ctx-path-str c))) "
-   "                    (when (and p (file-exists? p)) "
-   "                      (let ((np (path-normalize (path-expand p)))) "
-   "                        (unless (string-prefix? home-lib np) "
-   "                          (hash-put! dep-files np #t) "
-   "                          (add-fps! np) "
-   "                          (when (string-suffix? \".ssi\" np) "
-   "                            (let* ((base (path-strip-extension np)) "
-   "                                   (ssxi (string-append base \".ssxi.ss\"))) "
-   "                              (when (file-exists? ssxi) (hash-put! dep-files ssxi #t)) "
-   "                              (let ((ph0 (string-append base \"~0.scm\"))) "
-   "                                (when (file-exists? ph0) (hash-put! dep-files ph0 #t))) "
-   "                              (let lp ((k 1)) "
-   "                                (let ((ph (string-append base \"~\" (number->string k) \".scm\"))) "
-   "                                  (when (file-exists? ph) "
-   "                                    (hash-put! dep-files ph #t) "
-   "                                    (lp (fx1+ k))))))))))))))) "
-   "          (let ((pre (core-context-prelude c))) (when pre (visit! pre))) "
-   "          (when (module-context? c) (for-each visit! (module-context-import c))))) "
-   "      (define (visit! in) "
-   "        (cond "
-   "         ((or (module-context? in) (prelude-context? in)) (visit-ctx! in)) "
-   "         ((module-import? in) (visit! (module-import-source in))) "
-   "         ((module-export? in) (visit! (module-export-context in))) "
-   "         ((import-set? in) (visit! (import-set-source in))))) "
-   "      (visit-ctx! mod) "
-   "      (add-fps! (path-normalize (path-expand srcpath))) "
-   "      (cons (hash-keys dep-ids) (hash-keys dep-files)))) "
-   "  (define (over-watermark? recycle-bytes) "
-   "    (let* ((ps (##process-statistics)) "
-   "           (live (max (f64vector-ref ps 15) (+ (f64vector-ref ps 17) (f64vector-ref ps 19))))) "
-   "      (> live recycle-bytes))) "
-   "  (define (find-missing-active-dep-in-exn e active-tbl done-tbl) "
-   "    (let ((msg (call-with-output-string (lambda (p) (display-exception e p)))) "
-   "          (hits (quote ()))) "
-   "      (when (or (string-contains msg \"Cannot find library module\") "
-   "                (string-contains msg \"cannot find library module\")) "
-   "        (hash-for-each "
-   "         (lambda (id _) "
-   "           (when (not (hash-get done-tbl id)) "
-   "             (let ((sym-str (string-append \":\" (symbol->string id)))) "
-   "               (when (string-contains msg sym-str) "
-   "                 (set! hits (cons id hits)))))) "
-   "         active-tbl)) "
-   "      hits)) "
-   "  (let loop () "
-   "    (let ((req (read))) "
-   "      (unless (eof-object? req) "
-   "        (let* ((seq (list-ref req 0)) "
-   "               (srcdir (list-ref req 1)) "
-   "               (pkg-bundle-dir (list-ref req 2)) "
-   "               (w-load-path (list-ref req 3)) "
-   "               (srcpath (list-ref req 4)) "
-   "               (gxc-opts (list-ref req 5)) "
-   "               (active-ids (list-ref req 6)) "
-   "               (completed-ids (list-ref req 7)) "
-   "               (recycle-bytes (list-ref req 8)) "
-   "               (active-tbl (make-hash-table-eq)) "
-   "               (done-tbl (make-hash-table-eq))) "
-   "          (for-each (lambda (x) (hash-put! active-tbl x #t)) active-ids) "
-   "          (for-each (lambda (x) (hash-put! done-tbl x #t)) completed-ids) "
-   "          (with-catch "
-   "           (lambda (e) "
-   "             (let ((missing (find-missing-active-dep-in-exn e active-tbl done-tbl))) "
-   "               (if (pair? missing) "
-   "                 (begin "
-   "                   (with-catch void (lambda () (core-invalidate-module! srcpath))) "
-   "                   (write (list (quote __STAGE0_REPLY__) seq (quote need-deps) missing #f) out-port) "
-   "                   (newline out-port) (force-output out-port)) "
-   "                 (let ((msg (call-with-output-string (lambda (p) (display-exception e p))))) "
-   "                   (write (list (quote __STAGE0_REPLY__) seq (quote err) msg) out-port) "
-   "                   (newline out-port) (force-output out-port))))) "
-   "           (lambda () "
-   "             (current-directory srcdir) "
-   "             (set-load-path! w-load-path) "
-   "             (parameterize ((current-compilation-target (quote C)) "
-   "                            (current-compile-bundle-libdir pkg-bundle-dir) "
-   "                            (current-expander-compiling? #t)) "
-   "               (let* ((mod (import-module srcpath #f #f)) "
-   "                      (eid (expander-context-id mod)) "
-   "                      (dep-info (collect-deps mod eid)) "
-   "                      (deps (car dep-info)) "
-   "                      (dep-ss-paths (cdr dep-info)) "
-   "                      (missing (filter (lambda (d) "
-   "                                         (and (hash-get active-tbl d) "
-   "                                              (not (hash-get done-tbl d)))) "
-   "                                       deps))) "
-   "                 (if (pair? missing) "
-   "                   (begin "
-   "                     (core-invalidate-module! srcpath) "
-   "                     (write (list (quote __STAGE0_REPLY__) seq (quote need-deps) missing #t) out-port) "
-   "                     (newline out-port) (force-output out-port)) "
-   "                   (let ((co (vector (make-mutex (quote stage0/out)) "
-   "                                     (make-hash-table) (quote ()) (make-hash-table)))) "
-   "                     (parameterize ((current-compilation-output co)) "
-   "                       (compile-module srcpath gxc-opts)) "
-   "                     (let* ((cas-deps (collect-transitive-cas-deps mod eid srcpath)) "
-   "                            (raw (reverse (vector-ref co 2))) "
-   "                            (jobs (map (lambda (e) "
-   "                                         (list (list-ref e 0) (list-ref e 2) "
-   "                                               (list-ref e 3) (list-ref e 4))) "
-   "                                       raw)) "
-   "                            (emitted (hash-keys (vector-ref co 1))) "
-   "                            (rec? (over-watermark? recycle-bytes))) "
-   "                       (with-catch void (lambda () (core-invalidate-module! srcpath))) "
-   "                       (for-each (lambda (p) (with-catch void (lambda () (core-invalidate-module! p)))) dep-ss-paths) "
-   "                       (write (list (quote __STAGE0_REPLY__) seq (quote ok) jobs rec? "
-   "                                    (car cas-deps) (cdr cas-deps) emitted) out-port) "
-   "                       (newline out-port) (force-output out-port))))))))) "
-   "        (loop)))))"))
+(def +stage0-worker-compiled-expr+
+  "(import :std/make/build/stage0-worker) (stage0-worker-stdio-main)")
+
+(def +stage0-zygote-max-prewarm+ 64)
+
+(def (stage0-zygote-skip-prewarm-id? id)
+  (let ((s (symbol->string id)))
+    (or (string-prefix? "std/os/zygote" s)
+        (string-prefix? "std/net/httpd" s)
+        (string-prefix? "std/net/http/server" s)
+        (string-prefix? "std/db/" s)
+        (string-prefix? "std/misc/process" s)
+        (string-prefix? "std/make/daemon" s)
+        (string-prefix? "std/make/build/stage0-" s)
+        (string-prefix? "gerbil/compiler" s)
+        (string-prefix? "gerbil/expander" s))))
+
+(def (stage0-external-prewarm-ids pre-scanned-hints active-id-set)
+  (if (not pre-scanned-hints)
+    '()
+    (let ((counts (make-hash-table-eq)))
+      (hash-for-each
+        (lambda (_mod deps)
+          (when (list? deps)
+            (for-each
+              (lambda (d)
+                (when (and (symbol? d)
+                           (not (and active-id-set (hash-get active-id-set d)))
+                           (not (stage0-zygote-skip-prewarm-id? d)))
+                  (hash-put! counts d (fx1+ (hash-ref counts d 0)))))
+              deps)))
+        pre-scanned-hints)
+      (let* ((pairs (list-sort (lambda (a b) (fx> (cdr a) (cdr b)))
+                               (hash->list counts)))
+             (limit +stage0-zygote-max-prewarm+))
+        (let lp ((rest pairs) (n 0) (acc '()))
+          (if (or (null? rest) (fx>= n limit))
+            (reverse acc)
+            (let* ((sym (caar rest))
+                   (lib-sym (string->symbol (string-append ":" (symbol->string sym)))))
+              (lp (cdr rest) (fx1+ n) (cons lib-sym acc)))))))))
+
+;; Lazily load `:std/os/zygote` and `:std/io` runtime bindings on first real
+;; build invocation so `:std/make` bootstrap (`src/std/build.ss`) never pulls
+;; `:std/ffi` or `:std/io` during `stdlib` compilation.
+;; Vector layout: #(zygote-supported? unix-connect StreamSocket-reader StreamSocket-writer
+;;                  open-buffered-reader open-buffered-writer BufferedReader-read-line-utf8
+;;                  BufferedWriter-write-string-utf8 BufferedWriter-flush Socket-close)
+(def +stage0-zygote-rt-mx+ (make-mutex 'std/make/stage0-zygote-rt))
+(def +stage0-zygote-rt+ 'uninit)
+
+(def (stage0-zygote-runtime)
+  (let ((cur +stage0-zygote-rt+))
+    (if (not (eq? cur 'uninit))
+      cur
+      (with-lock +stage0-zygote-rt-mx+
+        (lambda ()
+          (if (not (eq? +stage0-zygote-rt+ 'uninit))
+            +stage0-zygote-rt+
+            (let ((rt (with-catch (lambda (_) #f)
+                        (lambda ()
+                          (eval '(begin
+                                   (import :std/os/zygote :std/io :std/net/address)
+                                   (vector zygote-supported?
+                                           unix-connect
+                                           StreamSocket-reader
+                                           StreamSocket-writer
+                                           open-buffered-reader
+                                           open-buffered-writer
+                                           BufferedReader-read-line-utf8
+                                           BufferedWriter-write-string-utf8
+                                           BufferedWriter-flush
+                                           Socket-close
+                                           (lambda (p) (UnixAddress p)))))))))
+              (set! +stage0-zygote-rt+ rt)
+              rt)))))))
+
+(def (stage0-zygote-enabled? srcdir libdir w-load-path)
+  (and srcdir
+       libdir
+       w-load-path
+       (not (equal? (getenv "GERBIL_STAGE0_NO_ZYGOTE" #f) "1"))
+       (not (getenv "GERBIL_BUILD_PREFIX" #f))
+       (let ((rt (stage0-zygote-runtime)))
+         (and rt ((vector-ref rt 0))))))
 
 (def (stage0-pool-spec-eligible? spec)
   (cond
@@ -367,8 +306,10 @@
     (values spec '())
     (values (cadr spec) (gsc-compile-opts (cddr spec)))))
 
-(def (make-stage0-worker-pool max-workers)
+(def (make-stage0-worker-pool max-workers
+                              (srcdir #f) (libdir #f) (w-load-path #f) (prewarm-ids '()))
   (let* ((mx (make-mutex 'std/make/stage0-pool))
+         (seed-mx (make-mutex 'std/make/stage0-zygote-seed))
          (idle '())
          (closed? #f)
          (gxi-path (gerbil-gxi))
@@ -385,26 +326,127 @@
          (recycle-bytes
           (* 1048576.0 (fxmin 1024 (fxmax 256 (fxquotient host-mb 16)))))
          (boost-cap-kb
-          (fx* (fxmax 4096 (fxquotient (fx* host-mb 3) 4)) 1024)))
+          (fx* (fxmax 4096 (fxquotient (fx* host-mb 3) 4)) 1024))
+         (zygote-enabled? (stage0-zygote-enabled? srcdir libdir w-load-path))
+         (seed-dir #f)
+         (seed-sock #f)
+         (seed-ready #f)
+         (seed-cfg #f)
+         (seed-proc #f)
+         (seed-state (if zygote-enabled? 'launching 'disabled)))
+    ;; Eagerly launch the single-threaded Stage-0 CoW Zygote seed in the
+    ;; background so its ~0.7s external pre-warm overlaps with build scheduling.
+    (when zygote-enabled?
+      (with-catch
+        (lambda (_)
+          (set! seed-state 'disabled))
+        (lambda ()
+          (let* ((seq (stage0-next-zygote-dir-seq!))
+                 (dir (string-append "/tmp/gerbil-s0z-"
+                                     (number->string (##os-getpid))
+                                     "-" (number->string seq)))
+                 (sock (path-expand "z.sock" dir))
+                 (rdy  (path-expand "ready" dir))
+                 (cfg  (path-expand "cfg.sexp" dir))
+                 (env  (env-with-worker-gambopt #f #f base-cap-kb))
+                 (expr (string-append
+                        "(import :std/make/build/stage0-worker) "
+                        "(stage0-zygote-seed-main "
+                        (call-with-output-string (lambda (p) (write cfg p)))
+                        ")")))
+            (create-directory* dir)
+            (call-with-output-file [path: cfg create: 'maybe truncate: #t]
+              (lambda (p)
+                (write (list sock rdy srcdir libdir w-load-path prewarm-ids) p)
+                (newline p)))
+            (let ((p (open-process [path: gxi-path
+                                    arguments: ["-e" expr]
+                                    environment: env
+                                    stdin-redirection: #t
+                                    stdout-redirection: #f
+                                    stderr-redirection: #f])))
+              (set! seed-dir dir)
+              (set! seed-sock sock)
+              (set! seed-ready rdy)
+              (set! seed-cfg cfg)
+              (set! seed-proc p))))))
+    (def (ensure-seed-ready!)
+      (with-lock seed-mx
+        (lambda ()
+          (cond
+           ((eq? seed-state 'ready) #t)
+           ((eq? seed-state 'disabled) #f)
+           ((or closed? (not seed-proc))
+            (set! seed-state 'disabled)
+            #f)
+           (else
+            (let ((deadline (+ (time->seconds (current-time)) 15.0)))
+              (let lp ()
+                (cond
+                 (closed?
+                  (set! seed-state 'disabled)
+                  #f)
+                 ((and seed-ready (file-exists? seed-ready) seed-sock (file-exists? seed-sock))
+                  (set! seed-state 'ready)
+                  #t)
+                 ((>= (time->seconds (current-time)) deadline)
+                  (set! seed-state 'disabled)
+                  #f)
+                 (else
+                  (let ((st (with-catch (lambda (_) #f)
+                              (lambda () (process-status seed-proc 0 #f)))))
+                    (if st
+                      (begin
+                        (set! seed-state 'disabled)
+                        #f)
+                      (begin
+                        (thread-sleep! 0.005)
+                        (lp)))))))))))))
     (def (close-worker! w)
       (when (and w (not (stage0-worker-closed? w)))
         (set! (stage0-worker-closed? w) #t)
-        (let ((p (stage0-worker-proc w)))
-          (with-catch void (lambda () (close-output-port p)))
-          (with-catch void (lambda () (process-status p)))
-          (with-catch void (lambda () (close-port p))))))
-    (def (spawn-worker cap-kb)
+        (if (eq? (stage0-worker-kind w) 'zygote)
+          (let ((s (stage0-worker-sock w))
+                (rt (stage0-zygote-runtime)))
+            (when (and s rt)
+              (with-catch void (lambda () ((vector-ref rt 9) s)))))
+          (let ((p (stage0-worker-proc w)))
+            (with-catch void (lambda () (close-output-port p)))
+            (with-catch void (lambda () (process-status p)))
+            (with-catch void (lambda () (close-port p)))))))
+    (def (spawn-direct-worker cap-kb)
       (let* ((env (env-with-worker-gambopt #f #f cap-kb))
              (p (open-process [path: gxi-path
-                               arguments: ["-e" +stage0-worker-loop-expr+]
+                               arguments: ["-e" +stage0-worker-compiled-expr+]
                                environment: env
                                stdin-redirection: #t
                                stdout-redirection: #t
                                stderr-redirection: #f])))
-        (make-stage0-worker p 0 0 cap-kb #f)))
+        (make-stage0-worker 'direct p #f #f #f 0 0 cap-kb #f)))
+    (def (spawn-zygote-worker)
+      (let ((rt (stage0-zygote-runtime)))
+        (and rt
+             (ensure-seed-ready!)
+             (with-catch
+               (lambda (_)
+                 (with-lock seed-mx (lambda () (set! seed-state 'disabled)))
+                 #f)
+               (lambda ()
+                 (let* ((sock ((vector-ref rt 1) ((vector-ref rt 10) seed-sock)))
+                        (rdr  ((vector-ref rt 4) ((vector-ref rt 2) sock)))
+                        (wtr  ((vector-ref rt 5) ((vector-ref rt 3) sock))))
+                   (stage0-inc-zygote-forks!)
+                   (make-stage0-worker 'zygote #f sock rdr wtr 0 0 base-cap-kb #f)))))))
+    (def (spawn-worker cap-kb boosted?)
+      ;; `inv_BoostedRetryBypassesZygote`: boosted 75%-RAM overflow retries
+      ;; ALWAYS bypass the base-cap Zygote and spawn a direct high-cap worker.
+      (if boosted?
+        (spawn-direct-worker cap-kb)
+        (or (spawn-zygote-worker)
+            (spawn-direct-worker cap-kb))))
     (def (checkout! boosted?)
       (if boosted?
-        (spawn-worker boost-cap-kb)
+        (spawn-worker boost-cap-kb #t)
         (let ((w (with-lock mx
                    (lambda ()
                      (if (and (not closed?) (pair? idle))
@@ -412,7 +454,7 @@
                          (set! idle (cdr idle))
                          hd)
                        #f)))))
-          (or w (spawn-worker base-cap-kb)))))
+          (or w (spawn-worker base-cap-kb #f)))))
     (def (return-or-recycle! w recycle? boosted?)
       (if (or boosted? recycle? (fx>= (stage0-worker-jobs w) +stage0-worker-max-jobs+))
         (begin
@@ -437,7 +479,24 @@
                  (let ((xs idle))
                    (set! idle '())
                    xs)))))
-        (for-each close-worker! to-close)))
+        (for-each close-worker! to-close)
+        (let ((sp (with-lock seed-mx
+                    (lambda ()
+                      (set! seed-state 'disabled)
+                      (let ((p seed-proc))
+                        (set! seed-proc #f)
+                        p)))))
+          (when sp
+            ;; Closing stdin triggers POLLHUP in the seed, which synchronously
+            ;; reaps all forked children before exiting (`inv_ZeroOrphanedWorkersOnShutdown`).
+            (with-catch void (lambda () (close-output-port sp)))
+            (with-catch void (lambda () (process-status sp)))
+            (with-catch void (lambda () (close-port sp)))))
+        (when seed-dir
+          (with-catch void (lambda () (when (and seed-sock (file-exists? seed-sock)) (delete-file seed-sock))))
+          (with-catch void (lambda () (when (and seed-ready (file-exists? seed-ready)) (delete-file seed-ready))))
+          (with-catch void (lambda () (when (and seed-cfg (file-exists? seed-cfg)) (delete-file seed-cfg))))
+          (with-catch void (lambda () (when (file-exists? seed-dir) (delete-file-or-directory seed-dir #t)))))))
     (def (parse-reply-line line expected-seq)
       (and (string? line)
            (string-prefix? "(__STAGE0_REPLY__ " line)
@@ -451,7 +510,6 @@
     (def (run-once! srcdir pkg-bundle-dir w-load-path srcpath gxc-opts active-ids completed-ids boosted?)
       (let* ((w (checkout! boosted?))
              (seq (fx1+ (stage0-worker-seq w)))
-             (p (stage0-worker-proc w))
              (done? #f))
         (set! (stage0-worker-seq w) seq)
         (set! (stage0-worker-jobs w) (fx1+ (stage0-worker-jobs w)))
@@ -459,22 +517,41 @@
           (let ((reply
                  (with-catch
                   (lambda (e)
-                    (if (or (os-exception? e) (eof-object? e))
+                    (if (or (os-exception? e) (eof-object? e) (eq? (stage0-worker-kind w) 'zygote))
                       '(eof)
                       (raise e)))
                   (lambda ()
-                    (write (list seq srcdir pkg-bundle-dir w-load-path srcpath gxc-opts active-ids completed-ids recycle-bytes) p)
-                    (newline p)
-                    (force-output p)
-                    (let read-loop ()
-                      (let ((ln (read-line p)))
-                        (cond
-                         ((eof-object? ln) '(eof))
-                         ((parse-reply-line ln seq) => identity)
-                         (else
-                          (unless (string-empty? ln)
-                            (message ln))
-                          (read-loop)))))))))
+                    (let ((req (list seq srcdir pkg-bundle-dir w-load-path srcpath gxc-opts active-ids completed-ids recycle-bytes)))
+                      (if (eq? (stage0-worker-kind w) 'zygote)
+                        (let ((rt (stage0-zygote-runtime))
+                              (wtr (stage0-worker-writer w))
+                              (rdr (stage0-worker-reader w))
+                              (req-str (call-with-output-string
+                                         (lambda (p) (write req p) (newline p)))))
+                          ((vector-ref rt 7) wtr req-str)
+                          ((vector-ref rt 8) wtr)
+                          (let read-loop ()
+                            (let ((ln ((vector-ref rt 6) rdr)))
+                              (cond
+                               ((eof-object? ln) '(eof))
+                               ((parse-reply-line ln seq) => identity)
+                               (else
+                                (unless (string-empty? ln)
+                                  (message ln))
+                                (read-loop))))))
+                        (let ((p (stage0-worker-proc w)))
+                          (write req p)
+                          (newline p)
+                          (force-output p)
+                          (let read-loop ()
+                            (let ((ln (read-line p)))
+                              (cond
+                               ((eof-object? ln) '(eof))
+                               ((parse-reply-line ln seq) => identity)
+                               (else
+                                (unless (string-empty? ln)
+                                  (message ln))
+                                (read-loop))))))))))))
             (cond
              ((eq? (car reply) 'ok)
               (set! done? #t)

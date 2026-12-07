@@ -230,8 +230,14 @@
     (when use-stage0-pool?
       (stage0-reset-stats!)
       (bs-populate-stage0-active-graph! bs ordered-pairs pre-scanned-hints orig-load-path)
-      (set! (BuildState-stage0-pool bs)
-        (make-stage0-worker-pool (BuildState-stage0-worker-count bs)))
+      (let ((prewarm-ids
+             (stage0-external-prewarm-ids pre-scanned-hints (BuildState-active-id-set bs))))
+        (set! (BuildState-stage0-pool bs)
+          (make-stage0-worker-pool (BuildState-stage0-worker-count bs)
+                                   (BuildState-stage0-abs-srcdir bs)
+                                   (path-expand (BuildState-libdir bs))
+                                   (BuildState-stage0-worker-load-path bs)
+                                   prewarm-ids)))
       (when use-dyn-stage-cas?
         (set! (BuildState-stage0-cas-hook bs)
           (make-ensure-stage0-cache! settings))))

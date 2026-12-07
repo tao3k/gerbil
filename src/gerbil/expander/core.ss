@@ -14,6 +14,7 @@ namespace: gx
   ##primordial-thread
   __compile-top __compile-top-source __eval-import
   HashTable::t symbol-hash-table::t
+  make-local-symbolic-hash-table make-symbolic-hash-table/unseeded
   symbolic-table-ref symbolic-table-set! make-symbolic-table
   __gc-table::t make-gc-table gc-table-ref gc-table-set! gc-table-clear!)
 (declare (not safe))
@@ -138,9 +139,10 @@ namespace: gx
     (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))
 
 (def (make-expander-lazy-cache)
+  ;; 4-slot MRU cache: #(epoch gc-table m0k m0v m1k m1v m2k m2v m3k m3v)
   (##vector (core-expander-invalidation-epoch)
             (make-gc-table 16 __gc-table::t)
-            #f #f #f #f))
+            #f #f #f #f #f #f #f #f))
 
 ;; expander context
 (defstruct expander-context (id table)
@@ -163,7 +165,7 @@ namespace: gx
 
 (defmethod {:init! local-context}
   (lambda (self (super (current-expander-context)))
-    (struct-instance-init! self (gensym 'L) (make-hash-table-symbolic size: 4) super)))
+    (struct-instance-init! self (gensym 'L) (make-local-symbolic-hash-table) super)))
 
 ;; bindings
 (defstruct binding (id key phi properties)
@@ -857,7 +859,15 @@ namespace: gx
                                    (&identifier-wrap-marks e)
                                    (foldl apply-mark (&identifier-wrap-marks e) marks))))
           ((gx#syntax-wrap::t)
-           (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
+           (let ((wm (&syntax-wrap-mark e))
+                 (inner (&AST-e e)))
+             (if (and (null? marks) (symbol? inner))
+               (core-resolve-binding inner phi phi ctx
+                                     (if (pair? wm) wm (cons wm '())))
+               (lp inner
+                   (if (pair? wm)
+                     (apply-marks-outer wm marks)
+                     (apply-mark wm marks))))))
           ((gerbil#AST::t)
            (lp (&AST-e e) marks))
           (else
@@ -1020,7 +1030,13 @@ namespace: gx
                                      (and (not (##eq? t root-context::t))
                                           (&phi-context? ctx)))))
                    (shifted (if is-phi?
-                              (core-context-shift-existing ctx phi)
+                              (cond
+                               ((fx= phi 1)
+                                (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
+                               ((fx= phi -1)
+                                (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))
+                               (else
+                                (core-context-shift-existing ctx phi)))
                               ctx)))
               (or (and shifted
                        (let* ((st (if (eq? shifted ctx) t (and (##structure? shifted) (##structure-type shifted))))
@@ -1138,8 +1154,8 @@ namespace: gx
                      ;; symbol hash, zero GC lazy rehash on concurrent readers) and
                      ;; release-publish so readers stay wait-free.
                      (let ((eid (core-module-gensym (if (uninterned-symbol? id) '% id)))
-                           (nxt (make-hash-table-symbolic
-                                 size: (if cur (fx+ (hash-length cur) 1) 4))))
+                           (nxt (make-symbolic-hash-table/unseeded
+                                 (if cur (fx+ (hash-length cur) 1) 2))))
                        (when cur
                          (hash-for-each (lambda (k v) (hash-put! nxt k v)) cur))
                        (hash-put! nxt id eid)
@@ -1307,7 +1323,11 @@ namespace: gx
         (vector-set! cache 2 #f)
         (vector-set! cache 3 #f)
         (vector-set! cache 4 #f)
-        (vector-set! cache 5 #f))
+        (vector-set! cache 5 #f)
+        (vector-set! cache 6 #f)
+        (vector-set! cache 7 #f)
+        (vector-set! cache 8 #f)
+        (vector-set! cache 9 #f))
       (let* ((ctab
               (cond
                ((eq? ctx (vector-ref cache 2))
@@ -1319,11 +1339,35 @@ namespace: gx
                   (vector-set! cache 2 ctx)
                   (vector-set! cache 3 t)
                   t))
+               ((eq? ctx (vector-ref cache 6))
+                (let ((t (vector-ref cache 7)))
+                  (vector-set! cache 6 (vector-ref cache 4))
+                  (vector-set! cache 7 (vector-ref cache 5))
+                  (vector-set! cache 4 (vector-ref cache 2))
+                  (vector-set! cache 5 (vector-ref cache 3))
+                  (vector-set! cache 2 ctx)
+                  (vector-set! cache 3 t)
+                  t))
+               ((eq? ctx (vector-ref cache 8))
+                (let ((t (vector-ref cache 9)))
+                  (vector-set! cache 8 (vector-ref cache 6))
+                  (vector-set! cache 9 (vector-ref cache 7))
+                  (vector-set! cache 6 (vector-ref cache 4))
+                  (vector-set! cache 7 (vector-ref cache 5))
+                  (vector-set! cache 4 (vector-ref cache 2))
+                  (vector-set! cache 5 (vector-ref cache 3))
+                  (vector-set! cache 2 ctx)
+                  (vector-set! cache 3 t)
+                  t))
                (else
                 (let ((t (or (gc-table-ref cmap ctx #f)
                              (let ((nt (make-symbolic-table 32 0)))
                                (gc-table-set! cmap ctx nt)
                                nt))))
+                  (vector-set! cache 8 (vector-ref cache 6))
+                  (vector-set! cache 9 (vector-ref cache 7))
+                  (vector-set! cache 6 (vector-ref cache 4))
+                  (vector-set! cache 7 (vector-ref cache 5))
                   (vector-set! cache 4 (vector-ref cache 2))
                   (vector-set! cache 5 (vector-ref cache 3))
                   (vector-set! cache 2 ctx)

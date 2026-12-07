@@ -172,6 +172,7 @@
     "algorithm/witness"
 
     "make/build/settings"
+    "make/build/stage0-worker"
     "make/build/stage0-pool"
     "make/build/fastpath"
     "make/build/bundle"

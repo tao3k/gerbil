@@ -113,7 +113,7 @@ namespace: #f
 
 (def (raw-table-set! tab key value)
   (when (fx< (&raw-table-free tab)
-             (fxquotient (vector-length (&raw-table-table tab)) 4))
+             (fxarithmetic-shift-right (vector-length (&raw-table-table tab)) 2))
     (__raw-table-rehash! tab))
   (__raw-table-set! tab key value))
 
@@ -123,7 +123,7 @@ namespace: #f
 
 (def (raw-table-update! tab key update default)
   (when (fx< (&raw-table-free tab)
-             (fxquotient (vector-length (&raw-table-table tab)) 4))
+             (fxarithmetic-shift-right (vector-length (&raw-table-table tab)) 2))
     (__raw-table-rehash! tab))
   (__raw-table-update! tab key update default))
 
@@ -318,6 +318,8 @@ namespace: #f
 (defsyntax (deftable stx)
   (syntax-case stx ()
     ((_ name hash eq)
+     #'(deftable name hash eq hash))
+    ((_ name hash eq fast-hash)
      (with-syntax ((make        (stx-identifier #'name "make-" #'name))
                    (make/lock   (stx-identifier #'name "make-" #'name "/lock"))
                    (ref         (stx-identifier #'name #'name "-ref"))
@@ -338,14 +340,14 @@ namespace: #f
            (def (ref tab key default)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-ref table seed hash eq key default)))
+               (__table-ref table seed fast-hash eq key default)))
            (def (ref/lock tab key default)
              (do-raw-table-lock tab
                 (ref tab key default)))
            (def (__set tab key value)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-set! table seed hash eq key value
+               (__table-set! table seed fast-hash eq key value
                              (lambda ()      ; insert
                                (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                                (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
@@ -353,7 +355,7 @@ namespace: #f
                                (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
            (def (set tab key value)
              (when (fx< (&raw-table-free tab)
-                        (fxquotient (vector-length (&raw-table-table tab)) 4))
+                        (fxarithmetic-shift-right (vector-length (&raw-table-table tab)) 2))
                (__raw-table-rehash! tab))
              (__set tab key value))
            (def (set/lock tab key value)
@@ -362,7 +364,7 @@ namespace: #f
            (def (__update tab key update default)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-update! tab table seed hash eq key update default
+               (__table-update! tab table seed fast-hash eq key update default
                                 (lambda ()   ; insert
                                   (set! (&raw-table-free tab) (fx- (&raw-table-free tab) 1))
                                   (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1)))
@@ -371,7 +373,7 @@ namespace: #f
                                 set)))
            (def (update tab key update default)
              (when (fx< (&raw-table-free tab)
-                        (fxquotient (vector-length (&raw-table-table tab)) 4))
+                        (fxarithmetic-shift-right (vector-length (&raw-table-table tab)) 2))
                (__raw-table-rehash! tab))
              (__update tab key update default))
            (def (update/lock tab key update default)
@@ -380,7 +382,7 @@ namespace: #f
            (def (delete tab key)
              (let ((table (&raw-table-table tab))
                    (seed (&raw-table-seed tab)))
-               (__table-del! table seed hash eq key
+               (__table-del! table seed fast-hash eq key
                              (lambda ()
                                (set! (&raw-table-count tab) (fx- (&raw-table-count tab) 1))))))
            (def (delete/lock tab key)
@@ -393,49 +395,52 @@ namespace: #f
 ;; eqv-table
 (deftable eqv-table
   eqv-hash eqv?)
-;;; symbolic-table: symbols or keywords
+;;; symbolic-table: symbols or keywords (inlines Gambit ##symbol-hash directly)
 (deftable symbolic-table
-  symbolic-hash eq?)
-;;; string-table: strings
+  symbolic-hash eq? ##symbol-hash)
+;;; string-table: strings (inlines Gambit ##string=?-hash directly)
 (deftable string-table
-  string-hash ##string=?)
-;;; imeediate-table: non mem allocated objects
+  string-hash ##string=? ##string=?-hash)
+;;; immediate-table: non mem allocated objects
 (deftable immediate-table
   immediate-hash eq?)
 
-;;; table implementation; open addressing, quadratic probing
+;;; table implementation; open addressing, power-of-2 bitmask quadratic probing
+;;; Invariant (`inv_BitmaskProbeMatchesModuloOracle`): `table` length `size` is
+;;; always a power of 2 >= 8, so:
+;;;   start = ((h << 1) & (size - 2)) == ((h mod (size/2)) << 1)
+;;;   probe_i = (probe_{i-1} + 2*i) & (size - 1) == (start + i*(i+1)) mod size
 (def unused-obj
   (values (macro-unused-obj)))
 
 (defrules probe-step ()
-  ((_ start i size)
-   (let (next-probe (fx+ start i (fx* i i)))
-     (fxmodulo next-probe size))))
+  ((_ probe i mask)
+   (fxand (fx+ probe (fxarithmetic-shift-left i 1)) mask)))
 
 (defrules __table-ref ()
   ((_ table seed hash test key default-value)
-   (let* ((h       (fxxor (hash key) seed))
-          (size    (vector-length table))
-          (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1)))
-     (let loop ((probe start) (i 1) (deleted #f))
+   (let* ((h     (fxxor (hash key) seed))
+          (size  (vector-length table))
+          (mask  (fx- size 1))
+          (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2))))
+     (let loop ((probe start) (i 1))
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
            default-value)
           ((eq? k (macro-deleted-obj))
-           (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
+           (loop (probe-step probe i mask) (fx+ i 1)))
           ((test key k)
            (vector-ref table (fx+ probe 1)))
           (else
-           (loop (probe-step start i size) (fx+ i 1) deleted))))))))
+           (loop (probe-step probe i mask) (fx+ i 1)))))))))
 
 (defrules __table-set! ()
   ((_ table seed hash test key value inserted ressurected)
-   (let* ((h       (fxxor (hash key) seed))
-          (size    (vector-length table))
-          (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1)))
+   (let* ((h     (fxxor (hash key) seed))
+          (size  (vector-length table))
+          (mask  (fx- size 1))
+          (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2))))
      (let loop ((probe start) (i 1) (deleted #f))
        (let (k (vector-ref table probe))
          (cond
@@ -450,19 +455,19 @@ namespace: #f
                (vector-set! table (fx+ probe 1) value)
                (inserted))))
           ((eq? k (macro-deleted-obj))
-           (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
+           (loop (probe-step probe i mask) (fx+ i 1) (or deleted probe)))
           ((test key k)
            (vector-set! table probe key)
            (vector-set! table (fx+ probe 1) value))
           (else
-           (loop (probe-step start i size) (fx+ i 1) deleted))))))))
+           (loop (probe-step probe i mask) (fx+ i 1) deleted))))))))
 
 (defrules __table-update! ()
   ((_ tab table seed hash test key update default inserted ressurected fallback-set!)
-   (let* ((h       (fxxor (hash key) seed))
-          (size    (vector-length table))
-          (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1))
+   (let* ((h     (fxxor (hash key) seed))
+          (size  (vector-length table))
+          (mask  (fx- size 1))
+          (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2)))
           (saved-count (&raw-table-count tab))
           (saved-free  (&raw-table-free tab)))
      (let loop ((probe start) (i 1) (deleted #f))
@@ -487,7 +492,7 @@ namespace: #f
                (vector-set! table (fx+ probe 1) val)
                (inserted)))))
           ((eq? k (macro-deleted-obj))
-           (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
+           (loop (probe-step probe i mask) (fx+ i 1) (or deleted probe)))
           ((test key k)
            (let (val (update (vector-ref table (fx+ probe 1))))
              (if (and (eq? table (&raw-table-table tab))
@@ -499,27 +504,27 @@ namespace: #f
                  (vector-set! table (fx+ probe 1) val))
                (fallback-set! tab key val))))
           (else
-           (loop (probe-step start i size) (fx+ i 1) deleted))))))))
+           (loop (probe-step probe i mask) (fx+ i 1) deleted))))))))
 
 (defrules __table-del! ()
   ((_ table seed hash test key deleted)
-   (let* ((h       (fxxor (hash key) seed))
-          (size    (vector-length table))
-          (entries (fxquotient size 2))
-          (start   (fxarithmetic-shift-left (fxmodulo h entries) 1)))
+   (let* ((h     (fxxor (hash key) seed))
+          (size  (vector-length table))
+          (mask  (fx- size 1))
+          (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2))))
      (let loop ((probe start) (i 1))
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
            (void))
           ((eq? k (macro-deleted-obj))
-           (loop (probe-step start i size) (fx+ i 1)))
+           (loop (probe-step probe i mask) (fx+ i 1)))
           ((test key k)
            (vector-set! table probe (macro-deleted-obj))
            (vector-set! table (fx+ probe 1) (macro-absent-obj))
            (deleted))
           (else
-           (loop (probe-step start i size) (fx+ i 1)))))))))
+           (loop (probe-step probe i mask) (fx+ i 1)))))))))
 
 ;;; gc tables -- specialized eq? tables that use gambit's gchts directly
 ;;; Note: we keep two separate tables, a gcht for memory allocated objects
