@@ -77,27 +77,31 @@
         (check (core-context-chain-frozen? (&phi-context-super src-mod)) => #t)
         (check (core-context-chain-frozen? (&phi-context-super nested-mod)) => #f)
 
-        ;; Populate cache1 and cache2 for src-mod (second resolve hits src-mod and promotes it to MRU slot 0)
+        ;; Populate cache1 and cache2 for src-mod in 128-slot direct-mapped cache & chain-cmap
         (parameterize ((current-expander-lazy-cache cache1))
           (check (eq? (core-context-resolve-at src-mod 0 'shared) r-bind) => #t)
           (check (eq? (core-context-resolve-at src-mod 0 'pre-sym) p-bind) => #t)
           (check (eq? (core-context-resolve-at src-mod 0 'shared) r-bind) => #t)
-          (check (eq? (vector-ref cache1 2) src-mod) => #t)
-          (check (vector-ref cache1 11) => 0))
+          (let ((e1 (gc-table-ref (vector-ref cache1 10) src-mod #f)))
+            (check (and (vector? e1) (eq? (vector-ref e1 0) src-mod)) => #t)
+            (check (vector-ref e1 2) => 0)))
         (parameterize ((current-expander-lazy-cache cache2))
           (check (eq? (core-context-resolve-at src-mod 0 'shared) r-bind) => #t)
           (check (eq? (core-context-resolve-at src-mod 0 'shared) r-bind) => #t)
-          (check (vector-ref cache2 11) => 0))
+          (let ((e2 (gc-table-ref (vector-ref cache2 10) src-mod #f)))
+            (check (and (vector? e2) (eq? (vector-ref e2 0) src-mod)) => #t)
+            (check (vector-ref e2 2) => 0)))
 
         ;; Shadow `shared` in src-mod while cache1 is active:
         ;; cache1 gets O(1) coherent in-place update (keeping `pre-sym` hot!),
         ;; cache2 detects mut-ver mismatch and flushes cleanly!
         (let ((s-bind (make-top-binding 's#shared 'shared 0)))
           (parameterize ((current-expander-lazy-cache cache1))
-            (let ((ctab-before (vector-ref cache1 3)))
+            (let* ((e1 (gc-table-ref (vector-ref cache1 10) src-mod #f))
+                   (ctab-before (vector-ref e1 1)))
               (core-context-put! src-mod 'shared s-bind)
-              (check (eq? (vector-ref cache1 3) ctab-before) => #t)
-              (check (vector-ref cache1 11) => 1)
+              (check (eq? (vector-ref e1 1) ctab-before) => #t)
+              (check (vector-ref e1 2) => 1)
               ;; Both shadowed `shared` AND already-cached `pre-sym` remain warm in same table!
               (check (eq? (symbolic-table-ref ctab-before 'shared +lazy-cache-absent+) s-bind) => #t)
               (check (eq? (symbolic-table-ref ctab-before 'pre-sym +lazy-cache-absent+) p-bind) => #t)
@@ -106,7 +110,8 @@
           ;; Sibling cache2 observes mut-ver mismatch (0 != 1) and sees s-bind!
           (parameterize ((current-expander-lazy-cache cache2))
             (check (eq? (core-context-resolve-at src-mod 0 'shared) s-bind) => #t)
-            (check (vector-ref cache2 11) => 1))
+            (let ((e2 (gc-table-ref (vector-ref cache2 10) src-mod #f)))
+              (check (vector-ref e2 2) => 1)))
 
           ;; Nested source submodule NEVER enters whole-chain cache and sees late parent mutations
           (parameterize ((current-expander-lazy-cache cache1))
