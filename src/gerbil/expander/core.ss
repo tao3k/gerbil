@@ -507,16 +507,191 @@ namespace: gx
 (def (core-expand-expression-illegal stx hd)
   (raise-syntax-error #f "Bad syntax; illegal expression" stx hd))
 
+;; Canonical binding IDs for :gerbil/core's dotted %%ref / %%app macros.
+(def +core-ref-dotted-id+ '|gerbil/core/contract/using~Using[:0:]#%%ref-dotted|)
+(def +core-app-dotted-id+ '|gerbil/core/contract/using~Using[:0:]#%%app-dotted|)
+
+;; Pure zero-allocation dotted-symbol classifier matching `dotted-identifier?`
+;; in `gerbil/core/contract/using` (`inv_DottedSymbolClassifierExact`):
+;; true iff `sym` has length > 2, contains at least one `#\.`, has no leading
+;; or trailing `#\.`, and contains no consecutive `".."`.
+(def (core-dotted-symbol? sym)
+  (and (symbol? sym)
+       (let* ((str (##symbol->string sym))
+              (len (##string-length str)))
+         (and (fx> len 2)
+              (let lp ((i 0) (saw-dot? #f))
+                (if (fx< i len)
+                  (if (##char=? (##string-ref str i) #\.)
+                    (if (or (fx= i 0)
+                            (fx= (fx+ i 1) len)
+                            (##char=? (##string-ref str (fx+ i 1)) #\.))
+                      #f
+                      (lp (fx+ i 1) #t))
+                    (lp (fx+ i 1) saw-dot?))
+                  saw-dot?))))))
+
+;; Canonical + env-threaded core expression expander hooks populated once by `top.ss`
+;; (`inv_CoreExprCanonicalProcGuard`). Dispatch fires ONLY when both the exact
+;; `expression-form::t` descriptor and canonical procedure pointer match.
+(def __core-expand-call%-canon #f)
+(def __core-expand-call%/env #f)
+(def __core-expand-if%-canon #f)
+(def __core-expand-if%/env #f)
+(def __core-expand-ref%-canon #f)
+(def __core-expand-ref%/env #f)
+(def __core-expand-setq%-canon #f)
+(def __core-expand-setq%/env #f)
+(def __core-expand-quote%-canon #f)
+(def __core-expand-quote%/env #f)
+(def __core-expand-quote-syntax%-canon #f)
+(def __core-expand-quote-syntax%/env #f)
+(def __core-expand-begin-annotation%-canon #f)
+(def __core-expand-begin-annotation%/env #f)
+(def __core-expand-expression%-canon #f)
+(def __core-expand-expression%/env #f)
+(def __core-expand-lambda%-canon #f)
+(def __core-expand-lambda%/env #f)
+(def __core-expand-let-values%-canon #f)
+(def __core-expand-let-values%/env #f)
+(def __core-expand-letrec-values%-canon #f)
+(def __core-expand-letrec-values%/env #f)
+(def __core-expand-letrec*-values%-canon #f)
+(def __core-expand-letrec*-values%/env #f)
+
+(def (__register-core-expr-env-hooks!
+      call-c call-e if-c if-e ref-c ref-e setq-c setq-e
+      quote-c quote-e qstx-c qstx-e ann-c ann-e expr-c expr-e
+      lam-c lam-e letv-c letv-e letrec-c letrec-e letrecs-c letrecs-e)
+  (set! __core-expand-call%-canon call-c)
+  (set! __core-expand-call%/env call-e)
+  (set! __core-expand-if%-canon if-c)
+  (set! __core-expand-if%/env if-e)
+  (set! __core-expand-ref%-canon ref-c)
+  (set! __core-expand-ref%/env ref-e)
+  (set! __core-expand-setq%-canon setq-c)
+  (set! __core-expand-setq%/env setq-e)
+  (set! __core-expand-quote%-canon quote-c)
+  (set! __core-expand-quote%/env quote-e)
+  (set! __core-expand-quote-syntax%-canon qstx-c)
+  (set! __core-expand-quote-syntax%/env qstx-e)
+  (set! __core-expand-begin-annotation%-canon ann-c)
+  (set! __core-expand-begin-annotation%/env ann-e)
+  (set! __core-expand-expression%-canon expr-c)
+  (set! __core-expand-expression%/env expr-e)
+  (set! __core-expand-lambda%-canon lam-c)
+  (set! __core-expand-lambda%/env lam-e)
+  (set! __core-expand-let-values%-canon letv-c)
+  (set! __core-expand-let-values%/env letv-e)
+  (set! __core-expand-letrec-values%-canon letrec-c)
+  (set! __core-expand-letrec-values%/env letrec-e)
+  (set! __core-expand-letrec*-values%-canon letrecs-c)
+  (set! __core-expand-letrec*-values%/env letrecs-e))
+
+(def (core-direct-ref-mode bind)
+  (and (##structure? bind)
+       (##eq? (##structure-type bind) syntax-binding::t)
+       (let ((K (&syntax-binding-e bind)))
+         (and (##structure? K)
+              (let ((kt (##structure-type K)))
+                (cond
+                 ((and (##eq? kt user-expander::t)
+                       (##eq? (&binding-id bind) +core-ref-dotted-id+)
+                       (fxzero? (&user-expander-phi K)))
+                  'dotted)
+                 ((and (##eq? kt rename-macro-expander::t)
+                       (##eq? (&expander-e K) '%#ref))
+                  'rename)
+                 (else #f)))))))
+
+(def (core-direct-app-mode bind)
+  (and (##structure? bind)
+       (##eq? (##structure-type bind) syntax-binding::t)
+       (let ((K (&syntax-binding-e bind)))
+         (and (##structure? K)
+              (let ((kt (##structure-type K)))
+                (cond
+                 ((and (##eq? kt user-expander::t)
+                       (##eq? (&binding-id bind) +core-app-dotted-id+)
+                       (fxzero? (&user-expander-phi K)))
+                  'dotted)
+                 ((and (##eq? kt rename-macro-expander::t)
+                       (##eq? (&expander-e K) '%#call))
+                  'rename)
+                 (else #f)))))))
+
+;; Env-threaded runtime-ref quoting reusing an already-resolved `bind` when available
+;; (`inv_DirectRefFastPathMatchesOracle`).
+(def (core-quote-runtime-ref/env/bind id form bind phi ctx marks)
+  (cond
+   ((runtime-binding? bind)
+    (core-quote-syntax/env id #f ctx marks))
+   ((not bind)
+    (if (or (core-context-rebind? (core-context-top ctx))
+            (core-extern-symbol? (stx-e id)))
+      (core-quote-syntax/env id #f ctx marks)
+      (raise-syntax-error #f "Reference to unbound identifier" form id)))
+   (else
+    (raise-syntax-error #f "Bad syntax; not a runtime binding" form id))))
+
+(def (core-quote-runtime-ref/env id form phi ctx marks)
+  (core-quote-runtime-ref/env/bind id form
+                                   (resolve-identifier/env id phi ctx marks)
+                                   phi ctx marks))
+
+;; Dispatch canonical `expression-form::t` bindings directly to their `/env`
+;; expanders while falling back cleanly for subclasses or custom procedures
+;; (`inv_CoreExprCanonicalProcGuard`).
+(def (core-expand-core-expr/env bind stx phi ctx marks)
+  (let ((K (&syntax-binding-e bind)))
+    (if (and (##structure? K) (##eq? (##structure-type K) expression-form::t))
+      (if (sealed-syntax? stx)
+        stx
+        (let ((id (&core-expander-id K))
+              (proc (&expander-e K)))
+          (cond
+           ((and (##eq? id '%#call) (##eq? proc __core-expand-call%-canon) __core-expand-call%/env)
+            (__core-expand-call%/env stx phi ctx marks))
+           ((and (##eq? id '%#if) (##eq? proc __core-expand-if%-canon) __core-expand-if%/env)
+            (__core-expand-if%/env stx phi ctx marks))
+           ((and (##eq? id '%#ref) (##eq? proc __core-expand-ref%-canon) __core-expand-ref%/env)
+            (__core-expand-ref%/env stx phi ctx marks))
+           ((and (##eq? id '%#quote) (##eq? proc __core-expand-quote%-canon) __core-expand-quote%/env)
+            (__core-expand-quote%/env stx phi ctx marks))
+           ((and (##eq? id '%#let-values) (##eq? proc __core-expand-let-values%-canon) __core-expand-let-values%/env)
+            (__core-expand-let-values%/env stx phi ctx marks))
+           ((and (##eq? id '%#lambda) (##eq? proc __core-expand-lambda%-canon) __core-expand-lambda%/env)
+            (__core-expand-lambda%/env stx #t phi ctx marks))
+           ((and (##eq? id '%#begin-annotation) (##eq? proc __core-expand-begin-annotation%-canon) __core-expand-begin-annotation%/env)
+            (__core-expand-begin-annotation%/env stx phi ctx marks))
+           ((and (##eq? id '%#set!) (##eq? proc __core-expand-setq%-canon) __core-expand-setq%/env)
+            (__core-expand-setq%/env stx phi ctx marks))
+           ((and (##eq? id '%#letrec-values) (##eq? proc __core-expand-letrec-values%-canon) __core-expand-letrec-values%/env)
+            (__core-expand-letrec-values%/env stx '%#letrec-values phi ctx marks))
+           ((and (##eq? id '%#letrec*-values) (##eq? proc __core-expand-letrec*-values%-canon) __core-expand-letrec*-values%/env)
+            (__core-expand-letrec*-values%/env stx '%#letrec*-values phi ctx marks))
+           ((and (##eq? id '%#quote-syntax) (##eq? proc __core-expand-quote-syntax%-canon) __core-expand-quote-syntax%/env)
+            (__core-expand-quote-syntax%/env stx phi ctx marks))
+           ((and (##eq? id '%#expression) (##eq? proc __core-expand-expression%-canon) __core-expand-expression%/env)
+            (__core-expand-expression%/env stx phi ctx marks))
+           (else
+            (core-apply-expander/env K stx 'apply-macro-expander marks)))))
+      (core-apply-expander/env K stx 'apply-macro-expander marks))))
+
 (def (core-expand-expression-apply/env stx form hd phi ctx marks)
   (let ((bind (if (binding? form) form (resolve-identifier/env form phi ctx marks))))
     (cond
      ((core-expander-binding? bind)
-      (core-apply-expander (&syntax-binding-e bind)
-        (stx-wrap-source hd (stx-source stx))))
+      (core-expand-core-expr/env bind
+        (stx-wrap-source hd (stx-source stx))
+        phi ctx marks))
      ((syntax-binding? bind)
-      (core-expand-expression
-       (core-apply-expander (&syntax-binding-e bind)
-         (stx-wrap-source hd (stx-source stx)))))
+      (core-expand-expression/env
+       (core-apply-expander/env (&syntax-binding-e bind)
+         (stx-wrap-source hd (stx-source stx))
+         'apply-macro-expander
+         marks)
+       phi ctx marks))
      (else
       (raise-syntax-error #f "Bad syntax; missing expander" stx form)))))
 
@@ -532,21 +707,83 @@ namespace: gx
      ((and (sealed-syntax? hd) (expression-form-binding? bind))
       hd)
      ((or (not bind) (not (core-expander-binding? bind)))
-      (core-expand-expression-apply/env stx '%%app ['%%app . hd] phi ctx marks))
+      (let* ((app-bind (resolve-identifier/env '%%app phi ctx marks))
+             (amode (and app-bind (core-direct-app-mode app-bind))))
+        (if amode
+          (let ((pe (stx-pair-e hd)))
+            (if (and pe (stx-list? (cdr pe)))
+              (let ((rator (car pe))
+                    (args (cdr pe)))
+                (if (and (identifier? rator)
+                         (or (not bind) (runtime-binding? bind))
+                         (or (eq? amode 'rename)
+                             (not (core-dotted-symbol? (stx-e rator)))))
+                  ;; Verify `%%ref` is also direct before bypassing it for `rator`
+                  ;; (`inv_DirectAppRespectsCustomAppOrRefShadow`).
+                  (let* ((ref-bind (resolve-identifier/env '%%ref phi ctx marks))
+                         (rmode (and ref-bind (core-direct-ref-mode ref-bind))))
+                    (if (or (eq? rmode 'rename)
+                            (and (eq? rmode 'dotted)
+                                 (not (core-dotted-symbol? (stx-e rator)))))
+                      (if (and (runtime-binding? bind) (&runtime-binding-macro bind))
+                        ;; Preserve `runtime-binding-macro` dispatch (`inv_DirectAppPreservesRuntimeBindingMacro`).
+                        (core-expand-expression/env
+                         (stx-wrap-source (cons (&runtime-binding-macro bind) args)
+                                          (stx-source stx))
+                         phi ctx marks)
+                        (let* ((qrat (core-quote-runtime-ref/env/bind
+                                      rator
+                                      (stx-wrap-source ['%#ref rator] (stx-source rator))
+                                      bind phi ctx marks))
+                               (rator-expr (core-quote-form/env '%#ref [qrat]
+                                                                (stx-source rator) ctx marks))
+                               (eargs (let lp ((rest args) (acc []))
+                                        (let ((p (stx-pair-e rest)))
+                                          (if p
+                                            (lp (cdr p)
+                                                (cons (core-expand-expression/env (car p) phi ctx marks) acc))
+                                            (reverse! acc))))))
+                          (core-quote-form/env '%#call (cons rator-expr eargs)
+                                               (stx-source stx) ctx marks)))
+                      ;; Custom `%%ref` shadow: route through `%#call` so `rator` runs user `%%ref`.
+                      (if __core-expand-call%/env
+                        (__core-expand-call%/env
+                         (stx-wrap-source (cons '%#call hd) (stx-source stx))
+                         phi ctx marks)
+                        (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks))))
+                  (if (and (eq? amode 'rename) __core-expand-call%/env)
+                    (__core-expand-call%/env
+                     (stx-wrap-source (cons '%#call hd) (stx-source stx))
+                     phi ctx marks)
+                    (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks))))
+              (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks)))
+          (core-expand-expression-apply/env stx (or app-bind '%%app) ['%%app . hd] phi ctx marks))))
      ((eq? (&binding-id bind) '%#begin)
-      (core-expand-block* hd (lambda (bad . _) (core-expand-expression-illegal stx bad))))
+      (core-expand-block*/env hd (lambda (bad . _) (core-expand-expression-illegal stx bad))
+                              phi ctx marks))
      ((expression-form-binding? bind)
       (core-expand-expression-apply/env stx bind hd phi ctx marks))
      ((direct-special-form-binding? bind)
-      (core-expand-expression
-       (core-expand-expression-apply/env stx bind hd phi ctx marks)))
+      (core-expand-expression/env
+       (core-expand-expression-apply/env stx bind hd phi ctx marks)
+       phi ctx marks))
      (else
       (core-expand-expression-illegal stx hd)))
     (cond
      ((core-expander-binding? bind)
       (core-expand-expression-illegal stx hd))
      ((identifier? hd)
-      (core-expand-expression-apply/env stx '%%ref ['%%ref hd] phi ctx marks))
+      (let* ((ref-bind (resolve-identifier/env '%%ref phi ctx marks))
+             (rmode (and ref-bind (core-direct-ref-mode ref-bind))))
+        (if (or (eq? rmode 'rename)
+                (and (eq? rmode 'dotted)
+                     (not (core-dotted-symbol? (stx-e hd)))))
+          (core-quote-form/env
+           '%#ref
+           [(core-quote-runtime-ref/env/bind
+             hd (stx-wrap-source ['%#ref hd] (stx-source stx)) bind phi ctx marks)]
+           (stx-source stx) ctx marks)
+          (core-expand-expression-apply/env stx (or ref-bind '%%ref) ['%%ref hd] phi ctx marks))))
      ((stx-datum? hd)
       (core-expand-expression-apply/env stx '%#quote ['%#quote hd] phi ctx marks))
      (else
@@ -558,12 +795,15 @@ namespace: gx
                                    (current-expander-context)
                                    (current-expander-marks)))
 
+(def (core-expand-expression/env stx phi ctx marks)
+  (let-values (((hd bind pair?) (core-expand-head/bind/env stx phi ctx marks)))
+    (core-expand-expression/head/env stx hd bind pair? phi ctx marks)))
+
 (def (core-expand-expression stx)
-  (let ((phi (current-expander-phi))
-        (ctx (current-expander-context))
-        (marks (current-expander-marks)))
-    (let-values (((hd bind pair?) (core-expand-head/bind/env stx phi ctx marks)))
-      (core-expand-expression/head/env stx hd bind pair? phi ctx marks))))
+  (core-expand-expression/env stx
+                              (current-expander-phi)
+                              (current-expander-context)
+                              (current-expander-marks)))
 
 (def (core-expand-expression+1 stx)
   (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
@@ -608,7 +848,8 @@ namespace: gx
              ((core-expander-binding? bind)
               (values stx bind #t))
              ((syntax-binding? bind)
-              (let ((rstx (core-apply-expander (&syntax-binding-e bind) stx)))
+              (let ((rstx (core-apply-expander/env (&syntax-binding-e bind) stx
+                                                   'apply-macro-expander marks)))
                 (if (eq? rstx stx)
                   (values stx bind #t)
                   (lp rstx))))
@@ -621,7 +862,8 @@ namespace: gx
              ((or (not bind) (runtime-binding? bind))
               (values stx bind #f))
              ((syntax-binding? bind)
-              (let ((rstx (core-apply-expander (&syntax-binding-e bind) stx)))
+              (let ((rstx (core-apply-expander/env (&syntax-binding-e bind) stx
+                                                   'apply-macro-expander marks)))
                 (if (eq? rstx stx)
                   (values stx bind #f)
                   (lp rstx))))
@@ -646,9 +888,8 @@ namespace: gx
 ;;   if symbol?
 ;;      => syntax-quote; wrap begin-form
 ;;      => left-folded expanded body
-(def (core-expand-block stx expand-special
-                        (begin-form '%#begin)
-                        (expand-e core-expand-expression))
+(def (core-expand-block/env stx expand-special
+                            begin-form expand-e phi ctx marks)
   (def (expand-splice hd body rest r)
     (if (stx-list? body)
       (K (stx-foldr cons rest body) r)
@@ -668,7 +909,7 @@ namespace: gx
               (rbody
                (parameterize ((current-expander-path
                                (cons rpath (current-expander-path))))
-                 (core-expand-block block expand-special #f expand-e))))
+                 (core-expand-block/env block expand-special #f expand-e phi ctx marks))))
          (K rest (append rbody r))))))
 
   (def (expand-expression hd rest r)
@@ -677,26 +918,23 @@ namespace: gx
   (def (K rest r)
     (core-syntax-case rest ()
       ((hd . rest)
-       (let* ((phi (current-expander-phi))
-              (ctx (current-expander-context))
-              (marks (current-expander-marks)))
-         (let-values (((hd bind pair?) (core-expand-head/bind/env hd phi ctx marks)))
-           (if (and pair? (special-form-binding? bind))
-             (case (&binding-id bind)
-               ((%#begin)
-                (expand-splice hd (stx-cdr hd) rest r))
-               ((%#cond-expand)
-                (expand-cond-expand hd rest r))
-               ((%#include)
-                (expand-include hd rest r))
-               (else
-                (expand-special hd K rest r)))
-             (if (eq? expand-e core-expand-expression)
-               (K rest (cons (core-expand-expression/head/env hd hd bind pair? phi ctx marks) r))
-               (expand-expression hd rest r))))))
+       (let-values (((hd bind pair?) (core-expand-head/bind/env hd phi ctx marks)))
+         (if (and pair? (special-form-binding? bind))
+           (case (&binding-id bind)
+             ((%#begin)
+              (expand-splice hd (stx-cdr hd) rest r))
+             ((%#cond-expand)
+              (expand-cond-expand hd rest r))
+             ((%#include)
+              (expand-include hd rest r))
+             (else
+              (expand-special hd K rest r)))
+           (if (eq? expand-e core-expand-expression)
+             (K rest (cons (core-expand-expression/head/env hd hd bind pair? phi ctx marks) r))
+             (expand-expression hd rest r)))))
       (else
        (if begin-form
-         (core-quote-form begin-form (reverse r) (stx-source stx))
+         (core-quote-form/env begin-form (reverse r) (stx-source stx) ctx marks)
          r))))
 
   (core-syntax-case stx ()
@@ -704,12 +942,26 @@ namespace: gx
      (stx-list? body)
      (K body []))))
 
-(def (core-expand-block* stx expand-special)
-  (match (core-expand-block stx expand-special #f)
+(def (core-expand-block stx expand-special
+                        (begin-form '%#begin)
+                        (expand-e core-expand-expression))
+  (core-expand-block/env stx expand-special begin-form expand-e
+                         (current-expander-phi)
+                         (current-expander-context)
+                         (current-expander-marks)))
+
+(def (core-expand-block*/env stx expand-special phi ctx marks)
+  (match (core-expand-block/env stx expand-special #f core-expand-expression phi ctx marks)
     ([] (raise-syntax-error #f "Bad syntax; empty block" stx))
     ([expr] expr)
     (body
-     (core-quote-form '%#begin (reverse body) (stx-source stx)))))
+     (core-quote-form/env '%#begin (reverse body) (stx-source stx) ctx marks))))
+
+(def (core-expand-block* stx expand-special)
+  (core-expand-block*/env stx expand-special
+                          (current-expander-phi)
+                          (current-expander-context)
+                          (current-expander-marks)))
 
 ;; block [transient] special forms:
 ;;  (%#cond-expand ...)
@@ -780,7 +1032,7 @@ namespace: gx
 ;; Direct exact-type dispatch for built-in expander structs + zero-closure `method-ref`
 ;; fallback for subclasses (`macro-object`, `syntax-pattern`, `import-expander`, custom
 ;; expanders), eliminating `bound-method-ref` variadic closure allocations on every macro call.
-(def (core-apply-expander K stx (method 'apply-macro-expander))
+(def (core-apply-expander/env K stx method marks)
   (let ((res
          (cond
           ((procedure? K)
@@ -789,7 +1041,14 @@ namespace: gx
            (let ((t (##structure-type K)))
              (cond
               ((##eq? t user-expander::t)
-               (core-apply-user-expander K stx))
+               (when __DEBUG-EXPANDER
+                 (displayln "@expand " (syntax->datum stx))
+                 (force-output))
+               (core-apply-user-macro/env (&expander-e K) stx
+                                          (&user-expander-context K)
+                                          (&user-expander-phi K)
+                                          'apply-macro-expander
+                                          marks))
               ((or (##eq? t core-expander::t)
                    (##eq? t expression-form::t)
                    (##eq? t special-form::t))
@@ -798,12 +1057,12 @@ namespace: gx
                  (let ((inner (&expander-e K)))
                    (if (procedure? inner)
                      (inner stx)
-                     (core-apply-expander inner stx)))))
+                     (core-apply-expander/env inner stx 'apply-macro-expander marks)))))
               ((##eq? t macro-expander::t)
                (let ((inner (&expander-e K)))
                  (if (procedure? inner)
                    (inner stx)
-                   (core-apply-expander inner stx))))
+                   (core-apply-expander/env inner stx 'apply-macro-expander marks))))
               ((##eq? t top-special-form::t)
                (top-special-form::apply-macro-expander K stx))
               ((##eq? t module-special-form::t)
@@ -828,6 +1087,9 @@ namespace: gx
       res
       (let ((src (stx-source stx)))
         (if src (make-AST res src) res)))))
+
+(def (core-apply-expander K stx (method 'apply-macro-expander))
+  (core-apply-expander/env K stx method (current-expander-marks)))
 
 (defmethod {apply-macro-expander expander}
   (lambda (self stx)
@@ -873,11 +1135,11 @@ namespace: gx
   (with ((user-expander K ctx phi) self)
     (core-apply-user-macro K stx ctx phi method)))
 
-(def (core-apply-user-macro K stx ctx phi method)
+(def (core-apply-user-macro/env K stx ctx phi method marks)
   (let* ((mark (make-expander-mark #f ctx phi stx))
-         (mstx (stx-apply-mark stx mark)))
-    (parameterize ((current-expander-marks
-                    (cons mark (current-expander-marks))))
+         (mstx (stx-apply-mark stx mark))
+         (nmarks (cons mark marks)))
+    (parameterize ((current-expander-marks nmarks))
       (let ((res (if (procedure? K)
                    (let ((r (K mstx)))
                      (if (and (##structure? r)
@@ -890,8 +1152,11 @@ namespace: gx
                        r
                        (let ((src (stx-source mstx)))
                          (if src (make-AST r src) r))))
-                   (core-apply-expander K mstx method))))
+                   (core-apply-expander/env K mstx method nmarks))))
         (stx-apply-mark res mark)))))
+
+(def (core-apply-user-macro K stx ctx phi method)
+  (core-apply-user-macro/env K stx ctx phi method (current-expander-marks)))
 
 (defmethod {apply-macro-expander user-expander}
   core-apply-user-expander)
@@ -1661,22 +1926,24 @@ namespace: gx
                       (subst! key) val
                       update-binding))
 
-(def (core-identifier-key stx)
+(def (core-identifier-key/env stx marks)
   (cond
    ((symbol? stx)
-    (match (current-expander-marks)
-      ([hd . _] (cons stx hd))
-      (else stx)))
+    (if (pair? marks)
+      (cons stx (car marks))
+      stx))
    ((identifier? stx)
-    (let* ((id (syntax-local-unwrap stx))
+    (let* ((id (stx-unwrap stx marks))
            (eid (stx-e id))
-           (marks (stx-identifier-marks* id)))
-      (match marks
-        ([hd . _]
-         (cons eid hd))
-        (else eid))))
+           (imarks (stx-identifier-marks* id)))
+      (if (pair? imarks)
+        (cons eid (car imarks))
+        eid)))
    (else
     (raise-syntax-error #f "Bad identifier" stx))))
+
+(def (core-identifier-key stx)
+  (core-identifier-key/env stx (current-expander-marks)))
 
 ;;; context ops
 (cond-expand
@@ -2064,10 +2331,7 @@ namespace: gx
   (and (interned-symbol? e)
        (string-index (symbol->string e) #\#)))
 
-(def (core-quote-syntax stx
-                        (src #f)
-                        (ctx (current-expander-context))
-                        (marks (current-expander-marks)))
+(def (core-quote-syntax/env stx src ctx marks)
   (if (##structure? stx)
     (cond
      ((sealed-syntax-unwrap stx))
@@ -2084,17 +2348,27 @@ namespace: gx
                                      marks
                                      (reverse marks)))))
 
-;; Quote a core form `(head . args)` with a single read of `(current-expander-context)`
-;; and `(current-expander-marks)` plus shared reversed marks.
-(def (core-quote-form head args src)
-  (let* ((ctx (current-expander-context))
-         (marks (current-expander-marks))
-         (rmarks (if (or (null? marks) (null? (cdr marks)))
-                   marks
-                   (reverse marks))))
+(def (core-quote-syntax stx
+                        (src #f)
+                        (ctx (current-expander-context))
+                        (marks (current-expander-marks)))
+  (core-quote-syntax/env stx src ctx marks))
+
+;; Quote a core form `(head . args)` with explicit `(ctx, marks)` (zero `##dynamic-ref`).
+(def (core-quote-form/env head args src ctx marks)
+  (let ((rmarks (if (or (null? marks) (null? (cdr marks)))
+                  marks
+                  (reverse marks))))
     (make-syntax-quote
      (cons (make-syntax-quote head #f ctx rmarks) args)
      src ctx rmarks)))
+
+;; Quote a core form `(head . args)` with a single read of `(current-expander-context)`
+;; and `(current-expander-marks)` plus shared reversed marks.
+(def (core-quote-form head args src)
+  (core-quote-form/env head args src
+                       (current-expander-context)
+                       (current-expander-marks)))
 
 (def (core-cons hd tl)
   (cons (core-quote-syntax hd) tl))
