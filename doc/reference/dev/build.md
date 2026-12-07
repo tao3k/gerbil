@@ -653,7 +653,7 @@ $ ./build.ss cas push /path/to/shared-cas
 $ ./build.ss cas pull /path/to/shared-cas
 ```
 
-Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`, `roots:`, `exclude:`). Passing a thunk `(lambda () ...)` as `build-spec`, `(closure: "entry" ...)` entries, or `roots: '("entry" ...)` resolves the transitive local package graph concurrently across all CPU cores via `discover-module-closure` (`:std/make`) without serial full macro-expansion:
+Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`, `roots:`, `exclude:`, `spec-cache:`, `spec-watch:`, `spec-branches:`). `defbuild-script` lazily thunks its `build-spec` expression so non-spec commands (`meta`, `cas`, `daemon status`) and witness-cache hits pay zero spec evaluation cost; passing `(closure: "entry" ...)` / `roots: '("entry" ...)` resolves the transitive local package graph concurrently across CPU cores via `discover-module-closure` (`:std/make`), `(parallel-spec: thunk ...)` / `spec-branches:` evaluates independent spec branches concurrently with deterministic order-preserving deduplication, and `spec-cache:` / `spec-watch:` (or exported `resolve-cached-build-spec`) persists content-fingerprinted witness-validated specs under `$GERBIL_PATH/cache/spec/` across `libdir` wipes and CAS restores while failing closed on any edit or corruption:
 
 ```scheme
 #!/usr/bin/env gxi

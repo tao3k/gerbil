@@ -731,6 +731,13 @@ END
                               (not (gx#core-try-read-binary-ssi full)))
                       (emit-compiled-ssib! full #t)))
                   (lp2 (cdr entries) next))
+                 ((string-suffix? ".ssxi.ss" name)
+                  (let ((ssxib (string-append full "b")))
+                    (when (or (not (file-exists? ssxib))
+                              (file-newer? full ssxib)
+                              (not (gxc#optimizer-try-read-binary-ssxi full)))
+                      (emit-compiled-ssxib! full #t)))
+                  (lp2 (cdr entries) next))
                  (else
                   (lp2 (cdr entries) next)))))))))))
 

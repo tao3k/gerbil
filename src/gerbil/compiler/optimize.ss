@@ -33,6 +33,27 @@ namespace: gxc
 ;;   `+optimizer-info-mutex+`.
 (def +ssxi-own-only-marker+ ";;; @ssxi-own-only")
 (def +deferred-ssxi-by-ns-cell+ (##vector (make-hash-table-string)))
+(def +ssxib-stats-mx+ (make-mutex 'compiler/ssxib-stats))
+(def +ssxib-binary-hits+ 0)
+(def +ssxib-text-fallbacks+ 0)
+
+(def (optimizer-ssxib-stats)
+  (with-lock +ssxib-stats-mx+
+    (lambda () (vector +ssxib-binary-hits+ +ssxib-text-fallbacks+))))
+
+(def (optimizer-ssxib-reset-stats!)
+  (with-lock +ssxib-stats-mx+
+    (lambda ()
+      (set! +ssxib-binary-hits+ 0)
+      (set! +ssxib-text-fallbacks+ 0))))
+
+(def (optimizer-ssxib-inc-hit!)
+  (with-lock +ssxib-stats-mx+
+    (lambda () (set! +ssxib-binary-hits+ (fx1+ +ssxib-binary-hits+)))))
+
+(def (optimizer-ssxib-inc-fallback!)
+  (with-lock +ssxib-stats-mx+
+    (lambda () (set! +ssxib-text-fallbacks+ (fx1+ +ssxib-text-fallbacks+)))))
 (def +ssxi-header-cache+ (make-hash-table))
 (def +loading-ssxi-ns+ (make-hash-table-string))
 (def +completed-reentrant-ns+ [])
@@ -1078,23 +1099,64 @@ namespace: gxc
       (else
        (and has-prelude? rest)))))
 
-;; Fast two-phase loader for pure declarative .ssxi.ss files. Returns #t when
-;; loaded directly, or #f (with zero side effects) to fall back to import-module.
+;; Portable content-fingerprinted binary `.ssxi.ssb` v1 reader
+;; (`inv_PortableSsxibSurvivesCopyAndRejectsDrift`):
+;; verifies exact `core-file-content-fingerprint` against `.ssxi.ss`, surviving
+;; copy/install/CAS mtime drift while failing closed on same-second edits or
+;; disk corruption. Returns the pre-validated body datum list on hit, else `#f`.
+(def (optimizer-try-read-binary-ssxi file-path)
+  (let ((ssxib-path (and (string? file-path) (string-append file-path "b"))))
+    (and ssxib-path
+         (file-exists? ssxib-path)
+         (with-catch
+          (lambda (exn)
+            (if (terminated-thread-exception? exn)
+              (raise exn)
+              #f))
+          (lambda ()
+             (let* ((fp (core-file-content-fingerprint file-path))
+                    (bytes (and (vector? fp)
+                                (call-with-input-file [path: ssxib-path]
+                                  (lambda (port)
+                                    (let* ((sz (file-info-size (file-info ssxib-path)))
+                                           (buf (make-u8vector sz)))
+                                      (if (fx= (read-subu8vector buf 0 sz port) sz)
+                                        buf
+                                        #f))))))
+                    (obj (and bytes (u8vector->object bytes))))
+               (and (vector? obj)
+                    (fx= (vector-length obj) 3)
+                    (eq? (vector-ref obj 0) 'gerbil-ssxib-v1)
+                    (equal? (vector-ref obj 1) fp)
+                    (list? (vector-ref obj 2))
+                    (vector-ref obj 2))))))))
+
+;; Fast two-phase loader for pure declarative .ssxi.ss files. Probes portable
+;; binary `.ssxi.ssb` v1 first (skipping text `read-all` and validation), then
+;; falls back to text `.ssxi.ss`, or returns #f (zero side effects) for full
+;; `import-module` fallback.
 (def (optimizer-load-declarative-ssxi! file-path)
-  (let (forms
-        (with-catch
-         (lambda (exn)
-           (if (datum-parsing-exception? exn) #f (raise exn)))
-         (lambda ()
-           (call-with-input-file
-               [path: file-path char-encoding: 'UTF-8 eol-encoding: 'lf]
-             read-all))))
-    (let (body (and forms (ssxi-strip-header forms)))
-      (and body
-           (andmap ssxi-valid-form? body)
-           (begin
-             (for-each ssxi-eval-form! body)
-             #t)))))
+  (let ((bin-body (optimizer-try-read-binary-ssxi file-path)))
+    (if bin-body
+      (begin
+        (optimizer-ssxib-inc-hit!)
+        (for-each ssxi-eval-form! bin-body)
+        #t)
+      (let (forms
+            (with-catch
+             (lambda (exn)
+               (if (datum-parsing-exception? exn) #f (raise exn)))
+             (lambda ()
+               (call-with-input-file
+                   [path: file-path char-encoding: 'UTF-8 eol-encoding: 'lf]
+                 read-all))))
+        (let (body (and forms (ssxi-strip-header forms)))
+          (and body
+               (andmap ssxi-valid-form? body)
+               (begin
+                 (optimizer-ssxib-inc-fallback!)
+                 (for-each ssxi-eval-form! body)
+                 #t)))))))
 
 (def (optimizer-import-ssxi-by-id id)
   ;; check output-dir/id.ssxi.ss for existence; this is a current compilation

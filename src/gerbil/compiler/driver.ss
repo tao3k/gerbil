@@ -18,6 +18,7 @@ namespace: gxc
         gsc-resolve-fast-o0-cc-plan gsc-fast-o0-cc-sig
         gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode gsc-skip-phi-native?
         emit-compiled-ssib!
+        emit-compiled-ssxib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
@@ -1462,6 +1463,45 @@ namespace: gxc
             (ssxi-sym-owned-by? sym ns idstr))
            (else #f)))))
 
+;; Atomically emit a portable binary `.ssxi.ssb` v1 snapshot alongside a pure
+;; declarative `.ssxi.ss` file (`inv_PortableSsxibSurvivesCopyAndRejectsDrift`).
+;; Captures the exact content fingerprint of `.ssxi.ss` and serializes the
+;; pre-validated declarative body datum list so readers skip both text parsing
+;; and validation while failing closed on any drift or corruption.
+(def (emit-compiled-ssxib! path changed?)
+  (let ((ssxib-path (string-append path "b")))
+    (when (file-exists? path)
+      (when (or changed? (not (file-exists? ssxib-path)))
+        (let ((tmp (next-atomic-tmp-path ssxib-path))
+              (moved? #f))
+          (unwind-protect
+            (with-catch
+             (lambda (exn)
+               (if (terminated-thread-exception? exn)
+                 (raise exn)
+                 (when (file-exists? ssxib-path)
+                   (with-catch void (lambda () (delete-file ssxib-path))))))
+             (lambda ()
+               (let* ((fp (core-file-content-fingerprint path))
+                      (forms (and (vector? fp)
+                                  (call-with-input-file
+                                      [path: path char-encoding: 'UTF-8 eol-encoding: 'lf]
+                                    read-all)))
+                      (body (and forms (ssxi-strip-header forms))))
+                 (if (and body (andmap ssxi-valid-form? body))
+                   (let ((bytes (object->u8vector (vector 'gerbil-ssxib-v1 fp body))))
+                     (call-with-output-file [path: tmp permissions: #o644]
+                       (lambda (out)
+                         (write-subu8vector bytes 0 (u8vector-length bytes) out)))
+                     (rename-file tmp ssxib-path #t)
+                     (set! moved? #t))
+                   (when (file-exists? ssxib-path)
+                     (with-catch void (lambda () (delete-file ssxib-path))))))))
+            (when (and (not moved?) (file-exists? tmp))
+              (with-catch void (lambda () (delete-file tmp)))))))
+      (when (file-exists? ssxib-path)
+        (record-compilation-file! ssxib-path)))))
+
 (def (compile-ssxi-code ctx)
   (let* ((path (compile-output-file ctx #f ".ssxi.ss"))
          (code (apply-generate-ssxi (module-context-code ctx)))
@@ -1475,14 +1515,16 @@ namespace: gxc
            (else #f))))
 
     (verbose "compile " path)
-    (with-output-to-scheme-file/if-changed path
-      (lambda ()
-        (when own-only?
-          (displayln ";;; @ssxi-own-only"))
-        (displayln "prelude: :gerbil/compiler/ssxi")
-        (when pkg (displayln "package: " pkg))
-        (newline)
-        (pretty-print code)))))
+    (let ((changed?
+           (with-output-to-scheme-file/if-changed path
+             (lambda ()
+               (when own-only?
+                 (displayln ";;; @ssxi-own-only"))
+               (displayln "prelude: :gerbil/compiler/ssxi")
+               (when pkg (displayln "package: " pkg))
+               (newline)
+               (pretty-print code)))))
+      (emit-compiled-ssxib! path changed?))))
 
 (def (generate-meta-code ctx)
   ;; => ssi-code [[phi-ctx phi n phi-code] ...]

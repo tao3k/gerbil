@@ -1038,13 +1038,42 @@ namespace: gx
     (##vector-set! cache 3 t)
     t))
 
+;; Pure O(1) classifier for an open `.ss` source `module-context`.
+;; By construction (`inv_SourceModuleNeverHasLazyImports`), `+lazy-imports-key+`
+;; is only ever attached to `prelude-context`, compiled `.ssi` `module-context`,
+;; or non-module REPL `top-context` — never to a `.ss` source `module-context`.
+(def (core-source-module-context? ctx)
+  (let ((p (&module-context-path ctx)))
+    (and (string? p)
+         (let ((n (string-length p)))
+           (and (fx>= n 3)
+                (eqv? (string-ref p (fx- n 1)) #\s)
+                (eqv? (string-ref p (fx- n 2)) #\s)
+                (eqv? (string-ref p (fx- n 3)) #\.))))))
+
 (def (core-context-resolve-at ctx phi key)
+  (core-context-resolve-at/cache ctx phi key +default-resolve-arg+))
+
+(def (core-context-resolve-at/cache ctx phi key init-cache)
   (let ((sym? (symbol? key)))
     (if (fxzero? phi)
-      (let lp ((ctx ctx) (cache +default-resolve-arg+))
+      (let lp ((ctx ctx) (cache init-cache))
         (let ((t (and (##structure? ctx) (##structure-type ctx))))
           (cond
            ((##eq? t local-context::t)
+            (let ((tab (&expander-context-table ctx)))
+              (or (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
+                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+                        (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
+                             (fast-symtab-ref obj key #f))
+                        (hash-get tab key)))
+                    (expander-table-ref tab key))
+                  (let ((sup (&phi-context-super ctx)))
+                    (and sup (lp sup cache))))))
+           ((and (##eq? t module-context::t) (core-source-module-context? ctx))
+            ;; Open `.ss` source module fast path (`inv_SourceModuleNeverHasLazyImports`):
+            ;; 1 direct probe, zero `##dynamic-ref`, zero MRU scan, zero `+lazy-imports-key+` probe.
             (let ((tab (&expander-context-table ctx)))
               (or (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
                     (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
@@ -1069,7 +1098,9 @@ namespace: gx
                             (core-expander-cache-prepare!)
                             cache))
                    (mru-ctab (and sym? cache (not (eq? cache +default-resolve-arg+))
-                                  (core-expander-mru-find-tab cache ctx))))
+                                  (if (##eq? ctx (##vector-ref cache 2))
+                                    (##vector-ref cache 3)
+                                    (core-expander-mru-find-tab cache ctx)))))
               (if mru-ctab
                 ;; Hot frozen-context MRU fast path: 1 inlined probe skips both
                 ;; local `obj` and `+lazy-imports-key+` probes (`inv_UnifiedExpanderResolutionSound`).
@@ -1173,7 +1204,7 @@ namespace: gx
                                (or (and lazy (core-context-resolve-lazy/cached ctx lazy key cache))
                                    (let ((sup (&phi-context-super ctx)))
                                      (and sup (lp sup cache)))))))))))))))
-      (let lp ((ctx ctx) (cache +default-resolve-arg+))
+      (let lp ((ctx ctx) (cache init-cache))
         (let ((t (and (##structure? ctx) (##structure-type ctx))))
           (if (##eq? t local-context::t)
             (let ((next-phi
@@ -1213,57 +1244,93 @@ namespace: gx
                                (else
                                 (core-context-shift-existing ctx phi)))
                               ctx)))
-              (or (and shifted
-                       (let* ((st (if (eq? shifted ctx) t (and (##structure? shifted) (##structure-type shifted))))
-                              (tab (&expander-context-table shifted)))
-                         (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                           (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                             (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                               (let ((cnt (##unchecked-structure-ref obj 2 symbol-hash-table::t #f)))
-                                 (and (fx> cnt 0)
-                                      (if (and (##eq? st prelude-context::t) (fx= cnt 1))
-                                        (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                          (if lazy
-                                            (let ((cache (if (eq? cache +default-resolve-arg+)
-                                                           (core-expander-cache-prepare!)
-                                                           cache)))
-                                              (core-context-resolve-lazy/cached shifted lazy key cache))
-                                            (fast-symtab-ref obj key #f)))
-                                        (or (fast-symtab-ref obj key #f)
-                                            (and (not (##eq? st local-context::t))
-                                                 (not (##eq? st root-context::t))
-                                                 (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                                   (and lazy
-                                                        (let ((cache (if (eq? cache +default-resolve-arg+)
-                                                                       (core-expander-cache-prepare!)
-                                                                       cache)))
-                                                          (core-context-resolve-lazy/cached shifted lazy key cache)))))))))
-                               (or (hash-get tab key)
-                                   (and (not (##eq? st local-context::t))
-                                        (not (##eq? st root-context::t))
-                                        (let ((lazy (hash-get tab +lazy-imports-key+)))
-                                          (and lazy
-                                               (let ((cache (if (eq? cache +default-resolve-arg+)
-                                                              (core-expander-cache-prepare!)
-                                                              cache)))
-                                                 (core-context-resolve-lazy/cached shifted lazy key cache))))))))
-                           (or (expander-table-ref tab key)
-                               (and (not (##eq? st local-context::t))
-                                    (not (##eq? st root-context::t))
-                                    (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
-                                      (and lazy
-                                           (let ((cache (if (eq? cache +default-resolve-arg+)
-                                                          (core-expander-cache-prepare!)
-                                                          cache)))
-                                             (core-context-resolve-lazy/cached shifted lazy key cache)))))))))
-                  (and is-phi?
-                       (let ((sup (&phi-context-super ctx)))
-                         (and sup (lp sup cache))))))))))))
+              (if (not shifted)
+                (and is-phi?
+                     (let ((sup (&phi-context-super ctx)))
+                       (and sup (lp sup cache))))
+                ;; Unified frozen-context MRU fast path for `phi != 0`
+                ;; (`inv_UnifiedPhi0AndPhiNonZeroMruSound`): each `phi` level has a
+                ;; distinct `shifted` context object; check slot 0 inline before 4-slot MRU.
+                (let* ((src-mod? (and (##eq? t module-context::t) (core-source-module-context? ctx)))
+                       (cache (if (and sym? (not src-mod?) (eq? cache +default-resolve-arg+))
+                                (core-expander-cache-prepare!)
+                                cache))
+                       (mru-ctab (and sym? (not src-mod?) cache (not (eq? cache +default-resolve-arg+))
+                                      (if (##eq? shifted (##vector-ref cache 2))
+                                        (##vector-ref cache 3)
+                                        (core-expander-mru-find-tab cache shifted)))))
+                  (if mru-ctab
+                    (let ((hit (fast-symtab-ref mru-ctab key +lazy-cache-absent+)))
+                      (cond
+                       ((eq? hit +lazy-cache-miss+)
+                        (and is-phi?
+                             (let ((sup (&phi-context-super ctx)))
+                               (and sup (lp sup cache)))))
+                       ((not (eq? hit +lazy-cache-absent+))
+                        hit)
+                       (else
+                        (let* ((tab (&expander-context-table shifted))
+                               (obj (and (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
+                                         (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                                           (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o))))
+                               (res (if obj
+                                      (or (fast-symtab-ref obj key #f)
+                                          (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
+                                            (and lazy (__core-context-resolve-lazy shifted lazy key))))
+                                      (or (expander-table-ref tab key)
+                                          (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                            (and lazy (__core-context-resolve-lazy shifted lazy key)))))))
+                          (symbolic-table-set! mru-ctab key (or res +lazy-cache-miss+))
+                          (or res
+                              (and is-phi?
+                                   (let ((sup (&phi-context-super ctx)))
+                                     (and sup (lp sup cache)))))))))
+                    (or (let* ((st (if (eq? shifted ctx) t (and (##structure? shifted) (##structure-type shifted))))
+                               (tab (&expander-context-table shifted)))
+                          (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
+                            (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                              (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+                                (let ((cnt (##unchecked-structure-ref obj 2 symbol-hash-table::t #f)))
+                                  (and (fx> cnt 0)
+                                       (if src-mod?
+                                         (fast-symtab-ref obj key #f)
+                                         (or (fast-symtab-ref obj key #f)
+                                             (and (not (##eq? st local-context::t))
+                                                  (not (##eq? st root-context::t))
+                                                  (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
+                                                    (and lazy
+                                                         (if (and cache (not (eq? cache +default-resolve-arg+))
+                                                                  (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))
+                                                           (let* ((ctab (core-expander-mru-promote-frozen! cache shifted))
+                                                                  (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
+                                                             (cond
+                                                              ((eq? hit +lazy-cache-miss+) #f)
+                                                              ((not (eq? hit +lazy-cache-absent+)) hit)
+                                                              (else
+                                                               (let ((res (__core-context-resolve-lazy shifted lazy key)))
+                                                                 (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
+                                                                 res))))
+                                                           (__core-context-resolve-lazy shifted lazy key)))))))))
+                                (or (hash-get tab key)
+                                    (and (not src-mod?)
+                                         (not (##eq? st local-context::t))
+                                         (not (##eq? st root-context::t))
+                                         (let ((lazy (hash-get tab +lazy-imports-key+)))
+                                           (and lazy (core-context-resolve-lazy/cached shifted lazy key cache)))))))
+                            (or (expander-table-ref tab key)
+                                (and (not src-mod?)
+                                     (not (##eq? st local-context::t))
+                                     (not (##eq? st root-context::t))
+                                     (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                       (and lazy (core-context-resolve-lazy/cached shifted lazy key cache)))))))
+                        (and is-phi?
+                             (let ((sup (&phi-context-super ctx)))
+                               (and sup (lp sup cache)))))))))))))))
 
-(def (core-resolve-binding-in ctx phi src-phi key)
+(def (core-resolve-binding-in ctx phi src-phi key (cache +default-resolve-arg+))
   (let lp ((phi phi) (dphi (fx- phi src-phi)))
     (cond
-     ((core-context-resolve-at ctx phi key))
+     ((core-context-resolve-at/cache ctx phi key cache))
      ((fxzero? dphi) #f)
      ;; phi-displaced macro
      ((fxpositive? dphi)
@@ -1275,15 +1342,16 @@ namespace: gx
 ;;  original source: id
 ;;  macro introduced: [id . top-mark] => subst => eid
 (def (core-resolve-binding id phi src-phi ctx marks)
-  (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
-    (if (pair? rest)
-      (let ((hd (car rest)))
-        (or (let (key (core-expander-mark-subst-ref hd id))
-              (and key (core-resolve-binding-in ctx phi src-phi key)))
-            (lp (&expander-mark-context hd)
-                (&expander-mark-phi hd)
-                (cdr rest))))
-      (core-resolve-binding-in ctx phi src-phi id))))
+  (let ((cache (if (pair? marks) (core-expander-cache-prepare!) +default-resolve-arg+)))
+    (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
+      (if (pair? rest)
+        (let ((hd (car rest)))
+          (or (let (key (core-expander-mark-subst-ref hd id))
+                (and key (core-resolve-binding-in ctx phi src-phi key cache)))
+              (lp (&expander-mark-context hd)
+                  (&expander-mark-phi hd)
+                  (cdr rest))))
+        (core-resolve-binding-in ctx phi src-phi id cache)))))
 
 (def (core-bind! key val
                  (rebind? false)

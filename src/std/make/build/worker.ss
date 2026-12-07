@@ -33,31 +33,42 @@
 
 (def (bs-stage0-acquire-elastic-slot! (bs :- BuildState))
   (let ((mx (BuildState-stage0-busy-mx bs))
+        (cv (BuildState-stage0-busy-cv bs))
         (total-cap (BuildState-build-worker-count bs))
-        (fe-cap (BuildState-frontend-worker-count bs))
+        (floor-cap (BuildState-stage0-elastic-floor bs))
         (s0-cap (BuildState-stage0-worker-count bs)))
     (let loop ()
-      (let ((acquired?
-             (with-lock mx
-               (lambda ()
-                 (let ((limit (bs-stage0-elastic-limit
-                               total-cap fe-cap s0-cap
-                               (compile-executor-pending-count)))
-                       (busy (BuildState-stage0-busy-count bs)))
-                   (if (fx< busy limit)
-                     (begin
-                       (set! (BuildState-stage0-busy-count bs) (fx1+ busy))
-                       #t)
-                     #f))))))
+      (let* ((limit (bs-stage0-elastic-limit
+                     total-cap floor-cap s0-cap
+                     (compile-executor-pending-count)))
+             (acquired?
+              (let ((locked? #f))
+                (unwind-protect
+                  (begin
+                    (mutex-lock! mx)
+                    (set! locked? #t)
+                    (let ((busy (BuildState-stage0-busy-count bs)))
+                      (if (fx< busy limit)
+                        (begin
+                          (set! (BuildState-stage0-busy-count bs) (fx1+ busy))
+                          #t)
+                        (begin
+                          (set! locked? #f)
+                          (mutex-unlock! mx cv (seconds->time (+ (time->seconds (current-time)) 0.005)))
+                          #f))))
+                  (when locked?
+                    (mutex-unlock! mx))))))
         (unless acquired?
-          (thread-sleep! 0.015)
           (loop))))))
 
 (def (bs-stage0-release-elastic-slot! (bs :- BuildState))
-  (with-lock (BuildState-stage0-busy-mx bs)
-    (lambda ()
-      (set! (BuildState-stage0-busy-count bs)
-        (fxmax 0 (fx1- (BuildState-stage0-busy-count bs)))))))
+  (let ((mx (BuildState-stage0-busy-mx bs))
+        (cv (BuildState-stage0-busy-cv bs)))
+    (with-lock mx
+      (lambda ()
+        (set! (BuildState-stage0-busy-count bs)
+          (fxmax 0 (fx1- (BuildState-stage0-busy-count bs))))))
+    (condition-variable-broadcast! cv)))
 
 (def (bs-stage0-compile-spec-once! (bs :- BuildState) spec id worker-idx)
   (let-values (((modf gsc-opts) (stage0-spec-modf-and-opts spec)))

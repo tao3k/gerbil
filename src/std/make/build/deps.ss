@@ -32,7 +32,9 @@
   BuildState-pipeline-parallel?
   BuildState-frontend-worker-count
   BuildState-stage0-worker-count
+  BuildState-stage0-elastic-floor
   BuildState-stage0-busy-mx
+  BuildState-stage0-busy-cv
   BuildState-stage0-busy-count BuildState-stage0-busy-count-set!
   BuildState-source-id-mx
   BuildState-source-identities
@@ -103,7 +105,9 @@
    pipeline-parallel?
    frontend-worker-count
    stage0-worker-count
+   stage0-elastic-floor
    stage0-busy-mx
+   stage0-busy-cv
    stage0-busy-count
    source-id-mx
    source-identities
@@ -156,6 +160,15 @@
           (if pipeline-parallel?
             (max 1 (min (make-host-perf-cores) build-worker-count))
             1))
+         ;; (`inv_BalancedElasticFloorBounded`): process-isolated Stage-0 OS workers
+         ;; execute outside the coordinator's Gambit VM and represent ~50% of cold
+         ;; build CPU; reserve `ceil(N / 2)` bounded by `[fe-cap, s0-cap]` while
+         ;; keeping in-process `frontend-worker-count` capped at `ceil(N / 4)`.
+         (stage0-elastic-floor
+          (if pipeline-parallel?
+            (max frontend-worker-count
+                 (min stage0-worker-count (quotient (fx+ build-worker-count 1) 2)))
+            1))
          (lib-load-path
           (cons (settings-libdir settings)
                 (filter (lambda (p) (not (equal? p (settings-srcdir settings))))
@@ -179,7 +192,9 @@
      pipeline-parallel?
      frontend-worker-count
      stage0-worker-count
+     stage0-elastic-floor
      (make-mutex 'std/make/stage0-busy)
+     (make-condition-variable 'std/make/stage0-busy-cv)
      0                             ; stage0-busy-count
      (make-mutex 'make/source-id)
      (make-hash-table)             ; source-identities

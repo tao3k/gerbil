@@ -366,10 +366,18 @@
             gerbil/runtime/loader
             gerbil/runtime/init
             gerbil/runtime))))
+    ;; Pre-warm both expander `.ssi`/`.ssib` AND optimizer `.ssxi.ss`/`.ssxi.ssb`
+    ;; closures of immutable external dependencies strictly while `srcdir`/`libdir`
+    ;; are excluded from `load-path` (`inv_Stage0ZygoteSsxiPrewarmExcludesActive`).
     (for-each
       (lambda (mod-sym)
         (when (zygote-single-threaded?)
-          (with-catch void (lambda () (import-module mod-sym #f #f)))))
+          (with-catch void
+            (lambda ()
+              (let ((m (import-module mod-sym #f #f)))
+                (when (and m (module-context? m) (zygote-single-threaded?))
+                  (with-catch void (lambda () (gxc#optimizer-load-ssxi-deps m)))
+                  (with-catch void (lambda () (gxc#optimizer-load-ssxi m)))))))))
       prewarm-ids)
     ;; Restore full worker load-path & srcdir before accepting worker connections.
     (current-directory srcdir)

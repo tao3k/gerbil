@@ -107,6 +107,7 @@
   (or (string-suffix? ".ssi" rel)
       (string-suffix? ".ssib" rel)
       (string-suffix? ".ssxi.ss" rel)
+      (string-suffix? ".ssxi.ssb" rel)
       (string-suffix? ".scm" rel)
       (string-suffix? ".o" rel)
       (string-suffix? ".c" rel)))

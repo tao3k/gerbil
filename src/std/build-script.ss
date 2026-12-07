@@ -8,8 +8,9 @@
 
 (import :gerbil/expander
         :std/list/plist
-        :std/make)
-(export defbuild-script build-main)
+        :std/make
+        (only-in :std/make/build/settings gerbil-build-cores))
+(export defbuild-script build-main resolve-cached-build-spec)
 
 ;; (`inv_LazyBuildScriptSemanticEquivalence`):
 ;; Resolve extended build/test/CAS/daemon modules lazily via native Gerbil
@@ -21,27 +22,185 @@
   (eval sym))
 
 (def +bs-extended-keys+
-  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb: roots: exclude:))
+  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb: roots: exclude: spec-cache: spec-watch: spec-branches:))
 
-;; Resolve lazy build-spec thunks, `(closure: root ...)` entries, and `roots:`
-;; keyword declarations via multi-threaded `discover-module-closure`.
+(def (bs-spec-datum-serializable? x)
+  (cond
+   ((or (null? x) (boolean? x) (string? x) (symbol? x) (keyword? x) (number? x) (char? x)) #t)
+   ((pair? x)
+    (and (bs-spec-datum-serializable? (car x))
+         (bs-spec-datum-serializable? (cdr x))))
+   ((vector? x)
+    (let ((n (vector-length x)))
+      (let lp ((i 0))
+        (or (fx>= i n)
+            (and (bs-spec-datum-serializable? (vector-ref x i))
+                 (lp (fx1+ i)))))))
+   (else #f)))
+
+(def (bs-spec-hash-hex obj)
+  (let* ((s (call-with-output-string (lambda (p) (write obj p))))
+         (n (string-length s)))
+    (let lp ((i 0) (h1 216613626) (h2 146959810))
+      (if (fx< i n)
+        (let ((b (char->integer (string-ref s i))))
+          (lp (fx1+ i)
+              (fxand (fx+ (fx* h1 131) b 1) #x1fffffff)
+              (fxand (fx* (fxxor h2 b) 65599) #x1fffffff)))
+        (string-append (number->string h1 16) "-" (number->string h2 16))))))
+
+(def (bs-witness-entry-for-path srcdir p)
+  (let ((full (path-expand p srcdir)))
+    (if (not (file-exists? full))
+      (list 'missing p)
+      (let ((ft (with-catch (lambda (_) #f) (lambda () (file-type full)))))
+        (cond
+         ((eq? ft 'regular)
+          (let ((fp (gx#core-file-content-fingerprint full)))
+            (if fp (list 'file p fp) (list 'unreadable p))))
+         ((eq? ft 'directory)
+          (let ((ents (with-catch (lambda (_) '())
+                        (lambda () (list-sort string<? (directory-files full))))))
+            (let lp ((rest ents) (acc '()))
+              (if (null? rest)
+                (list 'dir p (reverse acc))
+                (let ((name (car rest)))
+                  (if (or (string=? name ".") (string=? name "..") (string-prefix? "." name))
+                    (lp (cdr rest) acc)
+                    (let* ((sub (path-expand name full))
+                           (sft (with-catch (lambda (_) #f) (lambda () (file-type sub)))))
+                      (cond
+                       ((eq? sft 'regular)
+                        (lp (cdr rest) (cons (list 'f name (gx#core-file-content-fingerprint sub)) acc)))
+                       ((eq? sft 'directory)
+                        (lp (cdr rest) (cons (list 'd name) acc)))
+                       (else
+                        (lp (cdr rest) acc))))))))))
+         (else
+          (list 'other p ft)))))))
+
+(def (bs-compute-spec-witness srcdir script-file watch-list key-sig)
+  (let* ((pkg-path (path-expand "gerbil.pkg" srcdir))
+         (base-files
+          (append (if (and (string? script-file) (file-exists? script-file))
+                    (list script-file)
+                    '())
+                  (if (file-exists? pkg-path)
+                    (list pkg-path)
+                    '())
+                  (if (list? watch-list) watch-list '())))
+         (entries (map (lambda (p) (bs-witness-entry-for-path srcdir p)) base-files)))
+    (list 'gerbil-spec-witness-v1
+          (gerbil-version-string)
+          (path-normalize (path-expand srcdir))
+          key-sig
+          entries)))
+
+;; Generic fail-closed witness-validated build-spec cache (`inv_SpecCacheNeverReturnsStaleOrCorrupt`).
+;; Content-fingerprints every watched manifest file (`build.ss`, `gerbil.pkg`, and caller-declared
+;; `watch:` files/directories) so even same-second same-size edits invalidate immediately, while
+;; surviving `libdir` wipes and CAS restores by storing under `$GERBIL_PATH/cache/spec/`.
+(def (resolve-cached-build-spec thunk
+                                srcdir: srcdir
+                                script-file: (script-file #f)
+                                watch: (watch '())
+                                key-sig: (key-sig '())
+                                cache-dir: (cache-dir #f)
+                                enabled?: (enabled? #t))
+  (let ((disabled? (or (not enabled?)
+                       (equal? (getenv "GERBIL_SPEC_CACHE_DISABLE" #f) "1"))))
+    (if (or disabled? (not (bs-spec-datum-serializable? key-sig)))
+      (thunk)
+      (let* ((cdir (or (and (string? cache-dir) cache-dir)
+                       (let ((gp (gerbil-path)))
+                         (and (string? gp) (fx> (string-length gp) 0)
+                              (path-expand "cache/spec" gp)))))
+             (witness (and cdir (bs-compute-spec-witness srcdir script-file watch key-sig)))
+             (cache-file (and cdir witness
+                              (path-expand
+                               (string-append "spec-"
+                                              (bs-spec-hash-hex
+                                               (list (path-normalize (path-expand srcdir))
+                                                     script-file
+                                                     key-sig))
+                                              ".sexp")
+                               cdir)))
+             (hit (and cache-file
+                       (file-exists? cache-file)
+                       (with-catch (lambda (_) #f)
+                         (lambda ()
+                           (let ((v (call-with-input-file cache-file read)))
+                             (and (vector? v)
+                                  (fx= (vector-length v) 3)
+                                  (eq? (vector-ref v 0) 'gerbil-spec-cache-v1)
+                                  (equal? (vector-ref v 1) witness)
+                                  (list? (vector-ref v 2))
+                                  (vector-ref v 2))))))))
+        (if hit
+          hit
+          (let ((resolved (thunk)))
+            (when (and cache-file (list? resolved) (bs-spec-datum-serializable? resolved))
+              (with-catch void
+                (lambda ()
+                  (create-directory* cdir)
+                  (let ((tmp (string-append cache-file ".tmp." (number->string (##os-getpid)))))
+                    (unwind-protect
+                      (begin
+                        (call-with-output-file [path: tmp create: 'maybe truncate: #t]
+                          (lambda (p)
+                            (write (vector 'gerbil-spec-cache-v1 witness resolved) p)
+                            (newline p)))
+                        (rename-file tmp cache-file #t))
+                      (when (file-exists? tmp)
+                        (with-catch void (lambda () (delete-file tmp)))))))))
+            resolved))))))
+
+(def (bs-eval-spec-branches branches)
+  (if (or (null? branches) (null? (cdr branches)))
+    (map (lambda (b) (if (procedure? b) (b) b)) branches)
+    (let* ((pmap (bs-resolve ':std/sync/nursery 'std/sync/nursery#parallel-map))
+           (workers (min (length branches) (max 1 (gerbil-build-cores #t)))))
+      (pmap (lambda (b) (if (procedure? b) (b) b))
+            branches
+            workers: workers))))
+
+;; Resolve lazy build-spec thunks, `(closure: root ...)` entries,
+;; `(parallel-spec: branch ...)` entries, `roots:`, and `spec-branches:`
+;; keyword declarations with deterministic declaration-order deduplication.
 (def (bs-resolve-build-spec raw-spec srcdir keys)
-  (let* ((base (if (procedure? raw-spec) (raw-spec) raw-spec))
+  (let* ((step1 (if (procedure? raw-spec) (raw-spec) raw-spec))
+         (base  (if (procedure? step1) (step1) step1))
          (excl (or (pgetq exclude: keys) '()))
          (root-key (pgetq roots: keys))
+         (branch-key (pgetq spec-branches: keys))
          (expanded []))
     (def (append-closure! roots)
       (let ((proj (discover-module-closure roots srcdir: srcdir exclude: excl fail-closed?: #t)))
         (unless (list? proj)
           (error "Parallel root-closure discovery failed closed on opaque/custom-reader module" roots))
         (for-each (lambda (sp) (set! expanded (cons sp expanded))) proj)))
+    (def (append-spec-entry! sp)
+      (cond
+       ((and (pair? sp) (eq? (car sp) closure:))
+        (append-closure! (cdr sp)))
+       ((and (pair? sp) (eq? (car sp) parallel-spec:))
+        (for-each
+          (lambda (branch-res)
+            (if (list? branch-res)
+              (for-each append-spec-entry! branch-res)
+              (append-spec-entry! branch-res)))
+          (bs-eval-spec-branches (cdr sp))))
+       (else
+        (set! expanded (cons sp expanded)))))
     (when (list? base)
+      (for-each append-spec-entry! base))
+    (when (and (list? branch-key) (pair? branch-key))
       (for-each
-        (lambda (sp)
-          (if (and (pair? sp) (eq? (car sp) closure:))
-            (append-closure! (cdr sp))
-            (set! expanded (cons sp expanded))))
-        base))
+        (lambda (branch-res)
+          (if (list? branch-res)
+            (for-each append-spec-entry! branch-res)
+            (append-spec-entry! branch-res)))
+        (bs-eval-spec-branches branch-key)))
     (when (and (list? root-key) (pair? root-key))
       (append-closure! root-key))
     ;; Deduplicate module entries deterministically while preserving explicit specs & order
@@ -186,9 +345,29 @@
 
 (def (build-main args raw-build-spec keys that-file)
   (def cached-build-spec #f)
-  (def (get-build-spec)
+  (def (get-build-spec (no-spec-cache? #f))
     (unless cached-build-spec
-      (set! cached-build-spec (bs-resolve-build-spec raw-build-spec srcdir keys)))
+      (let* ((sc (pgetq spec-cache: keys))
+             (sw (pgetq spec-watch: keys))
+             (use-cache? (and (not no-spec-cache?)
+                              (or (and sc (not (eq? sc #f)))
+                                  (and (list? sw) (pair? sw)))))
+             (cdir (and (string? sc) sc))
+             (watch (if (list? sw) sw '()))
+             (key-sig (list (pgetq roots: keys)
+                            (pgetq exclude: keys)
+                            (pgetq spec-watch: keys))))
+        (set! cached-build-spec
+          (if use-cache?
+            (resolve-cached-build-spec
+             (lambda () (bs-resolve-build-spec raw-build-spec srcdir keys))
+             srcdir: srcdir
+             script-file: that-file
+             watch: watch
+             key-sig: key-sig
+             cache-dir: cdir
+             enabled?: #t)
+            (bs-resolve-build-spec raw-build-spec srcdir keys)))))
     cached-build-spec)
   (def (parse-compile-options opts)
     (let lp ((rest opts)
@@ -540,5 +719,8 @@
      (with-syntax* ((@this-script (stx-identifier #'macro 'this-source-file))
                     (+this-source-file+ (syntax/loc stx (@this-script)))
                     (@main        (stx-identifier #'macro 'main)))
+       ;; Lazily thunk `build-spec` (`inv_LazyDefbuildSkipsEvalWhenUnneeded`) so
+       ;; non-spec commands (`meta`, `cas`, `daemon status`) and witness-cache hits
+       ;; never pay spec evaluation cost.
        #'(def (@main . args)
-           (build-main args build-spec [keys ...] +this-source-file+))))))
+           (build-main args (lambda () build-spec) [keys ...] +this-source-file+))))))
