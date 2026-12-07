@@ -26,20 +26,22 @@ namespace: gx
   ((_ symtab key default)
    (let ((vec (##unchecked-structure-ref symtab 1 symbol-hash-table::t #f))
          (seed (##unchecked-structure-ref symtab 6 symbol-hash-table::t #f)))
-     (let* ((h (fxxor (##symbol-hash key) seed))
-            (size (##vector-length vec))
-            (mask (fx- size 1))
-            (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2))))
-       (let loop ((probe start) (i 1))
-         (let ((k (##vector-ref vec probe)))
-           (cond
-            ((##eq? k key)
-             (##vector-ref vec (fx+ probe 1)))
-            ((##eq? k unused-obj)
-             default)
-            (else
-             (loop (fxand (fx+ probe (fxarithmetic-shift-left i 1)) mask)
-                   (fx+ i 1))))))))))
+     (let ((size (##vector-length vec)))
+       (if (fxzero? size)
+         default
+         (let* ((h (fxxor (##symbol-hash key) seed))
+                (mask (fx- size 1))
+                (start (fxand (fxarithmetic-shift-left h 1) (fx- size 2))))
+           (let loop ((probe start) (i 1))
+             (let ((k (##vector-ref vec probe)))
+               (cond
+                ((##eq? k key)
+                 (##vector-ref vec (fx+ probe 1)))
+                ((##eq? k unused-obj)
+                 default)
+                (else
+                 (loop (fxand (fx+ probe (fxarithmetic-shift-left i 1)) mask)
+                       (fx+ i 1))))))))))))
 
 ;;; expander environment
 (def current-expander-context
@@ -148,6 +150,7 @@ namespace: gx
        (void)))))
 
 (def __expander-invalidation-epoch-cell (##vector 0))
+(def __expander-invalidation-epoch-mutex (make-mutex 'expander/invalidation-epoch))
 (def +lazy-cache-absent+ (##vector 'lazy-cache-absent))
 (def +lazy-cache-miss+ (##vector 'lazy-cache-miss))
 (def +default-resolve-arg+ (##vector 'default-resolve-arg))
@@ -155,16 +158,25 @@ namespace: gx
 (def (core-expander-invalidation-epoch)
   (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire)))
 
-;; Caller must hold `__module-registry-mutex`.
+;; Linearizable leaf-locked epoch increment (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`).
 (def (core-expander-bump-invalidation-epoch!)
-  (let ((cur (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire))))
-    (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))
+  (with-lock __expander-invalidation-epoch-mutex
+    (lambda ()
+      (let ((cur (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire))))
+        (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))))
 
 (def (make-expander-lazy-cache)
-  ;; 4-slot MRU cache: #(epoch gc-table m0k m0v m1k m1v m2k m2v m3k m3v)
+  ;; 15-slot unified cache (slots 0..9 preserve legacy ABI):
+  ;;   0: epoch
+  ;;   1: single-cmap (gc-table, ONLY for non-recursive `core-context-get/lazy`)
+  ;;   2..9: 4-slot whole-chain MRU `(m0k m0t m1k m1t m2k m2t m3k m3t)`
+  ;;   10: chain-cmap (gc-table: ctx -> #(ctab ver-or-#f), ONLY for whole-chain resolution)
+  ;;   11..14: MRU version tags `(m0v m1v m2v m3v)` (`#f` for chain-frozen, fixnum for source module)
   (##vector (core-expander-invalidation-epoch)
             (make-gc-table 16 __gc-table::t)
-            #f #f #f #f #f #f #f #f))
+            #f #f #f #f #f #f #f #f
+            (make-gc-table 16 __gc-table::t)
+            #f #f #f #f))
 
 ;; expander context
 (defstruct expander-context (id table)
@@ -175,7 +187,9 @@ namespace: gx
 (defstruct (phi-context  expander-context) (super up down)
   print: ())
 (defstruct (top-context phi-context) ())
-(defstruct (module-context top-context) (ns path import export e code)
+;; Leaf module-context with cached unwrapped `raw-symtab`, precomputed `src-mod?`,
+;; and per-module monotonic `mut-ver` (slot 14) for whole-chain resolution caching.
+(defstruct (module-context top-context) (ns path import export e code raw-symtab src-mod? mut-ver)
   print: ())
 (defstruct (prelude-context top-context) (path import e)
   print: ())
@@ -949,42 +963,43 @@ namespace: gx
          e phi phi ctx
          (if (or (null? marks) (null? (cdr marks))) marks (reverse marks))))
        ((##structure? e)
-        (case (##type-id (##structure-type e))
-          ((gx#syntax-quote::t)
-           (let (sym (&AST-e e))
-             (if (symbol? sym)
-               (core-resolve-binding sym phi 0
-                                     (&syntax-quote-context e)
-                                     (&syntax-quote-marks e))
-               (raise-syntax-error #f "Bad identifier" stx))))
-          ((gx#identifier-wrap::t)
-           (core-resolve-binding (&AST-e e) phi phi ctx
-                                 (if (null? marks)
-                                   (&identifier-wrap-marks e)
-                                   (foldl apply-mark (&identifier-wrap-marks e) marks))))
-          ((gx#syntax-wrap::t)
-           (let ((wm (&syntax-wrap-mark e))
-                 (inner (&AST-e e)))
-             (if (and (null? marks) (symbol? inner))
-               (if (pair? wm)
-                 (core-resolve-binding inner phi phi ctx wm)
-                 ;; Zero-cons single-mark direct resolution (`inv_SingleMarkResolveZeroConsExactOracle`)
-                 (or (let ((key (core-expander-mark-subst-ref wm inner)))
-                       (and key (core-resolve-binding-in ctx phi phi key)))
-                     (core-resolve-binding-in (&expander-mark-context wm)
-                                              phi
-                                              (&expander-mark-phi wm)
-                                              inner)))
-               (lp inner
-                   (if (pair? wm)
-                     (apply-marks-outer wm marks)
-                     (apply-mark wm marks))))))
-          ((gerbil#AST::t)
-           (lp (&AST-e e) marks))
-          (else
-           (if (AST? e)
-             (lp (&AST-e e) marks)
-             (raise-syntax-error #f "Bad identifier" stx)))))
+        (let ((et (##structure-type e)))
+          (cond
+           ((##eq? et syntax-wrap::t)
+            (let ((wm (&syntax-wrap-mark e))
+                  (inner (&AST-e e)))
+              (if (and (null? marks) (symbol? inner))
+                (if (pair? wm)
+                  (core-resolve-binding inner phi phi ctx wm)
+                  ;; Zero-cons single-mark direct resolution (`inv_SingleMarkResolveZeroConsExactOracle`)
+                  (or (let ((key (core-expander-mark-subst-ref wm inner)))
+                        (and key (core-resolve-binding-in ctx phi phi key)))
+                      (core-resolve-binding-in (&expander-mark-context wm)
+                                               phi
+                                               (&expander-mark-phi wm)
+                                               inner)))
+                (lp inner
+                    (if (pair? wm)
+                      (apply-marks-outer wm marks)
+                      (apply-mark wm marks))))))
+           ((##eq? et identifier-wrap::t)
+            (core-resolve-binding (&AST-e e) phi phi ctx
+                                  (if (null? marks)
+                                    (&identifier-wrap-marks e)
+                                    (foldl apply-mark (&identifier-wrap-marks e) marks))))
+           ((##eq? et AST::t)
+            (lp (&AST-e e) marks))
+           ((##eq? et syntax-quote::t)
+            (let (sym (&AST-e e))
+              (if (symbol? sym)
+                (core-resolve-binding sym phi 0
+                                      (&syntax-quote-context e)
+                                      (&syntax-quote-marks e))
+                (raise-syntax-error #f "Bad identifier" stx))))
+           (else
+            (if (AST? e)
+              (lp (&AST-e e) marks)
+              (raise-syntax-error #f "Bad identifier" stx))))))
        (else
         (raise-syntax-error #f "Bad identifier" stx))))))
 
@@ -1000,6 +1015,25 @@ namespace: gx
 (def __expander-context-slot-table 2)
 (def __phi-context-slot-up 4)
 (def __phi-context-slot-down 5)
+(def __module-context-slot-mut-ver 14)
+
+;; Extract unwrapped `symbol-hash-table::t` from a `HashTable::t` wrapper once at context init.
+(def (core-extract-raw-symtab tab)
+  (and (##structure? tab)
+       (##eq? (##structure-type tab) HashTable::t)
+       (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
+         (and (##structure? o)
+              (##eq? (##structure-type o) symbol-hash-table::t)
+              o))))
+
+;; Pure O(1) source-path suffix classifier used once at `{:init! module-context}`.
+(def (core-source-path? p)
+  (and (string? p)
+       (let ((n (string-length p)))
+         (and (fx>= n 3)
+              (eqv? (string-ref p (fx- n 1)) #\s)
+              (eqv? (string-ref p (fx- n 2)) #\s)
+              (eqv? (string-ref p (fx- n 3)) #\.)))))
 
 ;; Wait-free Acquire load of an immutable symbolic raw-table substitution snapshot.
 (def (core-expander-mark-subst-snapshot mark)
@@ -1008,7 +1042,20 @@ namespace: gx
 ;; Wait-free symbol lookup against a published immutable substitution snapshot.
 (def (core-expander-mark-subst-ref mark id)
   (let (subst (core-expander-mark-subst-snapshot mark))
-    (and subst (expander-table-ref subst id))))
+    (and subst
+         (if (and (symbol? id) (##structure? subst))
+           (let ((st (##structure-type subst)))
+             (cond
+              ((##eq? st symbol-hash-table::t)
+               (fast-symtab-ref subst id #f))
+              ((##eq? st HashTable::t)
+               (let ((obj (##unchecked-structure-ref subst 1 HashTable::t #f)))
+                 (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+                   (fast-symtab-ref obj id #f)
+                   (hash-get subst id))))
+              (else
+               (expander-table-ref subst id))))
+           (expander-table-ref subst id)))))
 
 (def (core-context-shift-existing ctx phi)
   (let K ((ctx ctx) (phi phi))
@@ -1022,394 +1069,473 @@ namespace: gx
           (and down (K down (fx1+ phi))))))
      (else ctx))))
 
-;; Ensure thread-private lazy/frozen resolution cache is coherent with the
+;; Reset both single-context (`slot 1`), whole-chain (`slot 10`), and all 4 MRU slots
+;; coherently on global invalidation epoch change (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`).
+(def (core-expander-cache-reset! cache live-ep)
+  (let ((cmap (##vector-ref cache 1)))
+    (gc-table-clear! cmap)
+    (gc-table-clear! (##vector-ref cache 10))
+    (vector-set! cache 0 live-ep)
+    (vector-set! cache 2 #f)
+    (vector-set! cache 3 #f)
+    (vector-set! cache 4 #f)
+    (vector-set! cache 5 #f)
+    (vector-set! cache 6 #f)
+    (vector-set! cache 7 #f)
+    (vector-set! cache 8 #f)
+    (vector-set! cache 9 #f)
+    (vector-set! cache 11 #f)
+    (vector-set! cache 12 #f)
+    (vector-set! cache 13 #f)
+    (vector-set! cache 14 #f)
+    cache))
+
+;; Ensure thread-private lazy/whole-chain resolution cache is coherent with the
 ;; global invalidation epoch once per resolution chain (`inv_MruCoherentWithEpoch`).
 (def (core-expander-cache-prepare!)
   (let ((cache (current-expander-lazy-cache)))
     (when cache
       (let ((live-ep (core-expander-invalidation-epoch)))
         (unless (fx= (##vector-ref cache 0) live-ep)
-          (gc-table-clear! (##vector-ref cache 1))
-          (##vector-set! cache 0 live-ep)
-          (##vector-set! cache 2 #f)
-          (##vector-set! cache 3 #f)
-          (##vector-set! cache 4 #f)
-          (##vector-set! cache 5 #f)
-          (##vector-set! cache 6 #f)
-          (##vector-set! cache 7 #f)
-          (##vector-set! cache 8 #f)
-          (##vector-set! cache 9 #f))))
+          (core-expander-cache-reset! cache live-ep))))
     cache))
 
-;; Look up `ctx` in the 4-slot MRU of an already epoch-validated cache.
-;; Returns the per-context `symbol-hash-table` if `ctx` is a hot frozen context,
-;; else `#f`. Strictly ONLY `'frozen` contexts ever enter the MRU
-;; (`inv_OnlyFrozenContextsEnterUnifiedMru`).
+;; Inline primordial-thread zero-call fast path for `core-expander-cache-prepare!`.
+(defrules fast-expander-cache-prepare! ()
+  ((_)
+   (let ((c (if (##eq? (##current-thread) ##primordial-thread)
+              (##vector-ref __primordial-expander-lazy-cache-cell 0)
+              (current-expander-lazy-cache))))
+     (when c
+       (let ((live-ep (core-expander-invalidation-epoch)))
+         (unless (fx= (##vector-ref c 0) live-ep)
+           (core-expander-cache-reset! c live-ep))))
+     c)))
+
+;; Returns `#t` iff `ctx` and its ENTIRE super chain up to `root-context` are
+;; strictly chain-frozen (`inv_OnlyEligibleContextsEnterWholeChainCache`).
+;; Plain mutable `top-context`, open `.ss` source `module-context`, `'mutable` lazy
+;; descriptors, `local-context`, and non-`'frozen` shifted `phi-context` return `#f`.
+(def (core-context-chain-frozen? ctx)
+  (let lp ((c ctx))
+    (cond
+     ((not c) #t)
+     ((not (##structure? c)) #f)
+     (else
+      (let ((t (##structure-type c)))
+        (cond
+         ((##eq? t root-context::t) #t)
+         ((##eq? t prelude-context::t)
+          (let ((lazy (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))
+            (and (or (not lazy)
+                     (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                 (lp (&phi-context-super c)))))
+         ((##eq? t module-context::t)
+          (and (not (&module-context-src-mod? c))
+               (let ((lazy (let ((raw (&module-context-raw-symtab c)))
+                             (if raw
+                               (fast-symtab-ref raw +lazy-imports-key+ #f)
+                               (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))))
+                 (and (or (not lazy)
+                          (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                      (lp (&phi-context-super c))))))
+         ((##eq? t phi-context::t)
+          (let ((lazy (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))
+            (and (vector? lazy)
+                 (eq? (##vector-ref lazy 0) 'frozen)
+                 (lp (&phi-context-super c)))))
+         (else #f)))))))
+
+;; Refresh a stale source `module-context` whole-chain cache entry in MRU slot 0
+;; after an out-of-band / cross-thread `mut-ver` mismatch (`inv_IncrementalUpdateOnlyWhenConsecutiveVersion`).
+(def (core-expander-mru-refresh-source! cache ctx)
+  (let* ((live-ver (&module-context-mut-ver ctx))
+         (nt (make-symbolic-table 32 0))
+         (entry (##vector nt live-ver)))
+    (gc-table-set! (##vector-ref cache 10) ctx entry)
+    (##vector-set! cache 3 nt)
+    (##vector-set! cache 11 live-ver)
+    nt))
+
+;; Look up `ctx` in slots 1..3 of the 4-slot whole-chain MRU of an already epoch-validated
+;; cache (slot 0 is checked inline by caller). Validates `mut-ver` for source modules.
 (def (core-expander-mru-find-tab cache ctx)
   (cond
    ((##eq? ctx (##vector-ref cache 2))
-    (##vector-ref cache 3))
+    (let ((v (##vector-ref cache 11)))
+      (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+        (##vector-ref cache 3)
+        (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 4))
-    (let ((t (##vector-ref cache 5)))
+    (let ((t (##vector-ref cache 5))
+          (v (##vector-ref cache 12)))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
+      (##vector-set! cache 12 (##vector-ref cache 11))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
-      t))
+      (##vector-set! cache 11 v)
+      (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+        t
+        (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 6))
-    (let ((t (##vector-ref cache 7)))
+    (let ((t (##vector-ref cache 7))
+          (v (##vector-ref cache 13)))
       (##vector-set! cache 6 (##vector-ref cache 4))
       (##vector-set! cache 7 (##vector-ref cache 5))
+      (##vector-set! cache 13 (##vector-ref cache 12))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
+      (##vector-set! cache 12 (##vector-ref cache 11))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
-      t))
+      (##vector-set! cache 11 v)
+      (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+        t
+        (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 8))
-    (let ((t (##vector-ref cache 9)))
+    (let ((t (##vector-ref cache 9))
+          (v (##vector-ref cache 14)))
       (##vector-set! cache 8 (##vector-ref cache 6))
       (##vector-set! cache 9 (##vector-ref cache 7))
+      (##vector-set! cache 14 (##vector-ref cache 13))
       (##vector-set! cache 6 (##vector-ref cache 4))
       (##vector-set! cache 7 (##vector-ref cache 5))
+      (##vector-set! cache 13 (##vector-ref cache 12))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
+      (##vector-set! cache 12 (##vector-ref cache 11))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
-      t))
+      (##vector-set! cache 11 v)
+      (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+        t
+        (core-expander-mru-refresh-source! cache ctx))))
    (else #f)))
 
-;; Promote a strictly `'frozen` context into `cmap` and MRU slot 0.
+;; Promote a strictly chain-frozen context into `chain-cmap` (`slot 10`) and MRU slot 0 (`ver = #f`).
 (def (core-expander-mru-promote-frozen! cache ctx)
-  (let* ((cmap (##vector-ref cache 1))
-         (t (or (gc-table-ref cmap ctx #f)
-                (let ((nt (make-symbolic-table 32 0)))
-                  (gc-table-set! cmap ctx nt)
-                  nt))))
+  (let* ((cmap (##vector-ref cache 10))
+         (entry (or (gc-table-ref cmap ctx #f)
+                    (let ((ne (##vector (make-symbolic-table 32 0) #f)))
+                      (gc-table-set! cmap ctx ne)
+                      ne)))
+         (t (##vector-ref entry 0)))
     (##vector-set! cache 8 (##vector-ref cache 6))
     (##vector-set! cache 9 (##vector-ref cache 7))
+    (##vector-set! cache 14 (##vector-ref cache 13))
     (##vector-set! cache 6 (##vector-ref cache 4))
     (##vector-set! cache 7 (##vector-ref cache 5))
+    (##vector-set! cache 13 (##vector-ref cache 12))
     (##vector-set! cache 4 (##vector-ref cache 2))
     (##vector-set! cache 5 (##vector-ref cache 3))
+    (##vector-set! cache 12 (##vector-ref cache 11))
     (##vector-set! cache 2 ctx)
     (##vector-set! cache 3 t)
+    (##vector-set! cache 11 #f)
     t))
 
-;; Pure O(1) classifier for an open `.ss` source `module-context`.
-;; By construction (`inv_SourceModuleNeverHasLazyImports`), `+lazy-imports-key+`
-;; is only ever attached to `prelude-context`, compiled `.ssi` `module-context`,
-;; or non-module REPL `top-context` — never to a `.ss` source `module-context`.
+;; Promote an open `.ss` source `module-context` (whose `super` is chain-frozen) into
+;; `chain-cmap` (`slot 10`) and MRU slot 0, validating `mut-ver`.
+(def (core-expander-mru-promote-source! cache ctx)
+  (let* ((cmap (##vector-ref cache 10))
+         (live-ver (&module-context-mut-ver ctx))
+         (prev (gc-table-ref cmap ctx #f))
+         (entry (if (and prev (fx= (##vector-ref prev 1) live-ver))
+                  prev
+                  (let ((ne (##vector (make-symbolic-table 32 0) live-ver)))
+                    (gc-table-set! cmap ctx ne)
+                    ne)))
+         (t (##vector-ref entry 0)))
+    (##vector-set! cache 8 (##vector-ref cache 6))
+    (##vector-set! cache 9 (##vector-ref cache 7))
+    (##vector-set! cache 14 (##vector-ref cache 13))
+    (##vector-set! cache 6 (##vector-ref cache 4))
+    (##vector-set! cache 7 (##vector-ref cache 5))
+    (##vector-set! cache 13 (##vector-ref cache 12))
+    (##vector-set! cache 4 (##vector-ref cache 2))
+    (##vector-set! cache 5 (##vector-ref cache 3))
+    (##vector-set! cache 12 (##vector-ref cache 11))
+    (##vector-set! cache 2 ctx)
+    (##vector-set! cache 3 t)
+    (##vector-set! cache 11 live-ver)
+    t))
+
+;; Coherent O(1) in-place update on the mutating thread's whole-chain MRU after
+;; `(core-context-put! source-mod key val)`. Advances `cached-ver` to `next-ver`
+;; ONLY when `cached-ver == prev-ver` (`inv_IncrementalUpdateOnlyWhenConsecutiveVersion`).
+;; When `val` is `#f` (unbind), writes `+lazy-cache-absent+` so subsequent lookups
+;; fall through to `super -> ... -> root` (`inv_SourceShadowingAndUnbindExact`).
+(def (core-expander-cache-on-source-put! ctx key val prev-ver next-ver)
+  (let ((cache (if (##eq? (##current-thread) ##primordial-thread)
+                 (##vector-ref __primordial-expander-lazy-cache-cell 0)
+                 (current-expander-lazy-cache))))
+    (when (and cache (not (eq? key +lazy-imports-key+)))
+      (let ((update-slot!
+             (lambda (t-slot v-slot)
+               (let ((cv (##vector-ref cache v-slot)))
+                 (when (and cv (fx= cv prev-ver))
+                   (let ((ctab (##vector-ref cache t-slot)))
+                     (when (symbol? key)
+                       (symbolic-table-set! ctab key (if val val +lazy-cache-absent+)))
+                     (##vector-set! cache v-slot next-ver)
+                     (let ((entry (gc-table-ref (##vector-ref cache 10) ctx #f)))
+                       (when (and entry (##eq? (##vector-ref entry 0) ctab))
+                         (##vector-set! entry 1 next-ver)))))))))
+        (cond
+         ((##eq? ctx (##vector-ref cache 2)) (update-slot! 3 11))
+         ((##eq? ctx (##vector-ref cache 4)) (update-slot! 5 12))
+         ((##eq? ctx (##vector-ref cache 6)) (update-slot! 7 13))
+         ((##eq? ctx (##vector-ref cache 8)) (update-slot! 9 14)))))))
+
+;; Pure O(1) precomputed classifier for an open `.ss` source `module-context`.
 (def (core-source-module-context? ctx)
-  (let ((p (&module-context-path ctx)))
-    (and (string? p)
-         (let ((n (string-length p)))
-           (and (fx>= n 3)
-                (eqv? (string-ref p (fx- n 1)) #\s)
-                (eqv? (string-ref p (fx- n 2)) #\s)
-                (eqv? (string-ref p (fx- n 3)) #\.))))))
+  (&module-context-src-mod? ctx))
 
 (def (core-context-resolve-at ctx phi key)
   (core-context-resolve-at/cache ctx phi key +default-resolve-arg+))
 
 (def (core-context-resolve-at/cache ctx phi key init-cache)
   (let ((sym? (symbol? key)))
-    (if (fxzero? phi)
-      (let lp ((ctx ctx) (cache init-cache))
-        (let ((t (and (##structure? ctx) (##structure-type ctx))))
-          (cond
-           ((##eq? t local-context::t)
-            (if sym?
-              (let* ((sig (local-bloom-sig key))
-                     (rbox (&local-context-root-box ctx))
-                     (cur-ver (##vector-ref rbox 0)))
-                (let loc-lp ((c ctx))
-                  (if (and (fx= (&local-context-snap-ver c) cur-ver)
-                           (not (fx= (fxand (&local-context-chain-bloom c) sig) sig)))
-                    ;; O(1) Bloom-proven jump directly to non-local boundary (`inv_FastResolvePhi0MatchesOracle`)
-                    (let ((b (&local-context-boundary c)))
-                      (and b (lp b cache)))
-                    (or (and (fx= (fxand (&local-context-self-bloom c) sig) sig)
-                             (let ((tab (&expander-context-table c)))
-                               (cond
-                                ((not tab)
+    (let resolve-phi0 ((ctx ctx) (phi phi) (cache init-cache))
+      (if (fxzero? phi)
+        (let lp ((ctx ctx) (cache cache))
+          (let ((t (and (##structure? ctx) (##structure-type ctx))))
+            (cond
+             ((##eq? t local-context::t)
+              (if sym?
+                (let* ((sig (local-bloom-sig key))
+                       (rbox (&local-context-root-box ctx))
+                       (cur-ver (##vector-ref rbox 0)))
+                  (let loc-lp ((c ctx))
+                    (if (and (fx= (&local-context-snap-ver c) cur-ver)
+                             (not (fx= (fxand (&local-context-chain-bloom c) sig) sig)))
+                      ;; O(1) Bloom-proven jump directly to non-local boundary (`inv_FastResolvePhi0MatchesOracle`)
+                      (let ((b (&local-context-boundary c)))
+                        (and b (lp b cache)))
+                      (or (and (fx= (fxand (&local-context-self-bloom c) sig) sig)
+                               (let ((tab (&expander-context-table c)))
                                  (cond
-                                  ((##eq? (&local-context-k0 c) key) (&local-context-v0 c))
-                                  ((##eq? (&local-context-k1 c) key) (&local-context-v1 c))
-                                  (else #f)))
-                                ((and (##structure? tab)
-                                      (##eq? (##structure-type tab) symbol-hash-table::t))
-                                 (fast-symtab-ref tab key #f))
-                                (else
-                                 (expander-table-ref tab key)))))
-                        (let ((sup (&phi-context-super c)))
-                          (and sup
-                               (if (and (##structure? sup)
-                                        (##eq? (##structure-type sup) local-context::t))
-                                 (loc-lp sup)
-                                 (lp sup cache))))))))
-              (or (local-context-get ctx key)
-                  (let ((sup (&phi-context-super ctx)))
-                    (and sup (lp sup cache))))))
-           ((and (##eq? t module-context::t) (core-source-module-context? ctx))
-            ;; Open `.ss` source module fast path (`inv_SourceModuleNeverHasLazyImports`):
-            ;; 1 direct probe, zero `##dynamic-ref`, zero MRU scan, zero `+lazy-imports-key+` probe.
-            (let ((tab (&expander-context-table ctx)))
-              (or (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                        (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                             (fast-symtab-ref obj key #f))
-                        (hash-get tab key)))
-                    (expander-table-ref tab key))
-                  (let ((sup (&phi-context-super ctx)))
-                    (and sup (lp sup cache))))))
-           ((##eq? t root-context::t)
-            (let ((tab (&expander-context-table ctx)))
-              (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                  (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                    (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                         (fast-symtab-ref obj key #f))
-                    (hash-get tab key)))
-                (expander-table-ref tab key))))
-           (else
-            (let* ((cache (if (and sym? (eq? cache +default-resolve-arg+))
-                            (core-expander-cache-prepare!)
-                            cache))
-                   (mru-ctab (and sym? cache (not (eq? cache +default-resolve-arg+))
-                                  (if (##eq? ctx (##vector-ref cache 2))
-                                    (##vector-ref cache 3)
-                                    (core-expander-mru-find-tab cache ctx)))))
-              (if mru-ctab
-                ;; Hot frozen-context MRU fast path: 1 inlined probe skips both
-                ;; local `obj` and `+lazy-imports-key+` probes (`inv_UnifiedExpanderResolutionSound`).
-                (let ((hit (fast-symtab-ref mru-ctab key +lazy-cache-absent+)))
-                  (cond
-                   ((eq? hit +lazy-cache-miss+)
-                    (let ((sup (&phi-context-super ctx)))
-                      (and sup (lp sup cache))))
-                   ((not (eq? hit +lazy-cache-absent+))
-                    hit)
-                   (else
-                    ;; Miss in frozen `ctab`: check local FIRST, then lazy
-                    ;; (`inv_UnifiedCachePreservesLocalOverLazy`).
-                    (let* ((tab (&expander-context-table ctx))
-                           (obj (and (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
-                                     (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                       (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o))))
-                           (res (if obj
-                                  (or (fast-symtab-ref obj key #f)
-                                      (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                        (and lazy (__core-context-resolve-lazy ctx lazy key))))
-                                  (or (expander-table-ref tab key)
-                                      (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
-                                        (and lazy (__core-context-resolve-lazy ctx lazy key)))))))
-                      (symbolic-table-set! mru-ctab key (or res +lazy-cache-miss+))
-                      (or res
-                          (let ((sup (&phi-context-super ctx)))
-                            (and sup (lp sup cache))))))))
-                (let ((tab (&expander-context-table ctx)))
-                  (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                        (let ((cnt (##unchecked-structure-ref obj 2 symbol-hash-table::t #f)))
-                          (cond
-                           ((fxzero? cnt)
-                            (and (or (##eq? t module-context::t)
-                                     (##eq? t prelude-context::t)
-                                     (##eq? t top-context::t)
-                                     (##eq? t phi-context::t)
-                                     (&phi-context? ctx))
-                                 (let ((sup (&phi-context-super ctx)))
-                                   (and sup (lp sup cache)))))
-                           ((and (##eq? t prelude-context::t) (fx= cnt 1))
-                            (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                              (if lazy
-                                (or (if (and cache (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))
-                                      (let* ((ctab (core-expander-mru-promote-frozen! cache ctx))
-                                             (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
-                                        (cond
-                                         ((eq? hit +lazy-cache-miss+) #f)
-                                         ((not (eq? hit +lazy-cache-absent+)) hit)
-                                         (else
-                                          (let ((res (__core-context-resolve-lazy ctx lazy key)))
-                                            (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
-                                            res))))
-                                      (__core-context-resolve-lazy ctx lazy key))
-                                    (let ((sup (&phi-context-super ctx)))
-                                      (and sup (lp sup cache))))
-                                (or (fast-symtab-ref obj key #f)
-                                    (let ((sup (&phi-context-super ctx)))
-                                      (and sup (lp sup cache)))))))
-                           (else
-                            (or (fast-symtab-ref obj key #f)
-                                (and (or (##eq? t module-context::t)
-                                         (##eq? t prelude-context::t)
-                                         (##eq? t top-context::t)
-                                         (##eq? t phi-context::t)
-                                         (&phi-context? ctx))
-                                     (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                       (or (and lazy
-                                                (if (and cache (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))
-                                                  (let* ((ctab (core-expander-mru-promote-frozen! cache ctx))
-                                                         (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
-                                                    (cond
-                                                     ((eq? hit +lazy-cache-miss+) #f)
-                                                     ((not (eq? hit +lazy-cache-absent+)) hit)
-                                                     (else
-                                                      (let ((res (__core-context-resolve-lazy ctx lazy key)))
-                                                        (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
-                                                        res))))
-                                                  (__core-context-resolve-lazy ctx lazy key)))
-                                           (let ((sup (&phi-context-super ctx)))
-                                             (and sup (lp sup cache))))))))))
-                        (or (hash-get tab key)
-                            (and (or (##eq? t module-context::t)
-                                     (##eq? t prelude-context::t)
-                                     (##eq? t top-context::t)
-                                     (##eq? t phi-context::t)
-                                     (&phi-context? ctx))
-                                 (let ((lazy (hash-get tab +lazy-imports-key+)))
-                                   (or (and lazy (core-context-resolve-lazy/cached ctx lazy key cache))
-                                       (let ((sup (&phi-context-super ctx)))
-                                         (and sup (lp sup cache)))))))))
-                    (or (expander-table-ref tab key)
-                        (and (or (##eq? t module-context::t)
-                                 (##eq? t prelude-context::t)
-                                 (##eq? t top-context::t)
-                                 (##eq? t phi-context::t)
-                                 (&phi-context? ctx))
-                             (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
-                               (or (and lazy (core-context-resolve-lazy/cached ctx lazy key cache))
-                                   (let ((sup (&phi-context-super ctx)))
-                                     (and sup (lp sup cache)))))))))))))))
-      (let lp ((ctx ctx) (cache init-cache))
-        (let ((t (and (##structure? ctx) (##structure-type ctx))))
-          (if (##eq? t local-context::t)
-            (if (not (##vector-ref (&local-context-root-box ctx) 1))
-              ;; O(1) wait-free skip over all local-context frames when no local in this scope
-              ;; tree has ever been phi-shifted (`inv_PhiShiftedFlagPrecedesUpPublish`).
-              (let ((b (&local-context-boundary ctx)))
-                (and b (lp b cache)))
-              (let ((next-phi
-                     (if (fxpositive? phi)
-                       (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire))
-                       (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))))
-                (or (and next-phi
-                         (let ((shifted (if (fx= phi 1)
-                                          next-phi
-                                          (if (fx= phi -1)
-                                            next-phi
-                                            (core-context-shift-existing next-phi (if (fxpositive? phi) (fx1- phi) (fx1+ phi)))))))
-                           (and shifted
-                                (let ((tab (&expander-context-table shifted)))
-                                  (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                                    (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                      (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                                        (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                                             (fast-symtab-ref obj key #f))
-                                        (hash-get tab key)))
-                                    (expander-table-ref tab key))))))
+                                  ((not tab)
+                                   (cond
+                                    ((##eq? (&local-context-k0 c) key) (&local-context-v0 c))
+                                    ((##eq? (&local-context-k1 c) key) (&local-context-v1 c))
+                                    (else #f)))
+                                  ((and (##structure? tab)
+                                        (##eq? (##structure-type tab) symbol-hash-table::t))
+                                   (fast-symtab-ref tab key #f))
+                                  (else
+                                   (expander-table-ref tab key)))))
+                          (let ((sup (&phi-context-super c)))
+                            (and sup
+                                 (if (and (##structure? sup)
+                                          (##eq? (##structure-type sup) local-context::t))
+                                   (loc-lp sup)
+                                   (lp sup cache))))))))
+                (or (local-context-get ctx key)
                     (let ((sup (&phi-context-super ctx)))
                       (and sup (lp sup cache))))))
-            (let* ((is-phi? (and t
-                                 (or (##eq? t module-context::t)
+             ((##eq? t root-context::t)
+              (let ((tab (&expander-context-table ctx)))
+                (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
+                  (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                    (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+                      (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
+                           (fast-symtab-ref obj key #f))
+                      (hash-get tab key)))
+                  (expander-table-ref tab key))))
+             (else
+              (let* ((cache (if (and sym? (eq? cache +default-resolve-arg+))
+                              (fast-expander-cache-prepare!)
+                              cache))
+                     (mru-ctab
+                      (and sym? cache (not (eq? cache +default-resolve-arg+))
+                           (if (##eq? ctx (##vector-ref cache 2))
+                             (let ((v (##vector-ref cache 11)))
+                               (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+                                 (##vector-ref cache 3)
+                                 (core-expander-mru-refresh-source! cache ctx)))
+                             (core-expander-mru-find-tab cache ctx)))))
+                (if mru-ctab
+                  ;; Hot whole-chain MRU fast path (`inv_WholeChainResolveMatchesOracle`):
+                  ;; 1 single inlined probe covers `M -> P -> R` or `P -> R` (including misses)!
+                  (let ((hit (fast-symtab-ref mru-ctab key +lazy-cache-absent+)))
+                    (cond
+                     ((eq? hit +lazy-cache-miss+) #f)
+                     ((not (eq? hit +lazy-cache-absent+)) hit)
+                     (else
+                      ;; Cold symbol miss in whole-chain MRU: resolve own -> lazy -> super once,
+                      ;; store final chain result (preserving local-over-lazy-over-super shadowing).
+                      (let* ((snap-ver (and (##eq? t module-context::t)
+                                            (&module-context-src-mod? ctx)
+                                            (&module-context-mut-ver ctx)))
+                             (own-res
+                              (cond
+                               ((##eq? t module-context::t)
+                                (let ((raw (&module-context-raw-symtab ctx)))
+                                  (if raw
+                                    (or (fast-symtab-ref raw key #f)
+                                        (and (not (&module-context-src-mod? ctx))
+                                             (let ((lazy (fast-symtab-ref raw +lazy-imports-key+ #f)))
+                                               (and lazy (__core-context-resolve-lazy ctx lazy key)))))
+                                    (let ((tab (&expander-context-table ctx)))
+                                      (or (expander-table-ref tab key)
+                                          (and (not (&module-context-src-mod? ctx))
+                                               (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                                 (and lazy (__core-context-resolve-lazy ctx lazy key)))))))))
+                               (else
+                                (let* ((tab (&expander-context-table ctx))
+                                       (obj (and (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
+                                                 (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                                                   (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o)))))
+                                  (if obj
+                                    (or (fast-symtab-ref obj key #f)
+                                        (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
+                                          (and lazy (__core-context-resolve-lazy ctx lazy key))))
+                                    (or (expander-table-ref tab key)
+                                        (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                          (and lazy (__core-context-resolve-lazy ctx lazy key)))))))))
+                             (res (or own-res
+                                      (let ((sup (&phi-context-super ctx)))
+                                        (and sup (lp sup cache))))))
+                        (when (or (not snap-ver) (fx= snap-ver (&module-context-mut-ver ctx)))
+                          (symbolic-table-set! mru-ctab key (or res +lazy-cache-miss+)))
+                        res))))
+                  ;; Not yet in 4-slot MRU: check eligibility for whole-chain promotion
+                  (cond
+                   ((and (##eq? t module-context::t) (&module-context-src-mod? ctx))
+                    (let ((sup (&phi-context-super ctx)))
+                      (if (and sym? cache (not (eq? cache +default-resolve-arg+))
+                               (core-context-chain-frozen? sup))
+                        (let* ((ctab (core-expander-mru-promote-source! cache ctx))
+                               (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
+                          (cond
+                           ((eq? hit +lazy-cache-miss+) #f)
+                           ((not (eq? hit +lazy-cache-absent+)) hit)
+                           (else
+                            (let* ((snap-ver (&module-context-mut-ver ctx))
+                                   (raw (&module-context-raw-symtab ctx))
+                                   (own-res (if raw
+                                              (and (fx> (##unchecked-structure-ref raw 2 symbol-hash-table::t #f) 0)
+                                                   (fast-symtab-ref raw key #f))
+                                              (expander-table-ref (&expander-context-table ctx) key)))
+                                   (res (or own-res (and sup (lp sup cache)))))
+                              (when (fx= snap-ver (&module-context-mut-ver ctx))
+                                (symbolic-table-set! ctab key (or res +lazy-cache-miss+)))
+                              res))))
+                        ;; Nested source submodule or uncached mode: direct raw-symtab probe (zero unwrap!)
+                        (let ((raw (&module-context-raw-symtab ctx)))
+                          (or (if (and sym? raw)
+                                (and (fx> (##unchecked-structure-ref raw 2 symbol-hash-table::t #f) 0)
+                                     (fast-symtab-ref raw key #f))
+                                (expander-table-ref (&expander-context-table ctx) key))
+                              (and sup (lp sup cache)))))))
+                   (else
+                    ;; Single unwrap for non-source contexts (`prelude-context`, compiled `.ssi`,
+                    ;; `phi-context`, plain `top-context`, or uncached mode): avoids duplicate
+                    ;; `expander-table-ref` / `core-context-chain-frozen?` calls on non-frozen `M.up`.
+                    (let* ((tab (&expander-context-table ctx))
+                           (obj (if (and sym? (##eq? t module-context::t))
+                                  (&module-context-raw-symtab ctx)
+                                  (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
+                                       (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
+                                         (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o)))))
+                           (cnt (if obj (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) -1))
+                           (lazy (cond
+                                  ((and obj (fx> cnt 0)) (fast-symtab-ref obj +lazy-imports-key+ #f))
+                                  (obj #f)
+                                  (else (expander-table-ref tab +lazy-imports-key+))))
+                           (frozen-cand?
+                            (and sym? cache (not (eq? cache +default-resolve-arg+))
+                                 (or (and (##eq? t prelude-context::t)
+                                          (or (not lazy) (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))))
+                                     (and (##eq? t module-context::t)
+                                          (or (not lazy) (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))))
+                                     (and (##eq? t phi-context::t)
+                                          (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                                 (core-context-chain-frozen? (&phi-context-super ctx)))))
+                      (if frozen-cand?
+                        ;; Strictly chain-frozen context: promote into whole-chain MRU (`inv_OnlyEligibleContextsEnterWholeChainCache`)
+                        (let* ((ctab (core-expander-mru-promote-frozen! cache ctx))
+                               (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
+                          (cond
+                           ((eq? hit +lazy-cache-miss+) #f)
+                           ((not (eq? hit +lazy-cache-absent+)) hit)
+                           (else
+                            (let* ((own-res
+                                    (or (cond
+                                         ((and obj (fx> cnt 0)) (fast-symtab-ref obj key #f))
+                                         (obj #f)
+                                         (else (expander-table-ref tab key)))
+                                        (and lazy (__core-context-resolve-lazy ctx lazy key))))
+                                   (sup (&phi-context-super ctx))
+                                   (res (or own-res (and sup (lp sup cache)))))
+                              (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
+                              res))))
+                        ;; Plain mutable `top-context`, non-frozen `phi-context` (`M.up`), `'mutable` lazy,
+                        ;; custom subclass, or uncached mode: NEVER enters whole-chain cache!
+                        (or (cond
+                             ((and obj (fx> cnt 0)) (fast-symtab-ref obj key #f))
+                             (obj #f)
+                             (else (expander-table-ref tab key)))
+                            (and (or (##eq? t module-context::t)
                                      (##eq? t prelude-context::t)
                                      (##eq? t top-context::t)
                                      (##eq? t phi-context::t)
-                                     (and (not (##eq? t root-context::t))
-                                          (&phi-context? ctx)))))
-                   (shifted (if is-phi?
-                              (cond
-                               ((fx= phi 1)
-                                (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
-                               ((fx= phi -1)
-                                (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))
-                               (else
-                                (core-context-shift-existing ctx phi)))
-                              ctx)))
-              (if (not shifted)
-                (and is-phi?
-                     (let ((sup (&phi-context-super ctx)))
-                       (and sup (lp sup cache))))
-                ;; Unified frozen-context MRU fast path for `phi != 0`
-                ;; (`inv_UnifiedPhi0AndPhiNonZeroMruSound`): each `phi` level has a
-                ;; distinct `shifted` context object; check slot 0 inline before 4-slot MRU.
-                (let* ((src-mod? (and (##eq? t module-context::t) (core-source-module-context? ctx)))
-                       (cache (if (and sym? (not src-mod?) (eq? cache +default-resolve-arg+))
-                                (core-expander-cache-prepare!)
-                                cache))
-                       (mru-ctab (and sym? (not src-mod?) cache (not (eq? cache +default-resolve-arg+))
-                                      (if (##eq? shifted (##vector-ref cache 2))
-                                        (##vector-ref cache 3)
-                                        (core-expander-mru-find-tab cache shifted)))))
-                  (if mru-ctab
-                    (let ((hit (fast-symtab-ref mru-ctab key +lazy-cache-absent+)))
-                      (cond
-                       ((eq? hit +lazy-cache-miss+)
-                        (and is-phi?
-                             (let ((sup (&phi-context-super ctx)))
-                               (and sup (lp sup cache)))))
-                       ((not (eq? hit +lazy-cache-absent+))
-                        hit)
-                       (else
-                        (let* ((tab (&expander-context-table shifted))
-                               (obj (and (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
-                                         (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                           (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o))))
-                               (res (if obj
-                                      (or (fast-symtab-ref obj key #f)
-                                          (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                            (and lazy (__core-context-resolve-lazy shifted lazy key))))
-                                      (or (expander-table-ref tab key)
-                                          (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
-                                            (and lazy (__core-context-resolve-lazy shifted lazy key)))))))
-                          (symbolic-table-set! mru-ctab key (or res +lazy-cache-miss+))
-                          (or res
-                              (and is-phi?
-                                   (let ((sup (&phi-context-super ctx)))
-                                     (and sup (lp sup cache)))))))))
-                    (or (let* ((st (if (eq? shifted ctx) t (and (##structure? shifted) (##structure-type shifted))))
-                               (tab (&expander-context-table shifted)))
-                          (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                            (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                              (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                                (let ((cnt (##unchecked-structure-ref obj 2 symbol-hash-table::t #f)))
-                                  (and (fx> cnt 0)
-                                       (if src-mod?
-                                         (fast-symtab-ref obj key #f)
-                                         (or (fast-symtab-ref obj key #f)
-                                             (and (not (##eq? st local-context::t))
-                                                  (not (##eq? st root-context::t))
-                                                  (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
-                                                    (and lazy
-                                                         (if (and cache (not (eq? cache +default-resolve-arg+))
-                                                                  (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))
-                                                           (let* ((ctab (core-expander-mru-promote-frozen! cache shifted))
-                                                                  (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
-                                                             (cond
-                                                              ((eq? hit +lazy-cache-miss+) #f)
-                                                              ((not (eq? hit +lazy-cache-absent+)) hit)
-                                                              (else
-                                                               (let ((res (__core-context-resolve-lazy shifted lazy key)))
-                                                                 (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
-                                                                 res))))
-                                                           (__core-context-resolve-lazy shifted lazy key)))))))))
-                                (or (hash-get tab key)
-                                    (and (not src-mod?)
-                                         (not (##eq? st local-context::t))
-                                         (not (##eq? st root-context::t))
-                                         (let ((lazy (hash-get tab +lazy-imports-key+)))
-                                           (and lazy (core-context-resolve-lazy/cached shifted lazy key cache)))))))
-                            (or (expander-table-ref tab key)
-                                (and (not src-mod?)
-                                     (not (##eq? st local-context::t))
-                                     (not (##eq? st root-context::t))
-                                     (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
-                                       (and lazy (core-context-resolve-lazy/cached shifted lazy key cache)))))))
-                        (and is-phi?
-                             (let ((sup (&phi-context-super ctx)))
-                               (and sup (lp sup cache)))))))))))))))
+                                     (&phi-context? ctx))
+                                 (or (and lazy (__core-context-resolve-lazy ctx lazy key))
+                                     (let ((sup (&phi-context-super ctx)))
+                                       (and sup (lp sup cache))))))))))))))))
+        ;; `phi != 0`: find the FIRST non-#f shifted context along the ancestor chain,
+        ;; then delegate directly to `phi = 0` (`inv_PhiNonZeroReductionExact` — since
+        ;; `shifted.super == shift(ctx.super, phi)` by construction of `core-context-shift-alloc/locked`,
+        ;; eliminating all redundant ancestor `__atomic-struct-ref` calls and sharing the whole-chain cache!).
+        (let shift-lp ((ctx ctx))
+          (let ((t (and (##structure? ctx) (##structure-type ctx))))
+            (cond
+             ((##eq? t local-context::t)
+              (if (not (##vector-ref (&local-context-root-box ctx) 1))
+                ;; O(1) wait-free skip over all local-context frames when no local in this scope
+                ;; tree has ever been phi-shifted (`inv_PhiShiftedFlagPrecedesUpPublish`).
+                (let ((b (&local-context-boundary ctx)))
+                  (and b (shift-lp b)))
+                (let ((next-phi
+                       (if (fxpositive? phi)
+                         (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire))
+                         (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))))
+                  (let ((shifted (and next-phi
+                                      (cond
+                                       ((fx= phi 1) next-phi)
+                                       ((fx= phi -1) next-phi)
+                                       (else (core-context-shift-existing
+                                              next-phi (if (fxpositive? phi) (fx1- phi) (fx1+ phi))))))))
+                    (if shifted
+                      (resolve-phi0 shifted 0 cache)
+                      (let ((sup (&phi-context-super ctx)))
+                        (and sup (shift-lp sup))))))))
+             ((##eq? t root-context::t)
+              (resolve-phi0 ctx 0 cache))
+             (else
+              (let* ((is-phi? (and t
+                                   (or (##eq? t module-context::t)
+                                       (##eq? t prelude-context::t)
+                                       (##eq? t top-context::t)
+                                       (##eq? t phi-context::t)
+                                       (&phi-context? ctx))))
+                     (shifted (if is-phi?
+                                (cond
+                                 ((fx= phi 1)
+                                  (__atomic-struct-ref ctx __phi-context-slot-up (__memory-order-code acquire)))
+                                 ((fx= phi -1)
+                                  (__atomic-struct-ref ctx __phi-context-slot-down (__memory-order-code acquire)))
+                                 (else
+                                  (core-context-shift-existing ctx phi)))
+                                ctx)))
+                (if shifted
+                  (resolve-phi0 shifted 0 cache)
+                  (and is-phi?
+                       (let ((sup (&phi-context-super ctx)))
+                         (and sup (shift-lp sup))))))))))))))
 
 (def (core-resolve-binding-in ctx phi src-phi key (cache +default-resolve-arg+))
   (let lp ((phi phi) (dphi (fx- phi src-phi)))
@@ -1726,9 +1852,34 @@ namespace: gx
 
 (def (core-context-put! ctx key val)
   ;;(displayln `(core-context-put! ,(expander-context-id ctx) ,key ,val))
-  (if (and (##structure? ctx) (##eq? (##structure-type ctx) local-context::t))
-    (local-context-put! ctx key val)
-    (expander-table-set! (&expander-context-table ctx) key val)))
+  (let ((t (and (##structure? ctx) (##structure-type ctx))))
+    (cond
+     ((##eq? t local-context::t)
+      (local-context-put! ctx key val))
+     ((and (##eq? t module-context::t) (&module-context-src-mod? ctx))
+      (let ((raw (&module-context-raw-symtab ctx)))
+        (if (and raw (symbol? key))
+          (symbolic-table-set! raw key val)
+          (expander-table-set! (&expander-context-table ctx) key val)))
+      (let* ((prev-ver (&module-context-mut-ver ctx))
+             (next-ver (fx1+ prev-ver)))
+        (__atomic-struct-set! ctx __module-context-slot-mut-ver next-ver (__memory-order-code release))
+        (core-expander-cache-on-source-put! ctx key val prev-ver next-ver))
+      val)
+     (else
+      (expander-table-set! (&expander-context-table ctx) key val)
+      ;; Bump global invalidation epoch when mutating any potentially chain-frozen context
+      ;; (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`), while keeping plain `top-context`
+      ;; and non-frozen shifted `phi-context` (`M.up`) zero-contention.
+      (when (or (##eq? t root-context::t)
+                (##eq? t prelude-context::t)
+                (##eq? t module-context::t)
+                (eq? key +lazy-imports-key+)
+                (and (##eq? t phi-context::t)
+                     (let ((lazy (expander-table-ref (&expander-context-table ctx) +lazy-imports-key+)))
+                       (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))))
+        (core-expander-bump-invalidation-epoch!))
+      val))))
 
 ;; Private uninterned symbol sentinel keys stored inside compiled `.ssi` context tables
 ;; BEFORE publication (preserving exact `phi-context`/`module-context` struct ABI,
@@ -1745,6 +1896,8 @@ namespace: gx
 (def (__set-core-context-resolve-lazy! fn)
   (set! __core-context-resolve-lazy fn))
 
+;; Strictly single-context non-recursive lazy cache (`slot 1` ONLY; never reads or writes
+;; whole-chain `chain-cmap` / MRU `slots 2..14`, `inv_SingleContextGetLazyIsolatedFromWholeChain`).
 (def (core-context-resolve-lazy/cached ctx lazy key cache)
   (if (and cache
            (vector? lazy)
@@ -1753,61 +1906,11 @@ namespace: gx
     (let ((live-ep (core-expander-invalidation-epoch))
           (cmap (vector-ref cache 1)))
       (unless (fx= (vector-ref cache 0) live-ep)
-        (gc-table-clear! cmap)
-        (vector-set! cache 0 live-ep)
-        (vector-set! cache 2 #f)
-        (vector-set! cache 3 #f)
-        (vector-set! cache 4 #f)
-        (vector-set! cache 5 #f)
-        (vector-set! cache 6 #f)
-        (vector-set! cache 7 #f)
-        (vector-set! cache 8 #f)
-        (vector-set! cache 9 #f))
-      (let* ((ctab
-              (cond
-               ((eq? ctx (vector-ref cache 2))
-                (vector-ref cache 3))
-               ((eq? ctx (vector-ref cache 4))
-                (let ((t (vector-ref cache 5)))
-                  (vector-set! cache 4 (vector-ref cache 2))
-                  (vector-set! cache 5 (vector-ref cache 3))
-                  (vector-set! cache 2 ctx)
-                  (vector-set! cache 3 t)
-                  t))
-               ((eq? ctx (vector-ref cache 6))
-                (let ((t (vector-ref cache 7)))
-                  (vector-set! cache 6 (vector-ref cache 4))
-                  (vector-set! cache 7 (vector-ref cache 5))
-                  (vector-set! cache 4 (vector-ref cache 2))
-                  (vector-set! cache 5 (vector-ref cache 3))
-                  (vector-set! cache 2 ctx)
-                  (vector-set! cache 3 t)
-                  t))
-               ((eq? ctx (vector-ref cache 8))
-                (let ((t (vector-ref cache 9)))
-                  (vector-set! cache 8 (vector-ref cache 6))
-                  (vector-set! cache 9 (vector-ref cache 7))
-                  (vector-set! cache 6 (vector-ref cache 4))
-                  (vector-set! cache 7 (vector-ref cache 5))
-                  (vector-set! cache 4 (vector-ref cache 2))
-                  (vector-set! cache 5 (vector-ref cache 3))
-                  (vector-set! cache 2 ctx)
-                  (vector-set! cache 3 t)
-                  t))
-               (else
-                (let ((t (or (gc-table-ref cmap ctx #f)
-                             (let ((nt (make-symbolic-table 32 0)))
-                               (gc-table-set! cmap ctx nt)
-                               nt))))
-                  (vector-set! cache 8 (vector-ref cache 6))
-                  (vector-set! cache 9 (vector-ref cache 7))
-                  (vector-set! cache 6 (vector-ref cache 4))
-                  (vector-set! cache 7 (vector-ref cache 5))
-                  (vector-set! cache 4 (vector-ref cache 2))
-                  (vector-set! cache 5 (vector-ref cache 3))
-                  (vector-set! cache 2 ctx)
-                  (vector-set! cache 3 t)
-                  t))))
+        (core-expander-cache-reset! cache live-ep))
+      (let* ((ctab (or (gc-table-ref cmap ctx #f)
+                       (let ((nt (make-symbolic-table 32 0)))
+                         (gc-table-set! cmap ctx nt)
+                         nt)))
              (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
         (cond
          ((eq? hit +lazy-cache-miss+) #f)

@@ -1499,8 +1499,11 @@
                   (else (reverse run)))))))
       (if (fx> cores 1) (order-parallel-files uncached dur-db) uncached)))
   (def program (path-expand "~~bin/gxtest"))
+  ;; Isolated subprocesses MUST always forward `--no-zygote` and `--no-daemon`
+  ;; (`inv_GxtestIsolatedSubprocessNeverEntersZygote`) so `--no-zygote`, `--isolate`,
+  ;; `--cgroup`, hybrid fallback, and Zygote quarantine children never re-enter Zygote.
   (def options
-    [program "--no-cache" "-v" (number->string verbosity)
+    [program "--no-cache" "--no-zygote" "--no-daemon" "-v" (number->string verbosity)
      (if global? ["-g"] []) ...
      (if filter ["-r" filter] []) ...
      (if (pair? features)

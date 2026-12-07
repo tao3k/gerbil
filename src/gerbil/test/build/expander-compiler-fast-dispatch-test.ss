@@ -112,7 +112,7 @@
                   (compile-module mod-b [output-dir: libdir optimize: #t debug: #f invoke-gsc: #f])
                   (compile-module mod-use [output-dir: libdir optimize: #t debug: #f invoke-gsc: #f])
                   (let ((cache (make-expander-lazy-cache)))
-                    (check (vector-length cache) => 10)
+                    (check (vector-length cache) => 15)
                     (parameterize ((current-expander-lazy-cache cache))
                       (let* ((ctx-a (import-module ':fastdisp/mru-a #t #t))
                              (ctx-b (import-module ':fastdisp/mru-b #t #t))
