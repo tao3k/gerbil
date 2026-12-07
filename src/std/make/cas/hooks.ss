@@ -480,6 +480,9 @@
         (when (and bk (pair? emitted-files) (list? jobs))
           (let* ((norm-lib (path-expand "" (path-normalize (path-expand libdir))))
                  (nlib-len (string-length norm-lib))
+                 (skip-phi-native? (and (list? gxc-opts-sig)
+                                        (member '(fast-meta . #f) gxc-opts-sig)
+                                        #t))
                  (job-inputs (make-hash-table)))
             (for-each
               (lambda (j)
@@ -566,6 +569,7 @@
                           (when (and (cas-safe-rel-path? rel)
                                      (or (string-prefix? "static/" rel)
                                          (not (cas-stage0-phase-scm-path? nf))
+                                         (and skip-phi-native? (cas-stage0-phi-scm-path? nf))
                                          (hash-get job-inputs nf))
                                      (or (not (cas-stage0-phi-scm-path? nf))
                                          (let-values (((_d _f nh?) (cas-scm-file-info-memo nf)))

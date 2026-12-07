@@ -7,6 +7,7 @@
         :std/make/build/stage0-pool
         :std/make/build/bundle
         :std/make/build/targets
+        :std/make/build/deps
         :std/make/build/engine)
 (export make
         make-clean
@@ -29,4 +30,5 @@
         workq-put!
         workq-get!
         workq-close!
-        compute-critical-path-weights)
+        compute-critical-path-weights
+        discover-module-closure)

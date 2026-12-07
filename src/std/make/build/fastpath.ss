@@ -185,7 +185,8 @@
 ;; phase products.
 (def (gxc-native-outputs-ready? mod settings
                                 (pkg-bundle-dir #f)
-                                (on-bundle-stale! #f))
+                                (on-bundle-stale! #f)
+                                (gsc-opts '()))
   (if (eq? (settings-target settings) 'C)
     (let* ((ssi (library-path mod ".ssi" settings))
            (dir (path-directory ssi))
@@ -235,6 +236,12 @@
                                  (obj (path-expand (string-append rel ".o")
                                                    (path-expand ".bundle-obj" pkg-bundle-dir))))
                             (and (file-exists? obj) obj)))))))
+           (skip-phi-native?
+            (gsc-skip-phi-native?
+             #f
+             gsc-opts
+             (and pkg-bundle-dir #t)
+             (settings-target settings)))
            (phase-ready?
             (lambda (scm)
               (let* ((base-path (path-strip-extension scm))
@@ -284,7 +291,14 @@
             (lambda (name)
               (if (and (string-prefix? phase-prefix name)
                        (string-suffix? ".scm" name))
-                (phase-ready? (path-expand name dir))
+                (let ((full (path-expand name dir)))
+                  (if (and skip-phi-native?
+                           (not (string-suffix? "~0.scm" name)))
+                    (let* ((base-path (path-strip-extension full))
+                           (base-name (path-strip-directory base-path)))
+                      (and (not (latest-compiled-object base-path))
+                           (not (pkg-stage-obj base-name))))
+                    (phase-ready? full)))
                 #t))
             (directory-files dir))))
     #t))
@@ -478,9 +492,10 @@
                              (on-bundle-stale! #f))
   (match spec
     ((? string? modf)
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
-    ([gxc: modf . _]
-     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!))
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale! '()))
+    ([gxc: modf . opts]
+     (gxc-native-outputs-ready? modf settings pkg-bundle-dir on-bundle-stale!
+                                (gsc-compile-opts opts)))
     (else #t)))
 
 ;; (`inv_FastpathDbRaceWindowSound`,

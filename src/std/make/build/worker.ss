@@ -71,7 +71,13 @@
                                (settings-optimize settings)
                                (settings-debug settings)
                                #t
-                               gsc-opts))
+                               gsc-opts
+                               (cons 'fast-meta
+                                     (not (gsc-skip-phi-native?
+                                           #f
+                                           (or gsc-opts '())
+                                           (and (BuildState-pkg-bundle-dir bs) #t)
+                                           (settings-target settings))))))
            (gxc-opts
             [invoke-gsc: #t
              target: (settings-target settings)

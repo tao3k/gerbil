@@ -181,10 +181,18 @@ package: gerbil/core/contract
 
     (def (dotted-identifier? id)
       (and (identifier? id)
-           (let (str (symbol->string (stx-e id)))
-             (alet (index (string-index str #\.))
-               (and (fx> index 0)
-                    (not (ormap string-empty? (string-split str #\.))))))))
+           (let* ((str (symbol->string (stx-e id)))
+                  (len (string-length str)))
+             (let lp ((i 0) (saw-dot? #f))
+               (if (fx< i len)
+                 (if (char=? (string-ref str i) #\.)
+                   (if (or (fx= i 0)
+                           (fx= (fx+ i 1) len)
+                           (char=? (string-ref str (fx+ i 1)) #\.))
+                     #f
+                     (lp (fx+ i 1) #t))
+                   (lp (fx+ i 1) saw-dot?))
+                 saw-dot?)))))
 
     (def (split-dotted-identifier stx id)
       (let (parts (string-split (symbol->string (stx-e id)) #\.))
@@ -357,72 +365,77 @@ package: gerbil/core/contract
        (expand #'var #'Interface #'(body ...) #f #t #f))))
 
   (defsyntax (%%app-dotted stx)
+    (def (expand-dotted-app id-stx rands-stx)
+      (if (dotted-identifier? id-stx)
+        (with ([var . parts] (split-dotted-identifier stx id-stx))
+          (cond
+           ((type-env-lookup var)
+            => (lambda (te)
+                 (with-syntax (((rand ...) rands-stx))
+                   (let loop ((parts parts)
+                              (type (type-env-type te))
+                              (object var)
+                              (checked-method? (type-env-checked? te))
+                              (checked-receiver? (type-env-nullable? te))
+                              (nil-check? #f))
+                     (match parts
+                       ([part . rest]
+                        (cond
+                         ((and (not nil-check?) (string-prefix? "?" (symbol->string part)))
+                          (let (str (symbol->string part))
+                            (loop (cons (string->symbol
+                                         (substring str 1 (string-length str)))
+                                        rest)
+                                  type object checked-method? checked-receiver? #t)))
+                         ((class-type-info? type)
+                          (with-syntax ((object
+                                         (if nil-check?
+                                           ['check-nil! object]
+                                           object))
+                                        (accessor (get-slot-accessor stx type part checked-receiver?)))
+                            (cond
+                             ((null? rest)
+                              #'(%%app (accessor object) rand ...))
+                             ((!class-slot-type type part)
+                              => (lambda (slot-type)
+                                   (let (slot-type (resolve-type stx slot-type))
+                                     (loop rest slot-type
+                                           #'(accessor object)
+                                           (!class-slot-checked-method-contract? type part)
+                                           (!class-slot-nullable? type part)
+                                           #f))))
+                             (else
+                              (raise-syntax-error #f "unresolved dotted reference value; unknown type for slot" stx id-stx part)))))
+                         ((interface-info? type)
+                          (if (null? rest)
+                            (with-syntax ((object
+                                           (if nil-check?
+                                             ['check-nil! object]
+                                             object))
+                                          (method
+                                           (stx-identifier id-stx
+                                             (if checked-method? "" "&")
+                                             (interface-info-name type)
+                                             "-" part)))
+                              #'(method object rand ...))
+                            (raise-syntax-error #f "illegal dotted reference; interface has no slots" stx id-stx part)))
+                         (else
+                          (raise-syntax-error #f "unexpected type" stx type))))
+                       (else
+                        (with-syntax ((rator object))
+                          #'(%%app rator rand ...))))))))
+           (else
+            ;; no type info for base of dots, dispatch to %%app
+            (with-syntax ((id id-stx) ((rand ...) rands-stx))
+              #'(%%app id rand ...)))))
+        (with-syntax ((id id-stx) ((rand ...) rands-stx))
+          #'(%%app id rand ...))))
     (syntax-case stx (%%ref-dotted)
       ((_ id rand ...)
        (identifier? #'id)
-       #'(%%app-dotted (%%ref-dotted id) rand ...))
+       (expand-dotted-app #'id #'(rand ...)))
       ((_ (%%ref-dotted id) rand ...)
-       (if (dotted-identifier? #'id)
-         (with ([var . parts] (split-dotted-identifier stx #'id))
-           (cond
-            ((type-env-lookup var)
-             => (lambda (te)
-                  (let loop ((parts parts)
-                             (type (type-env-type te))
-                             (object var)
-                             (checked-method? (type-env-checked? te))
-                             (checked-receiver? (type-env-nullable? te))
-                             (nil-check? #f))
-                    (match parts
-                      ([part . rest]
-                       (cond
-                        ((and (not nil-check?) (string-prefix? "?" (symbol->string part)))
-                         (let (str (symbol->string part))
-                           (loop (cons (string->symbol
-                                        (substring str 1 (string-length str)))
-                                       rest)
-                                 type object checked-method? checked-receiver? #t)))
-                        ((class-type-info? type)
-                         (with-syntax ((object
-                                        (if nil-check?
-                                          ['check-nil! object]
-                                          object))
-                                       (accessor (get-slot-accessor stx type part checked-receiver?)))
-                           (cond
-                            ((null? rest)
-                             #'(%%app (accessor object) rand ...))
-                            ((!class-slot-type type part)
-                             => (lambda (slot-type)
-                                  (let (slot-type (resolve-type stx slot-type))
-                                    (loop rest slot-type
-                                          #'(accessor object)
-                                          (!class-slot-checked-method-contract? type part)
-                                          (!class-slot-nullable? type part)
-                                          #f))))
-                            (else
-                             (raise-syntax-error #f "unresolved dotted reference value; unknown type for slot" stx #'id part)))))
-                        ((interface-info? type)
-                         (if (null? rest)
-                           (with-syntax ((object
-                                          (if nil-check?
-                                            ['check-nil! object]
-                                            object))
-                                         (method
-                                          (stx-identifier #'id
-                                            (if checked-method? "" "&")
-                                            (interface-info-name type)
-                                            "-" part)))
-                             #'(method object rand ...))
-                           (raise-syntax-error #f "illegal dotted reference; interface has no slots" stx #'id part)))
-                        (else
-                         (raise-syntax-error #f "unexpected type" stx type))))
-                      (else
-                       (with-syntax ((rator object))
-                         #'(%%app rator rand ...)))))))
-            (else
-             ;; no type info for base of dots, dispatch to %%app
-             #'(%%app id rand ...))))
-         #'(%%app id rand ...)))
+       (expand-dotted-app #'id #'(rand ...)))
       ((_ arg ...)
        #'(%%app arg ...))))
 

@@ -4,8 +4,10 @@
 ;;; Pre-Dep Import Hints, and Exact SCC Cycle Pruning (`:std/make/build/deps`).
 
 (import :gerbil/compiler
+        (only-in :gerbil/compiler/base available-build-cores)
         :gerbil/expander
         :std/sync/completion
+        :std/sync/nursery
         :std/sync/semaphore
         :std/string/path
         :std/algorithm/graph
@@ -82,7 +84,8 @@
   spec-active-import-hints
   prune-active-pre-deps-cycles!
   bs-stage0-extra-dep-files
-  bs-bounded-import-module)
+  bs-bounded-import-module
+  discover-module-closure)
 
 (defstruct BuildState
   (settings
@@ -548,6 +551,210 @@
                                 (lp (fx1+ k)))))))))))
               rids)))))
     (values ids files)))
+
+;; Read package prefix string from `<srcdir>/gerbil.pkg` when present.
+(def (closure-read-pkg-prefix norm-srcdir)
+  (let ((pkg-file (path-expand "gerbil.pkg" norm-srcdir)))
+    (and (file-exists? pkg-file)
+         (with-catch
+          (lambda (e)
+            (if (or (os-exception? e) (datum-parsing-exception? e)) #f (raise e)))
+          (lambda ()
+            (let ((plist (call-with-input-file pkg-file read)))
+              (and (list? plist)
+                   (let lp ((rest plist))
+                     (cond
+                      ((and (pair? rest) (pair? (cdr rest)) (eq? (car rest) package:))
+                       (let ((v (cadr rest)))
+                         (cond
+                          ((symbol? v) (symbol->string v))
+                          ((string? v) v)
+                          (else #f))))
+                      ((pair? rest) (lp (cdr rest)))
+                      (else #f))))))))))
+
+(def (closure-strip-ss s)
+  (if (string-suffix? ".ss" s)
+    (substring s 0 (fx- (string-length s) 3))
+    s))
+
+;; Parallel multi-threaded local module-closure discovery (`discover-module-closure`).
+;; Runs parallel frontier BFS waves using `parallel-map` over lightweight S-expression
+;; `(import ...)` / `(export (import: ...))` / `prelude:` headers (`core-read-module`)
+;; to project a deterministic topologically-ordered `:std/make` build-spec from root
+;; entry points without serial single-threaded full macro expansion.
+;; Strictly fails closed (`#f`) on custom-reader (`#lang`/`#!`) or unparseable files
+;; when `fail-closed?: #t`.
+(def (discover-module-closure roots
+                              srcdir: (srcdir ".")
+                              exclude: (exclude '())
+                              package-prefix: (pkg-prefix #f)
+                              workers: (workers #f)
+                              fail-closed?: (fail-closed? #t))
+  (let* ((norm-srcdir (path-expand "" (path-normalize (path-expand srcdir))))
+         (pfx-slash (if (string-suffix? "/" norm-srcdir)
+                      norm-srcdir
+                      (string-append norm-srcdir "/")))
+         (eff-pkg (or pkg-prefix (closure-read-pkg-prefix norm-srcdir)))
+         (pkg-colon-pfx (and (string? eff-pkg)
+                             (fx> (string-length eff-pkg) 0)
+                             (string-append ":" eff-pkg "/")))
+         (exclude-tbl (let ((h (make-hash-table)))
+                        (for-each (lambda (x)
+                                    (when (string? x)
+                                      (hash-put! h (closure-strip-ss x) #t)))
+                                  exclude)
+                        h))
+         (explicit-specs (make-hash-table))
+         (root-mods []))
+    (for-each
+      (lambda (r)
+        (cond
+         ((string? r)
+          (let ((m (closure-strip-ss r)))
+            (unless (hash-get exclude-tbl m)
+              (set! root-mods (cons m root-mods)))))
+         ((and (pair? r) (eq? (car r) gxc:) (pair? (cdr r)) (string? (cadr r)))
+          (let ((m (closure-strip-ss (cadr r))))
+            (unless (hash-get exclude-tbl m)
+              (hash-put! explicit-specs m r)
+              (set! root-mods (cons m root-mods)))))))
+      roots)
+    (let* ((visited (make-hash-table))
+           (adj (make-hash-table))
+           (init-frontier
+            (let ((out []))
+              (for-each (lambda (m)
+                          (unless (hash-get visited m)
+                            (hash-put! visited m #t)
+                            (set! out (cons m out))))
+                        (reverse root-mods))
+              (reverse out)))
+           (nw (or (and (fixnum? workers) (fx> workers 0) workers)
+                   (max 1 (available-build-cores)))))
+      (def (resolve-local-mod rel-or-abs base-file)
+        (let* ((base-dir (path-directory base-file))
+               (cand-str (if (string-suffix? ".ss" rel-or-abs)
+                           rel-or-abs
+                           (string-append rel-or-abs ".ss")))
+               (full (with-catch
+                      (lambda (e)
+                        (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                          #f
+                          (raise e)))
+                      (lambda () (path-normalize (path-expand cand-str base-dir))))))
+          (and (string? full)
+               (file-exists? full)
+               (string-prefix? pfx-slash full)
+               (let ((m (closure-strip-ss (substring full (string-length pfx-slash) (string-length full)))))
+                 (and (not (hash-get exclude-tbl m)) m)))))
+      (def (scan-module m)
+        (let ((file (path-expand (string-append m ".ss") norm-srcdir)))
+          (if (not (file-exists? file))
+            (cons 'ok (cons m '()))
+            (let ((first-ch
+                   (with-catch
+                    (lambda (e)
+                      (if (or (os-exception? e) (no-such-file-or-directory-exception? e))
+                        #\#
+                        (raise e)))
+                    (lambda () (call-with-input-file file peek-char)))))
+              (if (eqv? first-ch #\#)
+                (cons 'opaque m)
+                (with-catch
+                 (lambda (e)
+                   (if (or (datum-parsing-exception? e)
+                           (syntax-error? e)
+                           (os-exception? e)
+                           (no-such-file-or-directory-exception? e))
+                     (cons 'opaque m)
+                     (raise e)))
+                 (lambda ()
+                   (let ((deps (make-hash-table)))
+                     (def (add-mod! dep)
+                       (when (and (string? dep)
+                                  (not (string=? dep m))
+                                  (not (hash-get exclude-tbl dep)))
+                         (hash-put! deps dep #t)))
+                     (def (hint! datum)
+                       (cond
+                        ((symbol? datum)
+                         (let ((s (symbol->string datum)))
+                           (cond
+                            ((and pkg-colon-pfx (string-prefix? pkg-colon-pfx s))
+                             (let* ((sub (substring s (string-length pkg-colon-pfx) (string-length s)))
+                                    (p (path-expand (string-append sub ".ss") norm-srcdir)))
+                               (when (file-exists? p)
+                                 (add-mod! sub))))
+                            ((or (string-prefix? "./" s) (string-prefix? "../" s))
+                             (add-mod! (resolve-local-mod s file))))))
+                        ((string? datum)
+                         (add-mod! (resolve-local-mod datum file)))
+                        ((pair? datum)
+                         (for-each hint! datum))))
+                     (def (export-hint! datum)
+                       (when (pair? datum)
+                         (if (eq? (car datum) import:)
+                           (for-each hint! (cdr datum))
+                           (for-each export-hint! datum))))
+                     (def (form! syntax)
+                       (when (stx-pair? syntax)
+                         (case (stx-e (stx-car syntax))
+                           ((import) (for-each hint! (syntax->datum (stx-cdr syntax))))
+                           ((export) (for-each export-hint! (syntax->datum (stx-cdr syntax))))
+                           ((begin) (for-each form! (syntax->list (stx-cdr syntax))))
+                           ((module) (for-each form! (syntax->list (stx-cdr (stx-cdr syntax)))))
+                           ((cond-expand)
+                            (for-each
+                              (lambda (branch)
+                                (when (stx-pair? branch)
+                                  (for-each form! (syntax->list (stx-cdr branch)))))
+                              (syntax->list (stx-cdr syntax)))))))
+                     (let-values (((pre _id _ns body) (core-read-module file)))
+                       (when pre
+                         (hint! (if (AST? pre) (syntax->datum pre) pre)))
+                       (for-each form! (syntax->list body)))
+                     (cons 'ok (cons m (list-sort string<? (hash-keys deps))))))))))))
+      (let bfs ((frontier init-frontier) (opaque? #f))
+        (cond
+         ((and opaque? fail-closed?) #f)
+         ((null? frontier)
+          ;; Deterministic cycle-safe post-order topological sort (deps before dependents)
+          (let ((done (make-hash-table))
+                (visiting (make-hash-table))
+                (order []))
+            (def (dfs! m)
+              (unless (or (hash-get done m) (hash-get visiting m))
+                (hash-put! visiting m #t)
+                (for-each dfs! (hash-ref adj m '()))
+                (hash-remove! visiting m)
+                (hash-put! done m #t)
+                (set! order (cons m order))))
+            (for-each dfs! init-frontier)
+            (map (lambda (m) (or (hash-get explicit-specs m) m))
+                 (reverse order))))
+         (else
+          (let* ((results
+                  (if (and (fx> nw 1) (fx> (length frontier) 1))
+                    (parallel-map scan-module frontier workers: (fxmin nw (length frontier)))
+                    (map scan-module frontier)))
+                 (saw-opaque? opaque?)
+                 (next-acc []))
+            (for-each
+              (lambda (res)
+                (if (eq? (car res) 'opaque)
+                  (set! saw-opaque? #t)
+                  (let ((m (cadr res))
+                        (deps (cddr res)))
+                    (hash-put! adj m deps)
+                    (for-each
+                      (lambda (d)
+                        (unless (hash-get visited d)
+                          (hash-put! visited d #t)
+                          (set! next-acc (cons d next-acc))))
+                      deps))))
+              results)
+            (bfs (list-sort string<? next-acc) saw-opaque?))))))))
 
 ;; (`inv_ExpandSemBoundedAndDeadlockFree`).
 (def (bs-bounded-import-module (bs :- BuildState) file reload? eval?)

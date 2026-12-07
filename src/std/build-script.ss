@@ -21,7 +21,46 @@
   (eval sym))
 
 (def +bs-extended-keys+
-  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb:))
+  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb: roots: exclude:))
+
+;; Resolve lazy build-spec thunks, `(closure: root ...)` entries, and `roots:`
+;; keyword declarations via multi-threaded `discover-module-closure`.
+(def (bs-resolve-build-spec raw-spec srcdir keys)
+  (let* ((base (if (procedure? raw-spec) (raw-spec) raw-spec))
+         (excl (or (pgetq exclude: keys) '()))
+         (root-key (pgetq roots: keys))
+         (expanded []))
+    (def (append-closure! roots)
+      (let ((proj (discover-module-closure roots srcdir: srcdir exclude: excl fail-closed?: #t)))
+        (unless (list? proj)
+          (error "Parallel root-closure discovery failed closed on opaque/custom-reader module" roots))
+        (for-each (lambda (sp) (set! expanded (cons sp expanded))) proj)))
+    (when (list? base)
+      (for-each
+        (lambda (sp)
+          (if (and (pair? sp) (eq? (car sp) closure:))
+            (append-closure! (cdr sp))
+            (set! expanded (cons sp expanded))))
+        base))
+    (when (and (list? root-key) (pair? root-key))
+      (append-closure! root-key))
+    ;; Deduplicate module entries deterministically while preserving explicit specs & order
+    (let ((seen-mods (make-hash-table))
+          (out []))
+      (for-each
+        (lambda (sp)
+          (let ((m (cond
+                    ((string? sp) sp)
+                    ((and (pair? sp) (eq? (car sp) gxc:) (pair? (cdr sp)) (string? (cadr sp)))
+                     (cadr sp))
+                    (else #f))))
+            (if m
+              (unless (hash-get seen-mods m)
+                (hash-put! seen-mods m #t)
+                (set! out (cons sp out)))
+              (set! out (cons sp out)))))
+        (reverse expanded))
+      (reverse out))))
 
 ;; Strip extended build/test/CAS/daemon keywords before forwarding legacy keys to `:std/make`.
 (def (bs-strip-extended-keys plist)
@@ -145,7 +184,12 @@
   (and (file-exists? (path-expand "daemon.endpoint" state-dir))
        ((bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-try-port) state-dir)))
 
-(def (build-main args build-spec keys that-file)
+(def (build-main args raw-build-spec keys that-file)
+  (def cached-build-spec #f)
+  (def (get-build-spec)
+    (unless cached-build-spec
+      (set! cached-build-spec (bs-resolve-build-spec raw-build-spec srcdir keys)))
+    cached-build-spec)
   (def (parse-compile-options opts)
     (let lp ((rest opts)
              (legacy [])
@@ -209,10 +253,10 @@
     (bs-default-daemon-dir srcdir keys))
 
   (def (build-legacy options)
-    (apply make build-spec srcdir: srcdir (append options legacy-keys)))
+    (apply make (get-build-spec) srcdir: srcdir (append options legacy-keys)))
 
   (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?)
-    (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs build-spec)))
+    (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs (get-build-spec))))
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
       ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon override was given, delegate in < 1ms!
       (let ((dport (and (not no-daemon?) (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
@@ -267,7 +311,7 @@
         (build-legacy legacy-opts))))
 
   (def (clean)
-    (apply make-clean build-spec srcdir: srcdir legacy-keys))
+    (apply make-clean (get-build-spec) srcdir: srcdir legacy-keys))
 
   (def (run-tests opts)
     (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? target-ids) (parse-test-options opts)))
@@ -294,7 +338,7 @@
               (['error . msg]
                (error "daemon test failed" msg))
               (_ (error "unexpected daemon reply" reply))))
-          (let-values (((mod-specs _exes _other) (bs-partition-specs build-spec)))
+          (let-values (((mod-specs _exes _other) (bs-partition-specs (get-build-spec))))
             (let* ((libdir (bs-default-libdir legacy-keys))
                    (cas (if no-cache?
                           (let ((open-cas (bs-resolve ':std/make/cas 'std/make/cas/store#open-cas-store))
@@ -353,7 +397,7 @@
                   results))))))))
 
   (def (start-daemon-loop max-heap-mb)
-    (let-values (((mod-specs exe-specs _other) (bs-partition-specs build-spec)))
+    (let-values (((mod-specs exe-specs _other) (bs-partition-specs (get-build-spec))))
       (let* ((open-d (bs-resolve ':std/make/daemon 'std/make/daemon#open-workspace-daemon))
              (rpc-port (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-rpc-port))
              (running? (bs-resolve ':std/make/daemon 'std/make/daemon#workspace-daemon-running?))
@@ -481,7 +525,7 @@
 
   (match args
     (["meta"] (write '("spec" "compile" "clean" "test" "daemon" "watch" "cas")) (newline))
-    (["spec"] (pretty-print build-spec))
+    (["spec"] (pretty-print (get-build-spec)))
     (["compile" . options] (build options))
     (["clean"] (clean))
     (["test" . options] (run-tests options))
