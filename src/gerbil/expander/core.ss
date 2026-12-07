@@ -22,10 +22,10 @@ namespace: gx
 ;; Inlined direct power-of-2 bitmask probe for `symbol-hash-table::t` with a
 ;; verified `symbol?` key: 1-branch-on-hit, zero cross-module calls, and exact
 ;; tombstone handling (since a symbol key can never be `eq?` to `deleted-obj`).
-(defrules fast-symtab-ref ()
-  ((_ symtab key default)
-   (let ((vec (##unchecked-structure-ref symtab 1 symbol-hash-table::t #f))
-         (seed (##unchecked-structure-ref symtab 6 symbol-hash-table::t #f)))
+(defrules fast-symtab-ref/u ()
+  ((_ symtab key default unused)
+   (let ((vec (##unchecked-structure-ref symtab 1 #f #f))
+         (seed (##unchecked-structure-ref symtab 6 #f #f)))
      (let ((size (##vector-length vec)))
        (if (fxzero? size)
          default
@@ -37,11 +37,16 @@ namespace: gx
                (cond
                 ((##eq? k key)
                  (##vector-ref vec (fx+ probe 1)))
-                ((##eq? k unused-obj)
+                ((##eq? k unused)
                  default)
                 (else
                  (loop (fxand (fx+ probe (fxarithmetic-shift-left i 1)) mask)
                        (fx+ i 1))))))))))))
+
+(defrules fast-symtab-ref ()
+  ((_ symtab key default)
+   (let ((unused unused-obj))
+     (fast-symtab-ref/u symtab key default unused))))
 
 ;;; expander environment
 (def current-expander-context
@@ -154,6 +159,20 @@ namespace: gx
 (def +lazy-cache-absent+ (##vector 'lazy-cache-absent))
 (def +lazy-cache-miss+ (##vector 'lazy-cache-miss))
 (def +default-resolve-arg+ (##vector 'default-resolve-arg))
+(defrules +internal-default-arg+ ()
+  ((_) '__gx#default-resolve-arg__))
+
+;; 60-bit (64-bit host) / 28-bit (32-bit host) 2-hash Bloom signature for local-context keys.
+;; Zero heap allocation, zero division, zero global loads, pure fixnum shifts and bitmasks.
+(def +local-bloom-wide?+ (fixnum? (fxarithmetic-shift-left 1 59)))
+(defrules local-bloom-sig ()
+  ((_ sym)
+   (let ((h (##symbol-hash sym)))
+     (if (##fixnum? 576460752303423488)
+       (fxior (fxarithmetic-shift-left 1 (fxand h 31))
+              (fxarithmetic-shift-left 1 (fx+ 28 (fxand (fxarithmetic-shift-right h 5) 31))))
+       (fxior (fxarithmetic-shift-left 1 (fxand h 15))
+              (fxarithmetic-shift-left 1 (fx+ 12 (fxand (fxarithmetic-shift-right h 4) 15))))))))
 
 (def (core-expander-invalidation-epoch)
   (__atomic-slot-load __expander-invalidation-epoch-cell 0 (__memory-order-code acquire)))
@@ -166,17 +185,27 @@ namespace: gx
         (__atomic-slot-exchange! __expander-invalidation-epoch-cell 0 (fx1+ cur) (__memory-order-code release))))))
 
 (def (make-expander-lazy-cache)
-  ;; 15-slot unified cache (slots 0..9 preserve legacy ABI):
+  ;; 29-slot unified thread-private cache (slots 0..14 preserve legacy ABI):
   ;;   0: epoch
   ;;   1: single-cmap (gc-table, ONLY for non-recursive `core-context-get/lazy`)
   ;;   2..9: 4-slot whole-chain MRU `(m0k m0t m1k m1t m2k m2t m3k m3t)`
-  ;;   10: chain-cmap (gc-table: ctx -> #(ctab ver-or-#f), ONLY for whole-chain resolution)
+  ;;   10: chain-cmap (gc-table: ctx -> #(ctab ver-or-#f ref-mode app-mode))
   ;;   11..14: MRU version tags `(m0v m1v m2v m3v)` (`#f` for chain-frozen, fixnum for source module)
+  ;;   15..18: immutable singleton copies `(unused-obj +lazy-imports-key+ +lazy-cache-absent+ +lazy-cache-miss+)`
+  ;;   19..26: 4-slot MRU direct-hook modes `(s0-ref s0-app s1-ref s1-app s2-ref s2-app s3-ref s3-app)`
+  ;;   27..28: precomputed Bloom signatures `(sig-%%ref sig-%%app)`
   (##vector (core-expander-invalidation-epoch)
             (make-gc-table 16 __gc-table::t)
             #f #f #f #f #f #f #f #f
             (make-gc-table 16 __gc-table::t)
-            #f #f #f #f))
+            #f #f #f #f
+            unused-obj +lazy-imports-key+ +lazy-cache-absent+ +lazy-cache-miss+
+            'uncomputed 'uncomputed
+            'uncomputed 'uncomputed
+            'uncomputed 'uncomputed
+            'uncomputed 'uncomputed
+            (local-bloom-sig '%%ref)
+            (local-bloom-sig '%%app)))
 
 ;; expander context
 (defstruct expander-context (id table)
@@ -193,17 +222,6 @@ namespace: gx
   print: ())
 (defstruct (prelude-context top-context) (path import e)
   print: ())
-;; 60-bit (64-bit host) / 28-bit (32-bit host) 2-hash Bloom signature for local-context keys.
-;; Zero heap allocation, zero division, pure fixnum shifts and bitmasks.
-(def +local-bloom-wide?+ (fixnum? (fxarithmetic-shift-left 1 59)))
-(defrules local-bloom-sig ()
-  ((_ sym)
-   (let ((h (##symbol-hash sym)))
-     (if +local-bloom-wide?+
-       (fxior (fxarithmetic-shift-left 1 (fxand h 31))
-              (fxarithmetic-shift-left 1 (fx+ 28 (fxand (fxarithmetic-shift-right h 5) 31))))
-       (fxior (fxarithmetic-shift-left 1 (fxand h 15))
-              (fxarithmetic-shift-left 1 (fx+ 12 (fxand (fxarithmetic-shift-right h 4) 15))))))))
 
 ;; Local lexical scope context with:
 ;;   - O(1) `boundary` pointer to first non-local ancestor (`inv_BoundaryPointsToNonLocal`)
@@ -590,38 +608,125 @@ namespace: gx
 
 (def (core-direct-ref-mode bind)
   (and (##structure? bind)
-       (##eq? (##structure-type bind) syntax-binding::t)
+       (##eq? (##type-id (##structure-type bind)) 'gx#syntax-binding::t)
        (let ((K (&syntax-binding-e bind)))
          (and (##structure? K)
-              (let ((kt (##structure-type K)))
+              (let ((ktid (##type-id (##structure-type K))))
                 (cond
-                 ((and (##eq? kt user-expander::t)
+                 ((and (##eq? ktid 'gx#user-expander::t)
                        (##eq? (&binding-id bind) +core-ref-dotted-id+)
                        (fxzero? (&user-expander-phi K)))
                   'dotted)
-                 ((and (##eq? kt rename-macro-expander::t)
+                 ((and (##eq? ktid 'gx#rename-macro-expander::t)
                        (##eq? (&expander-e K) '%#ref))
                   'rename)
                  (else #f)))))))
 
 (def (core-direct-app-mode bind)
   (and (##structure? bind)
-       (##eq? (##structure-type bind) syntax-binding::t)
+       (##eq? (##type-id (##structure-type bind)) 'gx#syntax-binding::t)
        (let ((K (&syntax-binding-e bind)))
          (and (##structure? K)
-              (let ((kt (##structure-type K)))
+              (let ((ktid (##type-id (##structure-type K))))
                 (cond
-                 ((and (##eq? kt user-expander::t)
+                 ((and (##eq? ktid 'gx#user-expander::t)
                        (##eq? (&binding-id bind) +core-app-dotted-id+)
                        (fxzero? (&user-expander-phi K)))
                   'dotted)
-                 ((and (##eq? kt rename-macro-expander::t)
+                 ((and (##eq? ktid 'gx#rename-macro-expander::t)
                        (##eq? (&expander-e K) '%#call))
                   'rename)
                  (else #f)))))))
 
+;; Coherent O(1) whole-chain MRU direct-hook mode lookup for `'%%ref` (`kind = 'ref`)
+;; and `'%%app` (`kind = 'app`).
+;; Guards:
+;;   - `phi == 0` only
+;;   - Every mark in `marks` must have `#f` subst snapshot (`inv_MarksSubstSafety`)
+;;     and innermost mark (if any) must have `phi == 0`
+;;   - `local-context` bypassed ONLY when `snap-ver` matches `root-box[0]` and
+;;     precomputed Bloom signature proves absence (`inv_LocalShadowNeverBypassed`)
+;;   - `alias-binding` is NEVER cached as direct (`inv_AliasBindingNeverCachedDirect`)
+;;   - Source-module writeback requires matching `snap-ver` (`inv_CacheSlotAbiAndThreadIsolation`)
+(def (core-resolve-direct-hook-mode/env kind phi ctx marks)
+  (if (not (fxzero? phi))
+    'fallback
+    (let ((target
+           (if (null? marks)
+             ctx
+             (let check-marks ((rest marks))
+               (if (pair? rest)
+                 (if (core-expander-mark-subst-snapshot (car rest))
+                   #f
+                   (check-marks (cdr rest)))
+                 (let ((m0 (car marks)))
+                   (and (fxzero? (&expander-mark-phi m0))
+                        (&expander-mark-context m0))))))))
+      (if (not target)
+        'fallback
+        (let ((cache (fast-expander-cache-prepare!)))
+          (if (not cache)
+            'fallback
+            (let ((b
+                   (if (and (##structure? target)
+                            (##eq? (##type-id (##structure-type target)) 'gx#local-context::t))
+                     (let* ((rbox (&local-context-root-box target))
+                            (cur-ver (##vector-ref rbox 0))
+                            (sig (##vector-ref cache (if (##eq? kind 'ref) 27 28))))
+                       (and (fx= (&local-context-snap-ver target) cur-ver)
+                            (not (fx= (fxand (&local-context-chain-bloom target) sig) sig))
+                            (&local-context-boundary target)))
+                     target)))
+              (if (not b)
+                'fallback
+                (let ((mru-ctab
+                       (if (##eq? b (##vector-ref cache 2))
+                         (let ((v (##vector-ref cache 11)))
+                           (if (or (not v) (fx= v (&module-context-mut-ver b)))
+                             (##vector-ref cache 3)
+                             (core-expander-mru-refresh-source! cache b)))
+                         (core-expander-mru-find-tab cache b))))
+                  (if (not mru-ctab)
+                    'fallback
+                    (let* ((slot-idx (if (##eq? kind 'ref) 19 20))
+                           (mode (##vector-ref cache slot-idx)))
+                      (cond
+                       ((or (##eq? mode 'dotted) (##eq? mode 'rename)) mode)
+                       ((##eq? mode 'custom) 'fallback)
+                       (else
+                        (let* ((sym (if (##eq? kind 'ref) '%%ref '%%app))
+                               (snap-ver (##vector-ref cache 11))
+                               (raw-bind (core-context-resolve-at/cache b 0 sym cache))
+                               (eff-bind
+                                (let unwrap-imp ((x raw-bind))
+                                  (if (and (##structure? x)
+                                           (##eq? (##type-id (##structure-type x)) 'gx#import-binding::t))
+                                    (unwrap-imp (&import-binding-e x))
+                                    x)))
+                               (computed
+                                (or (if (##eq? kind 'ref)
+                                      (core-direct-ref-mode eff-bind)
+                                      (core-direct-app-mode eff-bind))
+                                    'custom)))
+                          (when (or (not snap-ver) (fx= snap-ver (&module-context-mut-ver b)))
+                            (let ((off (if (##eq? kind 'ref) 0 1)))
+                              (cond
+                               ((##eq? b (##vector-ref cache 2))
+                                (##vector-set! cache (fx+ 19 off) computed))
+                               ((##eq? b (##vector-ref cache 4))
+                                (##vector-set! cache (fx+ 21 off) computed))
+                               ((##eq? b (##vector-ref cache 6))
+                                (##vector-set! cache (fx+ 23 off) computed))
+                               ((##eq? b (##vector-ref cache 8))
+                                (##vector-set! cache (fx+ 25 off) computed))))
+                            (let ((entry (gc-table-ref (##vector-ref cache 10) b #f)))
+                              (when (and entry (or (not snap-ver) (fx= (##vector-ref entry 1) snap-ver)))
+                                (##vector-set! entry (if (##eq? kind 'ref) 2 3) computed))))
+                          (if (##eq? computed 'custom) 'fallback computed)))))))))))))))
+
 ;; Env-threaded runtime-ref quoting reusing an already-resolved `bind` when available
-;; (`inv_DirectRefFastPathMatchesOracle`).
+;; (`inv_DirectRefFastPathMatchesOracle`). Lazily constructs the diagnostic `(%#ref id)`
+;; syntax wrapper ONLY on the cold error branch to avoid transient heap allocation.
 (def (core-quote-runtime-ref/env/bind id form bind phi ctx marks)
   (cond
    ((runtime-binding? bind)
@@ -630,9 +735,13 @@ namespace: gx
     (if (or (core-context-rebind? (core-context-top ctx))
             (core-extern-symbol? (stx-e id)))
       (core-quote-syntax/env id #f ctx marks)
-      (raise-syntax-error #f "Reference to unbound identifier" form id)))
+      (raise-syntax-error #f "Reference to unbound identifier"
+                          (or form (stx-wrap-source ['%#ref id] (stx-source id)))
+                          id)))
    (else
-    (raise-syntax-error #f "Bad syntax; not a runtime binding" form id))))
+    (raise-syntax-error #f "Bad syntax; not a runtime binding"
+                        (or form (stx-wrap-source ['%#ref id] (stx-source id)))
+                        id))))
 
 (def (core-quote-runtime-ref/env id form phi ctx marks)
   (core-quote-runtime-ref/env/bind id form
@@ -644,7 +753,8 @@ namespace: gx
 ;; (`inv_CoreExprCanonicalProcGuard`).
 (def (core-expand-core-expr/env bind stx phi ctx marks)
   (let ((K (&syntax-binding-e bind)))
-    (if (and (##structure? K) (##eq? (##structure-type K) expression-form::t))
+    (if (and (##structure? K)
+             (##eq? (##type-id (##structure-type K)) 'gx#expression-form::t))
       (if (sealed-syntax? stx)
         stx
         (let ((id (&core-expander-id K))
@@ -707,8 +817,13 @@ namespace: gx
      ((and (sealed-syntax? hd) (expression-form-binding? bind))
       hd)
      ((or (not bind) (not (core-expander-binding? bind)))
-      (let* ((app-bind (resolve-identifier/env '%%app phi ctx marks))
-             (amode (and app-bind (core-direct-app-mode app-bind))))
+      (let* ((cached-amode (core-resolve-direct-hook-mode/env 'app phi ctx marks))
+             (app-bind (if (##eq? cached-amode 'fallback)
+                         (resolve-identifier/env '%%app phi ctx marks)
+                         #f))
+             (amode (if (##eq? cached-amode 'fallback)
+                      (and app-bind (core-direct-app-mode app-bind))
+                      cached-amode)))
         (if amode
           (let ((pe (stx-pair-e hd)))
             (if (and pe (stx-list? (cdr pe)))
@@ -720,8 +835,11 @@ namespace: gx
                              (not (core-dotted-symbol? (stx-e rator)))))
                   ;; Verify `%%ref` is also direct before bypassing it for `rator`
                   ;; (`inv_DirectAppRespectsCustomAppOrRefShadow`).
-                  (let* ((ref-bind (resolve-identifier/env '%%ref phi ctx marks))
-                         (rmode (and ref-bind (core-direct-ref-mode ref-bind))))
+                  (let* ((cached-rmode (core-resolve-direct-hook-mode/env 'ref phi ctx marks))
+                         (rmode (if (##eq? cached-rmode 'fallback)
+                                  (let ((ref-bind (resolve-identifier/env '%%ref phi ctx marks)))
+                                    (and ref-bind (core-direct-ref-mode ref-bind)))
+                                  cached-rmode)))
                     (if (or (eq? rmode 'rename)
                             (and (eq? rmode 'dotted)
                                  (not (core-dotted-symbol? (stx-e rator)))))
@@ -732,31 +850,36 @@ namespace: gx
                                           (stx-source stx))
                          phi ctx marks)
                         (let* ((qrat (core-quote-runtime-ref/env/bind
-                                      rator
-                                      (stx-wrap-source ['%#ref rator] (stx-source rator))
-                                      bind phi ctx marks))
-                               (rator-expr (core-quote-form/env '%#ref [qrat]
-                                                                (stx-source rator) ctx marks))
+                                      rator #f bind phi ctx marks))
+                               (rmarks (if (or (null? marks) (null? (cdr marks)))
+                                         marks
+                                         (reverse marks)))
+                               (rator-expr
+                                (make-syntax-quote
+                                 (cons (make-syntax-quote '%#ref #f ctx rmarks) [qrat])
+                                 (stx-source rator) ctx rmarks))
                                (eargs (let lp ((rest args) (acc []))
                                         (let ((p (stx-pair-e rest)))
                                           (if p
                                             (lp (cdr p)
                                                 (cons (core-expand-expression/env (car p) phi ctx marks) acc))
                                             (reverse! acc))))))
-                          (core-quote-form/env '%#call (cons rator-expr eargs)
-                                               (stx-source stx) ctx marks)))
+                          (make-syntax-quote
+                           (cons (make-syntax-quote '%#call #f ctx rmarks)
+                                 (cons rator-expr eargs))
+                           (stx-source stx) ctx rmarks)))
                       ;; Custom `%%ref` shadow: route through `%#call` so `rator` runs user `%%ref`.
                       (if __core-expand-call%/env
                         (__core-expand-call%/env
                          (stx-wrap-source (cons '%#call hd) (stx-source stx))
                          phi ctx marks)
-                        (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks))))
+                        (core-expand-expression-apply/env stx (or app-bind '%%app) ['%%app . hd] phi ctx marks))))
                   (if (and (eq? amode 'rename) __core-expand-call%/env)
                     (__core-expand-call%/env
                      (stx-wrap-source (cons '%#call hd) (stx-source stx))
                      phi ctx marks)
-                    (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks))))
-              (core-expand-expression-apply/env stx app-bind ['%%app . hd] phi ctx marks)))
+                    (core-expand-expression-apply/env stx (or app-bind '%%app) ['%%app . hd] phi ctx marks))))
+              (core-expand-expression-apply/env stx (or app-bind '%%app) ['%%app . hd] phi ctx marks)))
           (core-expand-expression-apply/env stx (or app-bind '%%app) ['%%app . hd] phi ctx marks))))
      ((eq? (&binding-id bind) '%#begin)
       (core-expand-block*/env hd (lambda (bad . _) (core-expand-expression-illegal stx bad))
@@ -773,15 +896,19 @@ namespace: gx
      ((core-expander-binding? bind)
       (core-expand-expression-illegal stx hd))
      ((identifier? hd)
-      (let* ((ref-bind (resolve-identifier/env '%%ref phi ctx marks))
-             (rmode (and ref-bind (core-direct-ref-mode ref-bind))))
+      (let* ((cached-rmode (core-resolve-direct-hook-mode/env 'ref phi ctx marks))
+             (ref-bind (if (##eq? cached-rmode 'fallback)
+                         (resolve-identifier/env '%%ref phi ctx marks)
+                         #f))
+             (rmode (if (##eq? cached-rmode 'fallback)
+                      (and ref-bind (core-direct-ref-mode ref-bind))
+                      cached-rmode)))
         (if (or (eq? rmode 'rename)
                 (and (eq? rmode 'dotted)
                      (not (core-dotted-symbol? (stx-e hd)))))
           (core-quote-form/env
            '%#ref
-           [(core-quote-runtime-ref/env/bind
-             hd (stx-wrap-source ['%#ref hd] (stx-source stx)) bind phi ctx marks)]
+           [(core-quote-runtime-ref/env/bind hd #f bind phi ctx marks)]
            (stx-source stx) ctx marks)
           (core-expand-expression-apply/env stx (or ref-bind '%%ref) ['%%ref hd] phi ctx marks))))
      ((stx-datum? hd)
@@ -1143,11 +1270,11 @@ namespace: gx
       (let ((res (if (procedure? K)
                    (let ((r (K mstx)))
                      (if (and (##structure? r)
-                              (let ((rt (##structure-type r)))
-                                (or (##eq? rt syntax-wrap::t)
-                                    (##eq? rt AST::t)
-                                    (##eq? rt syntax-quote::t)
-                                    (##eq? rt identifier-wrap::t)
+                              (let ((rtid (##type-id (##structure-type r))))
+                                (or (##eq? rtid 'gx#syntax-wrap::t)
+                                    (##eq? rtid 'gerbil#AST::t)
+                                    (##eq? rtid 'gx#syntax-quote::t)
+                                    (##eq? rtid 'gx#identifier-wrap::t)
                                     (AST? r))))
                        r
                        (let ((src (stx-source mstx)))
@@ -1163,29 +1290,30 @@ namespace: gx
 
 ;;; identifier bindings
 ;; Fast exact-type `phi-context?` avoiding `##structure-instance-of?` superchain walks
-;; on the six built-in expander context types while falling back soundly for custom subclasses.
+;; and SMP `___binding_glo_load` on the six built-in expander context types while
+;; falling back soundly for custom subclasses.
 (def (fast-phi-context? ctx)
   (and (##structure? ctx)
-       (let ((t (##structure-type ctx)))
+       (let ((tid (##type-id (##structure-type ctx))))
          (cond
-          ((or (##eq? t local-context::t)
-               (##eq? t module-context::t)
-               (##eq? t prelude-context::t)
-               (##eq? t top-context::t)
-               (##eq? t phi-context::t))
+          ((or (##eq? tid 'gx#local-context::t)
+               (##eq? tid 'gx#module-context::t)
+               (##eq? tid 'gx#prelude-context::t)
+               (##eq? tid 'gx#top-context::t)
+               (##eq? tid 'gx#phi-context::t))
            #t)
-          ((##eq? t root-context::t) #f)
+          ((##eq? tid 'gx#root-context::t) #f)
           (else (&phi-context? ctx))))))
 
 (def (resolve-identifier/env stx phi ctx marks)
   (let ((initial-bind (core-resolve-identifier/env stx phi ctx marks)))
     (let lp ((bind initial-bind) (seen []))
       (if (##structure? bind)
-        (let ((t (##structure-type bind)))
+        (let ((tid (##type-id (##structure-type bind))))
           (cond
-           ((##eq? t import-binding::t)
+           ((##eq? tid 'gx#import-binding::t)
             (lp (&import-binding-e bind) seen))
-           ((##eq? t alias-binding::t)
+           ((##eq? tid 'gx#alias-binding::t)
             (when (memq bind seen)
               (raise-syntax-error #f "Cyclic alias definition" stx))
             (lp (core-resolve-identifier/env (&alias-binding-e bind) phi ctx marks)
@@ -1194,12 +1322,12 @@ namespace: gx
         bind))))
 
 (def (resolve-identifier stx
-                         (phi +default-resolve-arg+)
-                         (ctx +default-resolve-arg+))
-  (let ((phi (if (eq? phi +default-resolve-arg+) (current-expander-phi) phi)))
-    (if (and (eq? ctx +default-resolve-arg+)
+                         (phi (+internal-default-arg+))
+                         (ctx (+internal-default-arg+)))
+  (let ((phi (if (##eq? phi (+internal-default-arg+)) (current-expander-phi) phi)))
+    (if (and (##eq? ctx (+internal-default-arg+))
              (##structure? stx)
-             (##eq? (##structure-type stx) syntax-quote::t))
+             (##eq? (##type-id (##structure-type stx)) 'gx#syntax-quote::t))
       (let ((sym (&AST-e stx)))
         (if (symbol? sym)
           (let ((initial-bind
@@ -1208,11 +1336,11 @@ namespace: gx
                                        (&syntax-quote-marks stx))))
             (let lp ((bind initial-bind) (seen []))
               (if (##structure? bind)
-                (let ((t (##structure-type bind)))
+                (let ((tid (##type-id (##structure-type bind))))
                   (cond
-                   ((##eq? t import-binding::t)
+                   ((##eq? tid 'gx#import-binding::t)
                     (lp (&import-binding-e bind) seen))
-                   ((##eq? t alias-binding::t)
+                   ((##eq? tid 'gx#alias-binding::t)
                     (when (memq bind seen)
                       (raise-syntax-error #f "Cyclic alias definition" stx))
                     (lp (core-resolve-identifier (&alias-binding-e bind) phi
@@ -1221,7 +1349,7 @@ namespace: gx
                    (else bind)))
                 bind)))
           (raise-syntax-error #f "Bad identifier" stx)))
-      (let ((rctx (if (eq? ctx +default-resolve-arg+)
+      (let ((rctx (if (##eq? ctx (+internal-default-arg+))
                     (current-expander-context)
                     ctx)))
         (resolve-identifier/env stx phi rctx (current-expander-marks))))))
@@ -1238,7 +1366,8 @@ namespace: gx
     (core-bind! (core-identifier-key stx) val rebind? phi ctx)))
 
 (def (core-resolve-identifier/env stx phi ctx marks)
-  (if (and (##structure? stx) (##eq? (##structure-type stx) syntax-quote::t))
+  (if (and (##structure? stx)
+           (##eq? (##type-id (##structure-type stx)) 'gx#syntax-quote::t))
     (let ((sym (&AST-e stx)))
       (if (symbol? sym)
         (core-resolve-binding sym phi 0
@@ -1252,13 +1381,13 @@ namespace: gx
          e phi phi ctx
          (if (or (null? marks) (null? (cdr marks))) marks (reverse marks))))
        ((##structure? e)
-        (let ((et (##structure-type e)))
+        (let ((etid (##type-id (##structure-type e))))
           (cond
-           ((##eq? et syntax-wrap::t)
+           ((##eq? etid 'gx#syntax-wrap::t)
             (let* ((wm (&syntax-wrap-mark e))
                    (raw (&AST-e e))
                    (inner (if (and (##structure? raw)
-                                   (##eq? (##structure-type raw) AST::t))
+                                   (##eq? (##type-id (##structure-type raw)) 'gerbil#AST::t))
                             (&AST-e raw)
                             raw)))
               (if (and (null? marks) (symbol? inner))
@@ -1275,14 +1404,14 @@ namespace: gx
                     (if (pair? wm)
                       (apply-marks-outer wm marks)
                       (apply-mark wm marks))))))
-           ((##eq? et identifier-wrap::t)
+           ((##eq? etid 'gx#identifier-wrap::t)
             (core-resolve-binding (&AST-e e) phi phi ctx
                                   (if (null? marks)
                                     (&identifier-wrap-marks e)
                                     (foldl apply-mark (&identifier-wrap-marks e) marks))))
-           ((##eq? et AST::t)
+           ((##eq? etid 'gerbil#AST::t)
             (lp (&AST-e e) marks))
-           ((##eq? et syntax-quote::t)
+           ((##eq? etid 'gx#syntax-quote::t)
             (let (sym (&AST-e e))
               (if (symbol? sym)
                 (core-resolve-binding sym phi 0
@@ -1313,10 +1442,10 @@ namespace: gx
 ;; Extract unwrapped `symbol-hash-table::t` from a `HashTable::t` wrapper once at context init.
 (def (core-extract-raw-symtab tab)
   (and (##structure? tab)
-       (##eq? (##structure-type tab) HashTable::t)
-       (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
+       (##eq? (##type-id (##structure-type tab)) 'HashTable::t)
+       (let ((o (##unchecked-structure-ref tab 1 #f #f)))
          (and (##structure? o)
-              (##eq? (##structure-type o) symbol-hash-table::t)
+              (##eq? (##type-id (##structure-type o)) 'symbol-hash-table::t)
               o))))
 
 ;; Pure O(1) source-path suffix classifier used once at `{:init! module-context}`.
@@ -1337,13 +1466,14 @@ namespace: gx
   (let (subst (core-expander-mark-subst-snapshot mark))
     (and subst
          (if (and (symbol? id) (##structure? subst))
-           (let ((st (##structure-type subst)))
+           (let ((stid (##type-id (##structure-type subst))))
              (cond
-              ((##eq? st symbol-hash-table::t)
+              ((##eq? stid 'symbol-hash-table::t)
                (fast-symtab-ref subst id #f))
-              ((##eq? st HashTable::t)
-               (let ((obj (##unchecked-structure-ref subst 1 HashTable::t #f)))
-                 (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
+              ((##eq? stid 'HashTable::t)
+               (let ((obj (##unchecked-structure-ref subst 1 #f #f)))
+                 (if (and (##structure? obj)
+                          (##eq? (##type-id (##structure-type obj)) 'symbol-hash-table::t))
                    (fast-symtab-ref obj id #f)
                    (hash-get subst id))))
               (else
@@ -1362,25 +1492,34 @@ namespace: gx
           (and down (K down (fx1+ phi))))))
      (else ctx))))
 
-;; Reset both single-context (`slot 1`), whole-chain (`slot 10`), and all 4 MRU slots
-;; coherently on global invalidation epoch change (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`).
+;; Reset both single-context (`slot 1`), whole-chain (`slot 10`), all 4 MRU slots,
+;; and all 4 MRU direct-hook mode pairs coherently on global invalidation epoch change
+;; (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`, `inv_EpochResetClearsHookModes`).
 (def (core-expander-cache-reset! cache live-ep)
   (let ((cmap (##vector-ref cache 1)))
     (gc-table-clear! cmap)
     (gc-table-clear! (##vector-ref cache 10))
-    (vector-set! cache 0 live-ep)
-    (vector-set! cache 2 #f)
-    (vector-set! cache 3 #f)
-    (vector-set! cache 4 #f)
-    (vector-set! cache 5 #f)
-    (vector-set! cache 6 #f)
-    (vector-set! cache 7 #f)
-    (vector-set! cache 8 #f)
-    (vector-set! cache 9 #f)
-    (vector-set! cache 11 #f)
-    (vector-set! cache 12 #f)
-    (vector-set! cache 13 #f)
-    (vector-set! cache 14 #f)
+    (##vector-set! cache 0 live-ep)
+    (##vector-set! cache 2 #f)
+    (##vector-set! cache 3 #f)
+    (##vector-set! cache 4 #f)
+    (##vector-set! cache 5 #f)
+    (##vector-set! cache 6 #f)
+    (##vector-set! cache 7 #f)
+    (##vector-set! cache 8 #f)
+    (##vector-set! cache 9 #f)
+    (##vector-set! cache 11 #f)
+    (##vector-set! cache 12 #f)
+    (##vector-set! cache 13 #f)
+    (##vector-set! cache 14 #f)
+    (##vector-set! cache 19 'uncomputed)
+    (##vector-set! cache 20 'uncomputed)
+    (##vector-set! cache 21 'uncomputed)
+    (##vector-set! cache 22 'uncomputed)
+    (##vector-set! cache 23 'uncomputed)
+    (##vector-set! cache 24 'uncomputed)
+    (##vector-set! cache 25 'uncomputed)
+    (##vector-set! cache 26 'uncomputed)
     cache))
 
 ;; Ensure thread-private lazy/whole-chain resolution cache is coherent with the
@@ -1410,48 +1549,54 @@ namespace: gx
 ;; Plain mutable `top-context`, open `.ss` source `module-context`, `'mutable` lazy
 ;; descriptors, `local-context`, and non-`'frozen` shifted `phi-context` return `#f`.
 (def (core-context-chain-frozen? ctx)
-  (let lp ((c ctx))
-    (cond
-     ((not c) #t)
-     ((not (##structure? c)) #f)
-     (else
-      (let ((t (##structure-type c)))
-        (cond
-         ((##eq? t root-context::t) #t)
-         ((##eq? t prelude-context::t)
-          (let ((lazy (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))
-            (and (or (not lazy)
-                     (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
-                 (lp (&phi-context-super c)))))
-         ((##eq? t module-context::t)
-          (and (not (&module-context-src-mod? c))
-               (let ((lazy (let ((raw (&module-context-raw-symtab c)))
-                             (if raw
-                               (fast-symtab-ref raw +lazy-imports-key+ #f)
-                               (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))))
-                 (and (or (not lazy)
-                          (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
-                      (lp (&phi-context-super c))))))
-         ((##eq? t phi-context::t)
-          (let ((lazy (expander-table-ref (&expander-context-table c) +lazy-imports-key+)))
-            (and (vector? lazy)
-                 (eq? (##vector-ref lazy 0) 'frozen)
-                 (lp (&phi-context-super c)))))
-         (else #f)))))))
+  (let ((lkey +lazy-imports-key+)
+        (unused unused-obj))
+    (let lp ((c ctx))
+      (cond
+       ((not c) #t)
+       ((not (##structure? c)) #f)
+       (else
+        (let ((tid (##type-id (##structure-type c))))
+          (cond
+           ((##eq? tid 'gx#root-context::t) #t)
+           ((##eq? tid 'gx#prelude-context::t)
+            (let ((lazy (expander-table-ref (&expander-context-table c) lkey)))
+              (and (or (not lazy)
+                       (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                   (lp (&phi-context-super c)))))
+           ((##eq? tid 'gx#module-context::t)
+            (and (not (&module-context-src-mod? c))
+                 (let ((lazy (let ((raw (&module-context-raw-symtab c)))
+                               (if raw
+                                 (fast-symtab-ref/u raw lkey #f unused)
+                                 (expander-table-ref (&expander-context-table c) lkey)))))
+                   (and (or (not lazy)
+                            (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                        (lp (&phi-context-super c))))))
+           ((##eq? tid 'gx#phi-context::t)
+            (let ((lazy (expander-table-ref (&expander-context-table c) lkey)))
+              (and (vector? lazy)
+                   (eq? (##vector-ref lazy 0) 'frozen)
+                   (lp (&phi-context-super c)))))
+           (else #f))))))))
 
 ;; Refresh a stale source `module-context` whole-chain cache entry in MRU slot 0
-;; after an out-of-band / cross-thread `mut-ver` mismatch (`inv_IncrementalUpdateOnlyWhenConsecutiveVersion`).
+;; after an out-of-band / cross-thread `mut-ver` mismatch (`inv_IncrementalUpdateOnlyWhenConsecutiveVersion`,
+;; `inv_HookMutationInvalidatesMode`).
 (def (core-expander-mru-refresh-source! cache ctx)
   (let* ((live-ver (&module-context-mut-ver ctx))
          (nt (make-symbolic-table 32 0))
-         (entry (##vector nt live-ver)))
+         (entry (##vector nt live-ver 'uncomputed 'uncomputed)))
     (gc-table-set! (##vector-ref cache 10) ctx entry)
     (##vector-set! cache 3 nt)
     (##vector-set! cache 11 live-ver)
+    (##vector-set! cache 19 'uncomputed)
+    (##vector-set! cache 20 'uncomputed)
     nt))
 
 ;; Look up `ctx` in slots 1..3 of the 4-slot whole-chain MRU of an already epoch-validated
-;; cache (slot 0 is checked inline by caller). Validates `mut-ver` for source modules.
+;; cache (slot 0 is checked inline by caller). Validates `mut-ver` for source modules
+;; and rotates direct-hook mode pairs (`19..26`) in lockstep.
 (def (core-expander-mru-find-tab cache ctx)
   (cond
    ((##eq? ctx (##vector-ref cache 2))
@@ -1461,46 +1606,70 @@ namespace: gx
         (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 4))
     (let ((t (##vector-ref cache 5))
-          (v (##vector-ref cache 12)))
+          (v (##vector-ref cache 12))
+          (rm (##vector-ref cache 21))
+          (am (##vector-ref cache 22)))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
       (##vector-set! cache 12 (##vector-ref cache 11))
+      (##vector-set! cache 21 (##vector-ref cache 19))
+      (##vector-set! cache 22 (##vector-ref cache 20))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
       (##vector-set! cache 11 v)
+      (##vector-set! cache 19 rm)
+      (##vector-set! cache 20 am)
       (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
         t
         (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 6))
     (let ((t (##vector-ref cache 7))
-          (v (##vector-ref cache 13)))
+          (v (##vector-ref cache 13))
+          (rm (##vector-ref cache 23))
+          (am (##vector-ref cache 24)))
       (##vector-set! cache 6 (##vector-ref cache 4))
       (##vector-set! cache 7 (##vector-ref cache 5))
       (##vector-set! cache 13 (##vector-ref cache 12))
+      (##vector-set! cache 23 (##vector-ref cache 21))
+      (##vector-set! cache 24 (##vector-ref cache 22))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
       (##vector-set! cache 12 (##vector-ref cache 11))
+      (##vector-set! cache 21 (##vector-ref cache 19))
+      (##vector-set! cache 22 (##vector-ref cache 20))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
       (##vector-set! cache 11 v)
+      (##vector-set! cache 19 rm)
+      (##vector-set! cache 20 am)
       (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
         t
         (core-expander-mru-refresh-source! cache ctx))))
    ((##eq? ctx (##vector-ref cache 8))
     (let ((t (##vector-ref cache 9))
-          (v (##vector-ref cache 14)))
+          (v (##vector-ref cache 14))
+          (rm (##vector-ref cache 25))
+          (am (##vector-ref cache 26)))
       (##vector-set! cache 8 (##vector-ref cache 6))
       (##vector-set! cache 9 (##vector-ref cache 7))
       (##vector-set! cache 14 (##vector-ref cache 13))
+      (##vector-set! cache 25 (##vector-ref cache 23))
+      (##vector-set! cache 26 (##vector-ref cache 24))
       (##vector-set! cache 6 (##vector-ref cache 4))
       (##vector-set! cache 7 (##vector-ref cache 5))
       (##vector-set! cache 13 (##vector-ref cache 12))
+      (##vector-set! cache 23 (##vector-ref cache 21))
+      (##vector-set! cache 24 (##vector-ref cache 22))
       (##vector-set! cache 4 (##vector-ref cache 2))
       (##vector-set! cache 5 (##vector-ref cache 3))
       (##vector-set! cache 12 (##vector-ref cache 11))
+      (##vector-set! cache 21 (##vector-ref cache 19))
+      (##vector-set! cache 22 (##vector-ref cache 20))
       (##vector-set! cache 2 ctx)
       (##vector-set! cache 3 t)
       (##vector-set! cache 11 v)
+      (##vector-set! cache 19 rm)
+      (##vector-set! cache 20 am)
       (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
         t
         (core-expander-mru-refresh-source! cache ctx))))
@@ -1510,22 +1679,30 @@ namespace: gx
 (def (core-expander-mru-promote-frozen! cache ctx)
   (let* ((cmap (##vector-ref cache 10))
          (entry (or (gc-table-ref cmap ctx #f)
-                    (let ((ne (##vector (make-symbolic-table 32 0) #f)))
+                    (let ((ne (##vector (make-symbolic-table 32 0) #f 'uncomputed 'uncomputed)))
                       (gc-table-set! cmap ctx ne)
                       ne)))
          (t (##vector-ref entry 0)))
     (##vector-set! cache 8 (##vector-ref cache 6))
     (##vector-set! cache 9 (##vector-ref cache 7))
     (##vector-set! cache 14 (##vector-ref cache 13))
+    (##vector-set! cache 25 (##vector-ref cache 23))
+    (##vector-set! cache 26 (##vector-ref cache 24))
     (##vector-set! cache 6 (##vector-ref cache 4))
     (##vector-set! cache 7 (##vector-ref cache 5))
     (##vector-set! cache 13 (##vector-ref cache 12))
+    (##vector-set! cache 23 (##vector-ref cache 21))
+    (##vector-set! cache 24 (##vector-ref cache 22))
     (##vector-set! cache 4 (##vector-ref cache 2))
     (##vector-set! cache 5 (##vector-ref cache 3))
     (##vector-set! cache 12 (##vector-ref cache 11))
+    (##vector-set! cache 21 (##vector-ref cache 19))
+    (##vector-set! cache 22 (##vector-ref cache 20))
     (##vector-set! cache 2 ctx)
     (##vector-set! cache 3 t)
     (##vector-set! cache 11 #f)
+    (##vector-set! cache 19 (##vector-ref entry 2))
+    (##vector-set! cache 20 (##vector-ref entry 3))
     t))
 
 ;; Promote an open `.ss` source `module-context` (whose `super` is chain-frozen) into
@@ -1536,22 +1713,30 @@ namespace: gx
          (prev (gc-table-ref cmap ctx #f))
          (entry (if (and prev (fx= (##vector-ref prev 1) live-ver))
                   prev
-                  (let ((ne (##vector (make-symbolic-table 32 0) live-ver)))
+                  (let ((ne (##vector (make-symbolic-table 32 0) live-ver 'uncomputed 'uncomputed)))
                     (gc-table-set! cmap ctx ne)
                     ne)))
          (t (##vector-ref entry 0)))
     (##vector-set! cache 8 (##vector-ref cache 6))
     (##vector-set! cache 9 (##vector-ref cache 7))
     (##vector-set! cache 14 (##vector-ref cache 13))
+    (##vector-set! cache 25 (##vector-ref cache 23))
+    (##vector-set! cache 26 (##vector-ref cache 24))
     (##vector-set! cache 6 (##vector-ref cache 4))
     (##vector-set! cache 7 (##vector-ref cache 5))
     (##vector-set! cache 13 (##vector-ref cache 12))
+    (##vector-set! cache 23 (##vector-ref cache 21))
+    (##vector-set! cache 24 (##vector-ref cache 22))
     (##vector-set! cache 4 (##vector-ref cache 2))
     (##vector-set! cache 5 (##vector-ref cache 3))
     (##vector-set! cache 12 (##vector-ref cache 11))
+    (##vector-set! cache 21 (##vector-ref cache 19))
+    (##vector-set! cache 22 (##vector-ref cache 20))
     (##vector-set! cache 2 ctx)
     (##vector-set! cache 3 t)
     (##vector-set! cache 11 live-ver)
+    (##vector-set! cache 19 (##vector-ref entry 2))
+    (##vector-set! cache 20 (##vector-ref entry 3))
     t))
 
 ;; Coherent O(1) in-place update on the mutating thread's whole-chain MRU after
@@ -1559,43 +1744,52 @@ namespace: gx
 ;; ONLY when `cached-ver == prev-ver` (`inv_IncrementalUpdateOnlyWhenConsecutiveVersion`).
 ;; When `val` is `#f` (unbind), writes `+lazy-cache-absent+` so subsequent lookups
 ;; fall through to `super -> ... -> root` (`inv_SourceShadowingAndUnbindExact`).
+;; When `key` is `'%%ref` or `'%%app`, resets the corresponding cached hook mode
+;; (`inv_HookMutationInvalidatesMode`).
 (def (core-expander-cache-on-source-put! ctx key val prev-ver next-ver)
   (let ((cache (if (##eq? (##current-thread) ##primordial-thread)
                  (##vector-ref __primordial-expander-lazy-cache-cell 0)
                  (current-expander-lazy-cache))))
-    (when (and cache (not (eq? key +lazy-imports-key+)))
-      (let ((update-slot!
-             (lambda (t-slot v-slot)
-               (let ((cv (##vector-ref cache v-slot)))
-                 (when (and cv (fx= cv prev-ver))
-                   (let ((ctab (##vector-ref cache t-slot)))
-                     (when (symbol? key)
-                       (symbolic-table-set! ctab key (if val val +lazy-cache-absent+)))
-                     (##vector-set! cache v-slot next-ver)
-                     (let ((entry (gc-table-ref (##vector-ref cache 10) ctx #f)))
-                       (when (and entry (##eq? (##vector-ref entry 0) ctab))
-                         (##vector-set! entry 1 next-ver)))))))))
-        (cond
-         ((##eq? ctx (##vector-ref cache 2)) (update-slot! 3 11))
-         ((##eq? ctx (##vector-ref cache 4)) (update-slot! 5 12))
-         ((##eq? ctx (##vector-ref cache 6)) (update-slot! 7 13))
-         ((##eq? ctx (##vector-ref cache 8)) (update-slot! 9 14)))))))
+    (when (and cache (not (##eq? key (##vector-ref cache 16))))
+      (let ((absent (##vector-ref cache 17))
+            (ref-key? (##eq? key '%%ref))
+            (app-key? (##eq? key '%%app)))
+        (let ((update-slot!
+               (lambda (t-slot v-slot r-slot a-slot)
+                 (let ((cv (##vector-ref cache v-slot)))
+                   (when (and cv (fx= cv prev-ver))
+                     (let ((ctab (##vector-ref cache t-slot)))
+                       (when (symbol? key)
+                         (symbolic-table-set! ctab key (if val val absent)))
+                       (##vector-set! cache v-slot next-ver)
+                       (when ref-key? (##vector-set! cache r-slot 'uncomputed))
+                       (when app-key? (##vector-set! cache a-slot 'uncomputed))
+                       (let ((entry (gc-table-ref (##vector-ref cache 10) ctx #f)))
+                         (when (and entry (##eq? (##vector-ref entry 0) ctab))
+                           (##vector-set! entry 1 next-ver)
+                           (when ref-key? (##vector-set! entry 2 'uncomputed))
+                           (when app-key? (##vector-set! entry 3 'uncomputed))))))))))
+          (cond
+           ((##eq? ctx (##vector-ref cache 2)) (update-slot! 3 11 19 20))
+           ((##eq? ctx (##vector-ref cache 4)) (update-slot! 5 12 21 22))
+           ((##eq? ctx (##vector-ref cache 6)) (update-slot! 7 13 23 24))
+           ((##eq? ctx (##vector-ref cache 8)) (update-slot! 9 14 25 26))))))))
 
 ;; Pure O(1) precomputed classifier for an open `.ss` source `module-context`.
 (def (core-source-module-context? ctx)
   (&module-context-src-mod? ctx))
 
 (def (core-context-resolve-at ctx phi key)
-  (core-context-resolve-at/cache ctx phi key +default-resolve-arg+))
+  (core-context-resolve-at/cache ctx phi key (+internal-default-arg+)))
 
 (def (core-context-resolve-at/cache ctx phi key init-cache)
   (let ((sym? (symbol? key)))
     (let resolve-phi0 ((ctx ctx) (phi phi) (cache init-cache))
       (if (fxzero? phi)
         (let lp ((ctx ctx) (cache cache))
-          (let ((t (and (##structure? ctx) (##structure-type ctx))))
+          (let ((tid (and (##structure? ctx) (##type-id (##structure-type ctx)))))
             (cond
-             ((##eq? t local-context::t)
+             ((##eq? tid 'gx#local-context::t)
               (if sym?
                 (let* ((sig (local-bloom-sig key))
                        (rbox (&local-context-root-box ctx))
@@ -1615,34 +1809,39 @@ namespace: gx
                                     ((##eq? (&local-context-k1 c) key) (&local-context-v1 c))
                                     (else #f)))
                                   ((and (##structure? tab)
-                                        (##eq? (##structure-type tab) symbol-hash-table::t))
+                                        (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
                                    (fast-symtab-ref tab key #f))
                                   (else
                                    (expander-table-ref tab key)))))
                           (let ((sup (&phi-context-super c)))
                             (and sup
                                  (if (and (##structure? sup)
-                                          (##eq? (##structure-type sup) local-context::t))
+                                          (##eq? (##type-id (##structure-type sup)) 'gx#local-context::t))
                                    (loc-lp sup)
                                    (lp sup cache))))))))
                 (or (local-context-get ctx key)
                     (let ((sup (&phi-context-super ctx)))
                       (and sup (lp sup cache))))))
-             ((##eq? t root-context::t)
+             ((##eq? tid 'gx#root-context::t)
               (let ((tab (&expander-context-table ctx)))
-                (if (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t))
-                  (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                    (if (and (##structure? obj) (##eq? (##structure-type obj) symbol-hash-table::t))
-                      (and (fx> (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) 0)
-                           (fast-symtab-ref obj key #f))
+                (if (and sym? (##structure? tab)
+                         (##eq? (##type-id (##structure-type tab)) 'HashTable::t))
+                  (let ((obj (##unchecked-structure-ref tab 1 #f #f)))
+                    (if (and (##structure? obj)
+                             (##eq? (##type-id (##structure-type obj)) 'symbol-hash-table::t))
+                      (and (fx> (##unchecked-structure-ref obj 2 #f #f) 0)
+                           (if (and cache (not (##eq? cache (+internal-default-arg+))))
+                             (fast-symtab-ref/u obj key #f (##vector-ref cache 15))
+                             (fast-symtab-ref obj key #f)))
                       (hash-get tab key)))
                   (expander-table-ref tab key))))
              (else
-              (let* ((cache (if (and sym? (eq? cache +default-resolve-arg+))
+              (let* ((cache (if (and sym? (##eq? cache (+internal-default-arg+)))
                               (fast-expander-cache-prepare!)
                               cache))
+                     (has-cache? (and sym? cache (not (##eq? cache (+internal-default-arg+)))))
                      (mru-ctab
-                      (and sym? cache (not (eq? cache +default-resolve-arg+))
+                      (and has-cache?
                            (if (##eq? ctx (##vector-ref cache 2))
                              (let ((v (##vector-ref cache 11)))
                                (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
@@ -1651,76 +1850,88 @@ namespace: gx
                              (core-expander-mru-find-tab cache ctx)))))
                 (if mru-ctab
                   ;; Hot whole-chain MRU fast path (`inv_WholeChainResolveMatchesOracle`):
-                  ;; 1 single inlined probe covers `M -> P -> R` or `P -> R` (including misses)!
-                  (let ((hit (fast-symtab-ref mru-ctab key +lazy-cache-absent+)))
+                  ;; 1 single inlined probe covers `M -> P -> R` or `P -> R` (including misses)
+                  ;; with zero `___binding_glo_load` via cache-hoisted singletons!
+                  (let* ((unused (##vector-ref cache 15))
+                         (absent (##vector-ref cache 17))
+                         (miss (##vector-ref cache 18))
+                         (hit (fast-symtab-ref/u mru-ctab key absent unused)))
                     (cond
-                     ((eq? hit +lazy-cache-miss+) #f)
-                     ((not (eq? hit +lazy-cache-absent+)) hit)
+                     ((##eq? hit miss) #f)
+                     ((not (##eq? hit absent)) hit)
                      (else
                       ;; Cold symbol miss in whole-chain MRU: resolve own -> lazy -> super once,
                       ;; store final chain result (preserving local-over-lazy-over-super shadowing).
-                      (let* ((snap-ver (and (##eq? t module-context::t)
+                      (let* ((lkey (##vector-ref cache 16))
+                             (snap-ver (and (##eq? tid 'gx#module-context::t)
                                             (&module-context-src-mod? ctx)
                                             (&module-context-mut-ver ctx)))
                              (own-res
                               (cond
-                               ((##eq? t module-context::t)
+                               ((##eq? tid 'gx#module-context::t)
                                 (let ((raw (&module-context-raw-symtab ctx)))
                                   (if raw
-                                    (or (fast-symtab-ref raw key #f)
+                                    (or (fast-symtab-ref/u raw key #f unused)
                                         (and (not (&module-context-src-mod? ctx))
-                                             (let ((lazy (fast-symtab-ref raw +lazy-imports-key+ #f)))
+                                             (let ((lazy (fast-symtab-ref/u raw lkey #f unused)))
                                                (and lazy (__core-context-resolve-lazy ctx lazy key)))))
                                     (let ((tab (&expander-context-table ctx)))
                                       (or (expander-table-ref tab key)
                                           (and (not (&module-context-src-mod? ctx))
-                                               (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                               (let ((lazy (expander-table-ref tab lkey)))
                                                  (and lazy (__core-context-resolve-lazy ctx lazy key)))))))))
                                (else
                                 (let* ((tab (&expander-context-table ctx))
-                                       (obj (and (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
-                                                 (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                                   (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o)))))
+                                       (obj (and (##structure? tab)
+                                                 (##eq? (##type-id (##structure-type tab)) 'HashTable::t)
+                                                 (let ((o (##unchecked-structure-ref tab 1 #f #f)))
+                                                   (and (##structure? o)
+                                                        (##eq? (##type-id (##structure-type o)) 'symbol-hash-table::t)
+                                                        o)))))
                                   (if obj
-                                    (or (fast-symtab-ref obj key #f)
-                                        (let ((lazy (fast-symtab-ref obj +lazy-imports-key+ #f)))
+                                    (or (fast-symtab-ref/u obj key #f unused)
+                                        (let ((lazy (fast-symtab-ref/u obj lkey #f unused)))
                                           (and lazy (__core-context-resolve-lazy ctx lazy key))))
                                     (or (expander-table-ref tab key)
-                                        (let ((lazy (expander-table-ref tab +lazy-imports-key+)))
+                                        (let ((lazy (expander-table-ref tab lkey)))
                                           (and lazy (__core-context-resolve-lazy ctx lazy key)))))))))
                              (res (or own-res
                                       (let ((sup (&phi-context-super ctx)))
                                         (and sup (lp sup cache))))))
                         (when (or (not snap-ver) (fx= snap-ver (&module-context-mut-ver ctx)))
-                          (symbolic-table-set! mru-ctab key (or res +lazy-cache-miss+)))
+                          (symbolic-table-set! mru-ctab key (or res miss)))
                         res))))
                   ;; Not yet in 4-slot MRU: check eligibility for whole-chain promotion
                   (cond
-                   ((and (##eq? t module-context::t) (&module-context-src-mod? ctx))
+                   ((and (##eq? tid 'gx#module-context::t) (&module-context-src-mod? ctx))
                     (let ((sup (&phi-context-super ctx)))
-                      (if (and sym? cache (not (eq? cache +default-resolve-arg+))
-                               (core-context-chain-frozen? sup))
-                        (let* ((ctab (core-expander-mru-promote-source! cache ctx))
-                               (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
+                      (if (and has-cache? (core-context-chain-frozen? sup))
+                        (let* ((unused (##vector-ref cache 15))
+                               (absent (##vector-ref cache 17))
+                               (miss (##vector-ref cache 18))
+                               (ctab (core-expander-mru-promote-source! cache ctx))
+                               (hit (fast-symtab-ref/u ctab key absent unused)))
                           (cond
-                           ((eq? hit +lazy-cache-miss+) #f)
-                           ((not (eq? hit +lazy-cache-absent+)) hit)
+                           ((##eq? hit miss) #f)
+                           ((not (##eq? hit absent)) hit)
                            (else
                             (let* ((snap-ver (&module-context-mut-ver ctx))
                                    (raw (&module-context-raw-symtab ctx))
                                    (own-res (if raw
-                                              (and (fx> (##unchecked-structure-ref raw 2 symbol-hash-table::t #f) 0)
-                                                   (fast-symtab-ref raw key #f))
+                                              (and (fx> (##unchecked-structure-ref raw 2 #f #f) 0)
+                                                   (fast-symtab-ref/u raw key #f unused))
                                               (expander-table-ref (&expander-context-table ctx) key)))
                                    (res (or own-res (and sup (lp sup cache)))))
                               (when (fx= snap-ver (&module-context-mut-ver ctx))
-                                (symbolic-table-set! ctab key (or res +lazy-cache-miss+)))
+                                (symbolic-table-set! ctab key (or res miss)))
                               res))))
                         ;; Nested source submodule or uncached mode: direct raw-symtab probe (zero unwrap!)
                         (let ((raw (&module-context-raw-symtab ctx)))
                           (or (if (and sym? raw)
-                                (and (fx> (##unchecked-structure-ref raw 2 symbol-hash-table::t #f) 0)
-                                     (fast-symtab-ref raw key #f))
+                                (and (fx> (##unchecked-structure-ref raw 2 #f #f) 0)
+                                     (if has-cache?
+                                       (fast-symtab-ref/u raw key #f (##vector-ref cache 15))
+                                       (fast-symtab-ref raw key #f)))
                                 (expander-table-ref (&expander-context-table ctx) key))
                               (and sup (lp sup cache)))))))
                    (else
@@ -1728,53 +1939,60 @@ namespace: gx
                     ;; `phi-context`, plain `top-context`, or uncached mode): avoids duplicate
                     ;; `expander-table-ref` / `core-context-chain-frozen?` calls on non-frozen `M.up`.
                     (let* ((tab (&expander-context-table ctx))
-                           (obj (if (and sym? (##eq? t module-context::t))
+                           (obj (if (and sym? (##eq? tid 'gx#module-context::t))
                                   (&module-context-raw-symtab ctx)
-                                  (and sym? (##structure? tab) (##eq? (##structure-type tab) HashTable::t)
-                                       (let ((o (##unchecked-structure-ref tab 1 HashTable::t #f)))
-                                         (and (##structure? o) (##eq? (##structure-type o) symbol-hash-table::t) o)))))
-                           (cnt (if obj (##unchecked-structure-ref obj 2 symbol-hash-table::t #f) -1))
+                                  (and sym? (##structure? tab)
+                                       (##eq? (##type-id (##structure-type tab)) 'HashTable::t)
+                                       (let ((o (##unchecked-structure-ref tab 1 #f #f)))
+                                         (and (##structure? o)
+                                              (##eq? (##type-id (##structure-type o)) 'symbol-hash-table::t)
+                                              o)))))
+                           (cnt (if obj (##unchecked-structure-ref obj 2 #f #f) -1))
+                           (lkey (if has-cache? (##vector-ref cache 16) +lazy-imports-key+))
+                           (unused (if has-cache? (##vector-ref cache 15) unused-obj))
                            (lazy (cond
-                                  ((and obj (fx> cnt 0)) (fast-symtab-ref obj +lazy-imports-key+ #f))
+                                  ((and obj (fx> cnt 0)) (fast-symtab-ref/u obj lkey #f unused))
                                   (obj #f)
-                                  (else (expander-table-ref tab +lazy-imports-key+))))
+                                  (else (expander-table-ref tab lkey))))
                            (frozen-cand?
-                            (and sym? cache (not (eq? cache +default-resolve-arg+))
-                                 (or (and (##eq? t prelude-context::t)
+                            (and has-cache?
+                                 (or (and (##eq? tid 'gx#prelude-context::t)
                                           (or (not lazy) (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))))
-                                     (and (##eq? t module-context::t)
+                                     (and (##eq? tid 'gx#module-context::t)
                                           (or (not lazy) (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))))
-                                     (and (##eq? t phi-context::t)
+                                     (and (##eq? tid 'gx#phi-context::t)
                                           (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
                                  (core-context-chain-frozen? (&phi-context-super ctx)))))
                       (if frozen-cand?
                         ;; Strictly chain-frozen context: promote into whole-chain MRU (`inv_OnlyEligibleContextsEnterWholeChainCache`)
-                        (let* ((ctab (core-expander-mru-promote-frozen! cache ctx))
-                               (hit (fast-symtab-ref ctab key +lazy-cache-absent+)))
+                        (let* ((absent (##vector-ref cache 17))
+                               (miss (##vector-ref cache 18))
+                               (ctab (core-expander-mru-promote-frozen! cache ctx))
+                               (hit (fast-symtab-ref/u ctab key absent unused)))
                           (cond
-                           ((eq? hit +lazy-cache-miss+) #f)
-                           ((not (eq? hit +lazy-cache-absent+)) hit)
+                           ((##eq? hit miss) #f)
+                           ((not (##eq? hit absent)) hit)
                            (else
                             (let* ((own-res
                                     (or (cond
-                                         ((and obj (fx> cnt 0)) (fast-symtab-ref obj key #f))
+                                         ((and obj (fx> cnt 0)) (fast-symtab-ref/u obj key #f unused))
                                          (obj #f)
                                          (else (expander-table-ref tab key)))
                                         (and lazy (__core-context-resolve-lazy ctx lazy key))))
                                    (sup (&phi-context-super ctx))
                                    (res (or own-res (and sup (lp sup cache)))))
-                              (symbolic-table-set! ctab key (or res +lazy-cache-miss+))
+                              (symbolic-table-set! ctab key (or res miss))
                               res))))
                         ;; Plain mutable `top-context`, non-frozen `phi-context` (`M.up`), `'mutable` lazy,
                         ;; custom subclass, or uncached mode: NEVER enters whole-chain cache!
                         (or (cond
-                             ((and obj (fx> cnt 0)) (fast-symtab-ref obj key #f))
+                             ((and obj (fx> cnt 0)) (fast-symtab-ref/u obj key #f unused))
                              (obj #f)
                              (else (expander-table-ref tab key)))
-                            (and (or (##eq? t module-context::t)
-                                     (##eq? t prelude-context::t)
-                                     (##eq? t top-context::t)
-                                     (##eq? t phi-context::t)
+                            (and (or (##eq? tid 'gx#module-context::t)
+                                     (##eq? tid 'gx#prelude-context::t)
+                                     (##eq? tid 'gx#top-context::t)
+                                     (##eq? tid 'gx#phi-context::t)
                                      (&phi-context? ctx))
                                  (or (and lazy (__core-context-resolve-lazy ctx lazy key))
                                      (let ((sup (&phi-context-super ctx)))
@@ -1784,9 +2002,9 @@ namespace: gx
         ;; `shifted.super == shift(ctx.super, phi)` by construction of `core-context-shift-alloc/locked`,
         ;; eliminating all redundant ancestor `__atomic-struct-ref` calls and sharing the whole-chain cache!).
         (let shift-lp ((ctx ctx))
-          (let ((t (and (##structure? ctx) (##structure-type ctx))))
+          (let ((tid (and (##structure? ctx) (##type-id (##structure-type ctx)))))
             (cond
-             ((##eq? t local-context::t)
+             ((##eq? tid 'gx#local-context::t)
               (if (not (##vector-ref (&local-context-root-box ctx) 1))
                 ;; O(1) wait-free skip over all local-context frames when no local in this scope
                 ;; tree has ever been phi-shifted (`inv_PhiShiftedFlagPrecedesUpPublish`).
@@ -1806,14 +2024,14 @@ namespace: gx
                       (resolve-phi0 shifted 0 cache)
                       (let ((sup (&phi-context-super ctx)))
                         (and sup (shift-lp sup))))))))
-             ((##eq? t root-context::t)
+             ((##eq? tid 'gx#root-context::t)
               (resolve-phi0 ctx 0 cache))
              (else
-              (let* ((is-phi? (and t
-                                   (or (##eq? t module-context::t)
-                                       (##eq? t prelude-context::t)
-                                       (##eq? t top-context::t)
-                                       (##eq? t phi-context::t)
+              (let* ((is-phi? (and tid
+                                   (or (##eq? tid 'gx#module-context::t)
+                                       (##eq? tid 'gx#prelude-context::t)
+                                       (##eq? tid 'gx#top-context::t)
+                                       (##eq? tid 'gx#phi-context::t)
                                        (&phi-context? ctx))))
                      (shifted (if is-phi?
                                 (cond
@@ -1830,7 +2048,7 @@ namespace: gx
                        (let ((sup (&phi-context-super ctx)))
                          (and sup (shift-lp sup))))))))))))))
 
-(def (core-resolve-binding-in ctx phi src-phi key (cache +default-resolve-arg+))
+(def (core-resolve-binding-in ctx phi src-phi key (cache (+internal-default-arg+)))
   (let lp ((phi phi) (dphi (fx- phi src-phi)))
     (cond
      ((core-context-resolve-at/cache ctx phi key cache))
@@ -1845,13 +2063,13 @@ namespace: gx
 ;;  original source: id
 ;;  macro introduced: [id . top-mark] => subst => eid
 (def (core-resolve-binding id phi src-phi ctx marks)
-  (let lp ((ctx ctx) (src-phi src-phi) (rest marks) (cache +default-resolve-arg+))
+  (let lp ((ctx ctx) (src-phi src-phi) (rest marks) (cache (+internal-default-arg+)))
     (if (pair? rest)
       (let* ((hd (car rest))
              (key (core-expander-mark-subst-ref hd id)))
         (if key
-          (let ((c (if (eq? cache +default-resolve-arg+)
-                     (core-expander-cache-prepare!)
+          (let ((c (if (##eq? cache (+internal-default-arg+))
+                     (fast-expander-cache-prepare!)
                      cache)))
             (or (core-resolve-binding-in ctx phi src-phi key c)
                 (lp (&expander-mark-context hd)
@@ -1926,19 +2144,67 @@ namespace: gx
                       (subst! key) val
                       update-binding))
 
+;; Single-pass zero-throwaway-allocation identifier key extraction
+;; (`inv_ZeroAllocQuoteAndKeyMatchesUnwrap`).
 (def (core-identifier-key/env stx marks)
   (cond
    ((symbol? stx)
     (if (pair? marks)
       (cons stx (car marks))
       stx))
-   ((identifier? stx)
-    (let* ((id (stx-unwrap stx marks))
-           (eid (stx-e id))
-           (imarks (stx-identifier-marks* id)))
-      (if (pair? imarks)
-        (cons eid (car imarks))
-        eid)))
+   ((##structure? stx)
+    (let ((tid (##type-id (##structure-type stx))))
+      (cond
+       ((##eq? tid 'gerbil#AST::t)
+        (let ((e (&AST-e stx)))
+          (if (symbol? e)
+            (if (pair? marks) (cons e (car marks)) e)
+            (raise-syntax-error #f "Bad identifier" stx))))
+       ((##eq? tid 'gx#syntax-wrap::t)
+        (if (null? marks)
+          (let* ((raw (&AST-e stx))
+                 (e (if (and (##structure? raw)
+                             (##eq? (##type-id (##structure-type raw)) 'gerbil#AST::t))
+                      (&AST-e raw)
+                      raw)))
+            (if (symbol? e)
+              (let ((wm (&syntax-wrap-mark stx)))
+                (cons e (if (pair? wm) (car wm) wm)))
+              (if (identifier? stx)
+                (let* ((id (stx-unwrap stx marks))
+                       (eid (stx-e id))
+                       (imarks (stx-identifier-marks* id)))
+                  (if (pair? imarks) (cons eid (car imarks)) eid))
+                (raise-syntax-error #f "Bad identifier" stx))))
+          (if (identifier? stx)
+            (let* ((id (stx-unwrap stx marks))
+                   (eid (stx-e id))
+                   (imarks (stx-identifier-marks* id)))
+              (if (pair? imarks) (cons eid (car imarks)) eid))
+            (raise-syntax-error #f "Bad identifier" stx))))
+       ((##eq? tid 'gx#identifier-wrap::t)
+        (let ((e (&AST-e stx)))
+          (if (symbol? e)
+            (let ((imarks (if (null? marks)
+                            (&identifier-wrap-marks stx)
+                            (foldl apply-mark (&identifier-wrap-marks stx) marks))))
+              (if (pair? imarks) (cons e (car imarks)) e))
+            (raise-syntax-error #f "Bad identifier" stx))))
+       ((##eq? tid 'gx#syntax-quote::t)
+        (let ((e (&AST-e stx)))
+          (if (symbol? e)
+            (let ((imarks (&syntax-quote-marks stx)))
+              (if (pair? imarks) (cons e (car imarks)) e))
+            (raise-syntax-error #f "Bad identifier" stx))))
+       ((identifier? stx)
+        (let* ((id (stx-unwrap stx marks))
+               (eid (stx-e id))
+               (imarks (stx-identifier-marks* id)))
+          (if (pair? imarks)
+            (cons eid (car imarks))
+            eid)))
+       (else
+        (raise-syntax-error #f "Bad identifier" stx)))))
    (else
     (raise-syntax-error #f "Bad identifier" stx))))
 
@@ -2029,14 +2295,14 @@ namespace: gx
 ;; (`inv_SymbolicFallbackSafe`).
 (def (expander-table-ref tab key)
   (if (##structure? tab)
-    (let ((st (##structure-type tab)))
+    (let ((stid (##type-id (##structure-type tab))))
       (cond
-       ((##eq? st symbol-hash-table::t)
+       ((##eq? stid 'symbol-hash-table::t)
         (and (symbol? key) (fast-symtab-ref tab key #f)))
-       ((##eq? st HashTable::t)
-        (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+       ((##eq? stid 'HashTable::t)
+        (let ((obj (##unchecked-structure-ref tab 1 #f #f)))
           (if (and (##structure? obj)
-                   (##eq? (##structure-type obj) symbol-hash-table::t)
+                   (##eq? (##type-id (##structure-type obj)) 'symbol-hash-table::t)
                    (symbol? key))
             (fast-symtab-ref obj key #f)
             (hash-get tab key))))
@@ -2046,14 +2312,14 @@ namespace: gx
 
 (def (expander-table-set! tab key val)
   (if (##structure? tab)
-    (let ((st (##structure-type tab)))
+    (let ((stid (##type-id (##structure-type tab))))
       (cond
-       ((##eq? st symbol-hash-table::t)
+       ((##eq? stid 'symbol-hash-table::t)
         (symbolic-table-set! tab key val))
-       ((##eq? st HashTable::t)
-        (let ((obj (##unchecked-structure-ref tab 1 HashTable::t #f)))
+       ((##eq? stid 'HashTable::t)
+        (let ((obj (##unchecked-structure-ref tab 1 #f #f)))
           (if (and (##structure? obj)
-                   (##eq? (##structure-type obj) symbol-hash-table::t)
+                   (##eq? (##type-id (##structure-type obj)) 'symbol-hash-table::t)
                    (symbol? key))
             (symbolic-table-set! obj key val)
             (hash-put! tab key val))))
@@ -2072,7 +2338,7 @@ namespace: gx
        (else #f)))
      ((and (symbol? key)
            (##structure? tab)
-           (##eq? (##structure-type tab) symbol-hash-table::t))
+           (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
       (fast-symtab-ref tab key #f))
      (else
       (expander-table-ref tab key)))))
@@ -2331,19 +2597,129 @@ namespace: gx
   (and (interned-symbol? e)
        (string-index (symbol->string e) #\#)))
 
+;; Single-pass zero-throwaway-allocation syntax quoting (`inv_ZeroAllocQuoteAndKeyMatchesUnwrap`):
+;; constructs `syntax-quote` directly for symbols, plain `AST`, `syntax-wrap`,
+;; `identifier-wrap`, and returns sealed `syntax-quote` unchanged without allocating
+;; a transient `identifier-wrap` via `stx-unwrap`.
 (def (core-quote-syntax/env stx src ctx marks)
   (if (##structure? stx)
-    (cond
-     ((sealed-syntax-unwrap stx))
-     ((identifier? stx)
-      (let (id (stx-unwrap stx marks))
-        (make-syntax-quote (&AST-e id) (or (&AST-source id) src)
-                           ctx (&identifier-wrap-marks id))))
-     (else
-      (make-syntax-quote (stx-e stx) (or (stx-source stx) src)
-                         ctx (if (or (null? marks) (null? (cdr marks)))
+    (let ((tid (##type-id (##structure-type stx))))
+      (cond
+       ((##eq? tid 'gx#syntax-quote::t)
+        stx)
+       ((##eq? tid 'gerbil#AST::t)
+        (let ((e (&AST-e stx)))
+          (make-syntax-quote e (or (&AST-source stx) src) ctx
+                             (if (or (null? marks) (null? (cdr marks)))
                                marks
                                (reverse marks)))))
+       ((##eq? tid 'gx#identifier-wrap::t)
+        (let ((e (&AST-e stx)))
+          (if (symbol? e)
+            (make-syntax-quote e (or (&AST-source stx) src) ctx
+                               (if (null? marks)
+                                 (&identifier-wrap-marks stx)
+                                 (foldl apply-mark (&identifier-wrap-marks stx) marks)))
+            (make-syntax-quote e (or (&AST-source stx) src) ctx
+                               (if (or (null? marks) (null? (cdr marks)))
+                                 marks
+                                 (reverse marks))))))
+       ((##eq? tid 'gx#syntax-wrap::t)
+        (if (null? marks)
+          (let* ((raw (&AST-e stx))
+                 (ast? (and (##structure? raw)
+                            (##eq? (##type-id (##structure-type raw)) 'gerbil#AST::t)))
+                 (e (if ast? (&AST-e raw) raw)))
+            (if (symbol? e)
+              (let ((wm (&syntax-wrap-mark stx)))
+                (make-syntax-quote e
+                                   (or (if ast? (&AST-source raw) (&AST-source stx)) src)
+                                   ctx
+                                   (if (pair? wm) wm (cons wm '()))))
+              (let lp ((cur raw)
+                       (m (let ((wm (&syntax-wrap-mark stx)))
+                            (if (pair? wm) (apply-marks-outer wm '()) [wm])))
+                       (csrc (&AST-source stx)))
+                (cond
+                 ((symbol? cur)
+                  (make-syntax-quote cur (or csrc src) ctx
+                                     (if (or (null? m) (null? (cdr m))) m (reverse m))))
+                 ((##structure? cur)
+                  (let ((ctid (##type-id (##structure-type cur))))
+                    (cond
+                     ((##eq? ctid 'gx#syntax-quote::t) cur)
+                     ((##eq? ctid 'gx#syntax-wrap::t)
+                      (let ((iwm (&syntax-wrap-mark cur)))
+                        (lp (&AST-e cur)
+                            (if (pair? iwm) (apply-marks-outer iwm m) (apply-mark iwm m))
+                            (&AST-source cur))))
+                     ((##eq? ctid 'gx#identifier-wrap::t)
+                      (let ((ie (&AST-e cur)))
+                        (if (symbol? ie)
+                          (make-syntax-quote ie (or (&AST-source cur) src) ctx
+                                             (if (null? m)
+                                               (&identifier-wrap-marks cur)
+                                               (foldl apply-mark (&identifier-wrap-marks cur) m)))
+                          (make-syntax-quote ie (or (&AST-source cur) src) ctx '()))))
+                     ((##eq? ctid 'gerbil#AST::t)
+                      (lp (&AST-e cur) m (&AST-source cur)))
+                     (else
+                      (if (AST? cur)
+                        (lp (&AST-e cur) m (&AST-source cur))
+                        (make-syntax-quote (stx-e stx) (or (stx-source stx) src) ctx '()))))))
+                 (else
+                  (make-syntax-quote (stx-e stx) (or (stx-source stx) src) ctx '()))))))
+          (let lp ((cur stx) (m marks) (csrc (&AST-source stx)))
+            (cond
+             ((symbol? cur)
+              (make-syntax-quote cur (or csrc src) ctx
+                                 (if (or (null? m) (null? (cdr m))) m (reverse m))))
+             ((##structure? cur)
+              (let ((ctid (##type-id (##structure-type cur))))
+                (cond
+                 ((##eq? ctid 'gx#syntax-quote::t) cur)
+                 ((##eq? ctid 'gx#syntax-wrap::t)
+                  (let ((iwm (&syntax-wrap-mark cur)))
+                    (lp (&AST-e cur)
+                        (if (pair? iwm) (apply-marks-outer iwm m) (apply-mark iwm m))
+                        (&AST-source cur))))
+                 ((##eq? ctid 'gx#identifier-wrap::t)
+                  (let ((ie (&AST-e cur)))
+                    (if (symbol? ie)
+                      (make-syntax-quote ie (or (&AST-source cur) src) ctx
+                                         (if (null? m)
+                                           (&identifier-wrap-marks cur)
+                                           (foldl apply-mark (&identifier-wrap-marks cur) m)))
+                      (make-syntax-quote (stx-e stx) (or (stx-source stx) src) ctx
+                                         (if (or (null? marks) (null? (cdr marks)))
+                                           marks
+                                           (reverse marks))))))
+                 ((##eq? ctid 'gerbil#AST::t)
+                  (lp (&AST-e cur) m (&AST-source cur)))
+                 (else
+                  (if (AST? cur)
+                    (lp (&AST-e cur) m (&AST-source cur))
+                    (make-syntax-quote (stx-e stx) (or (stx-source stx) src) ctx
+                                       (if (or (null? marks) (null? (cdr marks)))
+                                         marks
+                                         (reverse marks))))))))
+             (else
+              (make-syntax-quote (stx-e stx) (or (stx-source stx) src) ctx
+                                 (if (or (null? marks) (null? (cdr marks)))
+                                   marks
+                                   (reverse marks))))))))
+       (else
+        (cond
+         ((sealed-syntax-unwrap stx))
+         ((identifier? stx)
+          (let (id (stx-unwrap stx marks))
+            (make-syntax-quote (&AST-e id) (or (&AST-source id) src)
+                               ctx (&identifier-wrap-marks id))))
+         (else
+          (make-syntax-quote (stx-e stx) (or (stx-source stx) src)
+                             ctx (if (or (null? marks) (null? (cdr marks)))
+                                   marks
+                                   (reverse marks))))))))
     (make-syntax-quote stx src ctx (if (or (null? marks) (null? (cdr marks)))
                                      marks
                                      (reverse marks)))))

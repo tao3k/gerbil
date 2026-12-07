@@ -126,7 +126,7 @@
 
     (test-case "4-slot lazy MRU cache coherence across epoch invalidation"
       (let* ((cache (gx#make-expander-lazy-cache)))
-        (check (vector-length cache) => 15)
+        (check (vector-length cache) => 29)
         (let ((ep0 (gx#core-expander-invalidation-epoch)))
           (check (vector-ref cache 0) => ep0)
           ;; Populate slots 2..9 artificially and verify epoch bump clears ALL 4 slots
