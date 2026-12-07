@@ -917,8 +917,15 @@ namespace: gx
            (let ((wm (&syntax-wrap-mark e))
                  (inner (&AST-e e)))
              (if (and (null? marks) (symbol? inner))
-               (core-resolve-binding inner phi phi ctx
-                                     (if (pair? wm) wm (cons wm '())))
+               (if (pair? wm)
+                 (core-resolve-binding inner phi phi ctx wm)
+                 ;; Zero-cons single-mark direct resolution (`inv_SingleMarkResolveZeroConsExactOracle`)
+                 (or (let ((key (core-expander-mark-subst-ref wm inner)))
+                       (and key (core-resolve-binding-in ctx phi phi key)))
+                     (core-resolve-binding-in (&expander-mark-context wm)
+                                              phi
+                                              (&expander-mark-phi wm)
+                                              inner)))
                (lp inner
                    (if (pair? wm)
                      (apply-marks-outer wm marks)
@@ -1342,16 +1349,24 @@ namespace: gx
 ;;  original source: id
 ;;  macro introduced: [id . top-mark] => subst => eid
 (def (core-resolve-binding id phi src-phi ctx marks)
-  (let ((cache (if (pair? marks) (core-expander-cache-prepare!) +default-resolve-arg+)))
-    (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
-      (if (pair? rest)
-        (let ((hd (car rest)))
-          (or (let (key (core-expander-mark-subst-ref hd id))
-                (and key (core-resolve-binding-in ctx phi src-phi key cache)))
-              (lp (&expander-mark-context hd)
-                  (&expander-mark-phi hd)
-                  (cdr rest))))
-        (core-resolve-binding-in ctx phi src-phi id cache)))))
+  (let lp ((ctx ctx) (src-phi src-phi) (rest marks) (cache +default-resolve-arg+))
+    (if (pair? rest)
+      (let* ((hd (car rest))
+             (key (core-expander-mark-subst-ref hd id)))
+        (if key
+          (let ((c (if (eq? cache +default-resolve-arg+)
+                     (core-expander-cache-prepare!)
+                     cache)))
+            (or (core-resolve-binding-in ctx phi src-phi key c)
+                (lp (&expander-mark-context hd)
+                    (&expander-mark-phi hd)
+                    (cdr rest)
+                    c)))
+          (lp (&expander-mark-context hd)
+              (&expander-mark-phi hd)
+              (cdr rest)
+              cache)))
+      (core-resolve-binding-in ctx phi src-phi id cache))))
 
 (def (core-bind! key val
                  (rebind? false)

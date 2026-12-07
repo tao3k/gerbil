@@ -116,6 +116,7 @@
    optimize?      ; boolean
    debug?         ; boolean
    invoke-gsc?    ; boolean
+   fast-runtime?  ; boolean (Zero-C pure-Scheme Dev Tier)
    gsc-options    ; global gsc options list
    abi-sig        ; deterministic compiler ABI & flag signature string
    specs-by-id    ; eq? hash-table: mod-id -> ModuleSpec
@@ -152,18 +153,19 @@
     (string-append prefix "/" mod)
     mod))
 
-(def (cg-compiler-abi-sig target optimize? debug? invoke-gsc? gsc-options)
+(def (cg-compiler-abi-sig target optimize? debug? invoke-gsc? fast-runtime? gsc-options)
   (hex-encode
    (cas-sha256-bytes
     (string->utf8
      (object->string
-      (list 'gerbil-compiler-graph-v1
+      (list 'gerbil-compiler-graph-v2
             (gerbil-version-string)
             (system-type-string)
             target
             (and optimize? #t)
             (and debug? #t)
             (and invoke-gsc? #t)
+            (and fast-runtime? #t)
             gsc-options))))))
 
 (def (cg-parse-spec raw-spec srcdir prefix)
@@ -560,6 +562,7 @@
                (let* ((gsc-opts (append (CompilerGraph-gsc-options cg)
                                         (ModuleSpec-gsc-options sp)))
                       (opts [invoke-gsc: (CompilerGraph-invoke-gsc? cg)
+                             fast-runtime: (CompilerGraph-fast-runtime? cg)
                              target: (CompilerGraph-target cg)
                              keep-scm: #t
                              output-dir: libdir
@@ -681,6 +684,7 @@
                           optimize: (optimize? #t)
                           debug: (debug? #f)
                           invoke-gsc?: (invoke-gsc? #t)
+                          fast-runtime: (fast-runtime_ #f)
                           gsc-options: (gsc-options '())
                           cas: (cas #f)
                           vfs: (vfs #f)
@@ -689,7 +693,9 @@
          (abs-lib (vfs-canonicalize-path (path-expand libdir)))
          (eff-prefix (or prefix (cg-read-package-prefix abs-src)))
          (lib-prefix (if eff-prefix (path-expand eff-prefix abs-lib) abs-lib))
-         (abi-sig (cg-compiler-abi-sig target optimize? debug? invoke-gsc? gsc-options))
+         (eff-fast-rt? (and (eq? target 'C)
+                            (gsc-resolve-fast-runtime-flag fast-runtime_)))
+         (abi-sig (cg-compiler-abi-sig target optimize? debug? invoke-gsc? eff-fast-rt? gsc-options))
          (specs-by-id (make-hash-table-eq))
          (specs-by-src (make-hash-table))
          (parsed (map (lambda (s) (cg-parse-spec s abs-src eff-prefix)) specs))
@@ -728,7 +734,7 @@
                     on-resume: on-res
                     on-key-slice: on-kslice))
              (cg (CompilerGraph abs-src abs-lib eff-prefix lib-prefix
-                                target optimize? debug? invoke-gsc? gsc-options
+                                target optimize? debug? invoke-gsc? eff-fast-rt? gsc-options
                                 abi-sig specs-by-id specs-by-src spec-ids
                                 eff-vfs eff-cas eff-broker memo
                                 (box #f)

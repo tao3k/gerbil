@@ -22,7 +22,7 @@
   (eval sym))
 
 (def +bs-extended-keys+
-  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb: roots: exclude: spec-cache: spec-watch: spec-branches:))
+  '(cas: cas-dir: remote-cas: write-through-cas: auth-token: tests: fixtures: env-allowlist: daemon-dir: max-heap-mb: roots: exclude: spec-cache: spec-watch: spec-branches: dev-tier:))
 
 (def (bs-spec-datum-serializable? x)
   (cond
@@ -377,52 +377,71 @@
              (remote-dir #f)
              (push? #f)
              (auth-tok #f)
-             (no-daemon? #f))
+             (no-daemon? #f)
+             (dev-tier? (and (pgetq dev-tier: keys) #t))
+             (explicit-opt? #f))
       (match rest
-        ([] (values legacy use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
+        ([]
+         (let* ((rel-or-opt? (or (and (pgetq build-release: legacy) #t)
+                                 (and (pgetq build-optimized: legacy) #t)))
+                (eff-dev? (and dev-tier? (not rel-or-opt?)))
+                (final-legacy
+                 (if eff-dev?
+                   (cons* fast-runtime: #t
+                          (if explicit-opt?
+                            legacy
+                            (cons* optimize: #f legacy)))
+                   legacy)))
+           (values final-legacy use-cas? cas-dir remote-dir push? auth-tok no-daemon? eff-dev?)))
         (["--release" . rest]
-         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
+         (lp rest (cons* build-release: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon? #f explicit-opt?))
         (["--optimized" . rest]
-         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
+         (lp rest (cons* build-optimized: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon? #f explicit-opt?))
+        (["--optimize" . rest]
+         (lp rest (cons* optimize: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon? dev-tier? #t))
+        (["--dev" . rest]
+         (lp rest legacy use-cas? cas-dir remote-dir push? auth-tok #t #t explicit-opt?))
         (["--debug" . rest]
-         (lp rest (cons* debug: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon?))
+         (lp rest (cons* debug: #t legacy) use-cas? cas-dir remote-dir push? auth-tok no-daemon? dev-tier? explicit-opt?))
         (["--cas" . rest]
-         (lp rest legacy #t cas-dir remote-dir push? auth-tok no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir push? auth-tok no-daemon? dev-tier? explicit-opt?))
         (["--cas-dir" dir . rest]
-         (lp rest legacy #t dir remote-dir push? auth-tok no-daemon?))
+         (lp rest legacy #t dir remote-dir push? auth-tok no-daemon? dev-tier? explicit-opt?))
         (["--remote-cas" dir . rest]
-         (lp rest legacy #t cas-dir dir push? auth-tok no-daemon?))
+         (lp rest legacy #t cas-dir dir push? auth-tok no-daemon? dev-tier? explicit-opt?))
         (["--push-cas" . rest]
-         (lp rest legacy #t cas-dir remote-dir #t auth-tok no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir #t auth-tok no-daemon? dev-tier? explicit-opt?))
         (["--auth-token" tok . rest]
-         (lp rest legacy #t cas-dir remote-dir push? tok no-daemon?))
+         (lp rest legacy #t cas-dir remote-dir push? tok no-daemon? dev-tier? explicit-opt?))
         (["--no-daemon" . rest]
-         (lp rest legacy use-cas? cas-dir remote-dir push? auth-tok #t))
+         (lp rest legacy use-cas? cas-dir remote-dir push? auth-tok #t dev-tier? explicit-opt?))
         (else
          (error "Unexpected " rest)))))
 
   (def (parse-test-options opts)
-    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (remote-dir #f) (push? #f) (auth-tok #f) (no-daemon? #f) (ids []))
+    (let lp ((rest opts) (no-cache? #f) (filter-rx #f) (cas-dir #f) (remote-dir #f) (push? #f) (auth-tok #f) (no-daemon? #f) (dev-tier? (and (pgetq dev-tier: keys) #t)) (ids []))
       (match rest
-        ([] (values no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? (reverse ids)))
+        ([] (values no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? dev-tier? (reverse ids)))
         (["--no-cache" . rest]
-         (lp rest #t filter-rx cas-dir remote-dir push? auth-tok no-daemon? ids))
+         (lp rest #t filter-rx cas-dir remote-dir push? auth-tok no-daemon? dev-tier? ids))
         (["--no-daemon" . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok #t ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok #t dev-tier? ids))
+        (["--dev" . rest]
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok #t #t ids))
         (["-r" rx . rest]
-         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? dev-tier? ids))
         (["--filter" rx . rest]
-         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? ids))
+         (lp rest no-cache? rx cas-dir remote-dir push? auth-tok no-daemon? dev-tier? ids))
         (["--cas-dir" dir . rest]
-         (lp rest no-cache? filter-rx dir remote-dir push? auth-tok no-daemon? ids))
+         (lp rest no-cache? filter-rx dir remote-dir push? auth-tok no-daemon? dev-tier? ids))
         (["--remote-cas" dir . rest]
-         (lp rest no-cache? filter-rx cas-dir dir push? auth-tok no-daemon? ids))
+         (lp rest no-cache? filter-rx cas-dir dir push? auth-tok no-daemon? dev-tier? ids))
         (["--push-cas" . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir #t auth-tok no-daemon? ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir #t auth-tok no-daemon? dev-tier? ids))
         (["--auth-token" tok . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir push? tok no-daemon? ids))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? tok no-daemon? dev-tier? ids))
         ([arg . rest]
-         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? (cons (string->symbol arg) ids))))))
+         (lp rest no-cache? filter-rx cas-dir remote-dir push? auth-tok no-daemon? dev-tier? (cons (string->symbol arg) ids))))))
 
   (def srcdir
     (path-normalize (path-directory that-file)))
@@ -434,11 +453,11 @@
   (def (build-legacy options)
     (apply make (get-build-spec) srcdir: srcdir (append options legacy-keys)))
 
-  (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?)
+  (def (build-with-cas options cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? dev-tier?)
     (let-values (((mod-specs exe-specs other-specs) (bs-partition-specs (get-build-spec))))
       ;; Transparent Auto-Attach (Buck2/Bazel-style): if a warm resident daemon owns this
-      ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon override was given, delegate in < 1ms!
-      (let ((dport (and (not no-daemon?) (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
+      ;; workspace and no custom --cas-dir/--remote-cas/--no-daemon/--dev override was given, delegate in < 1ms!
+      (let ((dport (and (not no-daemon?) (not dev-tier?) (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
                         (null? options)
                         (bs-try-daemon-port (daemon-state-dir)))))
         (if (and dport (or (pair? mod-specs) (pair? exe-specs)))
@@ -458,6 +477,8 @@
                  (opt? (if (memq optimize: all-opts) (and (pgetq optimize: all-opts) #t) #t))
                  (build-opt? (and (pgetq build-optimized: all-opts) #t))
                  (build-rel? (and (pgetq build-release: all-opts) #t))
+                 (fast-rt? (and (not build-opt?) (not build-rel?)
+                                (or dev-tier? (and (pgetq fast-runtime: all-opts) #t))))
                  (dbg? (and (pgetq debug: all-opts) #t))
                  (cas (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? cli-auth-tok)))
             (when (or (pair? mod-specs) (pair? exe-specs))
@@ -471,6 +492,7 @@
                           optimize: opt?
                           debug: dbg?
                           invoke-gsc?: #t
+                          fast-runtime: fast-rt?
                           cas: cas)))
                 (when (pair? mod-specs)
                   (cg-build! cg))
@@ -484,18 +506,18 @@
           (apply make other-specs srcdir: srcdir (append options legacy-keys))))))
 
   (def (build options)
-    (let-values (((legacy-opts use-cas? cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?) (parse-compile-options options)))
+    (let-values (((legacy-opts use-cas? cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? dev-tier?) (parse-compile-options options)))
       (if use-cas?
-        (build-with-cas legacy-opts cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon?)
+        (build-with-cas legacy-opts cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? dev-tier?)
         (build-legacy legacy-opts))))
 
   (def (clean)
     (apply make-clean (get-build-spec) srcdir: srcdir legacy-keys))
 
   (def (run-tests opts)
-    (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? target-ids) (parse-test-options opts)))
+    (let-values (((no-cache? filter-rx cli-cas-dir cli-remote-dir cli-push? cli-auth-tok no-daemon? dev-tier? target-ids) (parse-test-options opts)))
       ;; Transparent Auto-Attach to warm resident daemon when running default `./build.ss test`!
-      (let ((dport (and (not no-daemon?) (not no-cache?) (not filter-rx)
+      (let ((dport (and (not no-daemon?) (not dev-tier?) (not no-cache?) (not filter-rx)
                         (not cli-cas-dir) (not cli-remote-dir) (not cli-push?)
                         (bs-try-daemon-port (daemon-state-dir)))))
         (if dport
@@ -527,12 +549,14 @@
                               (string-append "gerbil-bs-nocache-" (number->string (pid)))
                               (getenv "TMPDIR" "/tmp"))))
                           (bs-open-cas keys cli-cas-dir cli-remote-dir cli-push? cli-auth-tok)))
-                   (opt? (if (memq optimize: legacy-keys) (and (pgetq optimize: legacy-keys) #t) #t))
+                   (opt? (if dev-tier?
+                           #f
+                           (if (memq optimize: legacy-keys) (and (pgetq optimize: legacy-keys) #t) #t)))
                    (cg (and (pair? mod-specs)
                             (let ((mk-cg (bs-resolve ':std/make/compiler-graph 'std/make/compiler-graph#make-compiler-graph)))
                               (mk-cg
                                srcdir: srcdir libdir: libdir specs: mod-specs
-                               optimize: opt? invoke-gsc?: #t cas: cas))))
+                               optimize: opt? invoke-gsc?: #t fast-runtime: dev-tier? cas: cas))))
                    (tspecs (bs-build-test-specs srcdir keys)))
               (if (null? tspecs)
                 (begin
@@ -706,6 +730,7 @@
     (["meta"] (write '("spec" "compile" "clean" "test" "daemon" "watch" "cas")) (newline))
     (["spec"] (pretty-print (get-build-spec)))
     (["compile" . options] (build options))
+    (["--dev" . options] (build (cons "--dev" options)))
     (["clean"] (clean))
     (["test" . options] (run-tests options))
     (["daemon" . subargs] (run-daemon subargs))

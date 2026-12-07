@@ -7,7 +7,8 @@
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
                  abort-pending-compile-jobs!
-                 current-compile-bundle-libdir)
+                 current-compile-bundle-libdir
+                 current-compile-fast-runtime)
         :gerbil/expander
         :std/make/build/settings
         :std/make/build/stage0-pool
@@ -46,7 +47,8 @@
          (fp-db (load-make-fastpath-db libdir))
          (pkg-bundle-dir (resolve-pkg-bundle-dir settings libdir)))
     (parameterize ((current-compilation-target (settings-target settings))
-                   (current-compile-bundle-libdir pkg-bundle-dir))
+                   (current-compile-bundle-libdir pkg-bundle-dir)
+                   (current-compile-fast-runtime (settings-fast-runtime settings)))
       (def buildspec (normalize-buildspec buildspec-in))
       (validate-unique-buildspec! buildspec settings)
       (def bs (make-build-state settings libdir fp-db pkg-bundle-dir))

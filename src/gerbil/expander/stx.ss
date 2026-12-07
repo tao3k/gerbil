@@ -100,6 +100,69 @@ namespace: gx
          default))))
    (else default)))
 
+;; Pure predicate for self-quoting datums and empty lists whose hygiene,
+;; `stx-e`, `syntax-e`, `stx-unwrap`, `stx-source`, `sealed-syntax?`, and
+;; `identifier?` semantics are strictly invariant under mark application
+;; (`inv_MarkInvariantDatumZeroAllocExactOracle`).
+(def (stx-mark-invariant-datum? x)
+  (or (null? x)
+      (boolean? x)
+      (number? x)
+      (char? x)
+      (string? x)
+      (keyword? x)
+      (u8vector? x)))
+
+;; Extract the cdr of a syntax pair without allocating a cons cell or wrapping
+;; the discarded car. Mirrors `stx-pair-car` (`inv_PeeledSpineTraversalMatchesSyntaxEOracle`).
+(def (stx-pair-cdr stx (default +stx-not-pair+))
+  (cond
+   ((pair? stx)
+    (cdr stx))
+   ((##structure? stx)
+    (case (##type-id (##structure-type stx))
+      ((gerbil#AST::t gx#syntax-quote::t)
+       (let ((e (&AST-e stx)))
+         (if (pair? e) (cdr e) default)))
+      ((gx#identifier-wrap::t)
+       default)
+      ((gx#syntax-wrap::t)
+       (let ((e (&AST-e stx))
+             (wm (&syntax-wrap-mark stx)))
+         (if (pair? e)
+           (stx-wrap-outer (cdr e) wm)
+           (let lp ((e e)
+                    (marks (if (pair? wm) (apply-marks-outer wm '()) [wm])))
+             (cond
+              ((pair? e)
+               (if (null? marks)
+                 (cdr e)
+                 (stx-wrap (cdr e) marks)))
+              ((##structure? e)
+               (case (##type-id (##structure-type e))
+                 ((gx#syntax-wrap::t)
+                  (let ((iwm (&syntax-wrap-mark e)))
+                    (lp (&AST-e e)
+                        (if (pair? iwm)
+                          (apply-marks-outer iwm marks)
+                          (apply-mark iwm marks)))))
+                 ((gx#syntax-quote::t)
+                  (let ((inner (&AST-e e)))
+                    (if (pair? inner) (cdr inner) default)))
+                 ((gx#identifier-wrap::t)
+                  default)
+                 ((gerbil#AST::t)
+                  (lp (&AST-e e) marks))
+                 (else
+                  (if (AST? e) (lp (&AST-e e) marks) default))))
+              (else default))))))
+      (else
+       (if (AST? stx)
+         (let ((e (&AST-e stx)))
+           (if (pair? e) (cdr e) default))
+         default))))
+   (else default)))
+
 (def (syntax-e stx)
   (if (##structure? stx)
     (case (##type-id (##structure-type stx))
@@ -246,11 +309,17 @@ namespace: gx
              (make-syntax-wrap (&AST-e stx) (&AST-source stx) (car merged)))
             (else
              (make-syntax-wrap (&AST-e stx) (&AST-source stx) merged)))))
-        ((gerbil#AST::t gx#identifier-wrap::t)
+        ((gerbil#AST::t)
+         (if (stx-mark-invariant-datum? (&AST-e stx))
+           stx
+           (make-syntax-wrap stx (&AST-source stx) outer-wm)))
+        ((gx#identifier-wrap::t)
          (make-syntax-wrap stx (&AST-source stx) outer-wm))
         (else
          (make-syntax-wrap stx (and (AST? stx) (&AST-source stx)) outer-wm)))
-      (make-syntax-wrap stx #f outer-wm))))
+      (if (stx-mark-invariant-datum? stx)
+        stx
+        (make-syntax-wrap stx #f outer-wm)))))
 
 (def (stx-unwrap stx (marks []))
   (if (and (null? marks)
@@ -356,11 +425,17 @@ namespace: gx
            (if (eq? mark wm)
              (&AST-e stx)
              (make-syntax-wrap (&AST-e stx) (&AST-source stx) (cons mark (cons wm '())))))))
-      ((gerbil#AST::t gx#identifier-wrap::t)
+      ((gerbil#AST::t)
+       (if (stx-mark-invariant-datum? (&AST-e stx))
+         stx
+         (make-syntax-wrap stx (&AST-source stx) mark)))
+      ((gx#identifier-wrap::t)
        (make-syntax-wrap stx (&AST-source stx) mark))
       (else
        (make-syntax-wrap stx (and (AST? stx) (&AST-source stx)) mark)))
-    (make-syntax-wrap stx #f mark)))
+    (if (stx-mark-invariant-datum? stx)
+      stx
+      (make-syntax-wrap stx #f mark))))
 
 (def (apply-mark mark marks)
   (if (and (pair? marks) (eq? mark (car marks)))
@@ -503,11 +578,17 @@ namespace: gx
 
 (def (stx-car stx)
   (declare (safe))
-  (car (syntax-e stx)))
+  (let ((v (stx-pair-car stx +stx-not-pair+)))
+    (if (eq? v +stx-not-pair+)
+      (car (syntax-e stx))
+      v)))
 
 (def (stx-cdr stx)
   (declare (safe))
-  (cdr (syntax-e stx)))
+  (let ((v (stx-pair-cdr stx +stx-not-pair+)))
+    (if (eq? v +stx-not-pair+)
+      (cdr (syntax-e stx))
+      v)))
 
 (def (stx-length stx)
   (let lp ((rest stx) (n 0))
@@ -525,12 +606,29 @@ namespace: gx
 (def (stx-for-each1 f stx)
   (check-procedure f)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (f hd)
-       (lp rest))
-      ([] #!void)
-      (else (f rest)))))
+    (cond
+     ((pair? rest)
+      (f (car rest))
+      (lp (cdr rest)))
+     ((null? rest) #!void)
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (f (stx-wrap-outer (car cur) wm))
+            (spine (cdr cur)))
+           ((null? cur) #!void)
+           (else (lp (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (f hd)
+         (lp rest))
+        ([] #!void)
+        (else (f rest)))))))
 
 (def (stx-for-each2 f xstx ystx)
   (check-procedure f)
@@ -556,12 +654,31 @@ namespace: gx
 (def (stx-map1 f stx)
   (check-procedure f)
   (let recur ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (cons (f hd)
-             (recur rest)))
-      ([] [])
-      (else (f rest)))))
+    (cond
+     ((pair? rest)
+      (let ((hd (f (car rest))))
+        (cons hd (recur (cdr rest)))))
+     ((null? rest) [])
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      ;; Mark-peeled spine fast path (`inv_PeeledSpineTraversalMatchesSyntaxEOracle`):
+      ;; peel `wm` once and walk raw pairs without dead intermediate cons/wrap cells.
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (let ((hd (f (stx-wrap-outer (car cur) wm))))
+              (cons hd (spine (cdr cur)))))
+           ((null? cur) [])
+           (else (recur (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (cons (f hd)
+               (recur rest)))
+        ([] [])
+        (else (f rest)))))))
 
 (def (stx-map2 f xstx ystx)
   (check-procedure f)
@@ -581,51 +698,131 @@ namespace: gx
 (def (stx-andmap f stx)
   (check-procedure f)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (and (f hd)
-            (lp rest)))
-      ([] #t)
-      (else (f rest)))))
+    (cond
+     ((pair? rest)
+      (and (f (car rest))
+           (lp (cdr rest))))
+     ((null? rest) #t)
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (and (f (stx-wrap-outer (car cur) wm))
+                 (spine (cdr cur))))
+           ((null? cur) #t)
+           (else (lp (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (and (f hd)
+              (lp rest)))
+        ([] #t)
+        (else (f rest)))))))
 
 (def (stx-ormap f stx)
   (check-procedure f)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (or (f hd)
-           (lp rest)))
-      ([] #f)
-      (else (f rest)))))
+    (cond
+     ((pair? rest)
+      (or (f (car rest))
+          (lp (cdr rest))))
+     ((null? rest) #f)
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (or (f (stx-wrap-outer (car cur) wm))
+                (spine (cdr cur))))
+           ((null? cur) #f)
+           (else (lp (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (or (f hd)
+             (lp rest)))
+        ([] #f)
+        (else (f rest)))))))
 
 (def (stx-foldl f iv stx)
   (check-procedure f)
   (let lp ((r iv) (rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (lp (f hd r) rest))
-      ([] r)
-      (else (f rest r)))))
+    (cond
+     ((pair? rest)
+      (lp (f (car rest) r) (cdr rest)))
+     ((null? rest) r)
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((r r) (cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (spine (f (stx-wrap-outer (car cur) wm) r) (cdr cur)))
+           ((null? cur) r)
+           (else (lp r (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (lp (f hd r) rest))
+        ([] r)
+        (else (f rest r)))))))
 
 (def (stx-foldr f iv stx)
   (check-procedure f)
   (let recur ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (f hd (recur rest)))
-      ([] iv)
-      (else (f rest iv)))))
+    (cond
+     ((pair? rest)
+      (f (car rest) (recur (cdr rest))))
+     ((null? rest) iv)
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((pair? cur)
+            (f (stx-wrap-outer (car cur) wm) (spine (cdr cur))))
+           ((null? cur) iv)
+           (else (recur (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (f hd (recur rest)))
+        ([] iv)
+        (else (f rest iv)))))))
 
 (def (stx-reverse stx)
   (stx-foldl cons [] stx))
 
 (def (stx-last stx)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (if (stx-null? rest) hd
-           (lp rest)))
-      (else rest))))
+    (cond
+     ((pair? rest)
+      (let ((tl (cdr rest)))
+        (if (stx-null? tl) (car rest) (lp tl))))
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (let ((tl (cdr cur)))
+            (cond
+             ((pair? tl) (spine tl))
+             ((null? tl) (stx-wrap-outer (car cur) wm))
+             ((stx-null? tl) (stx-wrap-outer (car cur) wm))
+             (else (lp (stx-wrap-outer tl wm))))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (if (stx-null? rest) hd
+             (lp rest)))
+        (else rest))))))
 
 (def (stx-last-pair stx)
   (let lp ((hd stx))
@@ -638,9 +835,22 @@ namespace: gx
 (def (stx-list-tail stx k)
   (let lp ((rest stx) (k k))
     (if (fxpositive? k)
-      (match (syntax-e rest)
-        ([_ . rest]
-         (lp rest (fx1- k))))
+      (cond
+       ((pair? rest)
+        (lp (cdr rest) (fx1- k)))
+       ((and (##structure? rest)
+             (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+             (pair? (&AST-e rest)))
+        (let ((wm (&syntax-wrap-mark rest)))
+          (let spine ((cur (&AST-e rest)) (k k))
+            (cond
+             ((fxzero? k) (stx-wrap-outer cur wm))
+             ((pair? cur) (spine (cdr cur) (fx1- k)))
+             (else (lp (stx-wrap-outer cur wm) k))))))
+       (else
+        (match (syntax-e rest)
+          ([_ . rest]
+           (lp rest (fx1- k))))))
       rest)))
 
 (def (stx-list-ref stx k)
@@ -662,21 +872,59 @@ namespace: gx
 (def (stx-getq key stx (key=? stx-eq?))
   (check-procedure key=?)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (match (syntax-e rest)
-         ([val . rest]
-          (if (key=? hd key) val
-              (lp rest)))))
-      (else #f))))
+    (cond
+     ((and (pair? rest) (pair? (cdr rest)))
+      (if (key=? (car rest) key)
+        (cadr rest)
+        (lp (cddr rest))))
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((and (pair? cur) (pair? (cdr cur)))
+            (if (key=? (stx-wrap-outer (car cur) wm) key)
+              (stx-wrap-outer (cadr cur) wm)
+              (spine (cddr cur))))
+           ((null? cur) #f)
+           (else (lp (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (match (syntax-e rest)
+           ([val . rest]
+            (if (key=? hd key) val
+                (lp rest)))))
+        (else #f))))))
 
 (def (stx-plist-assq key stx (key=? stx-eq?))
   (check-procedure key=?)
   (let lp ((rest stx))
-    (match (syntax-e rest)
-      ([hd . rest]
-       (match (syntax-e rest)
-         ([val . rest]
-          (if (key=? hd key) [hd . val]
-              (lp rest)))))
-      (else #f))))
+    (cond
+     ((and (pair? rest) (pair? (cdr rest)))
+      (let ((hd (car rest)))
+        (if (key=? hd key)
+          (cons hd (cadr rest))
+          (lp (cddr rest)))))
+     ((and (##structure? rest)
+           (eq? (##type-id (##structure-type rest)) 'gx#syntax-wrap::t)
+           (pair? (&AST-e rest)))
+      (let ((wm (&syntax-wrap-mark rest)))
+        (let spine ((cur (&AST-e rest)))
+          (cond
+           ((and (pair? cur) (pair? (cdr cur)))
+            (let ((hd (stx-wrap-outer (car cur) wm)))
+              (if (key=? hd key)
+                (cons hd (stx-wrap-outer (cadr cur) wm))
+                (spine (cddr cur)))))
+           ((null? cur) #f)
+           (else (lp (stx-wrap-outer cur wm)))))))
+     (else
+      (match (syntax-e rest)
+        ([hd . rest]
+         (match (syntax-e rest)
+           ([val . rest]
+            (if (key=? hd key) [hd . val]
+                (lp rest)))))
+        (else #f))))))

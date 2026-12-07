@@ -42,6 +42,7 @@
   settings-build-release settings-build-release-set!
   settings-build-optimized settings-build-optimized-set!
   settings-target settings-target-set!
+  settings-fast-runtime settings-fast-runtime-set!
   gerbil-build-cores
   settings-verbose>=?
   read-package-prefix
@@ -182,7 +183,8 @@ TODO:
    full-program-optimization
    build-release
    build-optimized
-   target)
+   target
+   fast-runtime)
   transparent: #t constructor: :init!)
 
 (defmethod {:init! settings}
@@ -196,7 +198,8 @@ TODO:
       parallelize: (parallelize_ #t)
       full-program-optimization: (full-program-optimization #f)
       build-release: (build-release #f)
-      build-optimized: (build-optimized #f))
+      build-optimized: (build-optimized #f)
+      fast-runtime: (fast-runtime_ #f))
 
     (def gerbil-path_ (delay-atomic (gerbil-path)))
     (def srcdir (or srcdir_ (error "srcdir must be specified")))
@@ -216,6 +219,12 @@ TODO:
        (debug_)
        ((getenv "GERBIL_BUILD_DEBUG" #f) #t)
        (else #f)))
+    (def fast-runtime
+      (and (not build-release)
+           (not build-optimized)
+           (not full-program-optimization)
+           (eq? target 'C)
+           (gsc-resolve-fast-runtime-flag fast-runtime_)))
     (struct-instance-init!
       self
       srcdir libdir bindir prefix force? optimize debug verbose build-deps
@@ -223,7 +232,8 @@ TODO:
       full-program-optimization
       build-release
       build-optimized
-      target)))
+      target
+      fast-runtime)))
 
 (def (gerbil-build-cores (cpu-count-spec #t))
   ;; Default to true multi-core SMP build across available host cores;

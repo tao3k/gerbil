@@ -17,6 +17,8 @@ namespace: gxc
         gambuild-obj-config
         gsc-resolve-fast-o0-cc-plan gsc-fast-o0-cc-sig
         gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode gsc-skip-phi-native?
+        gsc-resolve-fast-runtime-flag gsc-skip-runtime-native?
+        scm-code-has-foreign? scm-file-has-foreign-forms?
         emit-compiled-ssib!
         emit-compiled-ssxib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
@@ -320,6 +322,9 @@ namespace: gxc
 
   (let* ((outdir      (pgetq output-dir: opts))
          (invoke-gsc? (pgetq invoke-gsc: opts))
+         (fast-runtime? (if (memq fast-runtime: opts)
+                          (pgetq fast-runtime: opts)
+                          (current-compile-fast-runtime)))
          (target      (or (pgetq target: opts) 'C))
          (gsc-options (append
 		       ["-target" (symbol->string target)]
@@ -337,6 +342,7 @@ namespace: gxc
       (optimizer-info-init!))
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
+                   (current-compile-fast-runtime fast-runtime?)
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
                    (current-compile-verbose verbosity)
@@ -358,6 +364,9 @@ namespace: gxc
 
   (let* ((outdir      (pgetq output-dir: opts))
          (invoke-gsc? (pgetq invoke-gsc: opts))
+         (fast-runtime? (if (memq fast-runtime: opts)
+                          (pgetq fast-runtime: opts)
+                          (current-compile-fast-runtime)))
          (target      (or (pgetq target: opts) 'C))
          (gsc-options (append
 		       ["-target" (symbol->string target)]
@@ -371,6 +380,7 @@ namespace: gxc
       (ensure-directory* outdir))
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
+                   (current-compile-fast-runtime #f)
                    (current-compilation-target target)
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
@@ -1263,17 +1273,18 @@ namespace: gxc
     (let* ((code (module-context-code ctx))
            (rtm  (let (idstr (module-id->path-string (expander-context-id ctx)))
                    (string-append idstr "~0")))
-           (rtc? (apply-find-runtime-code code)))
+           (rtc? (apply-find-runtime-code code))
+           (ffi? (and rtc? (apply-find-foreign-code code))))
       (when rtc?
         (hash-put! (current-compile-runtime-sections) ctx rtm))
-      (generate-runtime-code ctx code (and rtc? rtm))))
+      (generate-runtime-code ctx code (and rtc? rtm) ffi?)))
 
   (def (context-timestamp ctx)
     (string->symbol
      (string-append (symbol->string (expander-context-id ctx))
                     "::timestamp")))
 
-  (def (generate-runtime-code ctx code rtm)
+  (def (generate-runtime-code ctx code rtm ffi?)
     (let* ((runtime-code? (and rtm #t))
            (lifts (make-compile-lift-state))
            ((values runtime-code lift-defs)
@@ -1307,11 +1318,11 @@ namespace: gxc
            (scmrt (compile-output-file ctx #f ".scm"))
            (scms (compile-static-output-file ctx)))
       (if runtime-code?
-        (compile-scm-file scm0 runtime-code #f scms (context-timestamp ctx))
+        (compile-scm-file scm0 runtime-code #f scms (context-timestamp ctx) ffi?)
         (begin
           (with-output-to-scheme-file/if-changed scms void #f #f)))
       (parameterize ((current-compile-gsc-options #f))
-        (compile-scm-file scmrt loader-code))))
+        (compile-scm-file scmrt loader-code #f #f #f #f))))
 
   (let (all-modules (cons ctx (lift-nested-modules ctx)))
     (for-each
@@ -2152,10 +2163,103 @@ namespace: gxc
          (or bundle-mode?
              (equal? meta-mode "interpreted")))))
 
-;; Unlink any stale native `~1` artifacts (disk `.oN` overrides and staged
-;; `.bundle-obj/*~1.{c,o,d,opt-sig,ldd}`) when switching to interpreted-meta
-;; mode so stale native objects can never shadow fresher `~1.scm`.
-(def (cleanup-stale-phi-native-artifacts! scm-path)
+;; Check whether a `gsc-options` list requests native linker flags (`-ld-options`),
+;; which indicates a native FFI library dependency.
+(def (gsc-opts-has-ld-options? gsc-opts)
+  (and (list? gsc-opts)
+       (let lp ((rest gsc-opts))
+         (and (pair? rest)
+              (or (and (string? (car rest))
+                       (equal? (car rest) "-ld-options")
+                       (pair? (cdr rest))
+                       (string? (cadr rest))
+                       (fx> (string-length (cadr rest)) 0))
+                  (lp (cdr rest)))))))
+
+;; Exact Gambit S-expr walk checking for any inline C FFI form that Gambit's
+;; interpreter cannot evaluate directly. Acts as belt-and-suspenders alongside
+;; AST-level `apply-find-foreign-code` (`inv_ZeroCFailClosedOnFfiAndRelease`).
+(def (scm-code-has-foreign? form)
+  (cond
+   ((pair? form)
+    (let ((hd (car form)))
+      (if (and (symbol? hd)
+               (memq hd '(c-declare c-lambda c-define c-define-type c-initialize
+                          ##c-code ##c-declare ##c-lambda ##c-define ##c-initialize)))
+        #t
+        (or (scm-code-has-foreign? hd)
+            (scm-code-has-foreign? (cdr form))))))
+   ((vector? form)
+    (let ((n (vector-length form)))
+      (let lp ((i 0))
+        (and (fx< i n)
+             (or (scm-code-has-foreign? (vector-ref form i))
+                 (lp (fx1+ i)))))))
+   (else #f)))
+
+;; Fail-closed check whether an on-disk `.scm` file contains Gambit C FFI forms.
+;; Returns `#t` on any parse/I/O error (re-raising `terminated-thread-exception?`)
+;; so freshness checks never falsely treat an FFI `.scm` as pure-Scheme.
+(def (scm-file-has-foreign-forms? path)
+  (with-catch
+   (lambda (exn)
+     (if (terminated-thread-exception? exn)
+       (raise exn)
+       #t))
+   (lambda ()
+     (call-with-input-file path
+       (lambda (p)
+         (let lp ()
+           (let ((datum (read p)))
+             (cond
+              ((eof-object? datum) #f)
+              ((scm-code-has-foreign? datum) #t)
+              (else (lp))))))))))
+
+;; Resolve effective Zero-C pure-Scheme fast-runtime flag from explicit opt-in
+;; (`fast-runtime: #t` / `--dev`) or environment (`GERBIL_FAST_RUNTIME=interpreted`).
+;; Strictly fails closed (`#f`) for Gerbil toolchain builds (`GERBIL_BUILD_PREFIX`),
+;; release/optimized/balanced tiers, or explicit `GERBIL_FAST_RUNTIME=native|0|false|off`
+;; (`inv_ZeroCFailClosedOnFfiAndRelease`).
+(def (gsc-resolve-fast-runtime-flag (explicit? #f) (environment #f))
+  (let* ((bp (gsc-env-lookup "GERBIL_BUILD_PREFIX" environment))
+         (is-tc (and (string? bp) (fx> (string-length bp) 0)))
+         (env-opt (or (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_OPTIMIZED" environment))
+                      (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_RELEASE" environment))))
+         (env-tier (gsc-parse-cc-tier-env (gsc-env-lookup "GERBIL_CC_TIER" environment)))
+         (raw-rt (gsc-env-lookup "GERBIL_FAST_RUNTIME" environment))
+         (rt-mode (and (string? raw-rt) (gsc-ascii-trim-downcase raw-rt))))
+    (and (not is-tc)
+         (not env-opt)
+         (not (eq? env-tier 'release))
+         (not (eq? env-tier 'balanced))
+         (not (equal? rt-mode "native"))
+         (not (equal? rt-mode "0"))
+         (not (equal? rt-mode "false"))
+         (not (equal? rt-mode "off"))
+         (or (and explicit? #t)
+             (equal? rt-mode "interpreted")
+             (equal? rt-mode "1")
+             (equal? rt-mode "true")
+             (equal? rt-mode "on")))))
+
+;; Decide whether runtime (`phi? = #f`, e.g. `~0.scm` & pure loader `.scm`) native
+;; C/object compilation can be skipped in favor of direct Gambit `.scm` loading.
+;; Strictly fail-closed (`#f`) unless Zero-C Dev Tier is active, target is `'C`,
+;; and the spec carries no `-ld-options` (`inv_ZeroCFailClosedOnFfiAndRelease`).
+(def (gsc-skip-runtime-native? (environment #f)
+                               (gsc-opts (current-compile-gsc-options))
+                               (target (or (current-compilation-target) 'C))
+                               (fast-runtime? (current-compile-fast-runtime)))
+  (and (eq? target 'C)
+       (not (gsc-opts-has-ld-options? gsc-opts))
+       (gsc-resolve-fast-runtime-flag fast-runtime? environment)))
+
+;; Unlink any stale native artifacts (disk `.oN` overrides and staged
+;; `.bundle-obj/*{.c,.o,.d,.opt-sig,.ldd}`) when switching to interpreted mode
+;; (`phi? = #t` or pure-Scheme Zero-C Dev Tier `phi? = #f`) so stale native
+;; objects can never shadow fresher `.scm` (`inv_ZeroCNoStaleNativeShadow`).
+(def (cleanup-stale-native-artifacts! scm-path)
   (let* ((input (path-expand scm-path))
          (base (path-strip-extension input)))
     (let lp ((n 1))
@@ -2180,7 +2284,10 @@ namespace: gxc
                       (with-catch void (lambda () (delete-file p))))))
                 '(".c" ".o" ".d" ".opt-sig" ".ldd")))))))))
 
-(def (compile-scm-file path code (phi? #f) (static-path #f) (ts-sym #f))
+(def (cleanup-stale-phi-native-artifacts! scm-path)
+  (cleanup-stale-native-artifacts! scm-path))
+
+(def (compile-scm-file path code (phi? #f) (static-path #f) (ts-sym #f) (foreign? #f))
   (verbose "compile " path)
   (let* ((rt-cutoff? #f)
          (cg-mode (gsc-codegen-mode phi?))
@@ -2279,8 +2386,16 @@ namespace: gxc
             (record-compilation-file! static-path))
           (when (and (not moved?) (file-exists? tmp))
             (with-catch void (lambda () (delete-file tmp)))))))
-    (if (and phi? (gsc-skip-phi-native?))
-      (cleanup-stale-phi-native-artifacts! path)
+    (if (cond
+         (phi?
+          (and (not foreign?)
+               (not (scm-code-has-foreign? code))
+               (gsc-skip-phi-native?)))
+         (else
+          (and (not foreign?)
+               (not (scm-code-has-foreign? code))
+               (gsc-skip-runtime-native?))))
+      (cleanup-stale-native-artifacts! path)
       (unless (or rt-cutoff?
                   (and phi? (not changed?) (phi-native-output-fresh? path)))
         (cond

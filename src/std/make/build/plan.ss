@@ -161,12 +161,15 @@
                      (settings-target settings)
                      (settings-optimize settings)
                      (settings-debug settings)
+                     (settings-fast-runtime settings)
                      (map (lambda (info) (vector-ref info 1)) pre-info))))
 ;; (`inv_WitnessTreePkgNoopSoundAndExactDirtyCone`):
          ;; O(1) package-level WitnessTree root check on 0-edit clean builds.
          (pkg-wit-hit?
           (and pkg-wit-key
-               (or (not pkg-bundle-dir) (file-exists? pkg-bundle-path))
+               (or (not pkg-bundle-dir)
+                   (settings-fast-runtime settings)
+                   (file-exists? pkg-bundle-path))
                (let ((saved (hash-get (make-fastpath-db-disk-wit fp-db) pkg-wit-key)))
                  (and saved
                       (let ((cur-root (fastpath-eval-pkg-witness-root

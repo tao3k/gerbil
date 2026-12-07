@@ -181,6 +181,7 @@
   (def srcpath (source-path mod ".ss" settings))
   (let (gxc-opts
         [invoke-gsc: invoke-gsc?
+         fast-runtime: (settings-fast-runtime settings)
          target: (settings-target settings)
          keep-scm: (not invoke-gsc?)
          output-dir: (settings-libdir settings)
@@ -288,6 +289,7 @@
 (def (make-settings-optimized settings)
   (def s (struct-copy settings))
   (set! (settings-full-program-optimization s) #t)
+  (set! (settings-fast-runtime s) #f)
   s)
 
 (def (compile-optimized-exe mod opts settings)

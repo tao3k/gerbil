@@ -57,6 +57,8 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-invoke-gsc
   (make-parameter #f))
+(def current-compile-fast-runtime
+  (make-parameter #f))
 (def current-compile-gsc-options
   (make-parameter #f))
 (def current-compile-keep-scm
@@ -1442,6 +1444,7 @@ namespace: gxc
         (target (current-compilation-target))
         (output-dir (current-compile-output-dir))
         (invoke-gsc (current-compile-invoke-gsc))
+        (fast-runtime (current-compile-fast-runtime))
         (gsc-options (current-compile-gsc-options))
         (keep-scm (current-compile-keep-scm))
         (verbose (current-compile-verbose))
@@ -1461,6 +1464,7 @@ namespace: gxc
                       (current-compilation-target target)
                       (current-compile-output-dir output-dir)
                       (current-compile-invoke-gsc invoke-gsc)
+                      (current-compile-fast-runtime fast-runtime)
                       (current-compile-gsc-options gsc-options)
                       (current-compile-keep-scm keep-scm)
                       (current-compile-verbose verbose)

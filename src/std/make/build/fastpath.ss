@@ -242,6 +242,12 @@
              gsc-opts
              (and pkg-bundle-dir #t)
              (settings-target settings)))
+           (skip-rt-native?
+            (gsc-skip-runtime-native?
+             #f
+             gsc-opts
+             (settings-target settings)
+             (settings-fast-runtime settings)))
            (phase-ready?
             (lambda (scm)
               (let* ((base-path (path-strip-extension scm))
@@ -271,10 +277,34 @@
                     (on-bundle-stale!))
                   #t)
                  (else #f)))))
+           (runtime-phase-ready?
+            (lambda (scm)
+              (if (not skip-rt-native?)
+                (phase-ready? scm)
+                (let* ((base-path (path-strip-extension scm))
+                       (base-name (path-strip-directory base-path))
+                       (disk-obj (latest-compiled-object base-path))
+                       (stage-obj (or (std-stage-obj base-name)
+                                      (pkg-stage-obj base-name))))
+                  (if (or disk-obj stage-obj)
+                    (phase-ready? scm)
+                    (not (scm-file-has-foreign-forms? scm)))))))
+           (loader-phase-ready?
+            (lambda (scm)
+              (if (not skip-rt-native?)
+                (phase-ready? scm)
+                (let* ((base-path (path-strip-extension scm))
+                       (base-name (path-strip-directory base-path))
+                       (disk-obj (latest-compiled-object base-path))
+                       (stage-obj (or (std-stage-obj base-name)
+                                      (pkg-stage-obj base-name))))
+                  (if (or disk-obj stage-obj)
+                    (phase-ready? scm)
+                    #t)))))
            (phase-prefix (string-append stem "~")))
       (and (file-exists? dir)
            (if (file-exists? loader-scm)
-             (phase-ready? loader-scm)
+             (loader-phase-ready? loader-scm)
              (and (or (latest-compiled-object loader-base)
                       (std-stage-obj stem)
                       (pkg-stage-obj stem))
@@ -282,7 +312,7 @@
            (or (not (file-exists? static-scm))
                (zero? (file-info-size (file-info static-scm)))
                (if (file-exists? runtime-scm)
-                 (phase-ready? runtime-scm)
+                 (runtime-phase-ready? runtime-scm)
                  (and (or (latest-compiled-object runtime-base)
                           (std-stage-obj (string-append stem "~0"))
                           (pkg-stage-obj (string-append stem "~0")))
@@ -292,13 +322,17 @@
               (if (and (string-prefix? phase-prefix name)
                        (string-suffix? ".scm" name))
                 (let ((full (path-expand name dir)))
-                  (if (and skip-phi-native?
-                           (not (string-suffix? "~0.scm" name)))
+                  (cond
+                   ((and skip-phi-native?
+                         (not (string-suffix? "~0.scm" name)))
                     (let* ((base-path (path-strip-extension full))
                            (base-name (path-strip-directory base-path)))
                       (and (not (latest-compiled-object base-path))
-                           (not (pkg-stage-obj base-name))))
-                    (phase-ready? full)))
+                           (not (pkg-stage-obj base-name)))))
+                   ((string-suffix? "~0.scm" name)
+                    (runtime-phase-ready? full))
+                   (else
+                    (phase-ready? full))))
                 #t))
             (directory-files dir))))
     #t))

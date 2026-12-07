@@ -71,6 +71,14 @@ namespace: gxc
   (%#begin         apply-begin%)
   (%#module        lift-modules-module%))
 
+;; method that decides whether there is any C FFI (%#begin-foreign) in the module
+(defcompile-method (apply-find-foreign-code) (::find-foreign-code ::false) ()
+  final:
+  (%#begin                   find-runtime-begin%)
+  (%#begin-foreign           true-method)
+  (%#begin-annotation        apply-begin-annotation%)
+  (%#module                  false-method))
+
 ;; method that decides whether there is runtime code in the module
 (defcompile-method (apply-find-runtime-code) ::find-runtime-code ()
   final:

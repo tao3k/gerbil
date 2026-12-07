@@ -635,6 +635,12 @@ $ ./build.ss cas serve --host 127.0.0.1 --port 8989 --auth-token "$READ_TOK" --w
 $ ./build.ss test
 $ ./build.ss test --no-cache -r math
 
+# Zero-C pure-Scheme Dev/Check Fast-Build Tier (skips gsc/cc/ld for pure-Scheme libraries while still compiling C FFI modules & exe targets natively)
+$ ./build.ss --dev
+$ ./build.ss compile --dev
+$ ./build.ss test --dev
+$ GERBIL_FAST_RUNTIME=interpreted ./build.ss          # works on any :std/make script
+
 # Start single-owner warm workspace daemon (exclusive flock + kqueue/inotify speculative pre-warming + 30m idle TTL + 512MB post-GC high-watermark recycle + loopback RPC)
 $ ./build.ss daemon start                     # or: ./build.ss watch
 $ ./build.ss daemon start --max-heap-mb 256   # custom post-GC heap recycle ceiling (0 disables)
@@ -653,7 +659,7 @@ $ ./build.ss cas push /path/to/shared-cas
 $ ./build.ss cas pull /path/to/shared-cas
 ```
 
-Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`, `roots:`, `exclude:`, `spec-cache:`, `spec-watch:`, `spec-branches:`). `defbuild-script` lazily thunks its `build-spec` expression so non-spec commands (`meta`, `cas`, `daemon status`) and witness-cache hits pay zero spec evaluation cost; passing `(closure: "entry" ...)` / `roots: '("entry" ...)` resolves the transitive local package graph concurrently across CPU cores via `discover-module-closure` (`:std/make`), `(parallel-spec: thunk ...)` / `spec-branches:` evaluates independent spec branches concurrently with deterministic order-preserving deduplication, and `spec-cache:` / `spec-watch:` (or exported `resolve-cached-build-spec`) persists content-fingerprinted witness-validated specs under `$GERBIL_PATH/cache/spec/` across `libdir` wipes and CAS restores while failing closed on any edit or corruption:
+Optional declarative keywords can also be passed directly to `defbuild-script` (`cas: #t`, `cas-dir:`, `remote-cas:`, `write-through-cas:`, `tests:`, `fixtures:`, `env-allowlist:`, `daemon-dir:`, `max-heap-mb:`, `roots:`, `exclude:`, `spec-cache:`, `spec-watch:`, `spec-branches:`, `dev-tier:`). `defbuild-script` lazily thunks its `build-spec` expression so non-spec commands (`meta`, `cas`, `daemon status`) and witness-cache hits pay zero spec evaluation cost; passing `(closure: "entry" ...)` / `roots: '("entry" ...)` resolves the transitive local package graph concurrently across CPU cores via `discover-module-closure` (`:std/make`), `(parallel-spec: thunk ...)` / `spec-branches:` evaluates independent spec branches concurrently with deterministic order-preserving deduplication, `spec-cache:` / `spec-watch:` (or exported `resolve-cached-build-spec`) persists content-fingerprinted witness-validated specs under `$GERBIL_PATH/cache/spec/` across `libdir` wipes and CAS restores while failing closed on any edit or corruption, and `--dev` / `dev-tier: #t` / `fast-runtime: #t` (or `GERBIL_FAST_RUNTIME=interpreted`) activates the **Zero-C Pure-Scheme Dev Tier**, emitting `.ssi`/`.ssib`/`~0.scm` directly for pure-Scheme modules while automatically compiling any C FFI (`begin-foreign` / `-ld-options`) module or executable natively, unlinking stale native `.oN`/bundle files on mode switch, isolating Stage-0/CompilerGraph/package CAS keys by tier, and failing closed under `GERBIL_BUILD_PREFIX`, `--release`, `--optimized`, and `GERBIL_CC_TIER=release|balanced`:
 
 ```scheme
 #!/usr/bin/env gxi

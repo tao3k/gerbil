@@ -355,7 +355,17 @@
       (let* ((entries (reverse entries))
              (compiled-entries (filter (lambda (e) (not (vector-ref e 2))) entries))
              (pure-entries (filter (lambda (e) (vector-ref e 2)) entries)))
-        (when (or (pair? compiled-entries) (pair? pure-entries))
+        (if (and (null? compiled-entries) (gsc-skip-runtime-native?))
+          ;; Zero-C Dev Tier with 0 native objects: unlink any stale bundle so
+          ;; old native code can never shadow fresh ~0.scm (`inv_ZeroCEmptyBundleUnlinked`).
+          (for-each
+            (lambda (p)
+              (when (file-exists? p)
+                (with-catch void (lambda () (delete-file p)))))
+            (list (path-expand "libgerbil-bundle.o1" libdir)
+                  (path-expand +bundle-delta-name+ libdir)
+                  (path-expand +bundle-base-meta-file+ stage-dir)))
+          (when (or (pair? compiled-entries) (pair? pure-entries))
           (create-directory* stage-dir)
           (let* ((pkg-tag (number->string (equal?-hash libdir) 16))
                  (mod-prefix (string-append "gerbil-pkg:" pkg-tag ":"))
@@ -583,7 +593,7 @@
                                         (path-expand link-c stage-dir)
                                         rsp-file tmp-out))
                         (when shutdown-gsc-pool?
-                          (gsc-worker-pool-shutdown!))))))))))))))
+                          (gsc-worker-pool-shutdown!)))))))))))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps.

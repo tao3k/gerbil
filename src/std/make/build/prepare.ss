@@ -314,12 +314,13 @@
 
 (def (bs-canonical-pkg-snapshot-sig (bs :- BuildState) buildspec)
   (let ((settings (BuildState-settings bs)))
-    (list 'pkg-snap-spec-v1
+    (list 'pkg-snap-spec-v2
           (settings-prefix settings)
           (settings-optimize settings)
           (settings-debug settings)
           (settings-build-release settings)
           (settings-build-optimized settings)
+          (settings-fast-runtime settings)
           (enable-shared?)
           buildspec)))
 

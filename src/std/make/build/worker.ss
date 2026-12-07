@@ -78,6 +78,11 @@
            (stage0-abs-srcdir (BuildState-stage0-abs-srcdir bs))
            (srcpath (path-expand (source-path modf ".ss" settings)))
            (norm-libdir (path-expand "" (path-normalize (path-expand (settings-libdir settings)))))
+           (fast-rt? (gsc-skip-runtime-native?
+                      #f
+                      (or gsc-opts '())
+                      (settings-target settings)
+                      (settings-fast-runtime settings)))
            (gxc-opts-sig (list (settings-target settings)
                                (settings-optimize settings)
                                (settings-debug settings)
@@ -88,9 +93,11 @@
                                            #f
                                            (or gsc-opts '())
                                            (and (BuildState-pkg-bundle-dir bs) #t)
-                                           (settings-target settings))))))
+                                           (settings-target settings))))
+                               (cons 'fast-runtime fast-rt?)))
            (gxc-opts
             [invoke-gsc: #t
+             fast-runtime: (settings-fast-runtime settings)
              target: (settings-target settings)
              keep-scm: #f
              output-dir: (path-expand (settings-libdir settings))
