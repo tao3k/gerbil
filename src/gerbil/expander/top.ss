@@ -359,26 +359,24 @@ namespace: gx
        (let (body [(core-quote-bind-values hd)
                    (core-expand-local-block stx body)])
          (if wrap?
-           (core-quote-syntax
-            (core-cons '%#lambda body)
-            (stx-source stx))
+           (core-quote-form '%#lambda body (stx-source stx))
            body))))))
 
 (def (core-expand-case-lambda% stx)
   (core-syntax-case stx ()
     ((_ . clauses)
      (stx-list? clauses)
-     (core-quote-syntax
-      (core-cons  '%#case-lambda
-                  (stx-map
-                   (lambda (clause)
-                     (core-expand-lambda%
-                      (stx-wrap-source
-                       (cons '%#case-lambda-clause clause)
-                       (or (stx-source clause)
-                           (stx-source stx)))
-                      #f))
-                   clauses))
+     (core-quote-form
+      '%#case-lambda
+      (stx-map
+       (lambda (clause)
+         (core-expand-lambda%
+          (stx-wrap-source
+           (cons '%#case-lambda-clause clause)
+           (or (stx-source clause)
+               (stx-source stx)))
+          #f))
+       clauses)
       (stx-source stx)))))
 
 ;;; local bindings
@@ -389,9 +387,9 @@ namespace: gx
      (let (expressions (stx-map core-expand-let-bind-expression hd))
        (parameterize ((current-expander-context (make-local-context)))
          (stx-for-each core-expand-let-bind-values! hd)
-         (core-quote-syntax
-          [(core-quote-syntax '%#let-values)
-           (stx-map core-expand-let-bind-quote hd expressions)
+         (core-quote-form
+          '%#let-values
+          [(stx-map core-expand-let-bind-quote hd expressions)
            (core-expand-local-block stx body)]
           (stx-source stx)))))))
 
@@ -401,9 +399,9 @@ namespace: gx
      (core-expand-let-bind? hd)
      (parameterize ((current-expander-context (make-local-context)))
        (stx-for-each core-expand-let-bind-values! hd)
-       (core-quote-syntax
-        [(core-quote-syntax form)
-         (stx-map core-expand-let-bind-quote hd
+       (core-quote-form
+        form
+        [(stx-map core-expand-let-bind-quote hd
                   (stx-map core-expand-let-bind-expression hd))
          (core-expand-local-block stx body)]
         (stx-source stx))))))
@@ -478,22 +476,18 @@ namespace: gx
 (def (core-expand-quote% stx)
   (core-syntax-case stx ()
     ((_ e)
-     (core-quote-syntax
-      [(core-quote-syntax '%#quote) (syntax->datum e)]
-      (stx-source stx)))))
+     (core-quote-form '%#quote [(syntax->datum e)] (stx-source stx)))))
 
 (def (core-expand-quote-syntax% stx)
   (core-syntax-case stx ()
     ((_ e)
-     (core-quote-syntax
-      [(core-quote-syntax '%#quote-syntax) (core-quote-syntax e)]
-      (stx-source stx)))))
+     (core-quote-form '%#quote-syntax [(core-quote-syntax e)] (stx-source stx)))))
 
 (def (core-expand-call% stx)
   (def (expand-runtime-call rator-expr args)
-    (core-quote-syntax
-     (core-cons* '%#call rator-expr
-                 (stx-map core-expand-expression args))
+    (core-quote-form
+     '%#call
+     (cons rator-expr (stx-map core-expand-expression args))
      (stx-source stx)))
 
   (core-syntax-case stx ()
@@ -525,9 +519,9 @@ namespace: gx
 (def (core-expand-if% stx)
   (core-syntax-case stx ()
     ((_ test K E)
-     (core-quote-syntax
-      [(core-quote-syntax '%#if)
-       (core-expand-expression test)
+     (core-quote-form
+      '%#if
+      [(core-expand-expression test)
        (core-expand-expression K)
        (core-expand-expression E)]
       (stx-source stx)))))
@@ -536,17 +530,18 @@ namespace: gx
   (core-syntax-case stx ()
     ((_ id)
      (identifier? id)
-     (core-quote-syntax
-      [(core-quote-syntax '%#ref) (core-quote-runtime-ref id stx)]
+     (core-quote-form
+      '%#ref
+      [(core-quote-runtime-ref id stx)]
       (stx-source stx)))))
 
 (def (core-expand-setq% stx)
   (core-syntax-case stx ()
     ((_ id expr)
      (identifier? id)
-     (core-quote-syntax
-      [(core-quote-syntax '%#set!)
-       (core-quote-runtime-ref id stx)
+     (core-quote-form
+      '%#set!
+      [(core-quote-runtime-ref id stx)
        (core-expand-expression expr)]
       (stx-source stx)))))
 

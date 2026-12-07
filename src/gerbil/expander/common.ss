@@ -32,19 +32,40 @@ namespace: gx
       (def (recur hd tgt K)
         (syntax-case hd ()
           ((hd-first . hd-rest)
-           (with-syntax* ((target tgt)
-                          ($e  (genident 'e))
-                          ($hd (genident 'hd))
-                          ($tl (genident 'tl))
-                          (K (recur #'hd-first #'$hd
-                                    (recur #'hd-rest #'$tl K)))
-                          (E E))
-             #'(if (stx-pair? target)
-                 (let (($e (syntax-e target)))
-                   (let (($hd (##car $e))
-                         ($tl (##cdr $e)))
-                     K))
-                 E)))
+           (let ((skip-hd? (and (identifier? #'hd-first) (underscore? #'hd-first)))
+                 (skip-tl? (and (identifier? #'hd-rest) (underscore? #'hd-rest))))
+             (cond
+              ((and skip-hd? skip-tl?)
+               (with-syntax ((target tgt) (K K) (E E))
+                 #'(if (stx-pair? target) K E)))
+              (skip-hd?
+               (with-syntax* ((target tgt)
+                              ($tl (genident 'tl))
+                              (K (recur #'hd-rest #'$tl K))
+                              (E E))
+                 #'(let (($tl (stx-pair-cdr target +stx-not-pair+)))
+                     (if (##not (##eq? $tl +stx-not-pair+)) K E))))
+              (skip-tl?
+               (with-syntax* ((target tgt)
+                              ($hd (genident 'hd))
+                              (K (recur #'hd-first #'$hd K))
+                              (E E))
+                 #'(let (($hd (stx-pair-car target +stx-not-pair+)))
+                     (if (##not (##eq? $hd +stx-not-pair+)) K E))))
+              (else
+               (with-syntax* ((target tgt)
+                              ($e  (genident 'e))
+                              ($hd (genident 'hd))
+                              ($tl (genident 'tl))
+                              (K (recur #'hd-first #'$hd
+                                        (recur #'hd-rest #'$tl K)))
+                              (E E))
+                 #'(let (($e (stx-pair-e target)))
+                     (if $e
+                       (let (($hd (##car $e))
+                             ($tl (##cdr $e)))
+                         K)
+                       E)))))))
           (_ (cond
               ((identifier? hd)
                (cond

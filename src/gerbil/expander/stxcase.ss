@@ -435,22 +435,60 @@ namespace: gx
            ((var)
             (k (cons (cons body target) vars)))
            ((cons)
-            (let (($e (genident 'e))
-                  ($hd (genident 'hd))
-                  ($tl (genident 'tl)))
-              (core-list 'if
-                (core-list 'stx-pair? target)
-                (core-list 'let-values
-                  [[[$e] (core-list unwrap-e target)]]
-                  (core-list 'let-values
-                    [[[$hd] (core-list '##car $e)]
-                     [[$tl] (core-list '##cdr $e)]]
-                    (match body
-                      ([hd . tl]
-                       (recur hd vars $hd E
-                              (lambda (vars)
-                                (recur tl vars $tl E k)))))))
-                E)))
+            (match body
+              ([hd . tl]
+               (if (eq? unwrap-e 'syntax-e)
+                 (cond
+                  ((and (eq? (car hd) 'any) (eq? (car tl) 'any))
+                   (core-list 'if
+                     (core-list 'stx-pair? target)
+                     (k vars)
+                     E))
+                  ((eq? (car hd) 'any)
+                   (let (($tl (genident 'tl)))
+                     (core-list 'let-values
+                       [[[$tl] (core-list 'stx-pair-cdr target '+stx-not-pair+)]]
+                       (core-list 'if
+                         (core-list '##not (core-list '##eq? $tl '+stx-not-pair+))
+                         (recur tl vars $tl E k)
+                         E))))
+                  ((eq? (car tl) 'any)
+                   (let (($hd (genident 'hd)))
+                     (core-list 'let-values
+                       [[[$hd] (core-list 'stx-pair-car target '+stx-not-pair+)]]
+                       (core-list 'if
+                         (core-list '##not (core-list '##eq? $hd '+stx-not-pair+))
+                         (recur hd vars $hd E k)
+                         E))))
+                  (else
+                   (let (($e (genident 'e))
+                         ($hd (genident 'hd))
+                         ($tl (genident 'tl)))
+                     (core-list 'let-values
+                       [[[$e] (core-list 'stx-pair-e target)]]
+                       (core-list 'if
+                         $e
+                         (core-list 'let-values
+                           [[[$hd] (core-list '##car $e)]
+                            [[$tl] (core-list '##cdr $e)]]
+                           (recur hd vars $hd E
+                                  (lambda (vars)
+                                    (recur tl vars $tl E k))))
+                         E)))))
+                 (let (($e (genident 'e))
+                       ($hd (genident 'hd))
+                       ($tl (genident 'tl)))
+                   (core-list 'if
+                     (core-list 'stx-pair? target)
+                     (core-list 'let-values
+                       [[[$e] (core-list unwrap-e target)]]
+                       (core-list 'let-values
+                         [[[$hd] (core-list '##car $e)]
+                          [[$tl] (core-list '##cdr $e)]]
+                         (recur hd vars $hd E
+                                (lambda (vars)
+                                  (recur tl vars $tl E k)))))
+                     E))))))
             ((splice)
              (match body
                ([hd . tl]
@@ -459,7 +497,6 @@ namespace: gx
                        ($hd (genident 'hd))
                        ($tl (genident 'tl))
                        ($lp (genident 'loop))
-                       ($lp-e (genident 'e))
                        ($lp-hd (genident 'lp-hd))
                        ($lp-tl (genident 'lp-tl))
                        (svars (splice-vars hd))
@@ -469,17 +506,23 @@ namespace: gx
                                    lvars)))
 
                   (def (make-loop vars)      ; splice match+collect loop
-                    (core-list 'letrec-values
-                      [[[$lp]
-                        (core-list 'lambda%
-                            (cons $hd lvars)
-                            (core-list 'if
-                              (core-list 'stx-pair? $hd)
-                              (core-list 'let-values
-                                [[[$lp-e] (core-list unwrap-e $hd)]]
+                    (cond
+                     ((eq? (car hd) 'any)
+                      (k vars))
+                     ((eq? (car hd) 'var)
+                      ;; `$target` from `syntax-split-splice` is already a freshly
+                      ;; allocated proper list of wrapped elements in exact order.
+                      (k (cons (cons (cdr hd) $target) vars)))
+                     (else
+                      (core-list 'letrec-values
+                        [[[$lp]
+                          (core-list 'lambda%
+                              (cons $hd lvars)
+                              (core-list 'if
+                                (core-list 'pair? $hd)
                                 (core-list 'let-values
-                                  [[[$lp-hd] (core-list '##car $lp-e)]
-                                   [[$lp-tl] (core-list '##cdr $lp-e)]]
+                                  [[[$lp-hd] (core-list '##car $hd)]
+                                   [[$lp-tl] (core-list '##cdr $hd)]]
                                   (recur
                                    hd [] $lp-hd E
                                    (lambda (hdvars)
@@ -488,16 +531,16 @@ namespace: gx
                                                    (core-list 'cons
                                                      (agetq svar hdvars BUG)
                                                      lvar))
-                                              svars lvars))))))
-                              (core-list 'let-values
-                                (map (lambda (lvar tlvar)
-                                       [[tlvar]
-                                        (core-list 'reverse lvar)])
-                                     lvars tlvars)
-                                (k (foldl (lambda (svar tlvar r)
-                                            (cons (cons svar tlvar) r))
-                                          vars svars tlvars)))))]]
-                      (cons* $lp $target linit)))
+                                              svars lvars)))))
+                                (core-list 'let-values
+                                  (map (lambda (lvar tlvar)
+                                         [[tlvar]
+                                          (core-list 'reverse lvar)])
+                                       lvars tlvars)
+                                  (k (foldl (lambda (svar tlvar r)
+                                              (cons (cons svar tlvar) r))
+                                            vars svars tlvars)))))]]
+                        (cons* $lp $target linit)))))
 
                   (let (body
                         (core-list 'let-values
@@ -702,16 +745,55 @@ namespace: gx
   (syntax-split-splice* stx n vector))
 
 (defrule (syntax-split-splice* stx n return)
-  (let lp ((rest stx) (r []))
-    (if (stx-pair? rest)
-      (match (syntax-e rest)
-        ([hd . rest]
-         (lp rest (cons hd r))))
-      (let lp ((n n) (l r) (r rest))
-        (cond
-         ((null? l)
-          (return l r))
-         ((fxpositive? n)
-          (lp (fx1- n) (cdr l) (cons (car l) r)))
-         (else
-          (return (reverse! l) r)))))))
+  (let ((finish
+         (lambda (l tail)
+           (let flp ((n n) (l l) (r tail))
+             (cond
+              ((null? l)
+               (return l r))
+              ((fxpositive? n)
+               (flp (fx1- n) (##cdr l) (cons (##car l) r)))
+              (else
+               (return (reverse! l) r)))))))
+    (let lp ((rest stx) (r []))
+      (cond
+       ((pair? rest)
+        (lp (##cdr rest) (cons (##car rest) r)))
+       ((null? rest)
+        (finish r rest))
+       ((and (##structure? rest)
+             (##eq? (##structure-type rest) syntax-wrap::t))
+        ;; Mark-peeled spine fast path with single-hop AST peel and recursive tail
+        ;; continuation preserving nested ASTs, syntax-quote sealing, and cancellation.
+        (let* ((raw (&AST-e rest))
+               (cur (if (and (##structure? raw) (##eq? (##structure-type raw) AST::t))
+                      (&AST-e raw)
+                      raw)))
+          (if (pair? cur)
+            (let ((wm (&syntax-wrap-mark rest)))
+              (if (pair? wm)
+                (let spine ((cur cur) (r r))
+                  (cond
+                   ((pair? cur)
+                    (spine (##cdr cur) (cons (stx-wrap-outer-list (##car cur) wm) r)))
+                   ((null? cur)
+                    (finish r '()))
+                   (else
+                    (lp (stx-wrap-outer-list cur wm) r))))
+                (let spine ((cur cur) (r r))
+                  (cond
+                   ((pair? cur)
+                    (spine (##cdr cur) (cons (stx-apply-mark (##car cur) wm) r)))
+                   ((null? cur)
+                    (finish r '()))
+                   (else
+                    (lp (stx-apply-mark cur wm) r))))))
+            (let ((e (stx-pair-e rest)))
+              (if e
+                (lp (##cdr e) (cons (##car e) r))
+                (finish r rest))))))
+       (else
+        (let ((e (stx-pair-e rest)))
+          (if e
+            (lp (##cdr e) (cons (##car e) r))
+            (finish r rest))))))))

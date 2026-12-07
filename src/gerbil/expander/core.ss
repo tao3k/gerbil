@@ -677,26 +677,26 @@ namespace: gx
   (def (K rest r)
     (core-syntax-case rest ()
       ((hd . rest)
-       (let-values (((hd bind pair?) (core-expand-head/bind hd)))
-         (if (and pair? (special-form-binding? bind))
-           (case (&binding-id bind)
-             ((%#begin)
-              (expand-splice hd (stx-cdr hd) rest r))
-             ((%#cond-expand)
-              (expand-cond-expand hd rest r))
-             ((%#include)
-              (expand-include hd rest r))
-             (else
-              (expand-special hd K rest r)))
-           (if (eq? expand-e core-expand-expression)
-             (K rest (cons (core-expand-expression/head hd hd bind pair?) r))
-             (expand-expression hd rest r)))))
+       (let* ((phi (current-expander-phi))
+              (ctx (current-expander-context))
+              (marks (current-expander-marks)))
+         (let-values (((hd bind pair?) (core-expand-head/bind/env hd phi ctx marks)))
+           (if (and pair? (special-form-binding? bind))
+             (case (&binding-id bind)
+               ((%#begin)
+                (expand-splice hd (stx-cdr hd) rest r))
+               ((%#cond-expand)
+                (expand-cond-expand hd rest r))
+               ((%#include)
+                (expand-include hd rest r))
+               (else
+                (expand-special hd K rest r)))
+             (if (eq? expand-e core-expand-expression)
+               (K rest (cons (core-expand-expression/head/env hd hd bind pair? phi ctx marks) r))
+               (expand-expression hd rest r))))))
       (else
        (if begin-form
-         (core-quote-syntax
-          (core-cons begin-form
-            (reverse r))
-          (stx-source stx))
+         (core-quote-form begin-form (reverse r) (stx-source stx))
          r))))
 
   (core-syntax-case stx ()
@@ -709,10 +709,7 @@ namespace: gx
     ([] (raise-syntax-error #f "Bad syntax; empty block" stx))
     ([expr] expr)
     (body
-     (core-quote-syntax
-      (core-cons '%#begin
-        (reverse body))
-      (stx-source stx)))))
+     (core-quote-form '%#begin (reverse body) (stx-source stx)))))
 
 ;; block [transient] special forms:
 ;;  (%#cond-expand ...)
@@ -784,38 +781,53 @@ namespace: gx
 ;; fallback for subclasses (`macro-object`, `syntax-pattern`, `import-expander`, custom
 ;; expanders), eliminating `bound-method-ref` variadic closure allocations on every macro call.
 (def (core-apply-expander K stx (method 'apply-macro-expander))
-  (def (wrap-result res)
-    (cond
-     ((stx-source stx) => (cut stx-wrap-source res <>))
-     (else res)))
-  (cond
-   ((procedure? K)
-    (wrap-result (K stx)))
-   ((and (eq? method 'apply-macro-expander) (##structure? K))
-    (let ((t (##structure-type K)))
-      (cond
-       ((##eq? t user-expander::t)
-        (wrap-result (core-apply-user-expander K stx)))
-       ((or (##eq? t core-expander::t)
-            (##eq? t expression-form::t)
-            (##eq? t special-form::t))
-        (wrap-result (core-expander::apply-macro-expander K stx)))
-       ((##eq? t macro-expander::t)
-        (wrap-result (macro-expander::apply-macro-expander K stx)))
-       ((##eq? t top-special-form::t)
-        (wrap-result (top-special-form::apply-macro-expander K stx)))
-       ((##eq? t module-special-form::t)
-        (wrap-result (module-special-form::apply-macro-expander K stx)))
-       ((##eq? t rename-macro-expander::t)
-        (wrap-result (rename-macro-expander::apply-macro-expander K stx)))
-       ((method-ref K method)
-        => (lambda (m) (wrap-result (m K stx))))
-       (else
-        (raise-syntax-error #f "Bad syntax; no expander method" stx method)))))
-   ((method-ref K method)
-    => (lambda (m) (wrap-result (m K stx))))
-   (else
-    (raise-syntax-error #f "Bad syntax; no expander method" stx method))))
+  (let ((res
+         (cond
+          ((procedure? K)
+           (K stx))
+          ((and (eq? method 'apply-macro-expander) (##structure? K))
+           (let ((t (##structure-type K)))
+             (cond
+              ((##eq? t user-expander::t)
+               (core-apply-user-expander K stx))
+              ((or (##eq? t core-expander::t)
+                   (##eq? t expression-form::t)
+                   (##eq? t special-form::t))
+               (if (sealed-syntax? stx)
+                 stx
+                 (let ((inner (&expander-e K)))
+                   (if (procedure? inner)
+                     (inner stx)
+                     (core-apply-expander inner stx)))))
+              ((##eq? t macro-expander::t)
+               (let ((inner (&expander-e K)))
+                 (if (procedure? inner)
+                   (inner stx)
+                   (core-apply-expander inner stx))))
+              ((##eq? t top-special-form::t)
+               (top-special-form::apply-macro-expander K stx))
+              ((##eq? t module-special-form::t)
+               (module-special-form::apply-macro-expander K stx))
+              ((##eq? t rename-macro-expander::t)
+               (rename-macro-expander::apply-macro-expander K stx))
+              ((method-ref K method)
+               => (lambda (m) (m K stx)))
+              (else
+               (raise-syntax-error #f "Bad syntax; no expander method" stx method)))))
+          ((method-ref K method)
+           => (lambda (m) (m K stx)))
+          (else
+           (raise-syntax-error #f "Bad syntax; no expander method" stx method)))))
+    (if (and (##structure? res)
+             (let ((rt (##structure-type res)))
+               (or (##eq? rt syntax-wrap::t)
+                   (##eq? rt AST::t)
+                   (##eq? rt syntax-quote::t)
+                   (##eq? rt identifier-wrap::t)
+                   (AST? res))))
+      res
+      (let ((src (stx-source stx)))
+        (if src (make-AST res src) res)))))
 
 (defmethod {apply-macro-expander expander}
   (lambda (self stx)
@@ -862,12 +874,24 @@ namespace: gx
     (core-apply-user-macro K stx ctx phi method)))
 
 (def (core-apply-user-macro K stx ctx phi method)
-  (let (mark (make-expander-mark #f ctx phi stx))
+  (let* ((mark (make-expander-mark #f ctx phi stx))
+         (mstx (stx-apply-mark stx mark)))
     (parameterize ((current-expander-marks
                     (cons mark (current-expander-marks))))
-      (stx-apply-mark
-       (core-apply-expander K (stx-apply-mark stx mark) method)
-       mark))))
+      (let ((res (if (procedure? K)
+                   (let ((r (K mstx)))
+                     (if (and (##structure? r)
+                              (let ((rt (##structure-type r)))
+                                (or (##eq? rt syntax-wrap::t)
+                                    (##eq? rt AST::t)
+                                    (##eq? rt syntax-quote::t)
+                                    (##eq? rt identifier-wrap::t)
+                                    (AST? r))))
+                       r
+                       (let ((src (stx-source mstx)))
+                         (if src (make-AST r src) r))))
+                   (core-apply-expander K mstx method))))
+        (stx-apply-mark res mark)))))
 
 (defmethod {apply-macro-expander user-expander}
   core-apply-user-expander)
@@ -966,12 +990,16 @@ namespace: gx
         (let ((et (##structure-type e)))
           (cond
            ((##eq? et syntax-wrap::t)
-            (let ((wm (&syntax-wrap-mark e))
-                  (inner (&AST-e e)))
+            (let* ((wm (&syntax-wrap-mark e))
+                   (raw (&AST-e e))
+                   (inner (if (and (##structure? raw)
+                                   (##eq? (##structure-type raw) AST::t))
+                            (&AST-e raw)
+                            raw)))
               (if (and (null? marks) (symbol? inner))
                 (if (pair? wm)
                   (core-resolve-binding inner phi phi ctx wm)
-                  ;; Zero-cons single-mark direct resolution (`inv_SingleMarkResolveZeroConsExactOracle`)
+                  ;; Zero-cons single-mark direct resolution with single-hop AST peel
                   (or (let ((key (core-expander-mark-subst-ref wm inner)))
                         (and key (core-resolve-binding-in ctx phi phi key)))
                       (core-resolve-binding-in (&expander-mark-context wm)
@@ -2049,8 +2077,24 @@ namespace: gx
                            ctx (&identifier-wrap-marks id))))
      (else
       (make-syntax-quote (stx-e stx) (or (stx-source stx) src)
-                         ctx (reverse marks))))
-    (make-syntax-quote stx src ctx (reverse marks))))
+                         ctx (if (or (null? marks) (null? (cdr marks)))
+                               marks
+                               (reverse marks)))))
+    (make-syntax-quote stx src ctx (if (or (null? marks) (null? (cdr marks)))
+                                     marks
+                                     (reverse marks)))))
+
+;; Quote a core form `(head . args)` with a single read of `(current-expander-context)`
+;; and `(current-expander-marks)` plus shared reversed marks.
+(def (core-quote-form head args src)
+  (let* ((ctx (current-expander-context))
+         (marks (current-expander-marks))
+         (rmarks (if (or (null? marks) (null? (cdr marks)))
+                   marks
+                   (reverse marks))))
+    (make-syntax-quote
+     (cons (make-syntax-quote head #f ctx rmarks) args)
+     src ctx rmarks)))
 
 (def (core-cons hd tl)
   (cons (core-quote-syntax hd) tl))

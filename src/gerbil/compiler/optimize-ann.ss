@@ -553,6 +553,7 @@ namespace: gxc
                       gx#identifier? gx#syntax-e gx#stx-unwrap gx#syntax->list
                       gx#syntax-split-splice gx#syntax-quote?
                       gx#stx-pair? gx#stx-pair/null? gx#stx-null? gx#stx-list?
+                      gx#stx-pair-e gx#stx-pair-car gx#stx-pair-cdr
                       gx#stx-vector? gx#stx-box? gx#stx-datum?
                       gx#stx-boolean? gx#stx-keyword? gx#stx-char?
                       gx#stx-number? gx#stx-fixnum? gx#stx-string?
@@ -613,6 +614,7 @@ namespace: gxc
                       not ##not
                       gx#identifier? gx#syntax-quote?
                       gx#stx-pair? gx#stx-pair/null? gx#stx-null? gx#stx-list?
+                      gx#stx-pair-e gx#stx-pair-car gx#stx-pair-cdr
                       gx#stx-vector? gx#stx-box? gx#stx-datum?
                       gx#stx-boolean? gx#stx-keyword? gx#stx-char?
                       gx#stx-number? gx#stx-fixnum? gx#stx-string?

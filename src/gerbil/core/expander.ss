@@ -19,6 +19,7 @@ package: gerbil/core
     stx-identifier
     stx-boolean? stx-keyword? stx-char? stx-number? stx-fixnum? stx-string?
     stx-null? stx-pair? stx-pair/null? stx-list?
+    stx-pair-e stx-pair-car stx-pair-cdr +stx-not-pair+
     stx-box? stx-vector? stx-datum?
     stx-eq? stx-eqv? stx-equal? stx-false?
     stx-e stx-source stx-wrap-source
