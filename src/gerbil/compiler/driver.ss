@@ -16,6 +16,7 @@ namespace: gxc
         gsc-exe-static-dedup-stats
         gambuild-obj-config
         gsc-resolve-fast-o0-cc-plan gsc-fast-o0-cc-sig
+        gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
         gsc-worker-pool-shutdown!
         gsc-worker-pool-cap gsc-worker-pool-active-count gsc-worker-pool-recycle-count
@@ -1318,6 +1319,46 @@ namespace: gxc
           (compile1 ctx)))
       all-modules)))
 
+;; Atomically emit a binary `.ssib` snapshot alongside a compiled `.ssi` file.
+;; Captures the exact `(inode, size, mtime-seconds)` tuple of the freshly written
+;; `.ssi` and serializes the exact `read-all` datum list so readers achieve
+;; bit-identical results with zero text parsing overhead, failing closed by
+;; removing any stale `.ssib` if serialization fails.
+(def (emit-compiled-ssib! path changed?)
+  (let ((ssib-path (string-append path "b")))
+    (when (and (file-exists? path)
+               (or changed? (not (file-exists? ssib-path))))
+      (let ((tmp (next-atomic-tmp-path ssib-path))
+            (moved? #f))
+        (unwind-protect
+          (with-catch
+           (lambda (exn)
+             (if (terminated-thread-exception? exn)
+               (raise exn)
+               (when (file-exists? ssib-path)
+                 (with-catch void (lambda () (delete-file ssib-path))))))
+           (lambda ()
+             (let* ((fi (file-info path #t))
+                    (ino (file-info-inode fi))
+                    (sz (file-info-size fi))
+                    (mt (time->seconds (file-info-last-modification-time fi)))
+                    (raw (call-with-input-source-file path
+                           (lambda (port)
+                             (if (eqv? (peek-char port) #\#)
+                               #f
+                               (read-all port read))))))
+               (if (list? raw)
+                 (let ((bytes (object->u8vector (vector 'gerbil-ssib-v1 ino sz mt raw))))
+                   (call-with-output-file [path: tmp permissions: #o644]
+                     (lambda (out)
+                       (write-subu8vector bytes 0 (u8vector-length bytes) out)))
+                   (rename-file tmp ssib-path #t)
+                   (set! moved? #t))
+                 (when (file-exists? ssib-path)
+                   (with-catch void (lambda () (delete-file ssib-path))))))))
+          (when (and (not moved?) (file-exists? tmp))
+            (with-catch void (lambda () (delete-file tmp)))))))))
+
 (def (compile-meta-code ctx)
   (def (compile-ssi code phi-changed?)
     (let* ((path (compile-output-file ctx #f ".ssi"))
@@ -1335,17 +1376,20 @@ namespace: gxc
              (else #f)))
            (rt (hash-get (current-compile-runtime-sections) ctx)))
       (verbose "compile " path)
-      (with-output-to-scheme-file/if-changed path
-        (lambda ()
-          (displayln "prelude:" " " prelude)
-          (when pkg (displayln "package:" " " pkg))
-          (displayln "namespace:" " " ns)
-          (newline)
-          (pretty-print code)
-          (when rt
-            (pretty-print
-             ['%#call ['%#ref 'load-module] ['%#quote rt]])))
-        phi-changed?)))
+      (let ((changed?
+             (with-output-to-scheme-file/if-changed path
+               (lambda ()
+                 (displayln "prelude:" " " prelude)
+                 (when pkg (displayln "package:" " " pkg))
+                 (displayln "namespace:" " " ns)
+                 (newline)
+                 (pretty-print code)
+                 (when rt
+                   (pretty-print
+                    ['%#call ['%#ref 'load-module] ['%#quote rt]])))
+               phi-changed?)))
+        (emit-compiled-ssib! path changed?)
+        changed?)))
 
   (def (compile-phi part)
     (match part
@@ -1537,20 +1581,26 @@ namespace: gxc
 (def (gsc-cc-sig cc-opts)
   (or (flatten-gsc-cc-options cc-opts) cc-opts))
 
-(def (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg)
-  (let* ((sig (gsc-cc-sig cc-opts))
-         (fast (gsc-fast-o0-cc-sig cc-cfg sig)))
+(def (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg (environment #f) (shared-static? #f))
+  (let* ((tier (gsc-dynamic-cc-tier #f environment cc-opts shared-static?))
+         (dyn-cc (gsc-dynamic-cc-opts #f environment cc-opts shared-static?))
+         (sig (gsc-cc-sig cc-opts))
+         (eff-sig (gsc-cc-sig ["-cc-options" dyn-cc cc-opts ...]))
+         (fast (gsc-fast-o0-cc-sig cc-cfg eff-sig environment)))
     (if fast
-      (list sig link-opts cc-cfg (cons 'fast-o0-cc fast))
-      (list sig link-opts cc-cfg))))
+      (list sig link-opts cc-cfg (cons 'cc-tier tier) (cons 'fast-o0-cc fast))
+      (list sig link-opts cc-cfg (cons 'cc-tier tier)))))
 
-(def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f))
-  (let* ((sig (gsc-cc-sig cc-opts))
-         (fast (gsc-fast-o0-cc-sig cc-cfg sig)))
+(def (gsc-dynamic-opt-sig cc-opts ld-opts link-opts (cc-cfg #f) (environment #f) (shared-static? #f))
+  (let* ((tier (gsc-dynamic-cc-tier #f environment cc-opts shared-static?))
+         (dyn-cc (gsc-dynamic-cc-opts #f environment cc-opts shared-static?))
+         (sig (gsc-cc-sig cc-opts))
+         (eff-sig (gsc-cc-sig ["-cc-options" dyn-cc cc-opts ...]))
+         (fast (gsc-fast-o0-cc-sig cc-cfg eff-sig environment)))
     (object->string
      (if fast
-       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg (cons 'fast-o0-cc fast))
-       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg)))))
+       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg (cons 'cc-tier tier) (cons 'fast-o0-cc fast))
+       (list 'opt-sig-v2 sig ld-opts link-opts cc-cfg (cons 'cc-tier tier))))))
 
 ;; Append `-O0` strictly for Gambit's auto-generated link-table
 ;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
@@ -1900,7 +1950,7 @@ namespace: gxc
                        (cc-cfg (gambuild-obj-config (gerbil-gsc) #f))
                        (expected-sig
                         (let-values (((cc ld link) (split-gsc-compile-args (gsc-compile-file-arguments path #f))))
-                          (gsc-dynamic-opt-sig cc ld link cc-cfg)))
+                          (gsc-dynamic-opt-sig cc ld link cc-cfg #f (and static-scm #t))))
                        (sig-ok?
                         (and (file-exists? stage-opt-sig)
                              (equal? (call-with-input-file stage-opt-sig (cut read-line <> #f))
@@ -1942,19 +1992,111 @@ namespace: gxc
       (write code)
       (newline))))
 
+(def (gsc-env-lookup name environment)
+  (let ((from-env (and (list? environment) (env-list-ref environment name))))
+    (if (string? from-env)
+      from-env
+      (if (list? environment)
+        #f
+        (getenv name #f)))))
+
+(def (gsc-ascii-trim-downcase val)
+  (let* ((len (string-length val))
+         (start (let lp ((i 0))
+                  (if (and (fx< i len) (char-whitespace? (string-ref val i)))
+                    (lp (fx1+ i))
+                    i)))
+         (end (let lp ((j len))
+                (if (and (fx> j start) (char-whitespace? (string-ref val (fx1- j))))
+                  (lp (fx1- j))
+                  j)))
+         (n (fx- end start))
+         (out (make-string n)))
+    (let lp ((k 0))
+      (when (fx< k n)
+        (string-set! out k (char-downcase (string-ref val (fx+ start k))))
+        (lp (fx1+ k))))
+    out))
+
+(def (gsc-env-truthy? val)
+  (and (string? val)
+       (let ((s (gsc-ascii-trim-downcase val)))
+         (or (equal? s "1")
+             (equal? s "true")
+             (equal? s "yes")
+             (equal? s "on")))))
+
+(def (gsc-parse-cc-tier-env val)
+  (and (string? val)
+       (let ((s (gsc-ascii-trim-downcase val)))
+         (cond
+          ((or (equal? s "release") (equal? s "o1")) 'release)
+          ((or (equal? s "balanced") (equal? s "og")) 'balanced)
+          ((or (equal? s "fast") (equal? s "o0")) 'fast)
+          (else #f)))))
+
+(def (gsc-extract-cc-opts-from-gsc-opts gsc-opts)
+  (if (not (list? gsc-opts))
+    []
+    (let lp ((rest gsc-opts) (acc []))
+      (match rest
+        (["-cc-options" opt . tail]
+         (lp tail (cons* opt "-cc-options" acc)))
+        ([_ . tail]
+         (lp tail acc))
+        (else (reverse! acc))))))
+
+;; Resolve Gambit C-codegen declaration mode (`'no-inl-prim | 'inl0 | 'full`).
+;; - Syntax phases (`phi? = #t`): `'no-inl-prim` unless explicit high `-O*` forced.
+;; - Gerbil toolchain (`GERBIL_BUILD_PREFIX`), `GERBIL_BUILD_OPTIMIZED=1`,
+;;   `GERBIL_BUILD_RELEASE=1`, `GERBIL_CC_TIER=release`, or explicit `-O1`/`-O2`/`-O3`: `'full`.
+;; - Unoptimized (`optimize: #f`) dynamic packages: `'no-inl-prim`.
+;; - Optimized (`optimize: #t`) non-release dynamic packages: `'inl0` (preserves
+;;   `inline-primitives` while eliminating redundant Gambit double-inlining bloat).
+(def (gsc-codegen-mode phi? (optimize? (current-compile-optimize))
+                       (gsc-opts (current-compile-gsc-options))
+                       (environment #f))
+  (let* ((cc-opts (gsc-extract-cc-opts-from-gsc-opts gsc-opts))
+         (user-opt (gsc-last-opt-flag (or (flatten-gsc-cc-options cc-opts) [])))
+         (user-high-opt? (and user-opt
+                              (not (equal? user-opt "-O0"))
+                              (not (equal? user-opt "-Og"))))
+         (bp (gsc-env-lookup "GERBIL_BUILD_PREFIX" environment))
+         (is-tc (and (string? bp) (fx> (string-length bp) 0)))
+         (env-opt (or (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_OPTIMIZED" environment))
+                      (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_RELEASE" environment))))
+         (env-tier (gsc-parse-cc-tier-env (gsc-env-lookup "GERBIL_CC_TIER" environment))))
+    (cond
+     (phi?
+      (if user-high-opt? 'full 'no-inl-prim))
+     ((or is-tc env-opt (eq? env-tier 'release) user-high-opt?)
+      'full)
+     ((not optimize?)
+      'no-inl-prim)
+     (else
+      'inl0))))
+
 (def (compile-scm-file path code (phi? #f) (static-path #f) (ts-sym #f))
   (verbose "compile " path)
   (let* ((rt-cutoff? #f)
+         (cg-mode (gsc-codegen-mode phi?))
          (changed?
           (if phi?
             (with-output-to-scheme-file/if-changed path
               (lambda ()
                 (pretty-print
-                 `(declare
-                    (block)
-                    (standard-bindings)
-                    (extended-bindings)
-                    (inlining-limit 200)))
+                 (if (eq? cg-mode 'no-inl-prim)
+                   '(declare
+                      (block)
+                      (standard-bindings)
+                      (extended-bindings)
+                      (inlining-limit 0)
+                      (not inline-primitives))
+                   '(declare
+                      (block)
+                      (standard-bindings)
+                      (extended-bindings)
+                      (inlining-limit 200))))
                 ;; Fall back from single-host to procedure hosts above 8192 labels to
                 ;; bound GCC memory on large generated macro-support and runtime units.
                 (when (and (eq? (current-compilation-target) 'C)
@@ -1969,10 +2111,25 @@ namespace: gxc
             (let ((emit-runtime
                    (lambda ()
                      (pretty-print
-                      `(declare
-                         (block)
-                         (standard-bindings)
-                         (extended-bindings)))
+                      (case cg-mode
+                        ((no-inl-prim)
+                         '(declare
+                            (block)
+                            (standard-bindings)
+                            (extended-bindings)
+                            (inlining-limit 0)
+                            (not inline-primitives)))
+                        ((inl0)
+                         '(declare
+                            (block)
+                            (standard-bindings)
+                            (extended-bindings)
+                            (inlining-limit 0)))
+                        (else
+                         '(declare
+                            (block)
+                            (standard-bindings)
+                            (extended-bindings)))))
                      (when (and (eq? (current-compilation-target) 'C)
                                 (cond-expand
                                  (linux (and static-path (not (gerbil-toolchain-static-path? static-path))))
@@ -4102,18 +4259,51 @@ namespace: gxc
       (and prev-c-bytes
            (equal? prev-c-bytes (read-file-bytes out-c))))))
 
-(def (gsc-dynamic-cc-opts phi?)
+;; Resolve the C-backend optimization tier (`'fast | 'balanced | 'release | 'explicit`)
+;; for dynamic package units without overriding explicit user `-O*` flags or
+;; downgrading Gerbil toolchain (`GERBIL_BUILD_PREFIX`) / `GERBIL_BUILD_OPTIMIZED=1`
+;; release builds.
+(def (gsc-dynamic-cc-tier phi? (environment #f) (cc-opts []) (shared-static? #f))
+  (let* ((user-opt (gsc-last-opt-flag (or (flatten-gsc-cc-options cc-opts) [])))
+         (bp (gsc-env-lookup "GERBIL_BUILD_PREFIX" environment))
+         (is-tc (or shared-static? (and (string? bp) (fx> (string-length bp) 0))))
+         (env-opt (or (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_OPTIMIZED" environment))
+                      (gsc-env-truthy? (gsc-env-lookup "GERBIL_BUILD_RELEASE" environment))))
+         (env-tier (gsc-parse-cc-tier-env (gsc-env-lookup "GERBIL_CC_TIER" environment))))
+    (cond
+     (phi?
+      (if user-opt 'explicit 'fast))
+     (user-opt
+      'explicit)
+     ((or is-tc env-opt (eq? env-tier 'release))
+      'release)
+     ((eq? env-tier 'balanced)
+      'balanced)
+     (else
+      'fast))))
+
+(def (gsc-dynamic-cc-opts phi? (environment #f) (cc-opts []) (shared-static? #f))
   (cond-expand
     (visualc "-D___DYNAMIC")
-    (else (if phi? "-D___DYNAMIC -fPIC -O0" "-D___DYNAMIC -fPIC"))))
+    (else
+     (case (gsc-dynamic-cc-tier phi? environment cc-opts shared-static?)
+       ((fast) "-D___DYNAMIC -fPIC -O0")
+       ((balanced) "-D___DYNAMIC -fPIC -Og")
+       (else "-D___DYNAMIC -fPIC")))))
 
 ;; (`inv_DynStageNamespaceAndOptIsolation`):
 ;; Namespaced dynamic-stage CAS signature isolating `.bundle-obj/*.{c,o}`
-;; from `exe:` objects and capturing `phi?`, `-cc-options`, and Gambit C config.
-(def (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)
-  (list 'dyn-stage-v1
-        (gsc-cc-sig ["-cc-options" (gsc-dynamic-cc-opts phi?) cc-opts ...])
-        (gambuild-obj-config program environment)))
+;; across `phi?`, C-backend tier, fast `-O0` clang routing, `-cc-options`,
+;; and Gambit C config.
+(def (gsc-dynamic-cas-cc-sig program environment phi? cc-opts (shared-static? #f))
+  (let* ((tier (gsc-dynamic-cc-tier phi? environment cc-opts shared-static?))
+         (dyn-cc-opts (gsc-dynamic-cc-opts phi? environment cc-opts shared-static?))
+         (sig (gsc-cc-sig ["-cc-options" dyn-cc-opts cc-opts ...]))
+         (cc-cfg (gambuild-obj-config program environment))
+         (fast (gsc-fast-o0-cc-sig cc-cfg sig environment)))
+    (if fast
+      (list 'dyn-stage-v1 tier sig cc-cfg (cons 'fast-o0-cc fast))
+      (list 'dyn-stage-v1 tier sig cc-cfg))))
 
 (def (gsc-try-dynamic-cas-lookup! cas-hook plan dyn-cc-sig)
   (let* ((compile-scm (vector-ref plan 4))
@@ -4160,7 +4350,7 @@ namespace: gxc
          (rpath-dir (vector-ref plan 21))
          (gambit-libdir (vector-ref plan 22))
          (cc-cfg (gambuild-obj-config program environment))
-         (dyn-cc-opts (gsc-dynamic-cc-opts phi?)))
+         (dyn-cc-opts (gsc-dynamic-cc-opts phi? environment cc-opts shared-static?)))
     (ensure-directory* (path-directory stage-ldd))
     (unwind-protect
       (begin
@@ -4194,7 +4384,7 @@ namespace: gxc
           (unwind-protect
             (begin
               (call-with-output-file opt-tmp
-                (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts cc-cfg) <>))
+                (cut display (gsc-dynamic-opt-sig cc-opts ld-opts link-opts cc-cfg environment shared-static?) <>))
               (rename-file opt-tmp stage-opt-sig #t)
               (set! opt-moved? #t))
             (when (and (not opt-moved?) (file-exists? opt-tmp))
@@ -4237,7 +4427,7 @@ namespace: gxc
                             (not shared-static?)
                             (current-dynamic-stage-cas-hook)))
              (dyn-cc-sig (and cas-hook
-                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)))
+                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts shared-static?)))
              (cas-hit? (and cas-hook
                             (gsc-try-dynamic-cas-lookup! cas-hook plan dyn-cc-sig))))
         (if cas-hit?
@@ -4274,7 +4464,7 @@ namespace: gxc
                             (not shared-static?)
                             (current-dynamic-stage-cas-hook)))
              (dyn-cc-sig (and cas-hook
-                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts)))
+                              (gsc-dynamic-cas-cc-sig program environment phi? cc-opts shared-static?)))
              (scm-size (with-catch (lambda (_) 0)
                          (lambda () (file-info-size (file-info compile-scm)))))
              (c-unchanged-box (vector #f))
@@ -4299,7 +4489,7 @@ namespace: gxc
                         (fx* 4 (max 1 scm-size)))))
         (unless shared-static?
           (let* ((cc-cfg (gambuild-obj-config program environment))
-                 (obj-sig (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg))
+                 (obj-sig (gsc-dynamic-obj-sig cc-opts link-opts cc-cfg environment shared-static?))
                  (key (path-expand stage-c)))
             (with-driver-mutex
              (hash-put! +active-dynamic-stage-jobs+ key

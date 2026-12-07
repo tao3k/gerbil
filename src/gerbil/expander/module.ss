@@ -447,6 +447,7 @@ namespace: gx
 (def __compiled-ssi-stats-mx (make-mutex 'expander/compiled-ssi-stats))
 (def +compiled-ssi-fast-load-count+ 0)
 (def +compiled-ssi-fallback-count+ 0)
+(def +compiled-ssi-binary-hit-count+ 0)
 
 (def (core-compiled-ssi-fast-load-count)
   (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-fast-load-count+)))
@@ -454,23 +455,70 @@ namespace: gx
 (def (core-compiled-ssi-fallback-count)
   (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-fallback-count+)))
 
+(def (core-compiled-ssi-binary-hit-count)
+  (with-lock __compiled-ssi-stats-mx (lambda () +compiled-ssi-binary-hit-count+)))
+
+;; Fail-closed binary `.ssib` snapshot reader for compiled `.ssi` interfaces.
+;; Validates `(inode, size, mtime-seconds)` against live `file-info` of `path`
+;; and deserializes via Gambit's native C `u8vector->object`; any missing,
+;; stale, oversized, or corrupt snapshot strictly returns `#f` for text fallback.
+(def (core-try-read-binary-ssi path)
+  (let ((ssib-path (and (string? path) (string-append path "b"))))
+    (and ssib-path
+         (file-exists? ssib-path)
+         (with-catch
+          (lambda (exn)
+            (if (terminated-thread-exception? exn)
+              (raise exn)
+              #f))
+          (lambda ()
+            (let* ((ssi-fi (file-info path #t))
+                   (ssi-ino (file-info-inode ssi-fi))
+                   (ssi-sz (file-info-size ssi-fi))
+                   (ssi-mt (time->seconds (file-info-last-modification-time ssi-fi)))
+                   (ssib-fi (file-info ssib-path #t))
+                   (ssib-sz (file-info-size ssib-fi)))
+              (and (fixnum? ssib-sz)
+                   (fx> ssib-sz 0)
+                   (fx<= ssib-sz 33554432)
+                   (let* ((buf (make-u8vector ssib-sz))
+                          (n (call-with-input-file [path: ssib-path]
+                               (lambda (p) (read-subu8vector buf 0 ssib-sz p)))))
+                     (and (fixnum? n)
+                          (fx= n ssib-sz)
+                          (let ((v (u8vector->object buf)))
+                            (and (vector? v)
+                                 (fx= (vector-length v) 5)
+                                 (eq? (vector-ref v 0) 'gerbil-ssib-v1)
+                                 (eqv? (vector-ref v 1) ssi-ino)
+                                 (eqv? (vector-ref v 2) ssi-sz)
+                                 (= (vector-ref v 3) ssi-mt)
+                                 (list? (vector-ref v 4))
+                                 (begin
+                                   (with-lock __compiled-ssi-stats-mx
+                                     (lambda ()
+                                       (set! +compiled-ssi-binary-hit-count+
+                                         (fx1+ +compiled-ssi-binary-hit-count+))))
+                                   (vector-ref v 4)))))))))))))
+
 ;; Direct two-pass loader for compiled `.ssi` module interface files.
 ;; Bypasses `read-syntax-from-file` AST wrapping, general macro expansion, and
 ;; eager `core-bind-import!` materialization while preserving exact two-pass
 ;; deferred exports, multi-phi shifts, hygienic macro resolution, and fail-closed
 ;; fallback to standard `core-read-module` + `core-expand-module-begin`.
 (def (core-try-load-compiled-ssi path)
-  (let ((raw (with-catch
-              (lambda (exn)
-                (if (datum-parsing-exception? exn)
-                  #f
-                  (raise exn)))
-              (lambda ()
-                (call-with-input-source-file path
-                  (lambda (port)
-                    (if (eqv? (peek-char port) #\#)
+  (let ((raw (or (core-try-read-binary-ssi path)
+                 (with-catch
+                  (lambda (exn)
+                    (if (datum-parsing-exception? exn)
                       #f
-                      (read-all port read))))))))
+                      (raise exn)))
+                  (lambda ()
+                    (call-with-input-source-file path
+                      (lambda (port)
+                        (if (eqv? (peek-char port) #\#)
+                          #f
+                          (read-all port read)))))))))
     (and (list? raw)
          (call/cc
           (lambda (bail)

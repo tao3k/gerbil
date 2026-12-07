@@ -17,20 +17,32 @@
         :std/make/build/targets
         :std/make/build/deps)
 (export
+  bs-stage0-elastic-limit
   bs-stage0-acquire-elastic-slot!
   bs-stage0-release-elastic-slot!
   bs-stage0-compile-spec-once!
   bs-run-build-worker!)
 
+;; Proportional work-conserving Stage-0 concurrency limit:
+;; preserves `fe-cap` progress floor and reserves `total-cap - fe-cap` cores
+;; under heavy native backlog without cliff-throttling Stage-0 to `fe-cap`
+;; whenever only a few fast native jobs are queued.
+(def (bs-stage0-elastic-limit total-cap fe-cap s0-cap pending-native)
+  (let ((p (fxmax 0 pending-native)))
+    (fxmax fe-cap (fxmin s0-cap (fx- total-cap p)))))
+
 (def (bs-stage0-acquire-elastic-slot! (bs :- BuildState))
   (let ((mx (BuildState-stage0-busy-mx bs))
+        (total-cap (BuildState-build-worker-count bs))
         (fe-cap (BuildState-frontend-worker-count bs))
         (s0-cap (BuildState-stage0-worker-count bs)))
     (let loop ()
       (let ((acquired?
              (with-lock mx
                (lambda ()
-                 (let ((limit (if (fx> (compile-executor-pending-count) 0) fe-cap s0-cap))
+                 (let ((limit (bs-stage0-elastic-limit
+                               total-cap fe-cap s0-cap
+                               (compile-executor-pending-count)))
                        (busy (BuildState-stage0-busy-count bs)))
                    (if (fx< busy limit)
                      (begin
