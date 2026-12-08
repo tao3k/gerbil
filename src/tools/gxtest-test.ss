@@ -30,11 +30,22 @@
             (member "--help" args))
       args
       (cons "--no-cache" args)))
+  (def env
+    (cons* "GERBIL_HOST_SCHEDULER=0"
+           "GERBIL_SHARED_JOBSERVER=0"
+           (filter-map
+            (lambda (entry)
+              (let ((k (car entry)))
+                (and (not (member k '("GERBIL_HOST_SCHEDULER"
+                                      "GERBIL_SHARED_JOBSERVER"
+                                      "GERBIL_JOBSERVER")))
+                     (string-append k "=" (cdr entry)))))
+            (get-environment-variables))))
   (def output
     (invoke (path-expand "~~bin/gxi")
             ["-e" (object->string `(import ,tool-source))
              "-e" (object->string `(main ,@effective-args))]
-            directory: directory coprocess: collect
+            directory: directory environment: env coprocess: collect
             stdout-redirection: #t stderr-redirection: #t
             check-status: (lambda (value _) (set! status value))))
   (values status output))
