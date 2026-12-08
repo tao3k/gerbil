@@ -139,8 +139,11 @@
           (check (core-context-resolve-at top 0 'k1) => #f)
           (check (gc-table-ref (vector-ref cache 10) top #f) => #f)
           (check (core-context-resolve-at src-mod 1 'k1) => #f)
-          (check (gc-table-ref (vector-ref cache 10) src-up #f) => #f)
-          ;; Mutating plain `top` or non-frozen `src-up` (`M.up`) must NOT bump global epoch
+          ;; With frozen-origin `pre-up`, `src-up` enters the versioned whole-chain cache
+          ;; (`ver = 0`, non-frozen), while nested `sub-up` over open `src-up` never enters.
+          (let ((e (gc-table-ref (vector-ref cache 10) src-up #f)))
+            (check (and e (fx= (vector-ref e 2) 0)) => #t))
+          ;; Mutating plain `top` or versioned `src-up` (`M.up`) must NOT bump global epoch
           (let ((b-top (make-top-binding 'top#k1 'k1 0))
                 (b-up  (make-top-binding 'up#k1 'k1 1)))
             (core-context-put! top 'k1 b-top)

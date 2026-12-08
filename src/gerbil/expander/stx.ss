@@ -427,6 +427,15 @@ namespace: gx
         init
         (apply-mark (car rest) (recur (cdr rest)))))))
 
+;; Compose canonical outermost-first mark list `outer-ms` onto an `identifier-wrap`
+;; mark list `inner-ms` (which may be empty `'()`, unlike `syntax-wrap-mark`).
+;; (`inv_IdWrapSingleAndMultiMarkFoldExactOracle`).
+(def (compose-outer-marks-list outer-ms inner-ms)
+  (let recur ((rest outer-ms))
+    (if (null? rest)
+      inner-ms
+      (apply-mark (car rest) (recur (cdr rest))))))
+
 ;; Apply a canonical multi-mark outermost-first list (length >= 2) to `stx`.
 (def (stx-wrap-outer-list stx outer-wm)
   (if (##structure? stx)
@@ -436,10 +445,10 @@ namespace: gx
        ((##eq? tid 'gerbil#AST::t)
         (let ((e (&AST-e stx)))
           (if (or (symbol? e) (pair? e))
-            (make-syntax-wrap stx (&AST-source stx) outer-wm)
+            (##structure syntax-wrap::t stx (&AST-source stx) outer-wm)
             (if (stx-mark-invariant-datum? e)
               stx
-              (make-syntax-wrap stx (&AST-source stx) outer-wm)))))
+              (##structure syntax-wrap::t stx (&AST-source stx) outer-wm)))))
        ((##eq? tid 'gx#syntax-wrap::t)
         (let ((merged (compose-outer-marks outer-wm (&syntax-wrap-mark stx))))
           (cond
@@ -450,16 +459,17 @@ namespace: gx
             (##structure t (&AST-e stx) (&AST-source stx) merged)))))
        ((##eq? tid 'gx#syntax-quote::t) stx)
        ((##eq? tid 'gx#identifier-wrap::t)
-        (make-syntax-wrap stx (&AST-source stx) outer-wm))
+        (##structure t (&AST-e stx) (&AST-source stx)
+                     (compose-outer-marks-list outer-wm (&identifier-wrap-marks stx))))
        (else
-        (make-syntax-wrap stx (and (AST? stx) (&AST-source stx)) outer-wm))))
+        (##structure syntax-wrap::t stx (and (AST? stx) (&AST-source stx)) outer-wm))))
     (cond
      ((or (symbol? stx) (pair? stx))
-      (make-syntax-wrap stx #f outer-wm))
+      (##structure syntax-wrap::t stx #f outer-wm))
      ((stx-mark-invariant-datum? stx)
       stx)
      (else
-      (make-syntax-wrap stx #f outer-wm)))))
+      (##structure syntax-wrap::t stx #f outer-wm)))))
 
 (def (stx-wrap-outer stx outer-wm)
   (if (pair? outer-wm)
@@ -467,30 +477,35 @@ namespace: gx
     (stx-apply-mark stx outer-wm)))
 
 (def (stx-unwrap stx (marks []))
-  (if (and (null? marks)
-           (##structure? stx)
-           (##eq? (##type-id (##structure-type stx)) 'gx#syntax-wrap::t))
-    (let* ((raw (&AST-e stx))
-           (wm (&syntax-wrap-mark stx))
-           (ast? (and (##structure? raw)
-                      (##eq? (##type-id (##structure-type raw)) 'gerbil#AST::t)))
-           (e (if ast? (&AST-e raw) raw)))
+  (if (and (null? marks) (##structure? stx))
+    (let ((tid (##type-id (##structure-type stx))))
       (cond
-       ((symbol? e)
-        ;; Preserve inner AST source when peeling a plain AST wrapper.
-        (make-identifier-wrap e
-                              (if ast? (&AST-source raw) (&AST-source stx))
-                              (if (pair? wm) wm (cons wm '()))))
-       ((pair? e)
-        (if (pair? wm)
-          (cons (stx-wrap-outer-list (car e) wm)
-                (stx-wrap-outer-list (cdr e) wm))
-          (cons (stx-apply-mark (car e) wm)
-                (stx-apply-mark (cdr e) wm))))
+       ((##eq? tid 'gx#identifier-wrap::t) stx)
+       ((##eq? tid 'gx#syntax-quote::t) stx)
+       ((##eq? tid 'gx#syntax-wrap::t)
+        (let* ((raw (&AST-e stx))
+               (wm (&syntax-wrap-mark stx))
+               (ast? (and (##structure? raw)
+                          (##eq? (##type-id (##structure-type raw)) 'gerbil#AST::t)))
+               (e (if ast? (&AST-e raw) raw)))
+          (cond
+           ((symbol? e)
+            ;; Preserve inner AST source when peeling a plain AST wrapper.
+            (make-identifier-wrap e
+                                  (if ast? (&AST-source raw) (&AST-source stx))
+                                  (if (pair? wm) wm (cons wm '()))))
+           ((pair? e)
+            (if (pair? wm)
+              (cons (stx-wrap-outer-list (car e) wm)
+                    (stx-wrap-outer-list (cdr e) wm))
+              (cons (stx-apply-mark (car e) wm)
+                    (stx-apply-mark (cdr e) wm))))
+           (else
+            (stx-unwrap-loop e
+                             (if (pair? wm) (apply-marks-outer wm '()) [wm])
+                             (if ast? (&AST-source raw) (&AST-source stx)))))))
        (else
-        (stx-unwrap-loop e
-                         (if (pair? wm) (apply-marks-outer wm '()) [wm])
-                         (if ast? (&AST-source raw) (&AST-source stx))))))
+        (stx-unwrap-loop stx marks (stx-source stx)))))
     (stx-unwrap-loop stx marks (stx-source stx))))
 
 (def (stx-unwrap-loop stx marks src)
@@ -576,10 +591,10 @@ namespace: gx
        ((##eq? tid 'gerbil#AST::t)
         (let ((e (&AST-e stx)))
           (if (or (symbol? e) (pair? e))
-            (make-syntax-wrap stx (&AST-source stx) mark)
+            (##structure syntax-wrap::t stx (&AST-source stx) mark)
             (if (stx-mark-invariant-datum? e)
               stx
-              (make-syntax-wrap stx (&AST-source stx) mark)))))
+              (##structure syntax-wrap::t stx (&AST-source stx) mark)))))
        ((##eq? tid 'gx#syntax-wrap::t)
         (let ((wm (&syntax-wrap-mark stx)))
           (if (pair? wm)
@@ -594,16 +609,17 @@ namespace: gx
               (##structure t (&AST-e stx) (&AST-source stx) (cons mark (cons wm '())))))))
        ((##eq? tid 'gx#syntax-quote::t) stx)
        ((##eq? tid 'gx#identifier-wrap::t)
-        (make-syntax-wrap stx (&AST-source stx) mark))
+        (##structure t (&AST-e stx) (&AST-source stx)
+                     (apply-mark mark (&identifier-wrap-marks stx))))
        (else
-        (make-syntax-wrap stx (and (AST? stx) (&AST-source stx)) mark))))
+        (##structure syntax-wrap::t stx (and (AST? stx) (&AST-source stx)) mark))))
     (cond
      ((or (symbol? stx) (pair? stx))
-      (make-syntax-wrap stx #f mark))
+      (##structure syntax-wrap::t stx #f mark))
      ((stx-mark-invariant-datum? stx)
       stx)
      (else
-      (make-syntax-wrap stx #f mark)))))
+      (##structure syntax-wrap::t stx #f mark)))))
 
 (def (apply-mark mark marks)
   (if (and (pair? marks) (eq? mark (car marks)))
