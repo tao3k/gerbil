@@ -271,7 +271,7 @@
                                  (lambda (port)
                                    (write (list +cas-stat-cache-magic+ dir snapshot) port)
                                    (newline port)))
-                               (rename-file tmp dst)
+                               (rename-file tmp dst #t)
                                (set! done? #t))
                              (unless done?
                                (cas-safe-unlink! tmp)))))))))
@@ -486,7 +486,7 @@
                   (display (cas-escape-dep-path h) port))
                 headers)
               (newline port)))
-          (rename-file tmp depfile-dest)
+          (rename-file tmp depfile-dest #t)
           (set! done? #t))
         (unless done?
           (cas-safe-unlink! tmp))))))

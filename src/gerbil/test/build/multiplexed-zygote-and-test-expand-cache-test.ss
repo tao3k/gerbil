@@ -225,14 +225,18 @@
                     (let-values (((sock _lock) (gxtest-zygote-socket-paths '() #f)))
                       (unwind-protect
                         (begin
-                          ;; Pre-warm Zygote once
+                          ;; Pre-warm Zygote once and measure single-client warm baseline
                           (let-values (((rc0 _o0) (run-gxtest-cli ["--no-cache" t1] env-ex)))
                             (check rc0 => 0))
-                          (let* ((p0 (ping-zygote-socket sock))
+                          (let* ((base-start (time->seconds (current-time)))
+                                 (_ (let-values (((rcb _ob) (run-gxtest-cli ["--no-cache" t1] env-ex)))
+                                      (check rcb => 0)))
+                                 (base-dt (- (time->seconds (current-time)) base-start))
+                                 (p0 (ping-zygote-socket sock))
                                  (zpid (and (pair? p0) (cadr p0))))
                             (check (fixnum? zpid) => #t)
                             ;; Launch 2 separate external gxtest clients simultaneously!
-                            ;; Serial execution would take >= 1.2s; multiplexed execution overlaps!
+                            ;; Serial execution would take >= 2 * base-dt; multiplexed execution overlaps!
                             (let* ((start (time->seconds (current-time)))
                                    (c1 (spawn-gxtest-cli ["--no-cache" t1] env-ex))
                                    (c2 (spawn-gxtest-cli ["--no-cache" t2] env-ex)))
@@ -241,8 +245,8 @@
                                 (let ((dt (- (time->seconds (current-time)) start)))
                                   (check rc1 => 0)
                                   (check rc2 => 0)
-                                  ;; Must overlap well under 1.15s (serial 0.6+0.6 + 2x startup >= 1.4s)
-                                  (check (< dt 1.15) => #t))))
+                                  ;; Must overlap well under serial 2*base-dt (allowing CI load jitter)
+                                  (check (< dt (* 1.65 (max 0.65 base-dt))) => #t))))
                             ;; Same resident Zygote served both clients & stayed single-threaded
                             (let ((p1 (ping-zygote-socket sock)))
                               (check (and (pair? p1) (fx= (cadr p1) zpid)) => #t)
@@ -319,7 +323,7 @@
               (create-directory* gpath)
               (write-text-file lib-ss "(export mzst-v)\n(def (mzst-v) 100)\n")
               (check (compile-gxc! libdir lib-ss lp) => 0)
-              (write-text-file t-inf "(import :std/test :mzstlib)\n(export st-inf-test)\n(def st-inf-test (test-suite \"i\" (test-case \"v\" (thread-sleep! 0.45) (check (mzst-v) => 100))))\n")
+              (write-text-file t-inf "(import :std/test :mzstlib)\n(export st-inf-test)\n(def st-inf-test (test-suite \"i\" (test-case \"v\" (thread-sleep! 1.6) (check (mzst-v) => 100))))\n")
               (write-text-file t-new "(import :std/test :mzstlib)\n(export st-new-test)\n(def st-new-test (test-suite \"n\" (test-case \"v\" (check (mzst-v) => 200))))\n")
               (let ((orig-lp (getenv "GERBIL_LOADPATH" #f))
                     (orig-gp (getenv "GERBIL_PATH" #f)))
@@ -333,9 +337,12 @@
                           ;; Warm Zygote with v1 (100)
                           (let-values (((rc0 _o0) (run-gxtest-cli ["--no-cache" t-inf] env-ex)))
                             (check rc0 => 0))
-                          ;; Start Client A in flight with v1 (sleeps 0.45s)
+                          ;; Start Client A in flight with v1 (sleeps 1.6s)
                           (let ((ca (spawn-gxtest-cli ["--no-cache" t-inf] env-ex)))
-                            (thread-sleep! 0.1)
+                            ;; Sleep >1s so Linux filesystems with 1-second mtime granularity
+                            ;; observe a strictly newer mtime on the rebuilt library while
+                            ;; Client A is still in flight.
+                            (thread-sleep! 1.1)
                             ;; Rebuild library to v2 (200) while Client A is still running!
                             (write-text-file lib-ss "(export mzst-v)\n(def (mzst-v) 200)\n")
                             (check (compile-gxc! libdir lib-ss lp) => 0)

@@ -283,7 +283,10 @@
                                                    generate-ssxi: #f])
                               (let ((scm (path-expand "mod~0.scm" outdir)))
                                 (call-with-input-file scm
-                                  (lambda (p) (caddr (cadr (read-all p))))))))
+                                  (lambda (p)
+                                    (let* ((forms (read-all p))
+                                           (body (find (lambda (f) (and (pair? f) (eq? (car f) 'begin))) forms)))
+                                      (and (pair? body) (caddr body))))))))
                           (string->symbol (string-append "direct-ast-w" (number->string idx)))))
                        '(0 1 2 3)))
                  (results (begin

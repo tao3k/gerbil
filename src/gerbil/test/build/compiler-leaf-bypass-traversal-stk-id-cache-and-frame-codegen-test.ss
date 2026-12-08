@@ -270,11 +270,12 @@
                                         optimize: opt?
                                         generate-ssxi: #f
                                         keep-scm: #t])
-                                     (let ((forms (call-with-input-file
-                                                      (path-expand "leaf-bypass-mod~0.scm" out)
-                                                    read-all)))
+                                     (let* ((forms (call-with-input-file
+                                                       (path-expand "leaf-bypass-mod~0.scm" out)
+                                                     read-all))
+                                            (body (find (lambda (f) (and (pair? f) (eq? (car f) 'begin))) forms)))
                                        ;; Compare full compiled body (skipping wall-clock ::timestamp)
-                                       (caddr (cadr forms))))))))
+                                       (and (pair? body) (caddr body))))))))
                             '(0 1 2 3))))
                       (map thread-join! threads)))))
             (let ((opt-outs (run-batch #t))

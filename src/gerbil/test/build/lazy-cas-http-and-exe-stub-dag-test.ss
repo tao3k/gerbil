@@ -194,7 +194,8 @@
                 (check (count-substr ob "(app-b v1 34)") => 1)))
             ;; Edit ONLY `app-a.ss` -> `app-a` stub hits CAS (1 gen-c, 2 cc-obj: app-a.c + __exe_.c!)
             ;; AND `lch-bin-b` remains untouched & isolated (inv_StubCasRefIsolation)!
-            (thread-sleep! 0.05)
+            ;; Sleep >1s so Linux filesystems with 1-second mtime granularity advance cleanly.
+            (thread-sleep! 1.1)
             (write-text! (path-expand "app-a.ss" src)
               "(import ./lib1)\n(export main)\n(def (main . args) (displayln (list 'app-a 'v2 (v1 5))))\n")
             (let-values (((st2 out2) (run-cmd! (path-expand "~~bin/gxi") [(path-expand "build.ss" src)] env src)))

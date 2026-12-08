@@ -133,9 +133,11 @@
                               parallelize: 4 verbose: #f)))))
               ;; Binary works: (10*3 + 7) + 5 + 10 = 52
               (check (extstage-run-bin (path-expand "extstage-app" app-bin) run-env) => "52")
-              ;; External package modules MUST NOT be recompiled by exe fallback!
-              (check (string-contains out1 "extpkg__math.c") => #f)
-              (check (string-contains out1 "extpkg__util.c") => #f))
+              ;; External package .bundle-obj reuse applies to --enable-shared builds;
+              ;; static builds compile static archive units instead.
+              (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+                (check (string-contains out1 "extpkg__math.c") => #f)
+                (check (string-contains out1 "extpkg__util.c") => #f)))
 
             ;; 3. Fail-closed check: debug: 'src changes gsc-link-opts => MUST NOT reuse release ext stage!
             (let* ((app-cc (string-append "-I" inc-dir " -D___SINGLE_HOST_LIMIT=512"))

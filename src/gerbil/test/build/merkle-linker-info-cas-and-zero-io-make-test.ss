@@ -178,7 +178,9 @@
           (rm-rf! tmp))))
 
     (test-case "live `defbuild-script` + `exe:` hits link-stub CAS on body-only edit and cleanly misses on new symbol"
-      (let ((tmp (make-temp-dir "mli-live-exe")))
+      ;; Incremental `libgerbil_.c` link-stub CAS applies to --enable-shared builds.
+      (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+        (let ((tmp (make-temp-dir "mli-live-exe")))
         (unwind-protect
           (let* ((src (path-expand "src" tmp))
                  (gp  (path-expand "gp" tmp))
@@ -229,7 +231,7 @@
               (let-values (((r3 o3) (run-cmd! (path-expand "bin/mli-bin" gp) [] env src)))
                 (check r3 => 0)
                 (check (count-substr o3 "(brand-new-mli-sym 49)") => 1))))
-          (rm-rf! tmp))))
+          (rm-rf! tmp)))))
 
     (test-case "importing `:std/make/vfs` NEVER loads `:std/io`, `:std/crypto/digest`, or `:std/net/http/client`"
       (let ((tmp (make-temp-dir "mli-vfs-zero-io")))

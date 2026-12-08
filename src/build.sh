@@ -209,7 +209,7 @@ build_stage0 () {
   find "${target_lib}" -name \*.scm > .build.stage0
 
   feedback_mid "compiling bootstrap gerbil"
-  gsi ./build/build0.scm || die
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" gsi ./build/build0.scm || die
 
   ## cleaning up
   rm -f .build.stage0
@@ -349,9 +349,11 @@ build_stdlib () {
         exit 0
       fi
       # Exit the expander frontend before starting native gsc/C compilation.
+      # Disable CAS during Gerbil's own bootstrap build so cold builds never
+      # hash/compress 400+ stdlib modules into `<repo>/.gerbil/cas`.
       plan_dir="$(mktemp -d "${TMPDIR:-/tmp}/gerbil-stdlib.XXXXXXXX")" || exit 1
       trap 'rm -rf -- "$plan_dir"' EXIT
-      gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" || exit 1
+      GERBIL_NO_CAS=1 gxi -:live-ratio=60 ./build.ss --emit-native "$plan_dir/output" || exit 1
       # (`inv_EmptyNativePlanSkipsExtraVMsSafely`): when zero native
       # compile jobs were emitted, skip the redundant `--compile-native` VM boot;
       # skip `build-bundle.ss` only when `libgerbil-std.o1` already exists and
@@ -397,7 +399,7 @@ build_stdlib () {
         mv -f "${_std_stamp}.tmp" "$_std_stamp" || exit 1
       fi
     else
-      gxi ./build.ss
+      GERBIL_NO_CAS=1 gxi ./build.ss
     fi
   ) || die
 }
@@ -541,9 +543,9 @@ build_tools () {
   # (`inv_SingleVmToolsOrderingSound`): run `tools/build.ss` followed by
   # `build-aot-tools!` in one single `gxi` VM when AOT tools are enabled.
   if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
-    (cd tools && gxi -e '(load "./build.ss") (main) (gx#import-module (path-expand "build-aot.ss") #t #t) ((eval (quote gerbil/tools/build-aot#build-aot-tools!)))') || die
+    (cd tools && GERBIL_NO_CAS=1 gxi -e '(load "./build.ss") (main) (gx#import-module (path-expand "build-aot.ss") #t #t) ((eval (quote gerbil/tools/build-aot#build-aot-tools!)))') || die
   else
-    (cd tools && gxi ./build.ss) || die
+    (cd tools && GERBIL_NO_CAS=1 gxi ./build.ss) || die
   fi
   for tool in tools/gx*.ss; do
       # Test modules are run by gxtest, not installed as commands.

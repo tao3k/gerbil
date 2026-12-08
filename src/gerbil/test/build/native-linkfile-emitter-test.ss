@@ -79,7 +79,8 @@
 (def native-linkfile-emitter-test
   (test-suite "native-linkfile-emitter"
     (test-case "incremental and flat native linkfiles match Gambit gsc -link identically"
-      (with-temp-root "native-link-eq"
+      (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+        (with-temp-root "native-link-eq"
         (lambda (root)
           (let-values (((gsc cc inc) (native-link-cc-and-inc)))
             (let* ((base-l (path-expand "lib/libgerbil_.c" (gerbil-home)))
@@ -139,7 +140,7 @@
               (check (preprocess-c cc inc nat-flat-c)
                      => (preprocess-c cc inc ref-flat-c))
               (check (compile-and-nm cc inc nat-flat-c nat-flat-o)
-                     => (compile-and-nm cc inc ref-flat-c ref-flat-o)))))))
+                     => (compile-and-nm cc inc ref-flat-c ref-flat-o))))))))
 
     (test-case "base link-index cache invalidates on (mtime, size) update"
       (with-temp-root "native-link-cache"
@@ -175,7 +176,8 @@
               (check (substring-present? txt2 "___S_fresh_2d_cache_2d_probe_2d_sym") => #f))))))
 
     (test-case "fail-closed fallback on unsupported link option"
-      (with-temp-root "native-link-fb"
+      (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+        (with-temp-root "native-link-fb"
         (lambda (root)
           (let* ((gsc (path-expand "bin/gsc" (gerbil-home)))
                  (base-l (path-expand "lib/libgerbil_.c" (gerbil-home)))
@@ -190,10 +192,11 @@
                 (check (> f1 f0) => #t)
                 (check (file-exists? out-c) => #t)
                 ;; Fallback path emitted Gambit's full #ifdef ___LINKER_INFO header.
-                (check (string-prefix? "#ifdef ___LINKER_INFO" (read-file-text out-c)) => #t)))))))
+                (check (string-prefix? "#ifdef ___LINKER_INFO" (read-file-text out-c)) => #t))))))))
 
     (test-case "concurrent SMP fused executable links and CAS-hook preservation"
-      (with-temp-root "native-link-smp"
+      (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+        (with-temp-root "native-link-smp"
         (lambda (root)
           (let ((outdir (path-expand "lib" root))
                 (n-apps 6))
@@ -256,4 +259,4 @@
               (check link-committed? => #t)
               (check exe-committed? => #t)
               (check (trim-ws (run-process [bin-cas "x"] stdout-redirection: #t))
-                     => "app-0:1"))))))))
+                     => "app-0:1")))))))))

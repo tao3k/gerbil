@@ -171,14 +171,18 @@
       (apply displayln args)
       (mutex-unlock! mu))
     (define (run-worker)
-      (let ((proc (open-process
-                   (list path: (gambit-gsc)
-                         arguments: (list "-i"
-                                          "-e" "(include \"~~lib/_gambit#.scm\")"
-                                          "-e" stage0-worker-loop-expr)
-                         stdin-redirection: #t
-                         stdout-redirection: #t
-                         stderr-redirection: #f))))
+      (let* ((smp? (and (procedure? ##current-vm-processor-count)
+                        (> (##current-vm-processor-count) 1)))
+             (gsc-args (append (if smp? (list "-:p1") '())
+                               (list "-i"
+                                     "-e" "(include \"~~lib/_gambit#.scm\")"
+                                     "-e" stage0-worker-loop-expr)))
+             (proc (open-process
+                    (list path: (gambit-gsc)
+                          arguments: gsc-args
+                          stdin-redirection: #t
+                          stdout-redirection: #t
+                          stderr-redirection: #f))))
         (dynamic-wind
           (lambda () #f)
           (lambda ()

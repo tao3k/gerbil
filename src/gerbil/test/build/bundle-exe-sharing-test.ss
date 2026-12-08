@@ -131,8 +131,9 @@
                     ;; Both executables ran and used shared gerbil-pkg bundle-stage refs
                     (check (run-bin app1-bin) => "APP1=91")
                     (check (run-bin app2-bin) => "APP2=15:84")
-                    (let ((stub-txt (call-with-input-file app1-stub read-all-as-string)))
-                      (check (string-contains? stub-txt "gerbil-pkg:") => #t))
+                    (when (file-exists? (path-expand "lib/libgerbil_.c" (gerbil-home)))
+                      (let ((stub-txt (call-with-input-file app1-stub read-all-as-string)))
+                        (check (string-contains? stub-txt "gerbil-pkg:") => #t)))
 
                     ;; 2. Separate exe-only relink: reuses on-disk .bundle-obj without
                     ;;    recompiling libs AND skips redundant libgerbil-bundle.o1 relink!

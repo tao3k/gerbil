@@ -34,7 +34,8 @@
     (let ((ft (file-info-type (file-info path #f))))
       (if (eq? ft 'directory)
         (begin
-          (for-each (lambda (f) (rm-rf! (path-expand f path))) (directory-files path))
+          (for-each (lambda (f) (rm-rf! (path-expand f path)))
+                    (directory-files (list path: path ignore-hidden: 'dot-and-dot-dot)))
           (delete-directory path))
         (delete-file path)))))
 
