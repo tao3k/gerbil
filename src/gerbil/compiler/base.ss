@@ -18,8 +18,15 @@ namespace: gxc
                  macro-mutex-state-not-abandoned
                  macro-mutex-lock!
                  macro-mutex-unlock!
+                 macro-unused-obj
+                 macro-gc-hash-table-flags
+                 macro-gc-hash-table-flag-need-rehash
                  ##thread-abandoned-mutex-action!))
 (export #t)
+(extern namespace: #f
+        make-gc-table &gc-table-gcht __gc-table-rehash! gc-table-clear! gc-table-length
+        make-symbolic-table symbolic-table-ref symbolic-table-set! symbolic-table-delete!
+        raw-table-copy raw-table-for-each &raw-table-count)
 
 (def __DEBUG-COMPILE
   (and (string? __DEBUG)
@@ -82,16 +89,16 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-context
   (make-parameter #f))
-;; Thread-local resizable source-context stack & mutable pass-state vector
-;; `#(buf top local-env path-type active?)` populated by `compile-e` and
-;; `with-compile-local-env` / `with-compile-path-type` without per-AST-node
-;; `parameterize` / pair / closure allocation; source traces are materialized
-;; lazily only by `raise-compile-error` and `current-compile-context-list`.
+;; Thread-local resizable source-context stack & mutable pass/session carrier
+;; `#(buf top local-env path-type active? symtab local-type mutators opt-overlay type-changed phi)`
+;; populated by `compile-e`, `defcompile-method`, and `with-compile-*` without
+;; per-AST-node `parameterize` / pair / closure allocation; source traces are
+;; materialized lazily only by `raise-compile-error` and `current-compile-context-list`.
 (def current-compile-context-stack
   (make-parameter #f))
 
 (def (make-compile-context-stack)
-  (##vector (##make-vector 64 #f) 0 [] [] #f))
+  (##vector (##make-vector 64 #f) 0 [] [] #f #f #f #f #f #f 0))
 
 (def (compile-context-stack-push! stk src)
   (let* ((buf (##vector-ref stk 0))
@@ -158,12 +165,60 @@ namespace: gxc
     (symbol-hash (stx-e id)))
   (make-hash-table test: bound-identifier=? hash: hash-e))
 
-;; locally scoped identifiers & branch path-type facts
+;; locally scoped identifiers, branch path-type facts & optimizer session params
 (def current-compile-local-env
   (make-parameter []))
 
 (def current-compile-path-type
   (make-parameter []))
+
+(def current-compile-optimizer-overlay
+  (make-parameter #f))
+
+(def current-compile-mutators
+  (make-parameter #f))
+
+(def current-compile-local-type
+  (make-parameter #f))
+
+(def current-compile-type-changed?
+  (make-parameter #f))
+
+;; Unwrap a `HashTable::t` wrapping `symbol-hash-table::t` to its direct raw
+;; `symbol-hash-table::t` for O(1) `symbolic-table-*` access without interface
+;; dispatch; non-symbolic tables (e.g. `make-hash-table-eq` in unit tests) pass
+;; through untouched and fall back to generic `hash-*`.
+(def (compile-unwrap-symtab ht)
+  (if (##structure? ht)
+    (let ((stid (##type-id (##structure-type ht))))
+      (cond
+       ((##eq? stid 'symbol-hash-table::t) ht)
+       ((##eq? stid 'HashTable::t)
+        (let ((obj (##unchecked-structure-ref ht 1 #f #f)))
+          (if (and (##structure? obj)
+                   (##eq? (##type-id (##structure-type obj)) 'symbol-hash-table::t))
+            obj
+            ht)))
+       (else ht)))
+    ht))
+
+(def (compile-symtab-get tab sym)
+  (if (and (##structure? tab)
+           (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
+    (symbolic-table-ref tab sym #f)
+    (hash-get tab sym)))
+
+(def (compile-symtab-put! tab sym val)
+  (if (and (##structure? tab)
+           (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
+    (symbolic-table-set! tab sym val)
+    (hash-put! tab sym val)))
+
+(def (compile-symtab-remove! tab sym)
+  (if (and (##structure? tab)
+           (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
+    (symbolic-table-delete! tab sym)
+    (hash-remove! tab sym)))
 
 (def (compile-local-env-ref)
   (let ((stk (current-compile-context-stack)))
@@ -176,6 +231,55 @@ namespace: gxc
     (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
       (##vector-ref stk 3)
       (current-compile-path-type))))
+
+(def (compile-symbol-table-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 5)
+      (current-compile-symbol-table))))
+
+(def (compile-local-type-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 6)
+      (current-compile-local-type))))
+
+(def (compile-mutators-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 7)
+      (current-compile-mutators))))
+
+(def (compile-optimizer-overlay-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 8)
+      (current-compile-optimizer-overlay))))
+
+(def (compile-type-changed-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 9)
+      (current-compile-type-changed?))))
+
+(def (compile-expander-phi-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (##vector-ref stk 10)
+      (current-expander-phi))))
+
+(defrule (with-compile-expander-phi new-phi body ...)
+  (let ((val new-phi)
+        (stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+      (let ((saved (##vector-ref stk 10)))
+        (##vector-set! stk 10 val)
+        (unwind-protect
+          (parameterize ((current-expander-phi val))
+            body ...)
+          (##vector-set! stk 10 saved)))
+      (parameterize ((current-expander-phi val))
+        body ...))))
 
 (defrule (with-compile-local-env new-env body ...)
   (let ((stk (current-compile-context-stack))
@@ -210,13 +314,42 @@ namespace: gxc
     (struct-instance-init! self
       (make-hash-table-symbolic)
       (make-hash-table-symbolic)
-      (make-hash-table-eq))))
+      (make-gc-table 64))))
 
-(def (symbol-table-invalidate-id-cache! (st (current-compile-symbol-table)))
+;; Thread-private direct Gambit GCHT lookup/insert for `syntax-quote` keys.
+;; Interrupts are disabled around `need-rehash` check + `##gc-hash-table-*` so
+;; GC cannot relocate keys between check and probe, while avoiding atomic load
+;; barriers and `HashTable` interface dispatch.
+(def (id-cache-ref cache id)
+  (declare (not safe) (not interrupts-enabled))
+  (let loop ()
+    (let ((gcht (&gc-table-gcht cache)))
+      (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
+                            (macro-gc-hash-table-flag-need-rehash)))
+        (let ((v (##gc-hash-table-ref gcht id)))
+          (if (##eq? v (macro-unused-obj)) #f v))
+        (begin
+          (__gc-table-rehash! cache gcht)
+          (loop))))))
+
+(def (id-cache-set! cache id val)
+  (declare (not safe) (not interrupts-enabled))
+  (let loop ()
+    (let ((gcht (&gc-table-gcht cache)))
+      (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
+                            (macro-gc-hash-table-flag-need-rehash)))
+        (when (##gc-hash-table-set! gcht id val)
+          (__gc-table-rehash! cache gcht)
+          (loop))
+        (begin
+          (__gc-table-rehash! cache gcht)
+          (loop))))))
+
+(def (symbol-table-invalidate-id-cache! (st (compile-symbol-table-ref)))
   (when (symbol-table? st)
     (let ((cache (symbol-table-id-cache st)))
-      (when (and cache (fx> (hash-length cache) 0))
-        (hash-clear! cache)))))
+      (when (and cache (fx> (gc-table-length cache) 0))
+        (gc-table-clear! cache)))))
 
 (def (raise-compile-error message stx . details)
   (let (ctx (current-compile-context-list))
@@ -301,12 +434,13 @@ namespace: gxc
       (make-symbol base suffix "__$" (number->string n))
       (make-symbol base suffix (gensym '__)))))
 
-(def (generate-runtime-binding-id id)
+(def (generate-runtime-binding-id/stk id stk)
   (if (syntax-quote? id)
-    (let* ((st (current-compile-symbol-table))
-           (phi0? (and st (fxzero? (current-expander-phi))))
+    (let* ((active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
+           (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
+           (phi0? (and st (##fx= (if active? (##vector-ref stk 10) (current-expander-phi)) 0)))
            (cache (and phi0? (symbol-table-id-cache st)))
-           (hit (and cache (hash-get cache id))))
+           (hit (and cache (id-cache-ref cache id))))
       (if hit
         (if (##symbol? hit) hit (##car hit))
         (let ((bind (resolve-identifier id)))
@@ -344,7 +478,7 @@ namespace: gxc
                       (raise-compile-error "Cannot compile reference to uninterned binding"
                                            id eid bind)))))
               (when cache
-                (hash-put! cache id (if local? (cons gid #t) gid)))
+                (id-cache-set! cache id (if local? (cons gid #t) gid)))
               gid)
             (let ((e (stx-e id)))
               (if (interned-symbol? e)
@@ -361,26 +495,39 @@ namespace: gxc
         (raise-compile-error "Cannot compile reference to uninterned identifier"
                              id)))))
 
-(def (identifier-symbol+local? id)
+(def (generate-runtime-binding-id id)
+  (generate-runtime-binding-id/stk id (current-compile-context-stack)))
+
+(def (identifier-symbol/stk id stk)
+  (generate-runtime-binding-id/stk id stk))
+
+(def (identifier-symbol+local?/stk id stk)
   (if (syntax-quote? id)
-    (let* ((st (current-compile-symbol-table))
-           (phi0? (and st (fxzero? (current-expander-phi))))
+    (let* ((active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
+           (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
+           (phi0? (and st (##fx= (if active? (##vector-ref stk 10) (current-expander-phi)) 0)))
            (cache (and phi0? (symbol-table-id-cache st)))
-           (hit (and cache (hash-get cache id))))
+           (hit (and cache (id-cache-ref cache id))))
       (if hit
         (if (##symbol? hit)
           (values hit #f)
           (values (##car hit) #t))
-        (let ((sym (generate-runtime-binding-id id)))
-          (let ((hit2 (and cache (hash-get cache id))))
+        (let ((sym (generate-runtime-binding-id/stk id stk)))
+          (let ((hit2 (and cache (id-cache-ref cache id))))
             (if hit2
               (if (##symbol? hit2)
                 (values hit2 #f)
                 (values (##car hit2) #t))
               (let ((bind (resolve-identifier id)))
                 (values sym (and bind (local-binding? bind) #t))))))))
-    (let ((sym (stx-e id)))
-      (values sym (and (memq sym (compile-local-env-ref)) #t)))))
+    (let ((sym (stx-e id))
+          (le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                (##vector-ref stk 2)
+                (current-compile-local-env))))
+      (values sym (and (memq sym le) #t)))))
+
+(def (identifier-symbol+local? id)
+  (identifier-symbol+local?/stk id (current-compile-context-stack)))
 
 (def (generate-runtime-binding-id* id)
   (if (identifier? id)

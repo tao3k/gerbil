@@ -1597,10 +1597,10 @@ namespace: gxc
 (def (generate-meta-begin-syntax% self stx)
   (ast-case stx ()
     ((_ . body)
-     (let* ((phi (fx1+ (current-expander-phi)))
+     (let* ((phi (fx1+ (compile-expander-phi-ref)))
             (block (meta-state-begin-phi! (@ self state) phi))
             (compiled
-             (parameterize ((current-expander-phi phi))
+             (with-compile-expander-phi phi
                (apply-generate-meta-phi #'(%#begin . body) state: (@ self state)))))
        (ast-case compiled (%#begin)
          ((%#begin . body)

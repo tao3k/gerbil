@@ -91,31 +91,63 @@ namespace: gxc
             (method self stx))))
       (method self stx))))
 
+(def (compile-e-fast self stx frame)
+  (declare (not safe))
+  (let* ((fast-ast? (and (##structure? stx)
+                         (##eq? (##type-id (##structure-type stx)) 'gerbil#AST::t)))
+         (e (cond
+             ((##pair? stx) stx)
+             (fast-ast? (&AST-e stx))
+             (else (stx-e stx))))
+         (hd (##car e))
+         (tag (if (##symbol? hd) hd (stx-e hd)))
+         (method
+          (if (and frame
+                   (##eq? (##structure-type self) (##vector-ref frame 0))
+                   (or (##vector-ref frame 2)
+                       (##fx= (##vector-ref frame 3) (__mop-method-epoch))))
+            (symbolic-table-ref (##vector-ref frame 1) tag #f)
+            (method-ref self tag))))
+    (if method
+      (cond
+       ((##pair? stx)
+        (method self stx))
+       (fast-ast?
+        (let ((src (&AST-source stx)))
+          (if src
+            (let ((stk (if frame (##vector-ref frame 4) (current-compile-context-stack))))
+              (if stk
+                (let* ((buf (##vector-ref stk 0))
+                       (top (##vector-ref stk 1)))
+                  (if (##fx< top (##vector-length buf))
+                    (begin
+                      (##vector-set! buf top src)
+                      (##vector-set! stk 1 (##fx+ top 1))
+                      (let ((res (method self stx)))
+                        (##vector-set! buf top #f)
+                        (##vector-set! stk 1 top)
+                        res))
+                    (begin
+                      (compile-context-stack-push! stk src)
+                      (let ((res (method self stx)))
+                        (compile-context-stack-pop! stk)
+                        res))))
+                (compile-e-apply self stx method frame)))
+            (method self stx))))
+       (else
+        (compile-e-apply self stx method frame)))
+      (error "missing method" self tag (syntax->datum stx)))))
+
 ;;; compilation method application
 (def* compile-e
   ((stx)
    (when __DEBUG-COMPILE
      (displayln "@compile " (syntax->datum stx)))
-   (let* ((self (current-compile-method))
-          (frame (current-compile-pass-frame))
-          (tag (stx-car-e stx))
-          (method (compile-e-dispatch self tag frame)))
-     (if method
-       (if (##pair? stx)
-         (method self stx)
-         (compile-e-apply self stx method frame))
-       (error "missing method" self tag (syntax->datum stx)))))
+   (compile-e-fast (current-compile-method) stx (current-compile-pass-frame)))
   ((self stx)
    (when __DEBUG-COMPILE
      (displayln "@compile " (syntax->datum stx)))
-   (let* ((frame (current-compile-pass-frame))
-          (tag (stx-car-e stx))
-          (method (compile-e-dispatch self tag frame)))
-     (if method
-       (if (##pair? stx)
-         (method self stx)
-         (compile-e-apply self stx method frame))
-       (error "missing method" self tag (syntax->datum stx))))))
+   (compile-e-fast self stx (current-compile-pass-frame))))
 
 (def (stx-car-e stx)
   (declare (not safe))
@@ -166,14 +198,28 @@ namespace: gxc
                              (make-compile-context-stack)))
                     (saved-top (##vector-ref stk 1))
                     (has-state? (##fx>= (##vector-length stk) 5))
+                    (has-session? (##fx>= (##vector-length stk) 11))
                     (saved-le (and has-state? (##vector-ref stk 2)))
                     (saved-pt (and has-state? (##vector-ref stk 3)))
                     (saved-act (and has-state? (##vector-ref stk 4)))
+                    (saved-st (and has-session? (##vector-ref stk 5)))
+                    (saved-lt (and has-session? (##vector-ref stk 6)))
+                    (saved-mut (and has-session? (##vector-ref stk 7)))
+                    (saved-ov (and has-session? (##vector-ref stk 8)))
+                    (saved-tc (and has-session? (##vector-ref stk 9)))
+                    (saved-phi (and has-session? (##vector-ref stk 10)))
                     (frame (##vector klass::t dtab #f ep stk)))
                (when (and has-state? (not saved-act))
                  (##vector-set! stk 2 (current-compile-local-env))
                  (##vector-set! stk 3 (current-compile-path-type))
                  (##vector-set! stk 4 #t))
+               (when has-session?
+                 (##vector-set! stk 5 (current-compile-symbol-table))
+                 (##vector-set! stk 6 (compile-unwrap-symtab (current-compile-local-type)))
+                 (##vector-set! stk 7 (compile-unwrap-symtab (current-compile-mutators)))
+                 (##vector-set! stk 8 (current-compile-optimizer-overlay))
+                 (##vector-set! stk 9 (current-compile-type-changed?))
+                 (##vector-set! stk 10 (current-expander-phi)))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
@@ -184,7 +230,14 @@ namespace: gxc
                    (when has-state?
                      (##vector-set! stk 2 saved-le)
                      (##vector-set! stk 3 saved-pt)
-                     (##vector-set! stk 4 saved-act)))))))))
+                     (##vector-set! stk 4 saved-act))
+                   (when has-session?
+                     (##vector-set! stk 5 saved-st)
+                     (##vector-set! stk 6 saved-lt)
+                     (##vector-set! stk 7 saved-mut)
+                     (##vector-set! stk 8 saved-ov)
+                     (##vector-set! stk 9 saved-tc)
+                     (##vector-set! stk 10 saved-phi)))))))))
 
     ((_ (compile-method arg ...) (klass super ...) slots final: (method implementation) ...)
      (with-syntax ((klass-bind-methods! (stx-identifier #'klass #'klass "-bind-methods!"))
@@ -208,14 +261,28 @@ namespace: gxc
                              (make-compile-context-stack)))
                     (saved-top (##vector-ref stk 1))
                     (has-state? (##fx>= (##vector-length stk) 5))
+                    (has-session? (##fx>= (##vector-length stk) 11))
                     (saved-le (and has-state? (##vector-ref stk 2)))
                     (saved-pt (and has-state? (##vector-ref stk 3)))
                     (saved-act (and has-state? (##vector-ref stk 4)))
+                    (saved-st (and has-session? (##vector-ref stk 5)))
+                    (saved-lt (and has-session? (##vector-ref stk 6)))
+                    (saved-mut (and has-session? (##vector-ref stk 7)))
+                    (saved-ov (and has-session? (##vector-ref stk 8)))
+                    (saved-tc (and has-session? (##vector-ref stk 9)))
+                    (saved-phi (and has-session? (##vector-ref stk 10)))
                     (frame (##vector klass::t dtab #t 0 stk)))
                (when (and has-state? (not saved-act))
                  (##vector-set! stk 2 (current-compile-local-env))
                  (##vector-set! stk 3 (current-compile-path-type))
                  (##vector-set! stk 4 #t))
+               (when has-session?
+                 (##vector-set! stk 5 (current-compile-symbol-table))
+                 (##vector-set! stk 6 (compile-unwrap-symtab (current-compile-local-type)))
+                 (##vector-set! stk 7 (compile-unwrap-symtab (current-compile-mutators)))
+                 (##vector-set! stk 8 (current-compile-optimizer-overlay))
+                 (##vector-set! stk 9 (current-compile-type-changed?))
+                 (##vector-set! stk 10 (current-expander-phi)))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
@@ -226,7 +293,14 @@ namespace: gxc
                    (when has-state?
                      (##vector-set! stk 2 saved-le)
                      (##vector-set! stk 3 saved-pt)
-                     (##vector-set! stk 4 saved-act)))))))))))
+                     (##vector-set! stk 4 saved-act))
+                   (when has-session?
+                     (##vector-set! stk 5 saved-st)
+                     (##vector-set! stk 6 saved-lt)
+                     (##vector-set! stk 7 saved-mut)
+                     (##vector-set! stk 8 saved-ov)
+                     (##vector-set! stk 9 saved-tc)
+                     (##vector-set! stk 10 saved-phi)))))))))))
 
 ;;; some primitive method mixins
 (def (void-method self stx)
@@ -407,7 +481,7 @@ namespace: gxc
      (compile-e self (last #'body)))))
 
 (def (apply-begin-syntax% self stx)
-  (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
+  (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
     (apply-begin% self stx)))
 
 (def (apply-module% self stx)
@@ -431,7 +505,7 @@ namespace: gxc
 (def (apply-define-syntax% self stx)
   (ast-case stx ()
     ((_ id expr)
-     (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
+     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
        (compile-e self #'expr)))))
 
 (def (apply-body-lambda% self stx)
@@ -482,7 +556,7 @@ namespace: gxc
 (def (xform-begin-syntax% self stx)
   (ast-case stx ()
     ((_ . forms)
-     (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
+     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
        (let (forms (map (cut compile-e self <>) #'forms))
          (xform-wrap-source
           ['%#begin-syntax forms ...]
@@ -513,7 +587,7 @@ namespace: gxc
 (def (xform-define-syntax% self stx)
   (ast-case stx ()
     ((_ id expr)
-     (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
+     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
        (let (expr (compile-e self #'expr))
          (xform-wrap-source
           ['%#define-syntax #'id expr]

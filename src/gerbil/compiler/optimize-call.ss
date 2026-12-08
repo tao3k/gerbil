@@ -7,6 +7,8 @@ namespace: gxc
 
 (import "../core/expander"
         "../expander"
+        (only-in "../runtime/util"
+                 __atomic-slot-load __atomic-slot-exchange! __memory-order-code)
         "base"
         "method"
         "compile"
@@ -14,6 +16,7 @@ namespace: gxc
         "optimize-xform"
         "optimize-top")
 (export #t)
+(extern namespace: #f symbolic-table-ref __mop-method-epoch)
 
 ;; method to optimize direct procedure calls
 (defcompile-method (apply-optimize-call) (::optimize-call ::basic-xform) ()
@@ -46,7 +49,7 @@ namespace: gxc
      (let* ((rator-id (identifier-symbol #'rator))
             (rator-type (optimizer-resolve-type rator-id)))
        (cond
-        ((hash-get special-procedure-optimizers rator-id)
+        ((symbolic-table-ref special-procedure-optimizers-raw rator-id #f)
          => (lambda (optimize)
               (optimize self stx)))
          ((or (not rator-type)
@@ -55,7 +58,7 @@ namespace: gxc
          (xform-call% self stx))
         ((!procedure? rator-type)
          (verbose "optimize-call " rator-id  " => " rator-type " " (!type-id rator-type))
-         (let (optimized {rator-type.optimize-call self stx #'(rand ...)})
+         (let (optimized (procedure-optimize-call/direct rator-type self stx #'(rand ...)))
            (ast-case optimized (%#call %#ref)
              ((%#call (%#ref optimized-rator) arg ...)
               (let* ((optimized-rator-id (identifier-symbol #'optimized-rator))
@@ -191,10 +194,109 @@ namespace: gxc
   (let ((ht (make-hash-table-symbolic)))
     (hash-put! ht 'cast optimize-special-cast)
     ht))
+(def special-procedure-optimizers-raw
+  (compile-unwrap-symtab special-procedure-optimizers))
+
+;; Linearizable epoch-validated exact-type dispatch for `!procedure` `optimize-call`
+;; and `check-arguments`: checks `ep1 == ep2` around verifying all 11
+;; built-in `!procedure` classes so any concurrent `bind-method!` override or
+;; custom subclass cleanly falls back to full MOP dispatch.
+(def +optimize-call-dispatch-cell+ (##vector (cons -1 #f)))
+
+(def (verify-optimize-call-dispatch!)
+  (let* ((ep1 (__mop-method-epoch))
+         (ok? (and (eq? (find-method !procedure::t #f 'optimize-call) !procedure::optimize-call)
+                   (eq? (find-method !lambda::t #f 'optimize-call) !lambda::optimize-call)
+                   (eq? (find-method !primitive-lambda::t #f 'optimize-call) !lambda::optimize-call)
+                   (eq? (find-method !case-lambda::t #f 'optimize-call) !case-lambda::optimize-call)
+                   (eq? (find-method !primitive-case-lambda::t #f 'optimize-call) !case-lambda::optimize-call)
+                   (eq? (find-method !primitive-predicate::t #f 'optimize-call) !primitive-predicate::optimize-call)
+                   (eq? (find-method !predicate::t #f 'optimize-call) !predicate::optimize-call)
+                   (eq? (find-method !constructor::t #f 'optimize-call) !constructor::optimize-call)
+                   (eq? (find-method !accessor::t #f 'optimize-call) !accessor::optimize-call)
+                   (eq? (find-method !mutator::t #f 'optimize-call) !mutator::optimize-call)
+                   (eq? (find-method !kw-lambda::t #f 'optimize-call) !kw-lambda::optimize-call)
+                   (eq? (find-method !kw-lambda-primary::t #f 'optimize-call) !kw-lambda-primary::optimize-call)
+                   (eq? (find-method !procedure::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !lambda::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !primitive-lambda::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !case-lambda::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !primitive-case-lambda::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !primitive-predicate::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !predicate::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !constructor::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !accessor::t #f 'check-arguments) !accessor::check-arguments)
+                   (eq? (find-method !mutator::t #f 'check-arguments) !mutator::check-arguments)
+                   (eq? (find-method !kw-lambda::t #f 'check-arguments) !procedure::check-arguments)
+                   (eq? (find-method !kw-lambda-primary::t #f 'check-arguments) !procedure::check-arguments)))
+         (ep2 (__mop-method-epoch)))
+    (if (##fx= ep1 ep2)
+      (begin
+        (__atomic-slot-exchange! +optimize-call-dispatch-cell+ 0 (cons ep1 ok?) (__memory-order-code release))
+        ok?)
+      #f)))
+
+(def (optimize-call-dispatch-fast?)
+  (let ((cell (__atomic-slot-load +optimize-call-dispatch-cell+ 0 (__memory-order-code acquire)))
+        (ep (__mop-method-epoch)))
+    (if (##fx= (##car cell) ep)
+      (##cdr cell)
+      (verify-optimize-call-dispatch!))))
+
+(def (procedure-optimize-call/direct rator-type ctx stx args)
+  (if (optimize-call-dispatch-fast?)
+    (let ((t (##structure-type rator-type)))
+      (cond
+       ((or (##eq? t !lambda::t) (##eq? t !primitive-lambda::t))
+        (!lambda::optimize-call rator-type ctx stx args))
+       ((or (##eq? t !case-lambda::t) (##eq? t !primitive-case-lambda::t))
+        (!case-lambda::optimize-call rator-type ctx stx args))
+       ((##eq? t !primitive-predicate::t)
+        (!primitive-predicate::optimize-call rator-type ctx stx args))
+       ((##eq? t !predicate::t)
+        (!predicate::optimize-call rator-type ctx stx args))
+       ((##eq? t !accessor::t)
+        (!accessor::optimize-call rator-type ctx stx args))
+       ((##eq? t !mutator::t)
+        (!mutator::optimize-call rator-type ctx stx args))
+       ((##eq? t !constructor::t)
+        (!constructor::optimize-call rator-type ctx stx args))
+       ((##eq? t !kw-lambda::t)
+        (!kw-lambda::optimize-call rator-type ctx stx args))
+       ((##eq? t !kw-lambda-primary::t)
+        (!kw-lambda-primary::optimize-call rator-type ctx stx args))
+       ((##eq? t !procedure::t)
+        (!procedure::optimize-call rator-type ctx stx args))
+       (else
+        {rator-type.optimize-call ctx stx args})))
+    {rator-type.optimize-call ctx stx args}))
+
+(def (procedure-check-arguments/direct self ctx stx args)
+  (if (optimize-call-dispatch-fast?)
+    (let ((t (##structure-type self)))
+      (cond
+       ((or (##eq? t !lambda::t)
+            (##eq? t !primitive-lambda::t)
+            (##eq? t !case-lambda::t)
+            (##eq? t !primitive-case-lambda::t)
+            (##eq? t !primitive-predicate::t)
+            (##eq? t !predicate::t)
+            (##eq? t !constructor::t)
+            (##eq? t !kw-lambda::t)
+            (##eq? t !kw-lambda-primary::t)
+            (##eq? t !procedure::t))
+        (!procedure::check-arguments self ctx stx args))
+       ((##eq? t !accessor::t)
+        (!accessor::check-arguments self ctx stx args))
+       ((##eq? t !mutator::t)
+        (!mutator::check-arguments self ctx stx args))
+       (else
+        {self.check-arguments ctx stx args})))
+    {self.check-arguments ctx stx args}))
 
 (defmethod {optimize-call !procedure}
   (lambda (self ctx stx args)
-    (if {self.check-arguments ctx stx args}
+    (if (procedure-check-arguments/direct self ctx stx args)
       (using (signature self.signature :- !signature)
         (cond
          ((and signature signature.unchecked)
@@ -540,7 +642,7 @@ namespace: gxc
 
 (defmethod {optimize-call !accessor}
   (lambda (self ctx stx args)
-    (let (arguments-ok? {self.check-arguments ctx stx args})
+    (let (arguments-ok? (procedure-check-arguments/direct self ctx stx args))
       (ast-case args ()
         ((object)
          (let* ((klass (optimizer-resolve-class stx self.id))
@@ -624,7 +726,7 @@ namespace: gxc
 
 (defmethod {optimize-call !mutator}
   (lambda (self ctx stx args)
-    (let (arguments-ok? {self.check-arguments ctx stx args})
+    (let (arguments-ok? (procedure-check-arguments/direct self ctx stx args))
       (ast-case args ()
         ((object value)
          (let* ((klass (optimizer-resolve-class stx self.id))
@@ -740,7 +842,7 @@ namespace: gxc
   (lambda (self ctx stx args)
     (cond
      ((find (cut !lambda-arity-match? <> args) self.clauses)
-      => (lambda (clause) {clause.optimize-call ctx stx args}))
+      => (lambda (clause) (procedure-optimize-call/direct clause ctx stx args)))
      (else
       (raise-compile-error "Illegal case-lambda application; arity mismatch"
                            stx (map !lambda-arity self.clauses))))))

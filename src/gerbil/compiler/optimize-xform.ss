@@ -110,7 +110,7 @@ namespace: gxc
     ((_ id expr)
      (let (sym (identifier-symbol #'id))
        (verbose "collect mutator " sym)
-       (hash-put! (current-compile-mutators) sym #t) ; just set for now
+       (compile-symtab-put! (compile-mutators-ref) sym #t) ; just set for now
        (compile-e self #'expr)))))
 
 ;;; apply-subst-refs

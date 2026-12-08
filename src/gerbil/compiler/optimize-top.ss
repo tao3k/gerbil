@@ -7,16 +7,22 @@ namespace: gxc
 
 (import "../core/expander"
         "../expander"
+        (only-in "../runtime/util"
+                 __atomic-slot-load __atomic-slot-exchange! __memory-order-code)
         "base"
         "method"
         "compile"
         "optimize-base"
         "optimize-xform")
 (export #t)
+(extern namespace: #f symbolic-table-ref __mop-method-epoch)
 
 (def (mutable-binding? id)
-  (let (sym (identifier-symbol id))
-    (hash-get (current-compile-mutators) sym)))
+  (let* ((stk (current-compile-context-stack))
+         (active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
+         (sym (identifier-symbol/stk id stk))
+         (muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
+    (and muts (compile-symtab-get muts sym))))
 
 ;; Only immutable local bindings are immune to cross-module setters / SMP writes.
 (def (local-binding-id? id sym)
@@ -26,9 +32,13 @@ namespace: gxc
     (and (memq sym (compile-local-env-ref)) #t)))
 
 (def (stable-binding? id)
-  (let-values (((sym local?) (identifier-symbol+local? id)))
-    (and local?
-         (not (hash-get (current-compile-mutators) sym)))))
+  (let ((stk (current-compile-context-stack)))
+    (let-values (((sym local?) (identifier-symbol+local?/stk id stk)))
+      (and local?
+           (let ((muts (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+                         (##vector-ref stk 7)
+                         (current-compile-mutators))))
+             (not (and muts (compile-symtab-get muts sym))))))))
 
 ;; method to collect top level type information; types for top level bindings
 (defcompile-method (apply-collect-top-level-type-info)
@@ -167,7 +177,7 @@ namespace: gxc
            ((annotation . args)
             (identifier? #'annotation)
             (cond
-             ((hash-get basic-expression-type-annotations (stx-e #'annotation))
+             ((symbolic-table-ref basic-expression-type-annotations-raw (stx-e #'annotation) #f)
               => (lambda (type-e) (type-e cur #'ann)))
              (else (lp #'expr))))
            (_ (lp #'expr)))))
@@ -194,39 +204,41 @@ namespace: gxc
             (lp (last #'body))))))
       (else #f))))
 
-(def (basic-expression-type-eval stx raw?)
+(def (basic-expression-type-eval/stk stx raw? stk)
   (case (stx-car-e stx)
     ((%#ref)
      (ast-case stx ()
        ((_ id)
-        (optimizer-resolve-type (identifier-symbol #'id)))))
+        (optimizer-resolve-type/stk (identifier-symbol/stk #'id stk) stk))))
     ((%#quote)
-     (basic-expression-type-quote% #f stx))
+     (basic-expression-type-quote/stk stx stk))
     ((%#call)
-     (basic-expression-type-call/eval stx raw?))
+     (basic-expression-type-call/eval stx raw? stk))
     ((%#if)
      (ast-case stx ()
        ((_ test K E)
-        (let ((cur-path (compile-path-type-ref)))
+        (let ((cur-path (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                          (##vector-ref stk 3)
+                          (current-compile-path-type))))
           (let-values (((true-path false-path) (expression-path-types #'test)))
             (greatest-common-type stx
               (if (eq? true-path cur-path)
-                (basic-expression-type-eval #'K raw?)
+                (basic-expression-type-eval/stk #'K raw? stk)
                 (with-compile-path-type true-path
-                  (basic-expression-type-eval #'K raw?)))
+                  (basic-expression-type-eval/stk #'K raw? stk)))
               (if (eq? false-path cur-path)
-                (basic-expression-type-eval #'E raw?)
+                (basic-expression-type-eval/stk #'E raw? stk)
                 (with-compile-path-type false-path
-                  (basic-expression-type-eval #'E raw?)))))))))
+                  (basic-expression-type-eval/stk #'E raw? stk)))))))))
     ((%#let-values %#letrec-values %#letrec*-values)
      (ast-case stx ()
        ((_ ((hd _) ...) . body)
         (with-compile-local-env (xform-let-locals #'(hd ...))
-          (basic-expression-type-eval (last #'body) raw?)))))
+          (basic-expression-type-eval/stk (last #'body) raw? stk)))))
     ((%#begin)
      (ast-case stx ()
        ((_ . body)
-        (basic-expression-type-eval (last #'body) raw?))))
+        (basic-expression-type-eval/stk (last #'body) raw? stk))))
     ((%#begin-annotation)
      (ast-case stx ()
        ((_ ann expr)
@@ -234,11 +246,11 @@ namespace: gxc
           ((annotation . args)
            (identifier? #'annotation)
            (cond
-            ((hash-get basic-expression-type-annotations (stx-e #'annotation))
+            ((symbolic-table-ref basic-expression-type-annotations-raw (stx-e #'annotation) #f)
              => (lambda (type-e) (type-e stx #'ann)))
             (else
-             (basic-expression-type-eval #'expr raw?))))
-          (_ (basic-expression-type-eval #'expr raw?))))))
+             (basic-expression-type-eval/stk #'expr raw? stk))))
+          (_ (basic-expression-type-eval/stk #'expr raw? stk))))))
     ((%#lambda)
      (if raw?
        (raw-expression-type-lambda% #f stx)
@@ -247,15 +259,18 @@ namespace: gxc
      (basic-expression-type-case-lambda% #f stx))
     (else #f)))
 
+(def (basic-expression-type-eval stx raw?)
+  (basic-expression-type-eval/stk stx raw? (current-compile-context-stack)))
+
 (def (apply-basic-expression-type stx)
   (when __DEBUG-COMPILE
     (displayln "@compile " (syntax->datum stx)))
-  (basic-expression-type-eval stx #f))
+  (basic-expression-type-eval/stk stx #f (current-compile-context-stack)))
 
 (def (apply-raw-expression-type stx)
   (when __DEBUG-COMPILE
     (displayln "@compile " (syntax->datum stx)))
-  (basic-expression-type-eval stx #t))
+  (basic-expression-type-eval/stk stx #t (current-compile-context-stack)))
 
 ;;; apply-collect-top-level-type-infp
 (def (collect-top-level-type-define-values% self stx)
@@ -290,7 +305,8 @@ namespace: gxc
     ((_ ann body) (void))))
 
 (def (eval-in-ssxi-context expr)
-  (parameterize ((current-expander-context (make-top-context)))
+  (parameterize ((current-compile-context-stack #f)
+                 (current-expander-context (make-top-context)))
     (eval '(import :gerbil/compiler/ssxi))
     (eval-syntax expr)))
 
@@ -385,8 +401,8 @@ namespace: gxc
       ((id)
        (identifier? #'id)
        (let ((sym (identifier-symbol #'id))
-             (muts (and skip-mutated? (current-compile-mutators))))
-         (unless (and muts (hash-get muts sym))
+             (muts (and skip-mutated? (compile-mutators-ref))))
+         (unless (and muts (compile-symtab-get muts sym))
            (alet (type (expression-type expr))
              (if (!class-meta? type)
                (begin
@@ -494,8 +510,9 @@ namespace: gxc
   (ast-case stx ()
     ((_ (id) expr)
      (identifier? #'id)
-     (let (sym (identifier-symbol #'id))
-       (unless (hash-get (current-compile-mutators) sym)
+     (let ((sym (identifier-symbol #'id))
+           (muts (compile-mutators-ref)))
+       (unless (and muts (compile-symtab-get muts sym))
          (alet (type (apply-basic-expression-type #'expr))
            (unless (!class-meta? type)
              (optimizer-declare-type! sym type))))
@@ -504,12 +521,13 @@ namespace: gxc
      (compile-e self #'expr))))
 
 (def (refine-type-let-values% self stx)
+  (def muts (compile-mutators-ref))
   (def (collect-e hd expr)
     (ast-case hd ()
       ((id)
        (identifier? #'id)
        (let (sym (identifier-symbol #'id))
-         (unless (hash-get (current-compile-mutators) sym)
+         (unless (and muts (compile-symtab-get muts sym))
            (alet (type (apply-basic-expression-type expr))
              (unless (!class-meta? type)
                (optimizer-declare-type! sym type #t))))))
@@ -524,12 +542,13 @@ namespace: gxc
          (compile-e self #'body))))))
 
 (def (refine-type-letrec-values% self stx)
+  (def muts (compile-mutators-ref))
   (def (collect-e hd expr)
     (ast-case hd ()
       ((id)
        (identifier? #'id)
        (let (sym (identifier-symbol #'id))
-         (unless (hash-get (current-compile-mutators) sym)
+         (unless (and muts (compile-symtab-get muts sym))
            (alet (type (apply-basic-expression-type expr))
              (unless (!class-meta? type)
                (optimizer-declare-type! sym type #t))))))
@@ -560,6 +579,8 @@ namespace: gxc
 
 ;;; apply-basic-expression-type (pure read-only symbolic table for parallel SMP workers)
 (def basic-expression-type-annotations (make-hash-table-symbolic))
+(def basic-expression-type-annotations-raw
+  (compile-unwrap-symtab basic-expression-type-annotations))
 (defrules defbasic-expression-type-annotations ()
   ((_ (id type-e) ...)
    (begin
@@ -572,7 +593,7 @@ namespace: gxc
        ((annotation . args)
         (identifier? #'annotation)
         (cond
-         ((hash-get basic-expression-type-annotations (stx-e #'annotation))
+         ((symbolic-table-ref basic-expression-type-annotations-raw (stx-e #'annotation) #f)
           => (lambda (type-e) (type-e stx #'ann)))
          (else
           (compile-e self #'expr))))
@@ -750,28 +771,121 @@ namespace: gxc
                           (make-!signature return: return-type))))))))
 
 (def basic-expression-type-special (make-hash-table-symbolic))
+(def basic-expression-type-special-raw
+  (compile-unwrap-symtab basic-expression-type-special))
 (defrules defbasic-expression-type-special ()
   ((_ (id type-e) ...)
    (begin
      (hash-put! basic-expression-type-special 'id type-e) ...)))
 
-(def (basic-expression-type-call/eval stx raw?)
+;; Linearizable epoch-validated exact-type dispatch for `!procedure` `return-type`
+;; and `apply-return-type`: checks `ep1 == ep2` around verifying all 11
+;; built-in `!procedure` classes so any concurrent `bind-method!` override or
+;; custom subclass cleanly falls back to full MOP dispatch.
+(def +return-type-dispatch-cell+ (##vector (cons -1 #f)))
+
+(def (verify-return-type-dispatch!)
+  (let* ((ep1 (__mop-method-epoch))
+         (ok? (and (eq? (find-method !procedure::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !lambda::t #f 'return-type) !lambda::return-type)
+                   (eq? (find-method !primitive-lambda::t #f 'return-type) !lambda::return-type)
+                   (eq? (find-method !case-lambda::t #f 'return-type) !case-lambda::return-type)
+                   (eq? (find-method !primitive-case-lambda::t #f 'return-type) !case-lambda::return-type)
+                   (eq? (find-method !kw-lambda::t #f 'return-type) !kw-lambda::return-type)
+                   (eq? (find-method !kw-lambda-primary::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !predicate::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !primitive-predicate::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !constructor::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !accessor::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !mutator::t #f 'return-type) !procedure::return-type)
+                   (eq? (find-method !procedure::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !lambda::t #f 'apply-return-type) !lambda::apply-return-type)
+                   (eq? (find-method !primitive-lambda::t #f 'apply-return-type) !lambda::apply-return-type)
+                   (eq? (find-method !case-lambda::t #f 'apply-return-type) !case-lambda::apply-return-type)
+                   (eq? (find-method !primitive-case-lambda::t #f 'apply-return-type) !case-lambda::apply-return-type)
+                   (eq? (find-method !kw-lambda::t #f 'apply-return-type) !kw-lambda::apply-return-type)
+                   (eq? (find-method !kw-lambda-primary::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !predicate::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !primitive-predicate::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !constructor::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !accessor::t #f 'apply-return-type) !procedure::apply-return-type)
+                   (eq? (find-method !mutator::t #f 'apply-return-type) !procedure::apply-return-type)))
+         (ep2 (__mop-method-epoch)))
+    (if (##fx= ep1 ep2)
+      (begin
+        (__atomic-slot-exchange! +return-type-dispatch-cell+ 0 (cons ep1 ok?) (__memory-order-code release))
+        ok?)
+      #f)))
+
+(def (return-type-dispatch-fast?)
+  (let ((cell (__atomic-slot-load +return-type-dispatch-cell+ 0 (__memory-order-code acquire)))
+        (ep (__mop-method-epoch)))
+    (if (##fx= (##car cell) ep)
+      (##cdr cell)
+      (verify-return-type-dispatch!))))
+
+(def (procedure-return-type/direct rator-type ctx stx args)
+  (if (return-type-dispatch-fast?)
+    (let ((t (##structure-type rator-type)))
+      (cond
+       ((or (##eq? t !lambda::t) (##eq? t !primitive-lambda::t))
+        (!lambda::return-type rator-type ctx stx args))
+       ((or (##eq? t !case-lambda::t) (##eq? t !primitive-case-lambda::t))
+        (!case-lambda::return-type rator-type ctx stx args))
+       ((or (##eq? t !primitive-predicate::t)
+            (##eq? t !predicate::t)
+            (##eq? t !accessor::t)
+            (##eq? t !mutator::t)
+            (##eq? t !constructor::t)
+            (##eq? t !kw-lambda-primary::t)
+            (##eq? t !procedure::t))
+        (!procedure::return-type rator-type ctx stx args))
+       ((##eq? t !kw-lambda::t)
+        (!kw-lambda::return-type rator-type ctx stx args))
+       (else
+        {rator-type.return-type ctx stx args})))
+    {rator-type.return-type ctx stx args}))
+
+(def (procedure-apply-return-type/direct rator-type ctx stx args)
+  (if (return-type-dispatch-fast?)
+    (let ((t (##structure-type rator-type)))
+      (cond
+       ((or (##eq? t !lambda::t) (##eq? t !primitive-lambda::t))
+        (!lambda::apply-return-type rator-type ctx stx args))
+       ((or (##eq? t !case-lambda::t) (##eq? t !primitive-case-lambda::t))
+        (!case-lambda::apply-return-type rator-type ctx stx args))
+       ((or (##eq? t !primitive-predicate::t)
+            (##eq? t !predicate::t)
+            (##eq? t !accessor::t)
+            (##eq? t !mutator::t)
+            (##eq? t !constructor::t)
+            (##eq? t !kw-lambda-primary::t)
+            (##eq? t !procedure::t))
+        (!procedure::apply-return-type rator-type ctx stx args))
+       ((##eq? t !kw-lambda::t)
+        (!kw-lambda::apply-return-type rator-type ctx stx args))
+       (else
+        {rator-type.apply-return-type ctx stx args})))
+    {rator-type.apply-return-type ctx stx args}))
+
+(def (basic-expression-type-call/eval stx raw? (stk (current-compile-context-stack)))
   (def (type-e rator rator-type args)
     (cond
      ((not rator-type) #f)
      ((!procedure? rator-type)
-      {rator-type.return-type #f stx args})
+      (procedure-return-type/direct rator-type #f stx args))
      (else #f)))
 
   (ast-case stx (%#ref)
     ((_ (%#ref id) . args)
-     (cond
-      ((hash-get basic-expression-type-special (identifier-symbol #'id))
-       => (lambda (type-e) (type-e #f stx)))
-      (else
-       (type-e #'id (optimizer-resolve-type (identifier-symbol #'id)) #'args))))
+     (let ((sym (identifier-symbol/stk #'id stk)))
+       (cond
+        ((symbolic-table-ref basic-expression-type-special-raw sym #f)
+         => (lambda (type-e) (type-e #f stx)))
+        (else
+         (type-e #'id (optimizer-resolve-type/stk sym stk) #'args)))))
     ((_ rator . args)
-     (type-e #'rator (basic-expression-type-eval #'rator raw?) #'args))))
+     (type-e #'rator (basic-expression-type-eval/stk #'rator raw? stk) #'args))))
 
 (def (basic-expression-type-call% self stx)
   (basic-expression-type-call/eval stx #f))
@@ -795,7 +909,7 @@ namespace: gxc
              (parameterize ((current-return-type-visited (cons self visited)))
                (alet (dispatch-type (optimizer-lookup-type self.dispatch))
                  (and (!procedure? dispatch-type)
-                      {dispatch-type.return-type ctx stx args})))))
+                      (procedure-return-type/direct dispatch-type ctx stx args))))))
       (!procedure::return-type self ctx stx args))))
 
 (defmethod {apply-return-type !lambda}
@@ -805,7 +919,7 @@ namespace: gxc
   (lambda (self ctx stx args)
     (cond
      ((find (cut !lambda-arity-match? <> args) self.clauses)
-      => (lambda (clause) {clause.return-type ctx stx args}))
+      => (lambda (clause) (procedure-return-type/direct clause ctx stx args)))
      (else
       (!procedure::return-type self ctx stx args)))))
 
@@ -816,7 +930,7 @@ namespace: gxc
                     self.clauses))
            (candidate-types
             (map (lambda (candidate)
-                   {candidate.apply-return-type ctx stx args})
+                   (procedure-apply-return-type/direct candidate ctx stx args))
                  candidates)))
       (if (pair? candidate-types)
         (foldl (lambda (candidate-type ret)
@@ -831,9 +945,9 @@ namespace: gxc
     (match (optimizer-lookup-type self.dispatch)
       ((!kw-lambda-primary _ _ keys main)
        (alet (main-type (optimizer-lookup-type main))
-         {main-type.return-type ctx stx (extract-keyword-args args)}))
+         (procedure-return-type/direct main-type ctx stx (extract-keyword-args args))))
       ((? !procedure? proc)
-       {proc.return-type ctx stx (extract-keyword-args args)})
+       (procedure-return-type/direct proc ctx stx (extract-keyword-args args)))
       (else #f))))
 
 (defmethod {apply-return-type !kw-lambda}
@@ -841,9 +955,9 @@ namespace: gxc
     (match (optimizer-lookup-type self.dispatch)
       ((!kw-lambda-primary _ _ keys main)
        (alet (main-type (optimizer-lookup-type main))
-         {main-type.apply-return-type ctx stx (extract-keyword-args args)}))
+         (procedure-apply-return-type/direct main-type ctx stx (extract-keyword-args args))))
       ((? !procedure? proc)
-       {proc.apply-return-type ctx stx (extract-keyword-args args)})
+       (procedure-apply-return-type/direct proc ctx stx (extract-keyword-args args)))
       (else #f))))
 
 (def (extract-keyword-args args)
@@ -894,7 +1008,7 @@ namespace: gxc
 (def (basic-expression-type-special-apply ctx stx)
   (def (type-e rator rator-type args)
     (and (!procedure? rator-type)
-         {rator-type.apply-return-type ctx stx args}))
+         (procedure-apply-return-type/direct rator-type ctx stx args)))
   (ast-case stx (%#ref)
     ((_ _ (%#ref -kw-dispatch) kwt rator . args)
      (free-identifier=? #'-kw-dispatch 'keyword-dispatch)
@@ -988,49 +1102,52 @@ namespace: gxc
     (optimizer-resolve-class stx 'procedure::t))
    (else #f)))
 
-(def (basic-expression-type-quote% self stx)
+(def (basic-expression-type-quote/stk stx stk)
   (ast-case stx ()
     ((_ value)
      (let (obj (stx-e #'value))
        (cond
         ((immediate? obj)
          (cond
-          ((char? obj)       (optimizer-resolve-class stx 'char::t))
-          ((true? obj)       (optimizer-resolve-class stx 'true::t))
-          ((not obj)         (optimizer-resolve-class stx 'false::t))
-          ((void? obj)       (optimizer-resolve-class stx 'void::t))
-          ((eof-object? obj) (optimizer-resolve-class stx 'eof::t))
-          ((fixnum? obj)     (optimizer-resolve-class stx 'fixnum::t))
-          ((flonum? obj)     (optimizer-resolve-class stx 'flonum::t))
-          ((null? obj)       (optimizer-resolve-class stx 'null::t))
-          (else              (optimizer-resolve-class stx 'special::t))))
+          ((char? obj)       (optimizer-resolve-class/stk stx 'char::t stk))
+          ((true? obj)       (optimizer-resolve-class/stk stx 'true::t stk))
+          ((not obj)         (optimizer-resolve-class/stk stx 'false::t stk))
+          ((void? obj)       (optimizer-resolve-class/stk stx 'void::t stk))
+          ((eof-object? obj) (optimizer-resolve-class/stk stx 'eof::t stk))
+          ((fixnum? obj)     (optimizer-resolve-class/stk stx 'fixnum::t stk))
+          ((flonum? obj)     (optimizer-resolve-class/stk stx 'flonum::t stk))
+          ((null? obj)       (optimizer-resolve-class/stk stx 'null::t stk))
+          (else              (optimizer-resolve-class/stk stx 'special::t stk))))
         ((number? obj)
          (cond
-          ((flonum? obj)   (optimizer-resolve-class stx 'flonum::t))
-          ((##bignum? obj) (optimizer-resolve-class stx 'bignum::t))
-          ((##ratnum? obj) (optimizer-resolve-class stx 'ratnum::t))
-          ((##cpxnum? obj) (optimizer-resolve-class stx 'cpxnum::t))
+          ((flonum? obj)   (optimizer-resolve-class/stk stx 'flonum::t stk))
+          ((##bignum? obj) (optimizer-resolve-class/stk stx 'bignum::t stk))
+          ((##ratnum? obj) (optimizer-resolve-class/stk stx 'ratnum::t stk))
+          ((##cpxnum? obj) (optimizer-resolve-class/stk stx 'cpxnum::t stk))
           (else #f)))
-        ((symbol? obj)  (optimizer-resolve-class stx 'symbol::t))
-        ((keyword? obj) (optimizer-resolve-class stx 'keyword::t))
-        ((pair? obj)    (optimizer-resolve-class stx 'pair::t))
+        ((symbol? obj)  (optimizer-resolve-class/stk stx 'symbol::t stk))
+        ((keyword? obj) (optimizer-resolve-class/stk stx 'keyword::t stk))
+        ((pair? obj)    (optimizer-resolve-class/stk stx 'pair::t stk))
         ((sequence? obj)
          (cond
-          ((vector? obj)    (optimizer-resolve-class stx 'vector::t))
-          ((string? obj)    (optimizer-resolve-class stx 'string::t))
-          ((u8vector? obj)  (optimizer-resolve-class stx 'u8vector::t))
-          ((s8vector? obj)  (optimizer-resolve-class stx 's8vector::t))
-          ((u16vector? obj) (optimizer-resolve-class stx 'u16vector::t))
-          ((s16vector? obj) (optimizer-resolve-class stx 's16vector::t))
-          ((u32vector? obj) (optimizer-resolve-class stx 'u32vector::t))
-          ((s32vector? obj) (optimizer-resolve-class stx 's32vector::t))
-          ((u64vector? obj) (optimizer-resolve-class stx 'u64vector::t))
-          ((s64vector? obj) (optimizer-resolve-class stx 's64vector::t))
-          ((f32vector? obj) (optimizer-resolve-class stx 'f32vector::t))
-          ((f64vector? obj) (optimizer-resolve-class stx 'f64vector::t))
+          ((vector? obj)    (optimizer-resolve-class/stk stx 'vector::t stk))
+          ((string? obj)    (optimizer-resolve-class/stk stx 'string::t stk))
+          ((u8vector? obj)  (optimizer-resolve-class/stk stx 'u8vector::t stk))
+          ((s8vector? obj)  (optimizer-resolve-class/stk stx 's8vector::t stk))
+          ((u16vector? obj) (optimizer-resolve-class/stk stx 'u16vector::t stk))
+          ((s16vector? obj) (optimizer-resolve-class/stk stx 's16vector::t stk))
+          ((u32vector? obj) (optimizer-resolve-class/stk stx 'u32vector::t stk))
+          ((s32vector? obj) (optimizer-resolve-class/stk stx 's32vector::t stk))
+          ((u64vector? obj) (optimizer-resolve-class/stk stx 'u64vector::t stk))
+          ((s64vector? obj) (optimizer-resolve-class/stk stx 's64vector::t stk))
+          ((f32vector? obj) (optimizer-resolve-class/stk stx 'f32vector::t stk))
+          ((f64vector? obj) (optimizer-resolve-class/stk stx 'f64vector::t stk))
           (else #f)))
-        ((box? obj) (optimizer-resolve-class stx 'box::t))
+        ((box? obj) (optimizer-resolve-class/stk stx 'box::t stk))
         (else #f))))))
+
+(def (basic-expression-type-quote% self stx)
+  (basic-expression-type-quote/stk stx (current-compile-context-stack)))
 
 ;;; apply-lift-top-lambdas
 (def (dispatch-lambda-form? form)

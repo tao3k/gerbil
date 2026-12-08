@@ -20,6 +20,7 @@ namespace: gxc
         "optimize-ann"
         "optimize-call")
 (export #t)
+(extern namespace: #f make-symbolic-table)
 
 (def +optimizer-info-mutex+ (make-mutex 'compiler/optimizer-info))
 (def +shared-optimizer-snapshot-info+ #f)
@@ -324,13 +325,15 @@ namespace: gxc
                 ;; THEN purge all loaded namespaces (including any re-entrant superclasses)
                 ;; from `+deferred-ssxi-by-ns-cell+`, and refresh caller's private snapshot!
                 (let ((load-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                       (make-symbolic-table #f 0)
+                                                       (make-symbolic-table #f 0)
                                                        (make-hash-table-eq)
-                                                       (make-hash-table-eq)
-                                                       (make-hash-table-eq)))
+                                                       (make-symbolic-table #f 0)))
                       (load-class-ov (make-hash-table-eq))
                       (load-delta (box [])))
                   (set! +completed-reentrant-ns+ [])
-                  (parameterize ((current-compile-optimizer-info +shared-optimizer-snapshot-info+)
+                  (parameterize ((current-compile-context-stack #f)
+                                 (current-compile-optimizer-info +shared-optimizer-snapshot-info+)
                                  (current-compile-optimizer-overlay load-ov)
                                  (current-compile-class-methods-overlay load-class-ov)
                                  (current-compile-optimizer-delta load-delta))
@@ -388,7 +391,10 @@ namespace: gxc
     (set-box! +shared-optimizer-info-box+ (make-optimizer-info))
     (set! +shared-optimizer-snapshot-info+ (make-optimizer-info))
     (set-box! +shared-optimizer-snapshot-box+
-      (vector (make-sharded-table) (make-sharded-table) (make-sharded-table)))
+      (vector (make-sharded-symbolic-table)
+              (make-sharded-symbolic-table)
+              (make-sharded-symbolic-table)
+              (make-sharded-table)))
     (set! +shared-optimizer-class-type-keys+ (make-hash-table-eq))))
 
 ;; sticky to persist across batch compilation and avoid reloading ssxi modules
@@ -441,6 +447,7 @@ namespace: gxc
            (pending-classes (make-hash-table-eq))
            (type-updates [])
            (class-updates [])
+           (class-name-updates [])
            (method-updates []))
       (for-each
        (lambda (entry)
@@ -454,28 +461,32 @@ namespace: gxc
            (['clear-type sym]
             (set! type-updates (cons (cons sym +optimizer-cleared+) type-updates)))
            (['class sym klass]
+            (alet (prev (or (hash-get pending-classes sym)
+                            (sharded-symbolic-get cur-classes sym)))
+              (set! class-name-updates (cons (cons prev +optimizer-cleared+) class-name-updates)))
             (hash-put! pending-classes sym klass)
             (set! class-updates (cons (cons sym klass) class-updates))
-            (set! class-updates (cons (cons klass sym) class-updates)))
+            (set! class-name-updates (cons (cons klass sym) class-name-updates)))
            (['builtin-class sym klass]
             (unless (or (hash-get pending-classes sym)
-                        (sharded-get cur-classes sym))
+                        (sharded-symbolic-get cur-classes sym))
               (hash-put! pending-classes sym klass)
               (set! class-updates (cons (cons sym klass) class-updates))
-              (set! class-updates (cons (cons klass sym) class-updates))))
+              (set! class-name-updates (cons (cons klass sym) class-name-updates))))
            (['method-flag sym]
             (set! method-updates (cons (cons sym #t) method-updates)))
            (['method type-t method sym rebind?]
             (set! method-updates (cons (cons sym #t) method-updates))
             (alet (klass (or (hash-get pending-classes type-t)
-                             (sharded-get cur-classes type-t)))
+                             (sharded-symbolic-get cur-classes type-t)))
               (let* ((old (!class-methods klass))
                      (tab (if old (hash-copy old) (make-hash-table-eq)))
                      (_ (hash-put! tab method sym))
                      (updated (clone-!class-with-methods klass tab)))
                 (hash-put! pending-classes type-t updated)
                 (set! class-updates (cons (cons type-t updated) class-updates))
-                (set! class-updates (cons (cons updated type-t) class-updates))
+                (set! class-name-updates (cons (cons klass +optimizer-cleared+) class-name-updates))
+                (set! class-name-updates (cons (cons updated type-t) class-name-updates))
                 ;; O(1) stale type-key update instead of O(|types|) full-table scan.
                 (alet (keys (hash-get +shared-optimizer-class-type-keys+ klass))
                   (hash-remove! +shared-optimizer-class-type-keys+ klass)
@@ -487,9 +498,10 @@ namespace: gxc
        entries)
       (let ((new-snap
              (vector
-              (sharded-copy-with-updates (vector-ref snap 0) (reverse type-updates))
-              (sharded-copy-with-updates (vector-ref snap 1) (reverse class-updates))
-              (sharded-copy-with-updates (vector-ref snap 2) (reverse method-updates)))))
+              (sharded-symbolic-copy-with-updates (vector-ref snap 0) (reverse type-updates))
+              (sharded-symbolic-copy-with-updates (vector-ref snap 1) (reverse class-updates))
+              (sharded-symbolic-copy-with-updates (vector-ref snap 2) (reverse method-updates))
+              (sharded-copy-with-updates (vector-ref snap 3) (reverse class-name-updates)))))
         ;; Native C23 release fence before atomic snapshot publish for weak-memory SMP readers.
         (__atomic-fence-release!)
         (set-box! +shared-optimizer-snapshot-box+ new-snap)))))
@@ -511,9 +523,10 @@ namespace: gxc
         (if (eq? base shared)
           (let ((snap-info +shared-optimizer-snapshot-info+)
                 (load-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                 (make-symbolic-table #f 0)
+                                                 (make-symbolic-table #f 0)
                                                  (make-hash-table-eq)
-                                                 (make-hash-table-eq)
-                                                 (make-hash-table-eq)))
+                                                 (make-symbolic-table #f 0)))
                 (load-class-ov (make-hash-table-eq))
                 (load-delta (box [])))
             ;; Track ssxi loaded into +shared-optimizer-snapshot-box+ via snap-info
@@ -534,9 +547,10 @@ namespace: gxc
                 (set! +completed-reentrant-ns+ [])
                 (optimizer-purge-committed-deferred-ns! to-purge)))
             (let ((opt-ov (make-optimizer-overlay (unbox +shared-optimizer-snapshot-box+)
+                                                  (make-symbolic-table #f 0)
+                                                  (make-symbolic-table #f 0)
                                                   (make-hash-table-eq)
-                                                  (make-hash-table-eq)
-                                                  (make-hash-table-eq)))
+                                                  (make-symbolic-table #f 0)))
                   (class-ov (make-hash-table-eq))
                   (delta (box [])))
               (values base snap-info opt-ov class-ov delta)))
@@ -622,16 +636,16 @@ namespace: gxc
             (hash-put! ssxi (expander-context-id ctx) #t)))))))
 
 (def (optimize-module-source! ctx)
-  (parameterize ((current-compile-mutators (make-hash-table-eq))
-                 (current-compile-local-type (make-hash-table-eq))
+  (parameterize ((current-compile-mutators (make-hash-table-symbolic))
+                 (current-compile-local-type (make-hash-table-symbolic))
                  (current-compile-local-counter (box 0)))
     (let (code (optimize-source (module-context-code ctx)))
       (set! (module-context-code ctx) code))))
 
 ;;; optimizer entry point (direct/single-module compatibility)
 (def (optimize! ctx)
-  (parameterize ((current-compile-mutators (make-hash-table-eq))
-                 (current-compile-local-type (make-hash-table-eq))
+  (parameterize ((current-compile-mutators (make-hash-table-symbolic))
+                 (current-compile-local-type (make-hash-table-symbolic))
                  (current-compile-local-counter (box 0)))
     ;; load builtins
     (optimizer-load-builtin-ssxi ctx)
@@ -1233,7 +1247,7 @@ namespace: gxc
 (def (generate-ssxi-begin-syntax% self stx)
   (ast-case stx ()
     ((_ . forms)
-     (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
+     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
        (generate-runtime-begin% self stx)))))
 
 (def (generate-ssxi-module% self stx)

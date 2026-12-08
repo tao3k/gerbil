@@ -135,7 +135,7 @@
 
     (test-case "compile-context-stack pass-state: standalone params, nested passes, and exception unwind"
       (let ((stk (make-compile-context-stack)))
-        (check (vector-length stk) => 5)
+        (check (fx>= (vector-length stk) 5) => #t)
         (check (##vector-ref stk 4) => #f)
         ;; 1. Inactive stack respects external parameterize
         (parameterize ((current-compile-context-stack stk)
