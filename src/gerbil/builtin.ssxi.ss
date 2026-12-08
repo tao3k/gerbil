@@ -1916,8 +1916,8 @@ package: gerbil
  (write-file-u8vector (t::t u8vector::t) void::t effect: (io))
  (write-substring [((string::t fixnum::t fixnum::t) void::t effect: (io))
                    ((string::t fixnum::t fixnum::t port::t) void::t effect: (io))])
- (write-subu8vector [((u8vector::t fixnum::t fixnum::t) void::t effect: (io))
-                     ((u8vector::t fixnum::t fixnum::t port::t) void::t effect: (io))])
+ (write-subu8vector [((u8vector::t fixnum::t fixnum::t) fixnum::t effect: (io))
+                     ((u8vector::t fixnum::t fixnum::t port::t) fixnum::t effect: (io))])
 
  ;;wrong-number-of-arguments-exception-arguments
  ;;wrong-number-of-arguments-exception-procedure

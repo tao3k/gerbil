@@ -177,7 +177,7 @@ namespace: gx
   (lambda (self (super #f))
     (let (super (or super (core-context-root) (make-root-context)))
       (struct-instance-init! self 'top (make-hash-table-symbolic)
-                                    super #f #f))))
+                                    super #f #f 0))))
 
 (defmethod {bind-core-syntax-expanders! expander-context}
   (lambda (self (bindings *core-syntax-expanders*))

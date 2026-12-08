@@ -320,6 +320,103 @@ package: gerbil/core/contract
     ((_ expr)
      (or expr (nil-dereference! expr))))
 
+  (begin-syntax
+    ;; Thread-safe cached `##display-locat` formatter for contract error sites:
+    ;; eliminates repeated `##os-path-normalize-directory` / `getcwd()` syscalls
+    ;; and transient string-port allocations while maintaining exact byte-for-byte
+    ;; parity with `(call-with-output-string "" (cut ##display-locat locat #t <>))`
+    ;; (`inv_CachedLocatByteParityWithDisplayLocat`).
+    (def __contract-locat-primordial-cache (##vector #f #f #f #f #f))
+    (def +contract-locat-shards+ 16)
+    (def +contract-locat-shard-mask+ 15)
+    (def __contract-locat-locks
+      (let ((v (make-vector +contract-locat-shards+ #f)))
+        (let lp ((i 0))
+          (when (fx< i +contract-locat-shards+)
+            (vector-set! v i (make-mutex 'contract/locat-cache))
+            (lp (fx+ i 1))))
+        v))
+    (def __contract-locat-entries (make-vector +contract-locat-shards+ #f))
+
+    (def (format-contract-locat-written-path path)
+      (let ((hook ##repl-path-normalize-hook))
+        (cond
+         ((not hook)
+          (let* ((rel ##repl-location-relative)
+                 (origin ##repl-location-origin)
+                 (cwd (if origin #f (current-directory))))
+            (if (##eq? (##current-thread) ##primordial-thread)
+              (let ((c __contract-locat-primordial-cache))
+                (if (and (equal? path (##vector-ref c 0))
+                         (eq? rel (##vector-ref c 1))
+                         (equal? origin (##vector-ref c 2))
+                         (equal? cwd (##vector-ref c 3)))
+                  (##vector-ref c 4)
+                  (let* ((norm (##repl-path-normalize path))
+                         (written (call-with-output-string "" (cut ##write norm <>))))
+                    (##vector-set! c 0 path)
+                    (##vector-set! c 1 rel)
+                    (##vector-set! c 2 origin)
+                    (##vector-set! c 3 cwd)
+                    (##vector-set! c 4 written)
+                    written)))
+              (let* ((shard (fxand (string-hash path) +contract-locat-shard-mask+))
+                     (mx (vector-ref __contract-locat-locks shard))
+                     (hit (with-lock mx
+                            (lambda ()
+                              (let ((e (vector-ref __contract-locat-entries shard)))
+                                (and e
+                                     (equal? path (##vector-ref e 0))
+                                     (eq? rel (##vector-ref e 1))
+                                     (equal? origin (##vector-ref e 2))
+                                     (equal? cwd (##vector-ref e 3))
+                                     (##vector-ref e 4)))))))
+                (or hit
+                    (let* ((norm (##repl-path-normalize path))
+                           (written (call-with-output-string "" (cut ##write norm <>)))
+                           (rec (##vector path rel origin cwd written)))
+                      (with-lock mx
+                        (lambda ()
+                          (vector-set! __contract-locat-entries shard rec)))
+                      written))))))
+         ((eq? hook identity)
+          (if (##eq? (##current-thread) ##primordial-thread)
+            (let ((c __contract-locat-primordial-cache))
+              (if (and (equal? path (##vector-ref c 0))
+                       (eq? 'identity (##vector-ref c 1)))
+                (##vector-ref c 4)
+                (let ((written (call-with-output-string "" (cut ##write path <>))))
+                  (##vector-set! c 0 path)
+                  (##vector-set! c 1 'identity)
+                  (##vector-set! c 2 #f)
+                  (##vector-set! c 3 #f)
+                  (##vector-set! c 4 written)
+                  written)))
+            (call-with-output-string "" (cut ##write path <>))))
+         (else #f))))
+
+    (def (format-contract-locat locat)
+      (if (and (##locat? locat)
+               (eq? ##pinpoint-locat-hook ##default-pinpoint-locat))
+        (let* ((container (##locat-container locat))
+               (path (##container->path container))
+               (written (and (string? path)
+                             (format-contract-locat-written-path path))))
+          (if written
+            (let* ((spos (##locat-start-position locat))
+                   (sfp (##position->filepos spos))
+                   (sl (number->string (fx+ (##filepos-line sfp) 1)))
+                   (sc (number->string (fx+ (##filepos-col sfp) 1)))
+                   (epos (##locat-end-position locat)))
+              (if epos
+                (let* ((efp (##position->filepos epos))
+                       (el (number->string (fx+ (##filepos-line efp) 1)))
+                       (ec (number->string (fx+ (##filepos-col efp) 1))))
+                  (string-append written "@" sl "." sc "-" el "." ec))
+                (string-append written "@" sl "." sc)))
+            (call-with-output-string "" (cut ##display-locat locat #t <>))))
+        (call-with-output-string "" (cut ##display-locat locat #t <>)))))
+
   (defsyntax (contract-violation! stx)
     (let ((e (syntax-e stx)))
       (if (pair? e)
@@ -338,9 +435,7 @@ package: gerbil/core/contract
                              ((or (stx-source ctx)
                                   (stx-source stx)
                                   (stx-source macro))
-                              => (lambda (locat)
-                                   (call-with-output-string ""
-                                     (cut ##display-locat locat #t <>))))
+                              => format-contract-locat)
                              (else
                               (expander-context-id (core-context-top))))))
                       (list #'%#begin-annotation
@@ -376,9 +471,7 @@ package: gerbil/core/contract
                              ((or (stx-source ctx)
                                   (stx-source stx)
                                   (stx-source macro))
-                              => (lambda (locat)
-                                   (call-with-output-string ""
-                                     (cut ##display-locat locat #t <>))))
+                              => format-contract-locat)
                              (else
                               (expander-context-id (core-context-top))))))
                       (list #'%#begin-annotation
@@ -395,22 +488,31 @@ package: gerbil/core/contract
         (raise-syntax-error #f "Bad syntax" stx))))
 
   (defsyntax (nil-dereference! stx)
-    (syntax-case stx ()
-      ((macro expr)
-       (with-syntax ((src-ctx
-                      (cond
-                       ((or (stx-source #'expr)
-                            (stx-source stx)
-                            (stx-source #'macro))
-                        => (lambda (locat)
-                             (call-with-output-string ""
-                               (cut ##display-locat locat #t <>))))
-                       (else
-                        (expander-context-id (core-context-top))))))
-         #'(abort!
-            (raise-contract-violation-error
-               "nil (#f) derefence"
-               context: 'src-ctx contract: '(check-nil! expr) value: #f))))))
+    (let ((e (syntax-e stx)))
+      (if (pair? e)
+        (let* ((macro (car e))
+               (r1 (syntax-e (cdr e))))
+          (if (and (pair? r1) (stx-null? (cdr r1)))
+            (let* ((expr (car r1))
+                   (src-ctx
+                    (cond
+                     ((or (stx-source expr)
+                          (stx-source stx)
+                          (stx-source macro))
+                      => format-contract-locat)
+                     (else
+                      (expander-context-id (core-context-top))))))
+              (list #'%#begin-annotation
+                    (list #'@abort)
+                    (list #'%#begin
+                          (list #'raise-contract-violation-error
+                                (list #'%#quote "nil (#f) derefence")
+                                #'context: (list #'%#quote src-ctx)
+                                #'contract: (list #'%#quote (list #'check-nil! expr))
+                                #'value: (list #'%#quote #f))
+                          #'(void))))
+            (raise-syntax-error #f "Bad syntax" stx)))
+        (raise-syntax-error #f "Bad syntax" stx))))
 
   (defrule (abort! expr)
     (begin-annotation (@abort)

@@ -187,7 +187,7 @@ namespace: gx
 (defrules core-expander-dm-index ()
   ((_ ctx)
    (let ((id (&expander-context-id ctx)))
-     (if (symbol? id) (fxand (##symbol-hash id) 127) 0))))
+     (if (symbol? id) (fxand (##symbol-hash id) 255) 0))))
 
 (def (make-expander-lazy-cache)
   ;; 31-slot unified thread-private cache (slots 0..28 preserve legacy ABI):
@@ -195,11 +195,11 @@ namespace: gx
   ;;   1: single-cmap (gc-table, ONLY for non-recursive `core-context-get/lazy`)
   ;;   2..9: slot-0..3 mirror `(m0k m0t m1k m1t m2k m2t m3k m3t)` (updated on cold promote/refresh only)
   ;;   10: chain-cmap (gc-table: ctx -> #(ctx ctab ver-or-#f ref-mode app-mode quote-mode))
-  ;;   11..14: version mirror `(m0v m1v m2v m3v)` (`#f` for chain-frozen, fixnum for source module)
+  ;;   11..14: version mirror `(m0v m1v m2v m3v)` (`#f` for chain-frozen, fixnum for versioned source/phi)
   ;;   15..18: immutable singleton copies `(unused-obj +lazy-imports-key+ +lazy-cache-absent+ +lazy-cache-miss+)`
   ;;   19..26: direct-hook mode mirror `(s0-ref s0-app s1-ref s1-app s2-ref s2-app s3-ref s3-app)`
   ;;   27..28: precomputed Bloom signatures `(sig-%%ref sig-%%app)`
-  ;;   29: 128-slot non-rotating direct-mapped table (`dm-vec`, zero writes on hit!)
+  ;;   29: 256-slot non-rotating direct-mapped table (`dm-vec`, zero writes on hit!)
   ;;   30: precomputed Bloom signature `sig-%#quote`
   (##vector (core-expander-invalidation-epoch)
             (make-gc-table 16 __gc-table::t)
@@ -213,7 +213,7 @@ namespace: gx
             'uncomputed 'uncomputed
             (local-bloom-sig '%%ref)
             (local-bloom-sig '%%app)
-            (make-vector 128 #f)
+            (make-vector 256 #f)
             (local-bloom-sig '%#quote)))
 
 ;; expander context
@@ -222,12 +222,16 @@ namespace: gx
   print: (id))
 
 (defstruct (root-context expander-context) ())
-(defstruct (phi-context  expander-context) (super up down)
+;; Unified `phi-context` with monotonic `mut-ver` (slot 6) inherited by
+;; `top-context`, `module-context`, `prelude-context`, and `local-context`,
+;; enabling uniform versioned whole-chain caching for both open `.ss` source
+;; `module-context` and open shifted `phi-context` (`M.up`).
+(defstruct (phi-context  expander-context) (super up down mut-ver)
   print: ())
 (defstruct (top-context phi-context) ())
-;; Leaf module-context with cached unwrapped `raw-symtab`, precomputed `src-mod?`,
-;; and per-module monotonic `mut-ver` (slot 14) for whole-chain resolution caching.
-(defstruct (module-context top-context) (ns path import export e code raw-symtab src-mod? mut-ver)
+;; Leaf module-context with cached unwrapped `raw-symtab` and precomputed `src-mod?`
+;; (inherits monotonic `mut-ver` from `phi-context` slot 6).
+(defstruct (module-context top-context) (ns path import export e code raw-symtab src-mod?)
   print: ())
 (defstruct (prelude-context top-context) (path import e)
   print: ())
@@ -247,7 +251,7 @@ namespace: gx
 
 (defmethod {:init! phi-context}
   (lambda (self id (super (current-expander-context)))
-    (struct-instance-init! self id (make-hash-table-symbolic) super)))
+    (struct-instance-init! self id (make-hash-table-symbolic) super #f #f 0)))
 
 (defmethod {:init! local-context}
   (lambda (self (super (current-expander-context)))
@@ -256,6 +260,7 @@ namespace: gx
     (set! (&phi-context-super self) super)
     (set! (&phi-context-up self) #f)
     (set! (&phi-context-down self) #f)
+    (set! (&phi-context-mut-ver self) 0)
     (set! (&local-context-self-bloom self) 0)
     (set! (&local-context-has-child? self) #f)
     (set! (&local-context-k0 self) unused-obj)
@@ -800,7 +805,7 @@ namespace: gx
                        (entry
                         (if (and dm-e (##eq? (##vector-ref dm-e 0) b))
                           (let ((v (##vector-ref dm-e 2)))
-                            (if (or (not v) (fx= v (&module-context-mut-ver b)))
+                            (if (or (not v) (fx= v (&phi-context-mut-ver b)))
                               dm-e
                               (core-expander-mru-refresh-source! cache b dm-idx)))
                           (core-expander-dm-find-entry cache b dm-idx))))
@@ -833,7 +838,7 @@ namespace: gx
                                      ((##eq? kind 'app) (core-direct-app-mode eff-bind))
                                      (else (core-direct-quote-mode eff-bind)))
                                     'custom)))
-                          (when (or (not snap-ver) (fx= snap-ver (&module-context-mut-ver b)))
+                          (when (or (not snap-ver) (fx= snap-ver (&phi-context-mut-ver b)))
                             (##vector-set! entry eslot computed)
                             (when (and (not (##eq? kind 'quote))
                                        (##eq? b (##vector-ref cache 2)))
@@ -1621,7 +1626,8 @@ namespace: gx
 (def __expander-context-slot-table 2)
 (def __phi-context-slot-up 4)
 (def __phi-context-slot-down 5)
-(def __module-context-slot-mut-ver 14)
+(def __phi-context-slot-mut-ver 6)
+(def __module-context-slot-mut-ver __phi-context-slot-mut-ver)
 
 ;; Extract unwrapped `symbol-hash-table::t` from a `HashTable::t` wrapper once at context init.
 (def (core-extract-raw-symtab tab)
@@ -1676,7 +1682,7 @@ namespace: gx
           (and down (K down (fx1+ phi))))))
      (else ctx))))
 
-;; Reset single-context (`slot 1`), whole-chain (`slot 10`), 128-slot direct-mapped
+;; Reset single-context (`slot 1`), whole-chain (`slot 10`), 256-slot direct-mapped
 ;; table (`slot 29`), and legacy mirror slots coherently on global invalidation epoch change
 ;; (`inv_EpochResetClearsDmVecAndCmap`).
 (def (core-expander-cache-reset! cache live-ep)
@@ -1685,7 +1691,7 @@ namespace: gx
     (gc-table-clear! cmap)
     (gc-table-clear! (##vector-ref cache 10))
     (let lp ((i 0))
-      (when (fx< i 128)
+      (when (fx< i 256)
         (##vector-set! dm-vec i #f)
         (lp (fx1+ i))))
     (##vector-set! cache 0 live-ep)
@@ -1775,21 +1781,21 @@ namespace: gx
 ;; hold ~400-500 (hint 511), and imported modules stay compact (hint 32).
 (def (core-expander-make-chain-ctab ctx source?)
   (make-symbolic-table
-   (if source?
-     1023
-     (let ((tid (##type-id (##structure-type ctx))))
-       (if (or (##eq? tid 'gx#prelude-context::t)
-               (##eq? tid 'gx#root-context::t)
-               (##eq? tid 'gx#phi-context::t))
-         511
-         32)))
+   (let ((tid (##type-id (##structure-type ctx))))
+     (cond
+      ((##eq? tid 'gx#phi-context::t) 511)
+      (source? 1023)
+      ((or (##eq? tid 'gx#prelude-context::t)
+           (##eq? tid 'gx#root-context::t))
+       511)
+      (else 32)))
    0))
 
-;; Refresh a stale source `module-context` whole-chain cache entry after an
-;; out-of-band / cross-thread `mut-ver` mismatch (`inv_CrossThreadVersionMismatchRefreshesEntry`).
+;; Refresh a stale versioned `module-context` or `phi-context` whole-chain cache entry
+;; after an out-of-band / cross-thread `mut-ver` mismatch (`inv_CrossThreadVersionMismatchRefreshesEntry`).
 ;; Returns the refreshed 6-slot entry `#(ctx ctab live-ver 'uncomputed 'uncomputed 'uncomputed)`.
 (def (core-expander-mru-refresh-source! cache ctx dm-idx)
-  (let* ((live-ver (&module-context-mut-ver ctx))
+  (let* ((live-ver (&phi-context-mut-ver ctx))
          (nt (core-expander-make-chain-ctab ctx #t))
          (entry (##vector ctx nt live-ver 'uncomputed 'uncomputed 'uncomputed)))
     (gc-table-set! (##vector-ref cache 10) ctx entry)
@@ -1801,15 +1807,15 @@ namespace: gx
       (##vector-set! cache 20 'uncomputed))
     entry))
 
-;; Collision-miss fallback for the 128-slot direct-mapped cache: checks `chain-cmap`
+;; Collision-miss fallback for the 256-slot direct-mapped cache: checks `chain-cmap`
 ;; (`slot 10`) without evicting any entry (`inv_DirectMappedCollisionPreservesCmapEntry`),
-;; validates source `mut-ver`, and installs the shared entry into `dm-vec[dm-idx]` with
+;; validates `mut-ver`, and installs the shared entry into `dm-vec[dm-idx]` with
 ;; 1 single write (zero writes on subsequent hits!).
 (def (core-expander-dm-find-entry cache ctx dm-idx)
   (let ((prev (gc-table-ref (##vector-ref cache 10) ctx #f)))
     (if prev
       (let ((v (##vector-ref prev 2)))
-        (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+        (if (or (not v) (fx= v (&phi-context-mut-ver ctx)))
           (begin
             (##vector-set! (##vector-ref cache 29) dm-idx prev)
             prev)
@@ -1823,14 +1829,14 @@ namespace: gx
          (dm-e (##vector-ref dm-vec dm-idx))
          (entry (if (and dm-e (##eq? (##vector-ref dm-e 0) ctx))
                   (let ((v (##vector-ref dm-e 2)))
-                    (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+                    (if (or (not v) (fx= v (&phi-context-mut-ver ctx)))
                       dm-e
                       (core-expander-mru-refresh-source! cache ctx dm-idx)))
                   (core-expander-dm-find-entry cache ctx dm-idx))))
     (and entry (##vector-ref entry 1))))
 
 ;; Promote a strictly chain-frozen context into `chain-cmap` (`slot 10`) and
-;; 128-slot `dm-vec` (`slot 29`), mirroring slot 0 on cold promotion only.
+;; 256-slot `dm-vec` (`slot 29`), mirroring slot 0 on cold promotion only.
 (def (core-expander-mru-promote-frozen! cache ctx)
   (let* ((cmap (##vector-ref cache 10))
          (dm-idx (core-expander-dm-index ctx))
@@ -1854,12 +1860,13 @@ namespace: gx
       (##vector-set! cache 20 (##vector-ref entry 4)))
     t))
 
-;; Promote an open `.ss` source `module-context` (whose `super` is chain-frozen) into
-;; `chain-cmap` (`slot 10`) and 128-slot `dm-vec` (`slot 29`), validating `mut-ver`.
+;; Promote an open `.ss` source `module-context` or open shifted `phi-context` (`M.up`)
+;; whose `super` is chain-frozen into `chain-cmap` (`slot 10`) and 256-slot `dm-vec`
+;; (`slot 29`), validating `mut-ver` (slot 6).
 (def (core-expander-mru-promote-source! cache ctx)
   (let* ((cmap (##vector-ref cache 10))
          (dm-idx (core-expander-dm-index ctx))
-         (live-ver (&module-context-mut-ver ctx))
+         (live-ver (&phi-context-mut-ver ctx))
          (prev (gc-table-ref cmap ctx #f))
          (entry (if (and prev (fx= (##vector-ref prev 2) live-ver))
                   prev
@@ -1987,15 +1994,15 @@ namespace: gx
                                   (e (##vector-ref dm-vec dm-idx)))
                              (if (and e (##eq? (##vector-ref e 0) ctx))
                                (let ((v (##vector-ref e 2)))
-                                 (if (or (not v) (fx= v (&module-context-mut-ver ctx)))
+                                 (if (or (not v) (fx= v (&phi-context-mut-ver ctx)))
                                    e
                                    (core-expander-mru-refresh-source! cache ctx dm-idx)))
                                (core-expander-dm-find-entry cache ctx dm-idx)))))
                      (mru-ctab (and dm-entry (##vector-ref dm-entry 1))))
                 (if mru-ctab
                   ;; Hot whole-chain MRU fast path (`inv_WholeChainResolveMatchesOracle`):
-                  ;; 1 single inlined probe covers `M -> P -> R` or `P -> R` (including misses)
-                  ;; with zero `___binding_glo_load` via cache-hoisted singletons!
+                  ;; 1 single inlined probe covers `M -> P -> R`, `M.up -> P.up -> R`, or `P -> R`
+                  ;; (including misses) with zero `___binding_glo_load` via cache-hoisted singletons!
                   (let* ((unused (##vector-ref cache 15))
                          (absent (##vector-ref cache 17))
                          (miss (##vector-ref cache 18))
@@ -2007,9 +2014,8 @@ namespace: gx
                       ;; Cold symbol miss in whole-chain MRU: resolve own -> lazy -> super once,
                       ;; store final chain result (preserving local-over-lazy-over-super shadowing).
                       (let* ((lkey (##vector-ref cache 16))
-                             (snap-ver (and (##eq? tid 'gx#module-context::t)
-                                            (&module-context-src-mod? ctx)
-                                            (&module-context-mut-ver ctx)))
+                             (snap-ver (and (##vector-ref dm-entry 2)
+                                            (&phi-context-mut-ver ctx)))
                              (own-res
                               (cond
                                ((##eq? tid 'gx#module-context::t)
@@ -2034,18 +2040,20 @@ namespace: gx
                                                         o)))))
                                   (if obj
                                     (or (fast-symtab-ref/u obj key #f unused)
-                                        (let ((lazy (fast-symtab-ref/u obj lkey #f unused)))
-                                          (and lazy (__core-context-resolve-lazy ctx lazy key))))
+                                        (and (not snap-ver)
+                                             (let ((lazy (fast-symtab-ref/u obj lkey #f unused)))
+                                               (and lazy (__core-context-resolve-lazy ctx lazy key)))))
                                     (or (expander-table-ref tab key)
-                                        (let ((lazy (expander-table-ref tab lkey)))
-                                          (and lazy (__core-context-resolve-lazy ctx lazy key)))))))))
+                                        (and (not snap-ver)
+                                             (let ((lazy (expander-table-ref tab lkey)))
+                                               (and lazy (__core-context-resolve-lazy ctx lazy key))))))))))
                              (res (or own-res
                                       (let ((sup (&phi-context-super ctx)))
                                         (and sup (lp sup cache))))))
-                        (when (or (not snap-ver) (fx= snap-ver (&module-context-mut-ver ctx)))
+                        (when (or (not snap-ver) (fx= snap-ver (&phi-context-mut-ver ctx)))
                           (symbolic-table-set! mru-ctab key (or res miss)))
                         res))))
-                  ;; Not yet in 4-slot MRU: check eligibility for whole-chain promotion
+                  ;; Not yet in direct-mapped cache: check eligibility for whole-chain promotion
                   (cond
                    ((and (##eq? tid 'gx#module-context::t) (&module-context-src-mod? ctx))
                     (let ((sup (&phi-context-super ctx)))
@@ -2059,14 +2067,14 @@ namespace: gx
                            ((##eq? hit miss) #f)
                            ((not (##eq? hit absent)) hit)
                            (else
-                            (let* ((snap-ver (&module-context-mut-ver ctx))
+                            (let* ((snap-ver (&phi-context-mut-ver ctx))
                                    (raw (&module-context-raw-symtab ctx))
                                    (own-res (if raw
                                               (and (fx> (##unchecked-structure-ref raw 2 #f #f) 0)
                                                    (fast-symtab-ref/u raw key #f unused))
                                               (expander-table-ref (&expander-context-table ctx) key)))
                                    (res (or own-res (and sup (lp sup cache)))))
-                              (when (fx= snap-ver (&module-context-mut-ver ctx))
+                              (when (fx= snap-ver (&phi-context-mut-ver ctx))
                                 (symbolic-table-set! ctab key (or res miss)))
                               res))))
                         ;; Nested source submodule or uncached mode: direct raw-symtab probe (zero unwrap!)
@@ -2080,8 +2088,9 @@ namespace: gx
                               (and sup (lp sup cache)))))))
                    (else
                     ;; Single unwrap for non-source contexts (`prelude-context`, compiled `.ssi`,
-                    ;; `phi-context`, plain `top-context`, or uncached mode): avoids duplicate
-                    ;; `expander-table-ref` / `core-context-chain-frozen?` calls on non-frozen `M.up`.
+                    ;; `phi-context`, plain `top-context`, or uncached mode): promotes strictly
+                    ;; chain-frozen contexts via `promote-frozen!` and open shifted `phi-context`
+                    ;; (`M.up`, `lazy = #f`, chain-frozen `super`) via versioned `promote-source!`.
                     (let* ((tab (&expander-context-table ctx))
                            (obj (if (and sym? (##eq? tid 'gx#module-context::t))
                                   (&module-context-raw-symtab ctx)
@@ -2106,9 +2115,16 @@ namespace: gx
                                           (or (not lazy) (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen))))
                                      (and (##eq? tid 'gx#phi-context::t)
                                           (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))
+                                 (core-context-chain-frozen? (&phi-context-super ctx))))
+                           (versioned-phi-cand?
+                            (and (not frozen-cand?)
+                                 has-cache?
+                                 (##eq? tid 'gx#phi-context::t)
+                                 (not lazy)
                                  (core-context-chain-frozen? (&phi-context-super ctx)))))
-                      (if frozen-cand?
-                        ;; Strictly chain-frozen context: promote into whole-chain MRU (`inv_OnlyEligibleContextsEnterWholeChainCache`)
+                      (cond
+                       (frozen-cand?
+                        ;; Strictly chain-frozen context: promote into whole-chain cache (`inv_OnlyEligibleContextsEnterWholeChainCache`)
                         (let* ((absent (##vector-ref cache 17))
                                (miss (##vector-ref cache 18))
                                (ctab (core-expander-mru-promote-frozen! cache ctx))
@@ -2126,8 +2142,32 @@ namespace: gx
                                    (sup (&phi-context-super ctx))
                                    (res (or own-res (and sup (lp sup cache)))))
                               (symbolic-table-set! ctab key (or res miss))
-                              res))))
-                        ;; Plain mutable `top-context`, non-frozen `phi-context` (`M.up`), `'mutable` lazy,
+                              res)))))
+                       (versioned-phi-cand?
+                        ;; Open shifted `phi-context` (`M.up`, `lazy = #f`, chain-frozen `super`):
+                        ;; promote into versioned whole-chain cache guarded by `phi-context` slot-6 `mut-ver`
+                        ;; (`inv_OpenPhiContextMatchesOracle`, `inv_OpenPhiCrossThreadMutVerRefresh`).
+                        (let* ((absent (##vector-ref cache 17))
+                               (miss (##vector-ref cache 18))
+                               (ctab (core-expander-mru-promote-source! cache ctx))
+                               (hit (fast-symtab-ref/u ctab key absent unused)))
+                          (cond
+                           ((##eq? hit miss) #f)
+                           ((not (##eq? hit absent)) hit)
+                           (else
+                            (let* ((snap-ver (&phi-context-mut-ver ctx))
+                                   (own-res
+                                    (cond
+                                     ((and obj (fx> cnt 0)) (fast-symtab-ref/u obj key #f unused))
+                                     (obj #f)
+                                     (else (expander-table-ref tab key))))
+                                   (sup (&phi-context-super ctx))
+                                   (res (or own-res (and sup (lp sup cache)))))
+                              (when (fx= snap-ver (&phi-context-mut-ver ctx))
+                                (symbolic-table-set! ctab key (or res miss)))
+                              res)))))
+                       (else
+                        ;; Plain mutable `top-context`, `'mutable` lazy, nested `Sub.up`,
                         ;; custom subclass, or uncached mode: NEVER enters whole-chain cache!
                         (or (cond
                              ((and obj (fx> cnt 0)) (fast-symtab-ref/u obj key #f unused))
@@ -2140,7 +2180,7 @@ namespace: gx
                                      (&phi-context? ctx))
                                  (or (and lazy (__core-context-resolve-lazy ctx lazy key))
                                      (let ((sup (&phi-context-super ctx)))
-                                       (and sup (lp sup cache))))))))))))))))
+                                       (and sup (lp sup cache)))))))))))))))))
         ;; `phi != 0`: find the FIRST non-#f shifted context along the ancestor chain,
         ;; then delegate directly to `phi = 0` (`inv_PhiNonZeroReductionExact` — since
         ;; `shifted.super == shift(ctx.super, phi)` by construction of `core-context-shift-alloc/locked`,
@@ -2555,6 +2595,30 @@ namespace: gx
     (local-context-get ctx key)
     (expander-table-ref (&expander-context-table ctx) key)))
 
+;; Pre-publication write/remove helpers strictly for brand-new, thread-private
+;; unpublished contexts (`{:init! prelude-context}`, `core-try-load-compiled-ssi`
+;; guarded by `'mutable` lazy sentinel): avoids global invalidation epoch bumps
+;; and cross-thread cache flushes (`inv_SsiInitMutableGuardPreventsEarlyCache`).
+(def (core-context-init-put! ctx key val)
+  (let ((tid (and (##structure? ctx) (##type-id (##structure-type ctx)))))
+    (if (##eq? tid 'gx#module-context::t)
+      (let ((raw (&module-context-raw-symtab ctx)))
+        (if (and raw (symbol? key))
+          (symbolic-table-set! raw key val)
+          (expander-table-set! (&expander-context-table ctx) key val)))
+      (expander-table-set! (&expander-context-table ctx) key val))
+    val))
+
+(def (core-context-init-remove! ctx key)
+  (let ((tid (and (##structure? ctx) (##type-id (##structure-type ctx)))))
+    (if (##eq? tid 'gx#module-context::t)
+      (let ((raw (&module-context-raw-symtab ctx)))
+        (if (and raw (symbol? key))
+          (symbolic-table-delete! raw key)
+          (hash-remove! (&expander-context-table ctx) key)))
+      (hash-remove! (&expander-context-table ctx) key))
+    (void)))
+
 (def (core-context-put! ctx key val)
   ;;(displayln `(core-context-put! ,(expander-context-id ctx) ,key ,val))
   (let ((tid (and (##structure? ctx) (##type-id (##structure-type ctx)))))
@@ -2566,23 +2630,33 @@ namespace: gx
         (if (and raw (symbol? key))
           (symbolic-table-set! raw key val)
           (expander-table-set! (&expander-context-table ctx) key val)))
-      (let* ((prev-ver (&module-context-mut-ver ctx))
+      (let* ((prev-ver (&phi-context-mut-ver ctx))
              (next-ver (fx1+ prev-ver)))
-        (__atomic-struct-set! ctx __module-context-slot-mut-ver next-ver (__memory-order-code release))
+        (__atomic-struct-set! ctx __phi-context-slot-mut-ver next-ver (__memory-order-code release))
         (core-expander-cache-on-source-put! ctx key val prev-ver next-ver))
+      val)
+     ((##eq? tid 'gx#phi-context::t)
+      (let* ((tab (&expander-context-table ctx))
+             (lazy-before (and (not (eq? key +lazy-imports-key+))
+                               (expander-table-ref tab +lazy-imports-key+))))
+        (expander-table-set! tab key val)
+        (if (or (eq? key +lazy-imports-key+)
+                (and (vector? lazy-before) (eq? (##vector-ref lazy-before 0) 'frozen)))
+          (core-expander-bump-invalidation-epoch!)
+          (let* ((prev-ver (&phi-context-mut-ver ctx))
+                 (next-ver (fx1+ prev-ver)))
+            (__atomic-struct-set! ctx __phi-context-slot-mut-ver next-ver (__memory-order-code release))
+            (core-expander-cache-on-source-put! ctx key val prev-ver next-ver))))
       val)
      (else
       (expander-table-set! (&expander-context-table ctx) key val)
       ;; Bump global invalidation epoch when mutating any potentially chain-frozen context
       ;; (`inv_AncestorMutationBumpsEpochAndFlushesAllThreads`), while keeping plain `top-context`
-      ;; and non-frozen shifted `phi-context` (`M.up`) zero-contention.
+      ;; zero-contention.
       (when (or (##eq? tid 'gx#root-context::t)
                 (##eq? tid 'gx#prelude-context::t)
                 (##eq? tid 'gx#module-context::t)
-                (eq? key +lazy-imports-key+)
-                (and (##eq? tid 'gx#phi-context::t)
-                     (let ((lazy (expander-table-ref (&expander-context-table ctx) +lazy-imports-key+)))
-                       (and (vector? lazy) (eq? (##vector-ref lazy 0) 'frozen)))))
+                (eq? key +lazy-imports-key+))
         (core-expander-bump-invalidation-epoch!))
       val))))
 

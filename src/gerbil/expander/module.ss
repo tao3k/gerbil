@@ -227,18 +227,18 @@ namespace: gx
            (tab (if source?
                   (make-hash-table-symbolic size: 127)
                   (make-hash-table-symbolic))))
-      (struct-instance-init! self id tab super #f #f
+      (struct-instance-init! self id tab super #f #f 0
                              ns path [] [] #f #f
                              (core-extract-raw-symtab tab)
-                             source?
-                             0))))
+                             source?))))
 
 ;; Zero-copy lock-free lazy `prelude-context` initialization:
 ;; retains export-ordered `module-import` records in `prelude-context-import`
 ;; (for downstream runtime-prelude-owner introspection) while pre-attaching
 ;; immutable `'frozen` `prelude-weak` direct phase-table descriptors on all
-;; exported phases BEFORE publication, eliminating eager `core-bind-weak-import!`
-;; hash-table materialization and preserving zero post-publish mutation.
+;; exported phases BEFORE publication via `core-context-init-put!`, eliminating
+;; eager `core-bind-weak-import!` hash-table materialization and unnecessary
+;; global invalidation epoch bumps.
 (defmethod {:init! prelude-context}
   (lambda (self ctx (root #f))
     (let (super (or root (core-context-root) (make-root-context)))
@@ -249,18 +249,18 @@ namespace: gx
                          (module-context-export ctx)))
               (e    (delay-atomic (eval-module ctx))))
           (struct-instance-init! self id (make-hash-table-symbolic size: 4)
-                                 super #f #f
+                                 super #f #f 0
                                  path in e)
           (for-each
            (lambda (pair)
              (let* ((phi (car pair))
                     (src-ht (cdr pair))
                     (pctx (core-context-shift self phi)))
-               (core-context-put! pctx +lazy-imports-key+
-                                  (vector 'frozen phi (list (vector 'prelude-weak src-ht))))))
+               (core-context-init-put! pctx +lazy-imports-key+
+                                       (vector 'frozen phi (list (vector 'prelude-weak src-ht))))))
            (core-module-export-index ctx)))
         (struct-instance-init! self #f (make-hash-table-symbolic)
-                               super #f #f
+                               super #f #f 0
                                #f [] #f)))))
 
 (def (import-export-expander-init! self e)
@@ -617,21 +617,31 @@ namespace: gx
 
             (def (load-context-body! cur-ctx forms)
               (let ((lazy-by-phi [])
+                    (touched-phis [])
                     (deferred-exports [])
                     (runtime-actions []))
+                ;; Guard every newly touched unpublished phase with a `'mutable` lazy
+                ;; sentinel BEFORE any Pass 1/2 `resolve-identifier` so `cur-ctx` and
+                ;; its shifted phases can never enter whole-chain or single-context caches
+                ;; prematurely while using zero-epoch-bump `core-context-init-put!`
+                ;; (`inv_SsiInitMutableGuardPreventsEarlyCache`).
                 (def (shift-ctx phi)
-                  (if (fxzero? phi) cur-ctx (core-context-shift cur-ctx phi)))
+                  (let ((pctx (if (fxzero? phi) cur-ctx (core-context-shift cur-ctx phi))))
+                    (unless (assq phi touched-phis)
+                      (set! touched-phis (cons (cons phi pctx) touched-phis))
+                      (core-context-init-put! pctx +lazy-imports-key+ (vector 'mutable phi '())))
+                    pctx))
 
                 (def (bind-local! phi id val)
                   (let* ((pctx (shift-ctx phi))
                          (xval (core-context-get pctx id)))
                     (cond
                      ((not xval)
-                      (core-context-put! pctx id val))
+                      (core-context-init-put! pctx id val))
                      ((and (extern-binding? xval)
                            (runtime-binding? val)
                            (eq? (&binding-id val) (&binding-id xval)))
-                      (core-context-put! pctx id val))
+                      (core-context-init-put! pctx id val))
                      (else (bail #f)))))
 
                 (def (add-lazy! tphi entry)
@@ -645,9 +655,17 @@ namespace: gx
                    (lambda (cell)
                      (let* ((tphi (car cell))
                             (pctx (shift-ctx tphi)))
-                       (core-context-put! pctx +lazy-imports-key+
-                                          (vector tag tphi (reverse (cdr cell))))))
-                   lazy-by-phi))
+                       (core-context-init-put! pctx +lazy-imports-key+
+                                               (vector tag tphi (reverse (cdr cell))))))
+                   lazy-by-phi)
+                  ;; Pass 3 cleanup: remove temporary `'mutable` sentinel from any
+                  ;; touched phase that has no lazy imports (`inv_SsiPass3FreezesOrCleansBeforePublish`).
+                  (when (eq? tag 'frozen)
+                    (for-each
+                     (lambda (cell)
+                       (unless (assq (car cell) lazy-by-phi)
+                         (core-context-init-remove! (cdr cell) +lazy-imports-key+)))
+                     touched-phis)))
 
                 (def (process-import! cur-phi specs)
                   (let ((form-items [])
@@ -883,11 +901,11 @@ namespace: gx
                                 (and (import-binding? existing)
                                      (&import-binding-weak? existing)))
                         (let ((target (unwrap-import-target bind)))
-                          (core-context-put! pctx key
-                                             (make-import-binding
-                                              (&binding-id target) key tphi
-                                              target (&import-binding-context bind)
-                                              (&import-binding-weak? bind))))))))
+                          (core-context-init-put! pctx key
+                                                  (make-import-binding
+                                                   (&binding-id target) key tphi
+                                                   target (&import-binding-context bind)
+                                                   (&import-binding-weak? bind))))))))
 
                 (def (process-export! exp-phi specs)
                   (let ((rbody []))
@@ -993,7 +1011,7 @@ namespace: gx
                                                  (when (or (not existing)
                                                            (and (import-binding? existing)
                                                                 (&import-binding-weak? existing)))
-                                                   (core-context-put!
+                                                   (core-context-init-put!
                                                     pctx k
                                                     (make-import-binding
                                                      (&binding-id target) k tphi
@@ -1019,7 +1037,7 @@ namespace: gx
                                                              (when (or (not existing)
                                                                        (and (import-binding? existing)
                                                                             (&import-binding-weak? existing)))
-                                                               (core-context-put!
+                                                               (core-context-init-put!
                                                                 pctx k
                                                                 (make-import-binding
                                                                  (&binding-id target) k tphi
@@ -1064,11 +1082,11 @@ namespace: gx
                   ;; Pass 2: resolve deferred exports after all locals & lazy imports exist
                   (for-each (lambda (pair) (process-export! (car pair) (cdr pair)))
                             (reverse deferred-exports)))
-                ;; Pass 3: freeze lazy descriptors strictly after all table writes,
+                ;; Pass 3: freeze/clean lazy descriptors strictly after all table writes,
                 ;; finalize immutable export index, runtime thunk, and minimal code.
                 (sync-lazy! 'frozen)
-                (core-context-put! cur-ctx +export-index-key+
-                                   (core-build-module-export-index cur-ctx))
+                (core-context-init-put! cur-ctx +export-index-key+
+                                        (core-build-module-export-index cur-ctx))
                 (let ((acts (reverse runtime-actions)))
                   (set! (&module-context-e cur-ctx)
                     (delay-atomic
@@ -2100,10 +2118,10 @@ namespace: gx
                 tab)
                (for-each (lambda (k) (hash-remove! tab k)) to-remove))
              (let ((prev (expander-table-ref tab +lazy-imports-key+)))
-               (expander-table-set! tab +lazy-imports-key+
-                                    (if prev
-                                      (vector 'mutable tphi (cons entry (vector-ref prev 2)))
-                                      (vector 'mutable tphi (list entry)))))))
+               (core-context-put! pctx +lazy-imports-key+
+                                  (if prev
+                                    (vector 'mutable tphi (cons entry (vector-ref prev 2)))
+                                    (vector 'mutable tphi (list entry)))))))
          idx)))
 
     (let lp ((rest rbody) (body []))

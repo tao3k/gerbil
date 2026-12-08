@@ -8,16 +8,16 @@
 
 (def direct-mapped-hook-cache-quote-bypass-and-sugar-collapse-test
   (test-suite "direct-mapped hook cache, quote bypass, and single-step sugar collapse"
-    (test-case "128-slot direct-mapped cache: zero-write hits, bucket collision preservation, and evicted source-put coherence"
+    (test-case "256-slot direct-mapped cache: zero-write hits, bucket collision preservation, and evicted source-put coherence"
       (let* ((cache (gx#make-expander-lazy-cache))
              (root (gx#core-context-root))
              ;; Construct two distinct contexts whose symbol IDs collide on the same
-             ;; 128-slot bucket `(fxand (##symbol-hash id) 127)`.
+             ;; 256-slot bucket `(fxand (##symbol-hash id) 255)`.
              (sym1 'dm-src-mod-0)
-             (b1 (fxand (##symbol-hash sym1) 127))
+             (b1 (fxand (##symbol-hash sym1) 255))
              (sym2 (let lp ((i 1))
                      (let ((s (string->symbol (string-append "dm-colliding-pre-" (number->string i)))))
-                       (if (fx= (fxand (##symbol-hash s) 127) b1)
+                       (if (fx= (fxand (##symbol-hash s) 255) b1)
                          s
                          (lp (fx1+ i))))))
              (pre-parent (gx#make-prelude-context root))
@@ -26,7 +26,7 @@
              (top (gx#make-top-context root)))
         (check (vector-length cache) => 31)
         (check (vector? (vector-ref cache 29)) => #t)
-        (check (vector-length (vector-ref cache 29)) => 128)
+        (check (vector-length (vector-ref cache 29)) => 256)
         (gx#core-context-put! src-mod 'k1 (gx#make-local-binding 'k1 'k1 0))
         (parameterize ((gx#current-expander-lazy-cache cache))
           ;; Promote src-mod into dm-vec[b1] and chain-cmap
