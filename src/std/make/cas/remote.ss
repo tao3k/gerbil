@@ -96,10 +96,11 @@
 ;; Phase 1: Verify SHA-256 & commit EVERY blob to dst BEFORE manifest!
              (for-each
               (lambda (entry)
-                (let ((dig (vector-ref entry 1))
-                      (exec? (vector-ref entry 3)))
-                  (when (cas-copy-verified-blob! src dst dig executable?: exec? lease: dst-lease)
-                    (set! copied (fx+ copied 1)))))
+                (unless (cas-entry-inline? entry)
+                  (let ((dig (vector-ref entry 1))
+                        (exec? (vector-ref entry 3)))
+                    (when (cas-copy-verified-blob! src dst dig executable?: exec? lease: dst-lease)
+                      (set! copied (fx+ copied 1))))))
               (CasManifest-outputs man))
 ;; Phase 2: Atomically publish manifest LAST (write-through?: #f)!
              (cas-publish-manifest! dst action-key
@@ -208,9 +209,10 @@
                ;; Upload & verify EVERY output blob BEFORE publishing manifest!
                (for-each
                 (lambda (entry)
-                  (let ((dig (vector-ref entry 1)))
-                    (when (cas-http-put-blob! rem local dig)
-                      (set! uploaded (fx+ uploaded 1)))))
+                  (unless (cas-entry-inline? entry)
+                    (let ((dig (vector-ref entry 1)))
+                      (when (cas-http-put-blob! rem local dig)
+                        (set! uploaded (fx+ uploaded 1))))))
                 (CasManifest-outputs man))
                ;; Phase 2: PUT manifest LAST!
                (let* ((payload (string->utf8
@@ -262,23 +264,29 @@
               ;; Fetch & locally SHA-256-verify EVERY blob BEFORE publishing local manifest!
               (for-each
                (lambda (entry)
-                 (let ((dig (vector-ref entry 1))
-                       (exec? (vector-ref entry 3)))
-                   (if (cas-has-blob? local dig)
-                     (when dst-lease (cas-lease-pin! local dst-lease dig))
-                     (let* ((burl (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig))
-                            (breq (cas-http-get burl headers: (CasHttpRemote-headers rem)))
-                            (bst (cas-http-request-status breq)))
-                       (unless (fx= bst 200)
-                         (cas-http-request-close breq)
-                         (raise-cas-missing-blob 'cas-http-pull-manifest! dig))
-                       (let ((bytes (cas-http-request-content breq)))
-                         ;; Re-hashes SHA-256 locally: raises CasDigestMismatchError on ANY tamper!
-                         (cas-put-bytes! local bytes
-                                         expected-digest: dig
-                                         executable?: exec?
-                                         lease: dst-lease)
-                         (set! downloaded (fx+ downloaded 1)))))))
+                 (if (cas-entry-inline? entry)
+                   ;; Verify inline blob SHA-256 locally right away (zero-trust!)
+                   (let* ((dig (vector-ref entry 1))
+                          (actual (hex-encode (cas-sha256-bytes (vector-ref entry 4)))))
+                     (unless (string=? actual dig)
+                       (raise-cas-digest-mismatch 'cas-http-pull-manifest! dig actual)))
+                   (let ((dig (vector-ref entry 1))
+                         (exec? (vector-ref entry 3)))
+                     (if (cas-has-blob? local dig)
+                       (when dst-lease (cas-lease-pin! local dst-lease dig))
+                       (let* ((burl (string-append (CasHttpRemote-base-url rem) "/cas/blobs/" dig))
+                              (breq (cas-http-get burl headers: (CasHttpRemote-headers rem)))
+                              (bst (cas-http-request-status breq)))
+                         (unless (fx= bst 200)
+                           (cas-http-request-close breq)
+                           (raise-cas-missing-blob 'cas-http-pull-manifest! dig))
+                         (let ((bytes (cas-http-request-content breq)))
+                           ;; Re-hashes SHA-256 locally: raises CasDigestMismatchError on ANY tamper!
+                           (cas-put-bytes! local bytes
+                                           expected-digest: dig
+                                           executable?: exec?
+                                           lease: dst-lease)
+                           (set! downloaded (fx+ downloaded 1))))))))
                entries)
 ;; Phase 2 (inv_LocalNoDanglingManifestAfterHttpPull):
               ;; Atomically publish local manifest LAST (write-through?: #f)!

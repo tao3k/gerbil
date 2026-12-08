@@ -244,10 +244,10 @@ build_stage1 () {
   export GERBIL_HOME
 
   feedback_mid "compiling gerbil core"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
   feedback_mid "compiling gerbil bach"
-  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
   ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
   unset GERBIL_HOME

@@ -268,8 +268,7 @@
 
 ;;; commands
 (def (env-exec command args global?)
-  (unless global?
-    (setup-local-pkg-env! #t))
+  (setup-pkg-env! global? #t)
   (setup-local-path!)
   (invoke command args
           stdin-redirection: #f
@@ -294,8 +293,7 @@
 
 (def (install-pkgs pkgs global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (when (pair? pkgs)
 ;; + Two-Phase Concurrent Install with `manifest.lock`:
      ;;   Phase 1: Concurrent BFS fetch with single-flight diamond dedup & lockfile pinning (`pkg-fetch-graph!`)
@@ -308,8 +306,7 @@
            (pkg-retag)))))))
 
 (def (uninstall-pkgs pkgs force? global?)
-  (unless global?
-    (setup-local-pkg-env! #t))
+  (setup-pkg-env! global? #t)
   (fold-pkgs-retag pkgs pkg-uninstall force?))
 
 ;; parameter for hash-table from pkg to status:
@@ -486,8 +483,7 @@
 
 (def (update-pkgs pkgs global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (parameterize ((pkg-deps-ignore-lock-read? #t))
      (when (fold-pkgs pkgs pkg-update)
        ;; the package dependencies might have changed, so fetch missing deps in parallel
@@ -503,20 +499,17 @@
 
 (def (link-pkg pkg src global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (pkg-link pkg src)))
 
 (def (unlink-pkgs pkgs force? global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (for-each (cut pkg-unlink <> force?) pkgs)))
 
 (def (build-pkgs pkgs dependencies? dependents? release? optimized? debug? global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (when release?
      (setenv "GERBIL_BUILD_RELEASE" "t"))
    (when optimized?
@@ -549,15 +542,17 @@
 
 (def (clean-pkgs pkgs global? (cas-dir #f))
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (let* ((gp (gerbil-path))
           (gp-norm (and (string? gp) (fx> (string-length gp) 0)
                         (path-strip-trailing-directory-separator
                          (if (file-exists? gp) (path-normalize (path-expand gp)) (path-expand gp)))))
+          (global-raw (path-expand "~/.gerbil"))
+          (global-norm (path-strip-trailing-directory-separator
+                        (if (file-exists? global-raw) (path-normalize global-raw) global-raw)))
           (local-env? (and (not global?)
                            gp-norm
-                           (string-suffix? "/.gerbil" gp-norm))))
+                           (not (string=? gp-norm global-norm)))))
      (if (null? pkgs)
        (when (file-exists? (path-expand "build.ss" (current-directory)))
          (if local-env?
@@ -577,13 +572,12 @@
        (for-each
          (lambda (sub)
            (pkg-safe-purge-dir! (path-expand sub gp) sub))
-         '("cache/gxtest" "cache/spec" "cache/owned")))
+         '("cache/gxtest" "cache/gxtest-expand" "cache/spec" "cache/owned" "cache/cas")))
      (pkg-clean-cas! cas-dir))))
 
 (def (list-pkgs global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (for (pkg (pkg-list))
      (let (tag (pkg-tag-get pkg))
        (display pkg)
@@ -593,13 +587,11 @@
 
 (def (retag-pkgs global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (pkg-retag)))
 
 (def (search-pkgs keywords dir as-list? (global? #f))
-  (unless global?
-    (setup-local-pkg-env! #t))
+  (setup-pkg-env! global? #t)
   (pkg-search keywords dir as-list?))
 
 (def (manage-dirs dirs add? remove? global?)
@@ -608,8 +600,7 @@
 
 (def (manage-deps deps add? install? update? remove? global?)
   (with-pkg-build-env
-   (unless global?
-     (setup-local-pkg-env! #t))
+   (setup-pkg-env! global? #t)
    (pkg-deps-manage deps add? install? update? remove?)))
 
 (def (setup-local-path!)

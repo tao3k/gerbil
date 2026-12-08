@@ -65,11 +65,11 @@
                (c-entry (car outs))
                (o-entry (cadr outs))
                (c-linker-dig (cas-plist-ref (CasManifest-meta man) c-linker-dig: #f)))
-          ;; Zero-copy APFS clonefile(2) (or writable copy on non-APFS when writable?)
-          (cas-materialize-file! cas (vector-ref c-entry 1) c-dest
-                                 executable?: #f mode: 'auto writable?: writable?)
-          (cas-materialize-file! cas (vector-ref o-entry 1) o-dest
-                                 executable?: #f mode: 'auto writable?: writable?)
+          ;; Zero-copy APFS clonefile(2) (or writable copy/decompress/inline)
+          (cas-materialize-entry! cas c-entry c-dest
+                                  executable?: #f mode: 'auto writable?: writable?)
+          (cas-materialize-entry! cas o-entry o-dest
+                                  executable?: #f mode: 'auto writable?: writable?)
           (when writable?
             ;; Causal mtime refresh: mtime(scm) <= mtime(c-dest) <= mtime(o-dest)
             ;; and mtime(headers) <= mtime(o-dest).
@@ -89,7 +89,7 @@
             (when on-bypass! (on-bypass!))
             (when on-miss! (on-miss!))
             #f)
-          (let* ((deps-dig (vector-ref (car (CasManifest-outputs deps-man)) 1))
+          (let* ((deps-entry (car (CasManifest-outputs deps-man)))
                  (deps-data (with-catch
                              (lambda (e)
                                (if (or (os-exception? e)
@@ -98,7 +98,7 @@
                                  #f
                                  (raise e)))
                              (lambda ()
-                               (let ((bv (cas-get-bytes cas deps-dig verify?: #f)))
+                               (let ((bv (cas-entry-bytes cas deps-entry verify?: #f)))
                                  (call-with-input-string (utf8->string bv) read)))))
                  (headers (and (pair? deps-data)
                                (eq? (car deps-data) 'gerbil-exe-ffi-deps-v1)
@@ -184,11 +184,10 @@
                                                          (list kind: 'exe-ffi-obj ref: ref c-linker-dig: c-linker-dig)
                                                          (list kind: 'exe-ffi-obj ref: ref))
                                                  lease: lease)
-                          (let ((deps-dig (cas-put-bytes! cas deps-bytes lease: lease)))
-                            (cas-publish-manifest! cas k
-                                                   (list (vector "deps.sexp" deps-dig (u8vector-length deps-bytes) #f))
-                                                   meta: (list kind: 'exe-ffi-deps ref: ref)
-                                                   lease: lease)))
+                          (cas-publish-manifest! cas k
+                                                 (list (cons "deps.sexp" deps-bytes))
+                                                 meta: (list kind: 'exe-ffi-deps ref: ref)
+                                                 lease: lease))
                         (let ((h (car hs)))
                           (when (file-exists? h)
                             (let ((h-mt (time->seconds (file-info-last-modification-time (file-info h #t)))))
@@ -234,7 +233,7 @@
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 1))
               (let ((o-entry (car (CasManifest-outputs man))))
-                (cas-materialize-file! cas (vector-ref o-entry 1) o-dest executable?: #f mode: 'auto)
+                (cas-materialize-entry! cas o-entry o-dest executable?: #f mode: 'auto)
                 (when on-link-hit! (on-link-hit!))
                 #t)
               (begin
@@ -287,9 +286,9 @@
           (begin (when on-exe-link-miss! (on-exe-link-miss!)) #f)
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 1))
-              (let ((dig (vector-ref (car (CasManifest-outputs man)) 1)))
-                (cas-materialize-file! cas dig dest-bin
-                                       executable?: #t mode: 'auto writable?: #t)
+              (let ((bin-entry (car (CasManifest-outputs man))))
+                (cas-materialize-entry! cas bin-entry dest-bin
+                                        executable?: #t mode: 'auto writable?: #t)
                 (file-last-access-and-modification-times-set! dest-bin)
                 (when on-exe-link-hit! (on-exe-link-hit!))
                 #t)
@@ -377,7 +376,7 @@
           (let ((deps-man (cas-lookup-manifest cas bk lease: lease)))
             (if (not (and deps-man (fx= (length (CasManifest-outputs deps-man)) 1)))
               (begin (when on-miss! (on-miss!)) 'miss)
-              (let* ((deps-dig (vector-ref (car (CasManifest-outputs deps-man)) 1))
+              (let* ((deps-entry (car (CasManifest-outputs deps-man)))
                      (deps-data (with-catch
                                  (lambda (e)
                                    (if (or (os-exception? e)
@@ -386,7 +385,7 @@
                                      #f
                                      (raise e)))
                                  (lambda ()
-                                   (let ((bv (cas-get-bytes cas deps-dig verify?: #f)))
+                                   (let ((bv (cas-entry-bytes cas deps-entry verify?: #f)))
                                      (call-with-input-string (utf8->string bv) read)))))
                      (valid? (and (pair? deps-data)
                                   (eq? (car deps-data) 'gerbil-stage0-deps-v1)
@@ -427,7 +426,7 @@
                                                 #f
                                                 (raise e)))
                                             (lambda ()
-                                              (let ((bv (cas-get-bytes cas (vector-ref jobs-entry 1) verify?: #f)))
+                                              (let ((bv (cas-entry-bytes cas jobs-entry verify?: #f)))
                                                 (call-with-input-string (utf8->string bv) read))))))
                                      (jobs (and (pair? jobs-data)
                                                 (eq? (car jobs-data) 'gerbil-stage0-jobs-v1)
@@ -449,8 +448,8 @@
                                         (let* ((rel (vector-ref entry 0))
                                                (dig (vector-ref entry 1))
                                                (dst (path-expand rel libdir)))
-                                          (cas-materialize-file! cas dig dst
-                                                                 executable?: #f mode: 'auto writable?: #t)
+                                          (cas-materialize-entry! cas entry dst
+                                                                  executable?: #f mode: 'auto writable?: #t)
                                           (file-last-access-and-modification-times-set! dst)
                                           (let ((ndst (path-normalize (path-expand dst))))
                                             (invalidate-dep-cache! ndst)
@@ -520,12 +519,10 @@
                                   (string->utf8
                                    (call-with-output-string
                                     (lambda (p) (write (list 'gerbil-stage0-jobs-v1 jobs) p) (newline p)))))
-                                 (jobs-dig (cas-put-bytes! cas jobs-bytes lease: lease))
                                  (deps-bytes
                                   (string->utf8
                                    (call-with-output-string
-                                    (lambda (p) (write (list 'gerbil-stage0-deps-v1 uniq-ids uniq-files) p) (newline p)))))
-                                 (deps-dig (cas-put-bytes! cas deps-bytes lease: lease)))
+                                    (lambda (p) (write (list 'gerbil-stage0-deps-v1 uniq-ids uniq-files) p) (newline p))))))
 ;; attach precomputed canonical `(dig ffi? nh?)` metadata
                             ;; for emitted `.scm` files so warm Stage-0 hits seed Stage-1/2 memo
                             ;; with zero disk re-reads!
@@ -542,7 +539,7 @@
                               ;; Publish outputs FIRST, deps index SECOND (zero dangling manifests!)
                               (cas-publish-manifest!
                                cas full-k
-                               (cons (vector "__stage0_jobs__.sexp" jobs-dig (u8vector-length jobs-bytes) #f)
+                               (cons (cons "__stage0_jobs__.sexp" jobs-bytes)
                                      (reverse rel-pairs))
                                meta: (if (pair? scm-meta)
                                        (list kind: 'stage0-out id: mod-id scm-meta: scm-meta)
@@ -550,7 +547,7 @@
                                lease: lease)
                               (cas-publish-manifest!
                                cas bk
-                               (list (vector "deps.sexp" deps-dig (u8vector-length deps-bytes) #f))
+                               (list (cons "deps.sexp" deps-bytes))
                                meta: (list kind: 'stage0-deps id: mod-id)
                                lease: lease)))
                           (let ((p (car fs)))
@@ -657,11 +654,11 @@
           (begin (when on-miss! (on-miss!)) #f)
           (let ((man (cas-lookup-manifest cas k lease: lease)))
             (if (and man (fx= (length (CasManifest-outputs man)) 1))
-              (let ((dig (vector-ref (car (CasManifest-outputs man)) 1)))
+              (let ((bundle-entry (car (CasManifest-outputs man))))
 ;; (`inv_BundleAtomicFreshInodeWritableAndCausalMtime`):
                 ;; Atomic tmp+rename to fresh writable COW inode + causal mtime stamp.
-                (cas-materialize-file! cas dig dest-path
-                                       executable?: #f mode: 'auto writable?: #t)
+                (cas-materialize-entry! cas bundle-entry dest-path
+                                        executable?: #f mode: 'auto writable?: #t)
                 (file-last-access-and-modification-times-set! dest-path)
                 (when on-hit! (on-hit!))
                 #t)

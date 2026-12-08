@@ -240,11 +240,14 @@
                   ;; Server verifies EVERY referenced blob exists BEFORE accepting manifest (412)!
                   (with-catch
                    (lambda (exn)
-                     (if (CasMissingBlobError? exn)
-                       (begin
-                         (atomic-fxbox-fetch-add! rejects-box 1 (memory-order relaxed))
-                         (resp.write! +status-412+ '() (string->utf8 "missing referenced CAS blob")))
-                       (raise exn)))
+                     (cond
+                      ((CasMissingBlobError? exn)
+                       (atomic-fxbox-fetch-add! rejects-box 1 (memory-order relaxed))
+                       (resp.write! +status-412+ '() (string->utf8 "missing referenced CAS blob")))
+                      ((CasDigestMismatchError? exn)
+                       (atomic-fxbox-fetch-add! rejects-box 1 (memory-order relaxed))
+                       (resp.write! +status-400+ '() (string->utf8 "inline blob SHA-256 digest mismatch")))
+                      (else (raise exn))))
                    (lambda ()
                      (cas-publish-manifest! store akey (caddr data) meta: (cadddr data))
                      (atomic-fxbox-fetch-add! puts-box 1 (memory-order relaxed))

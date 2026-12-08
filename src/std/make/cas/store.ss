@@ -4,7 +4,8 @@
 ;;; ActionManifest Store, Zero-Copy Materialization, and Lease-Protected LRU GC
 ;;;
 
-(import :std/crypto/libcrypto
+(import :std/build-config
+        :std/crypto/libcrypto
         :std/encoding/hex
         :std/error
         :std/ffi
@@ -70,10 +71,13 @@
   cas-put-bytes!
   cas-put-file!
   cas-get-bytes
+  cas-entry-inline?
+  cas-entry-bytes
   cas-publish-manifest!
   cas-lookup-manifest-local
   cas-lookup-manifest
   cas-materialize-file!
+  cas-materialize-entry!
   cas-materialize-manifest!
   cas-acquire-lease!
   cas-lease-pin!
@@ -110,10 +114,16 @@
 
 (C-ffi-macrology)
 (C-include "<errno.h>"
+           "<fcntl.h>"
            "<stdint.h>"
            "<string.h>"
            "<sys/stat.h>"
            "<unistd.h>")
+(cond-expand
+  (config-have-zlib
+   (C-include "<zlib.h>")
+   (C-declare "#define GERBIL_CAS_HAVE_ZLIB 1"))
+  (else))
 (C-declare #<<END-C
 #ifdef __APPLE__
 #include <sys/clonefile.h>
@@ -195,7 +205,7 @@ static const unsigned char *ffi_cas_memmem(const unsigned char *hay, size_t hlen
 {
   if (nlen == 0) return hay;
   if (nlen > hlen) return NULL;
-#if defined(__APPLE__) || defined(__linux__) || defined(_GNU_SOURCE)
+#if defined(__APPLE__) || defined(_GNU_SOURCE)
   return (const unsigned char *)memmem(hay, hlen, needle, nlen);
 #else
   const unsigned char *end = hay + (hlen - nlen + 1);
@@ -295,6 +305,100 @@ static int ffi_cas_scan_markers(___SCMOBJ bv, int mode)
   }
   return 0;
 }
+
+/* Transparent zlib-1 ("GCZ1") blob & manifest compression helpers:
+ *   Header (12 bytes): 'G' 'C' 'Z' '1' + uint64_t little-endian raw_len
+ *   Payload:           zlib compress2(..., Z_BEST_SPEED) stream
+ * Cap raw_len sanity check at 512 MiB so a corrupt header never triggers OOM.
+ */
+#define CAS_GCZ1_HEADER_LEN 12u
+#define CAS_GCZ1_MAX_RAW_LEN ((uint64_t)512u * 1024u * 1024u)
+
+static int ffi_cas_zlib_available(void)
+{
+#ifdef GERBIL_CAS_HAVE_ZLIB
+  return 1;
+#else
+  return 0;
+#endif
+}
+
+static int64_t ffi_cas_decode_gcz1_header(const unsigned char *hdr, size_t n)
+{
+  if (n < CAS_GCZ1_HEADER_LEN) return -1;
+  if (hdr[0] != 'G' || hdr[1] != 'C' || hdr[2] != 'Z' || hdr[3] != '1') return -1;
+  uint64_t raw_len = 0;
+  for (int i = 0; i < 8; i++) {
+    raw_len |= ((uint64_t)hdr[4 + i]) << (i * 8);
+  }
+  if (raw_len > CAS_GCZ1_MAX_RAW_LEN) return -1;
+  return (int64_t)raw_len;
+}
+
+static int64_t ffi_cas_gcz1_raw_len(___SCMOBJ bv)
+{
+  return ffi_cas_decode_gcz1_header(U8_DATA(bv), (size_t)U8_LEN(bv));
+}
+
+static int64_t ffi_cas_file_gcz1_raw_len(const char *path)
+{
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
+  unsigned char hdr[CAS_GCZ1_HEADER_LEN];
+  ssize_t rd = read(fd, hdr, sizeof(hdr));
+  close(fd);
+  if (rd < (ssize_t)CAS_GCZ1_HEADER_LEN) return -1;
+  return ffi_cas_decode_gcz1_header(hdr, (size_t)rd);
+}
+
+static int64_t ffi_cas_compress_into(___SCMOBJ src_bv, ___SCMOBJ dst_bv)
+{
+#ifdef GERBIL_CAS_HAVE_ZLIB
+  size_t src_len = (size_t)U8_LEN(src_bv);
+  size_t dst_cap = (size_t)U8_LEN(dst_bv);
+  if (dst_cap <= CAS_GCZ1_HEADER_LEN) return 0;
+  unsigned char *dst = U8_DATA(dst_bv);
+  uLongf out_len = (uLongf)(dst_cap - CAS_GCZ1_HEADER_LEN);
+  int rc = compress2(dst + CAS_GCZ1_HEADER_LEN, &out_len,
+                     (const Bytef *)U8_DATA(src_bv), (uLong)src_len,
+                     Z_BEST_SPEED);
+  if (rc == Z_BUF_ERROR) return 0;
+  if (rc != Z_OK) return -1;
+  dst[0] = 'G';
+  dst[1] = 'C';
+  dst[2] = 'Z';
+  dst[3] = '1';
+  uint64_t rl = (uint64_t)src_len;
+  for (int i = 0; i < 8; i++) {
+    dst[4 + i] = (unsigned char)((rl >> (i * 8)) & 0xFFu);
+  }
+  return (int64_t)(CAS_GCZ1_HEADER_LEN + (size_t)out_len);
+#else
+  (void)src_bv;
+  (void)dst_bv;
+  return 0;
+#endif
+}
+
+static int64_t ffi_cas_decompress_into(___SCMOBJ src_bv, ___SCMOBJ dst_bv)
+{
+#ifdef GERBIL_CAS_HAVE_ZLIB
+  size_t src_len = (size_t)U8_LEN(src_bv);
+  int64_t expect = ffi_cas_decode_gcz1_header(U8_DATA(src_bv), src_len);
+  if (expect < 0) return -1;
+  if ((size_t)U8_LEN(dst_bv) < (size_t)expect) return -2;
+  uLongf out_len = (uLongf)expect;
+  int rc = uncompress((Bytef *)U8_DATA(dst_bv), &out_len,
+                      (const Bytef *)(U8_DATA(src_bv) + CAS_GCZ1_HEADER_LEN),
+                      (uLong)(src_len - CAS_GCZ1_HEADER_LEN));
+  if (rc != Z_OK || (int64_t)out_len != expect) return -3;
+  return expect;
+#else
+  (void)src_bv;
+  (void)dst_bv;
+  return -4;
+#endif
+}
 END-C
 )
 
@@ -306,6 +410,11 @@ END-C
 (def-C-lambda ffi-cas-u8-s64-ref (scheme-object int) int64 "ffi_cas_u8_s64_ref")
 (def-C-lambda ffi-cas-find-ascii (scheme-object char-string int64) int64 "ffi_cas_find_ascii")
 (def-C-lambda ffi-cas-scan-markers (scheme-object int) int "ffi_cas_scan_markers")
+(def-C-lambda ffi-cas-zlib-available () int "ffi_cas_zlib_available")
+(def-C-lambda ffi-cas-gcz1-raw-len (scheme-object) int64 "ffi_cas_gcz1_raw_len")
+(def-C-lambda ffi-cas-file-gcz1-raw-len (char-string) int64 "ffi_cas_file_gcz1_raw_len")
+(def-C-lambda ffi-cas-compress-into (scheme-object scheme-object) int64 "ffi_cas_compress_into")
+(def-C-lambda ffi-cas-decompress-into (scheme-object scheme-object) int64 "ffi_cas_decompress_into")
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Data Structures
@@ -314,6 +423,9 @@ END-C
 (def +cas-shards+ 16)
 (def +cas-shard-mask+ (fx- +cas-shards+ 1))
 (def +cas-small-file-threshold+ 65536)
+(def +cas-compress-threshold+ 4096)
+(def +cas-compress-max-file-bytes+ (* 32 1024 1024))
+(def +cas-inline-blob-max-bytes+ 2048)
 (def +cas-tmp-seq+ (make-atomic-fxbox 0))
 (def +cas-lease-seq+ (make-atomic-fxbox 0))
 
@@ -495,12 +607,12 @@ END-C
         (and (string? env-dir) (fx> (string-length env-dir) 0) env-dir))
       (path-expand "cas" (gerbil-path))))
 
-(def +cas-default-auto-gc-max-mb+ 2048)
+(def +cas-default-auto-gc-max-mb+ 512)
 (def +cas-auto-gc-active+ (make-atomic-fxbox 0))
 (def +cas-unleased-publish-seq+ (make-atomic-fxbox 0))
 
 ;; Soft-cap LRU auto-GC threshold in bytes.
-;; Controlled by `GERBIL_CAS_MAX_MB` (`0` disables auto-GC; default 2048 MiB).
+;; Controlled by `GERBIL_CAS_MAX_MB` (`0` disables auto-GC; default 512 MiB).
 (def (cas-auto-gc-max-bytes)
   (let* ((v (getenv "GERBIL_CAS_MAX_MB" #f))
          (n (and (string? v) (string->number v))))
@@ -509,8 +621,44 @@ END-C
      ((and (integer? n) (> n 0)) (* n 1024 1024))
      (else (* +cas-default-auto-gc-max-mb+ 1024 1024)))))
 
+;; Evict oldest regular files directly inside a flat cache directory (e.g. `gxtest-expand`)
+;; until total bytes <= cap-bytes.
+(def (cas-gc-flat-dir! dir cap-bytes (max-age-sec #f))
+  (when (and (string? dir) (file-exists? dir)
+             (eq? (file-info-type (file-info dir #f)) 'directory))
+    (let ((now (time->seconds (current-time)))
+          (files '()))
+      (for-each
+       (lambda (fname)
+         (let ((fp (path-expand fname dir)))
+           (with-catch
+            (lambda (exn)
+              (unless (no-such-file-or-directory-exception? exn)
+                (raise exn)))
+            (lambda ()
+              (let ((fi (file-info fp #f)))
+                (when (eq? (file-info-type fi) 'regular)
+                  (set! files (cons (vector fp
+                                            fname
+                                            (file-info-size fi)
+                                            (time->seconds (file-info-last-modification-time fi)))
+                                    files))))))))
+       (directory-files dir))
+      (let* ((sorted (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3))) files))
+             (total (foldl (lambda (f acc) (+ acc (vector-ref f 2))) 0 sorted))
+             (freed 0))
+        (for-each
+         (lambda (f)
+           (let ((over? (and cap-bytes (> (- total freed) cap-bytes)))
+                 (old? (and max-age-sec (> (- now (vector-ref f 3)) max-age-sec))))
+             (when (or over? old?)
+               (cas-safe-unlink! (vector-ref f 0))
+               (set! freed (+ freed (vector-ref f 2))))))
+         sorted)
+        (values freed (- total freed))))))
+
 ;; Best-effort lease-safe soft-cap LRU GC so long-running structural code evolution
-;; self-cleans cold manifests and unreferenced blobs without manual intervention.
+;; self-cleans cold manifests, blobs, snapshots, stat-cache, and sibling gxtest-expand.
 (def (cas-maybe-auto-gc! (store :- CasStore) max-bytes: (max-bytes_ #f))
   (let ((limit (if max-bytes_ max-bytes_ (cas-auto-gc-max-bytes))))
     (and limit
@@ -521,7 +669,16 @@ END-C
            (with-catch
             (lambda (_) #f)
             (lambda ()
-              (cas-gc! store max-bytes: limit respect-any-lease?: #t)))
+              (let ((res (cas-gc! store max-bytes: limit respect-any-lease?: #t)))
+                ;; Keep sibling `<gerbil-path>/cache/gxtest-expand` bounded (64 MiB LRU)
+                ;; when running auto-GC on the default `<gerbil-path>/cas` store.
+                (let* ((gp (gerbil-path))
+                       (def-root (and (string? gp) (fx> (string-length gp) 0)
+                                      (path-strip-trailing-directory-separator (path-expand "cas" gp))))
+                       (st-root (path-strip-trailing-directory-separator (path-expand (CasStore-root store)))))
+                  (when (and def-root (string=? st-root def-root))
+                    (cas-gc-flat-dir! (path-expand "cache/gxtest-expand" gp) (* 64 1024 1024))))
+                res)))
            (atomic-fxbox-set! +cas-auto-gc-active+ 0 (memory-order release))))))
 
 (def (open-cas-store (root #f)
@@ -616,6 +773,61 @@ END-C
       (cas-release-lease! store lease))))
 
 ;;;----------------------------------------------------------------------------
+;;; Transparent zlib-1 ("GCZ1") Compression & Inline Small-Blob Helpers
+
+(def (cas-compress-bytes (bytes : :u8vector))
+  (let ((raw-len (u8vector-length bytes)))
+    (if (and (fx= (ffi-cas-zlib-available) 1)
+             (fx>= raw-len +cas-compress-threshold+))
+      (let ((cap (min (fx- raw-len 1024)
+                      (fxquotient (fx* raw-len 85) 100))))
+        (if (fx<= cap 12)
+          (values #f 0)
+          (let* ((dst (make-u8vector cap))
+                 (clen (ffi-cas-compress-into bytes dst)))
+            (if (> clen 0)
+              (values dst clen)
+              (values #f 0)))))
+      (values #f 0))))
+
+(def (cas-write-bytes-maybe-compressed! (path : :string) (bytes : :u8vector))
+  (let-values (((comp clen) (cas-compress-bytes bytes)))
+    (call-with-output-file path
+      (lambda (port)
+        (if comp
+          (write-subu8vector comp 0 clen port)
+          (write-subu8vector bytes 0 (u8vector-length bytes) port))))))
+
+;; Decode raw on-disk bytes. Returns (values decoded-u8-or-#f was-gcz1?).
+(def (cas-decode-bytes (raw : :u8vector))
+  (let ((raw-len (ffi-cas-gcz1-raw-len raw)))
+    (if (< raw-len 0)
+      (values raw #f)
+      (let* ((out (make-u8vector raw-len))
+             (rc (ffi-cas-decompress-into raw out)))
+        (if (= rc raw-len)
+          (values out #t)
+          (values #f #t))))))
+
+(def (cas-read-manifest-sexp (mp : :string))
+  (with-catch
+   (lambda (exn)
+     (if (or (no-such-file-or-directory-exception? exn)
+             (datum-parsing-exception? exn))
+       #f
+       (raise exn)))
+   (lambda ()
+     (let ((raw (read-file-u8vector mp)))
+       (let-values (((decoded _gcz?) (cas-decode-bytes raw)))
+         (and decoded
+              (call-with-input-string (utf8->string decoded) read)))))))
+
+(def (cas-entry-inline? entry)
+  (and (vector? entry)
+       (fx= (vector-length entry) 5)
+       (u8vector? (vector-ref entry 4))))
+
+;;;----------------------------------------------------------------------------
 ;;; Atomic Blob Put / Get (inv_NoTornRead + inv_ContentDigestBinding + inv_CasImmutableNoCorruption)
 
 (def (cas-has-blob? (store :- CasStore) (digest : :string))
@@ -655,9 +867,7 @@ END-C
         (cas-ensure-dir-sharded! store sh fan-dir)
         (unwind-protect
           (begin
-            (call-with-output-file tmp
-              (lambda (port)
-                (write-subu8vector bytes 0 (u8vector-length bytes) port)))
+            (cas-write-bytes-maybe-compressed! tmp bytes)
             (ffi-cas-chmod tmp mode)
             (rename-file tmp bp)
             (set! committed? #t)
@@ -676,40 +886,51 @@ END-C
                     lease: (lease #f))
   (let* ((info (file-info src-path #t))
          (sz (file-info-size info))
-         (exec? (or executable? (fx= (ffi-cas-is-executable src-path) 1)))
-         (digest (cas-sha256-file src-path sz)))
-    (when (and expected-digest (not (string=? expected-digest digest)))
-      (raise-cas-digest-mismatch 'cas-put-file! expected-digest digest))
-    (when lease (cas-lease-pin! store lease digest))
-    (if (cas-has-blob? store digest)
-      (begin
-        (atomic-fxbox-fetch-add! (CasStore-hits-box store) 1 (memory-order relaxed))
-        (values digest sz exec?))
-      (let* ((sh (cas-shard-for store digest))
-             (bp (cas-blob-path store digest))
-             (fan-dir (path-directory bp))
-             (tmp (cas-next-tmp-path (CasStore-tmp-dir store) "blob"))
-             (mode (if exec? #o555 #o444))
-             (committed? #f))
-        (cas-ensure-dir-sharded! store sh fan-dir)
-        (unwind-protect
+         (exec? (or executable? (fx= (ffi-cas-is-executable src-path) 1))))
+    (if (and (fx= (ffi-cas-zlib-available) 1)
+             (fx>= sz +cas-compress-threshold+)
+             (<= sz +cas-compress-max-file-bytes+))
+      ;; Single-pass read -> SHA-256 -> zlib-1 compress -> atomic commit (zero double-read/TOCTOU).
+      (let* ((raw (read-file-u8vector src-path))
+             (rsz (u8vector-length raw))
+             (digest (cas-put-bytes! store raw
+                                     expected-digest: expected-digest
+                                     executable?: exec?
+                                     lease: lease)))
+        (values digest rsz exec?))
+      (let ((digest (cas-sha256-file src-path sz)))
+        (when (and expected-digest (not (string=? expected-digest digest)))
+          (raise-cas-digest-mismatch 'cas-put-file! expected-digest digest))
+        (when lease (cas-lease-pin! store lease digest))
+        (if (cas-has-blob? store digest)
           (begin
-            ;; Try zero-copy clonefile into tmp first, else copy-file.
-            (unless (fx= (ffi-cas-clonefile src-path tmp) 0)
-              (copy-file src-path tmp))
-            ;; Re-verify staged tmp content digest if src could have raced!
-            (let ((staged-digest (cas-sha256-file tmp sz)))
-              (unless (string=? staged-digest digest)
-                (raise-cas-digest-mismatch 'cas-put-file! digest staged-digest)))
-            (ffi-cas-chmod tmp mode)
-            (rename-file tmp bp)
-            (set! committed? #t)
-            (with-lock (CasShard-mx sh)
-              (lambda () (hash-put! (CasShard-blob-set sh) digest #t)))
-            (atomic-fxbox-fetch-add! (CasStore-puts-box store) 1 (memory-order relaxed))
+            (atomic-fxbox-fetch-add! (CasStore-hits-box store) 1 (memory-order relaxed))
             (values digest sz exec?))
-          (unless committed?
-            (cas-safe-unlink! tmp)))))))
+          (let* ((sh (cas-shard-for store digest))
+                 (bp (cas-blob-path store digest))
+                 (fan-dir (path-directory bp))
+                 (tmp (cas-next-tmp-path (CasStore-tmp-dir store) "blob"))
+                 (mode (if exec? #o555 #o444))
+                 (committed? #f))
+            (cas-ensure-dir-sharded! store sh fan-dir)
+            (unwind-protect
+              (begin
+                ;; Try zero-copy clonefile into tmp first, else copy-file.
+                (unless (fx= (ffi-cas-clonefile src-path tmp) 0)
+                  (copy-file src-path tmp))
+                ;; Re-verify staged tmp content digest if src could have raced!
+                (let ((staged-digest (cas-sha256-file tmp sz)))
+                  (unless (string=? staged-digest digest)
+                    (raise-cas-digest-mismatch 'cas-put-file! digest staged-digest)))
+                (ffi-cas-chmod tmp mode)
+                (rename-file tmp bp)
+                (set! committed? #t)
+                (with-lock (CasShard-mx sh)
+                  (lambda () (hash-put! (CasShard-blob-set sh) digest #t)))
+                (atomic-fxbox-fetch-add! (CasStore-puts-box store) 1 (memory-order relaxed))
+                (values digest sz exec?))
+              (unless committed?
+                (cas-safe-unlink! tmp)))))))))
 
 (def (cas-get-bytes (store :- CasStore)
                     (digest : :string)
@@ -717,19 +938,38 @@ END-C
   (let ((bp (cas-blob-path store digest)))
     (unless (file-exists? bp)
       (raise-cas-missing-blob 'cas-get-bytes digest))
-    (let ((bytes (read-file-u8vector bp)))
+    (let ((raw (read-file-u8vector bp)))
+      (let-values (((bytes _gcz?) (cas-decode-bytes raw)))
+        (if (not bytes)
+          (if verify?
+            (raise-cas-digest-mismatch 'cas-get-bytes digest "corrupt-gcz1")
+            raw)
+          (begin
+            (when verify?
+              (let ((actual (hex-encode (cas-sha256-bytes bytes))))
+                (unless (string=? actual digest)
+                  (raise-cas-digest-mismatch 'cas-get-bytes digest actual))))
+            bytes))))))
+
+(def (cas-entry-bytes (store :- CasStore) entry verify?: (verify? #t))
+  (if (cas-entry-inline? entry)
+    (let ((dig (vector-ref entry 1))
+          (bytes (vector-ref entry 4)))
       (when verify?
         (let ((actual (hex-encode (cas-sha256-bytes bytes))))
-          (unless (string=? actual digest)
-            (raise-cas-digest-mismatch 'cas-get-bytes digest actual))))
-      bytes)))
+          (unless (string=? actual dig)
+            (raise-cas-digest-mismatch 'cas-entry-bytes dig actual))))
+      bytes)
+    (cas-get-bytes store (vector-ref entry 1) verify?: verify?)))
 
 ;;;----------------------------------------------------------------------------
 ;;; Atomic ActionManifest Publish & Lookup (inv_NoDanglingManifest)
 
 ;; outputs: list of either:
-;;   - (rel-path . src-file-path)  -> staged & committed into CAS automatically
-;;   - #(rel-path digest size exec?) -> pre-committed blob (verified present in CAS!)
+;;   - (rel-path . src-file-path)           -> inlined if <= 2 KiB, else staged into CAS
+;;   - (rel-path . u8vector)                -> inlined if <= 2 KiB, else committed into CAS
+;;   - #(rel-path digest size exec?)        -> pre-committed blob (verified present in CAS!)
+;;   - #(rel-path digest size exec? bytes)  -> inline small blob (SHA-256 verified!)
 (def (cas-publish-manifest! (store :- CasStore)
                             (action-key : :string)
                             outputs
@@ -750,28 +990,55 @@ END-C
                   (raise-cas-missing-blob 'cas-publish-manifest! dig))
                 (when lease (cas-lease-pin! store lease dig))
                 item))
+             ((cas-entry-inline? item)
+              (let* ((dig (vector-ref item 1))
+                     (bytes (vector-ref item 4))
+                     (actual (hex-encode (cas-sha256-bytes bytes))))
+                (unless (string=? actual dig)
+                  (raise-cas-digest-mismatch 'cas-publish-manifest! dig actual))
+                item))
+             ((and (pair? item) (string? (car item)) (u8vector? (cdr item)))
+              (let* ((bytes (cdr item))
+                     (sz (u8vector-length bytes))
+                     (dig (hex-encode (cas-sha256-bytes bytes))))
+                (if (fx<= sz +cas-inline-blob-max-bytes+)
+                  (vector (car item) dig sz #f bytes)
+                  (begin
+                    (cas-put-bytes! store bytes expected-digest: dig lease: lease)
+                    (vector (car item) dig sz #f)))))
              ((and (pair? item) (string? (car item)) (string? (cdr item)))
-              (let-values (((dig sz exec?) (cas-put-file! store (cdr item) lease: lease)))
-                (vector (car item) dig sz exec?)))
+              (let* ((src (cdr item))
+                     (info (file-info src #t))
+                     (sz (file-info-size info))
+                     (exec? (fx= (ffi-cas-is-executable src) 1)))
+                (if (fx<= sz +cas-inline-blob-max-bytes+)
+                  (let* ((bytes (read-file-u8vector src))
+                         (rsz (u8vector-length bytes))
+                         (dig (hex-encode (cas-sha256-bytes bytes))))
+                    (vector (car item) dig rsz exec? bytes))
+                  (let-values (((dig fsz fexec?) (cas-put-file! store src lease: lease)))
+                    (vector (car item) dig fsz fexec?)))))
              (else
               (raise-bad-argument cas-publish-manifest!
-                                  "(rel-path . src-path) or #(rel-path digest size exec?)"
+                                  "(rel-path . src-path|u8vector) or #(rel-path digest size exec? [bytes])"
                                   item))))
           outputs)))
-    ;; Phase 2: Stage manifest atomically via tmp.<pid>.<seq> + rename-file.
+    ;; Phase 2: Stage manifest atomically via tmp.<pid>.<seq> + rename-file (zlib-1 if >= 4 KiB).
     (let* ((sh (cas-shard-for store action-key))
            (mp (cas-manifest-path store action-key))
            (fan-dir (path-directory mp))
            (tmp (cas-next-tmp-path (CasStore-tmp-dir store) "man"))
            (manifest (CasManifest action-key entries meta))
+           (payload (string->utf8
+                     (call-with-output-string
+                      (lambda (port)
+                        (write (list +cas-manifest-magic+ action-key entries meta) port)
+                        (newline port)))))
            (committed? #f))
       (cas-ensure-dir-sharded! store sh fan-dir)
       (unwind-protect
         (begin
-          (call-with-output-file tmp
-            (lambda (port)
-              (write (list +cas-manifest-magic+ action-key entries meta) port)
-              (newline port)))
+          (cas-write-bytes-maybe-compressed! tmp payload)
           (ffi-cas-chmod tmp #o444)
           (rename-file tmp mp)
           (set! committed? #t)
@@ -808,12 +1075,7 @@ END-C
               (let ((mp (cas-manifest-path store action-key)))
                 (if (not (file-exists? mp))
                   #f
-                  (let ((data (with-catch
-                               (lambda (exn)
-                                 (if (no-such-file-or-directory-exception? exn)
-                                   #f
-                                   (raise exn)))
-                               (lambda () (call-with-input-file mp read)))))
+                  (let ((data (cas-read-manifest-sexp mp)))
                     (if (and (pair? data)
                              (eq? (car data) +cas-manifest-magic+)
                              (fx= (length data) 4))
@@ -830,11 +1092,17 @@ END-C
           (begin
             (atomic-fxbox-fetch-add! (CasStore-hits-box store) 1 (memory-order relaxed))
             man)
-          (let ((dig (vector-ref (car outs) 1)))
-            (when lease (cas-lease-pin! store lease dig))
-            (if (cas-has-blob? store dig)
-              (loop (cdr outs))
-              #f)))))))
+          (let* ((entry (car outs))
+                 (dig (vector-ref entry 1)))
+            (if (cas-entry-inline? entry)
+              (if (string=? (hex-encode (cas-sha256-bytes (vector-ref entry 4))) dig)
+                (loop (cdr outs))
+                #f)
+              (begin
+                (when lease (cas-lease-pin! store lease dig))
+                (if (cas-has-blob? store dig)
+                  (loop (cdr outs))
+                  #f)))))))))
 
 ;; (`inv_ReadThroughVerifiesBeforeLocalCommit`, `inv_TamperedRemoteNeverPoisonsLocal`):
 ;; Looks up `action-key` in local CAS; on local miss, if `remote-store` is configured,
@@ -873,53 +1141,114 @@ END-C
   (let ((bp (cas-blob-path store digest)))
     (unless (file-exists? bp)
       (raise-cas-missing-blob 'cas-materialize-file! digest))
-    (when verify?
-      (let* ((sz (file-info-size (file-info bp #t)))
-             (actual (cas-sha256-file bp sz)))
-        (unless (string=? actual digest)
-          (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
-    (when (file-exists? bp)
-      ;; Lightly refresh hot blob mtime (at most once per 60s) so actively reused
-      ;; modules stay warm while deleted/renamed historical structures age out in LRU GC.
-      (with-catch void
-        (lambda ()
-          (let ((now (time->seconds (current-time)))
-                (mt (time->seconds (file-info-last-modification-time (file-info bp #t)))))
-            (when (> (- now mt) 60.0)
-              (file-last-access-and-modification-times-set! bp))))))
-    (let* ((dst-dir (path-directory dst-path))
-           (_ (when (and (> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
-                (with-catch
-                 (lambda (exn)
-                   (unless (file-exists? dst-dir) (raise exn)))
-                 (lambda () (create-directory* dst-dir)))))
-           (tmp (cas-next-tmp-path (if (> (string-length dst-dir) 0) dst-dir ".") "mat"))
-           (fmode (if writable?
-                    (if executable? #o755 #o644)
-                    (if executable? #o555 #o444)))
-           (done? #f))
-      (unwind-protect
-        (begin
-          (cond
-           ((and (eq? mode 'auto) (fx= (ffi-cas-clonefile bp tmp) 0))
-            (ffi-cas-chmod tmp fmode)
-            (atomic-fxbox-fetch-add! (CasStore-clone-box store) 1 (memory-order relaxed)))
-           ((and (not writable?)
-                 (or (eq? mode 'auto) (eq? mode 'hardlink))
-                 (fx= (ffi-cas-link bp tmp) 0))
-            ;; Blob is already read-only (0444/0555); do NOT chmod a hardlinked inode to writable!
-            (atomic-fxbox-fetch-add! (CasStore-link-box store) 1 (memory-order relaxed)))
-           (else
-            (copy-file bp tmp)
-            (ffi-cas-chmod tmp fmode)
-            (atomic-fxbox-fetch-add! (CasStore-copy-box store) 1 (memory-order relaxed))))
-          ;; Atomic rename replaces any existing dst inode cleanly (zero in-place CAS corruption!).
-          (rename-file tmp dst-path)
-          (set! done? #t)
-          (atomic-fxbox-fetch-add! (CasStore-mat-box store) 1 (memory-order relaxed))
-          dst-path)
-        (unless done?
-          (cas-safe-unlink! tmp))))))
+    (let* ((gcz-len (ffi-cas-file-gcz1-raw-len bp))
+           (compressed? (>= gcz-len 0)))
+      (when (and verify? (not compressed?))
+        (let* ((sz (file-info-size (file-info bp #t)))
+               (actual (cas-sha256-file bp sz)))
+          (unless (string=? actual digest)
+            (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
+      (when (file-exists? bp)
+        ;; Lightly refresh hot blob mtime (at most once per 60s) so actively reused
+        ;; modules stay warm while deleted/renamed historical structures age out in LRU GC.
+        (with-catch void
+          (lambda ()
+            (let ((now (time->seconds (current-time)))
+                  (mt (time->seconds (file-info-last-modification-time (file-info bp #t)))))
+              (when (> (- now mt) 60.0)
+                (file-last-access-and-modification-times-set! bp))))))
+      (let* ((dst-dir (path-directory dst-path))
+             (_ (when (and (> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
+                  (with-catch
+                   (lambda (exn)
+                     (unless (file-exists? dst-dir) (raise exn)))
+                   (lambda () (create-directory* dst-dir)))))
+             (tmp (cas-next-tmp-path (if (> (string-length dst-dir) 0) dst-dir ".") "mat"))
+             (fmode (if writable?
+                      (if executable? #o755 #o644)
+                      (if executable? #o555 #o444)))
+             (done? #f))
+        (unwind-protect
+          (begin
+            (cond
+             (compressed?
+              (let ((raw (read-file-u8vector bp)))
+                (let-values (((decoded _gcz?) (cas-decode-bytes raw)))
+                  (unless decoded
+                    (raise-cas-digest-mismatch 'cas-materialize-file! digest "corrupt-gcz1"))
+                  (when verify?
+                    (let ((actual (hex-encode (cas-sha256-bytes decoded))))
+                      (unless (string=? actual digest)
+                        (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
+                  (call-with-output-file tmp
+                    (lambda (port)
+                      (write-subu8vector decoded 0 (u8vector-length decoded) port)))
+                  (ffi-cas-chmod tmp fmode)
+                  (atomic-fxbox-fetch-add! (CasStore-copy-box store) 1 (memory-order relaxed)))))
+             ((and (eq? mode 'auto) (fx= (ffi-cas-clonefile bp tmp) 0))
+              (ffi-cas-chmod tmp fmode)
+              (atomic-fxbox-fetch-add! (CasStore-clone-box store) 1 (memory-order relaxed)))
+             ((and (not writable?)
+                   (or (eq? mode 'auto) (eq? mode 'hardlink))
+                   (fx= (ffi-cas-link bp tmp) 0))
+              ;; Blob is already read-only (0444/0555); do NOT chmod a hardlinked inode to writable!
+              (atomic-fxbox-fetch-add! (CasStore-link-box store) 1 (memory-order relaxed)))
+             (else
+              (copy-file bp tmp)
+              (ffi-cas-chmod tmp fmode)
+              (atomic-fxbox-fetch-add! (CasStore-copy-box store) 1 (memory-order relaxed))))
+            ;; Atomic rename replaces any existing dst inode cleanly (zero in-place CAS corruption!).
+            (rename-file tmp dst-path)
+            (set! done? #t)
+            (atomic-fxbox-fetch-add! (CasStore-mat-box store) 1 (memory-order relaxed))
+            dst-path)
+          (unless done?
+            (cas-safe-unlink! tmp)))))))
+
+;; Materialize either a 5-vector inline output entry or a 4-vector blob-backed entry.
+(def (cas-materialize-entry! (store :- CasStore)
+                             entry
+                             (dst-path : :string)
+                             executable?: (executable?_ 'entry)
+                             mode: (mode 'auto)
+                             verify?: (verify? #f)
+                             writable?: (writable? #f))
+  (let ((exec? (if (eq? executable?_ 'entry)
+                 (vector-ref entry 3)
+                 (and executable?_ #t))))
+    (if (cas-entry-inline? entry)
+      (let ((dig (vector-ref entry 1))
+            (bytes (vector-ref entry 4)))
+        (when verify?
+          (let ((actual (hex-encode (cas-sha256-bytes bytes))))
+            (unless (string=? actual dig)
+              (raise-cas-digest-mismatch 'cas-materialize-entry! dig actual))))
+        (let* ((dst-dir (path-directory dst-path))
+               (_ (when (and (> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
+                    (with-catch
+                     (lambda (exn)
+                       (unless (file-exists? dst-dir) (raise exn)))
+                     (lambda () (create-directory* dst-dir)))))
+               (tmp (cas-next-tmp-path (if (> (string-length dst-dir) 0) dst-dir ".") "mat"))
+               (fmode (if writable?
+                        (if exec? #o755 #o644)
+                        (if exec? #o555 #o444)))
+               (done? #f))
+          (unwind-protect
+            (begin
+              (call-with-output-file tmp
+                (lambda (port)
+                  (write-subu8vector bytes 0 (u8vector-length bytes) port)))
+              (ffi-cas-chmod tmp fmode)
+              (rename-file tmp dst-path)
+              (set! done? #t)
+              (atomic-fxbox-fetch-add! (CasStore-mat-box store) 1 (memory-order relaxed))
+              dst-path)
+            (unless done?
+              (cas-safe-unlink! tmp)))))
+      (cas-materialize-file! store (vector-ref entry 1) dst-path
+                             executable?: exec?
+                             mode: mode verify?: verify? writable?: writable?))))
 
 ;; Materialize all outputs of a CasManifest into `target-dir` under an active lease.
 (def (cas-materialize-manifest! (store :- CasStore)
@@ -933,15 +1262,14 @@ END-C
      (cas-lease-pin! store lease (CasManifest-action-key manifest))
      (for-each
       (lambda (entry)
-        (cas-lease-pin! store lease (vector-ref entry 1)))
+        (unless (cas-entry-inline? entry)
+          (cas-lease-pin! store lease (vector-ref entry 1))))
       (CasManifest-outputs manifest))
      (map
       (lambda (entry)
-        (let ((rel (vector-ref entry 0))
-              (dig (vector-ref entry 1))
-              (exec? (vector-ref entry 3)))
-          (cas-materialize-file! store dig (path-expand rel target-dir)
-                                 executable?: exec? mode: mode verify?: verify?)))
+        (let ((rel (vector-ref entry 0)))
+          (cas-materialize-entry! store entry (path-expand rel target-dir)
+                                  mode: mode verify?: verify?)))
       (CasManifest-outputs manifest)))))
 
 ;;;----------------------------------------------------------------------------
@@ -1028,35 +1356,73 @@ END-C
                    (set! reclaimed-blobs (fx+ reclaimed-blobs 1))
                    (set! reclaimed-bytes (+ reclaimed-bytes sz)))))))
          blobs)
-        ;; Also sweep any manifest referencing a reclaimed blob (preserving inv_NoDanglingManifest!).
-        (when (fx> reclaimed-blobs 0)
+        ;; Also sweep any manifest referencing a reclaimed blob (preserving inv_NoDanglingManifest!)
+        ;; or exceeding max-age-sec / remaining budget for inline-only manifests.
+        (let* ((manifests (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3)))
+                                     (cas-collect-files-under (CasStore-manifests-dir store))))
+               (man-bytes (foldl (lambda (m acc) (+ acc (vector-ref m 2))) 0 manifests))
+               (man-freed 0)
+               (man-budget (and max-bytes (min max-bytes (max 1 (quotient max-bytes 4))))))
           (for-each
            (lambda (m)
              (let* ((mp (vector-ref m 0))
                     (fname (vector-ref m 1))
+                    (msz (vector-ref m 2))
+                    (mt (vector-ref m 3))
                     (akey (if (and (> (string-length fname) 5)
                                    (string=? (substring fname (- (string-length fname) 5) (string-length fname)) ".sexp"))
                             (substring fname 0 (- (string-length fname) 5))
                             fname)))
                (unless (hash-get pinned-set akey)
-                 (let ((data (with-catch
-                              (lambda (exn)
-                                (if (no-such-file-or-directory-exception? exn) #f (raise exn)))
-                              (lambda () (call-with-input-file mp read)))))
-                   (when (and (pair? data) (eq? (car data) +cas-manifest-magic+) (fx= (length data) 4))
-                     (let ((outs (caddr data)))
-                       (when (ormap (lambda (e) (hash-get deleted-digests (vector-ref e 1))) outs)
-                         (let ((sh (cas-shard-for store akey)))
-                           (with-lock (CasShard-mx sh)
-                             (lambda () (hash-remove! (CasShard-man-cache sh) akey))))
-                         (cas-safe-unlink! mp))))))))
-           (cas-collect-files-under (CasStore-manifests-dir store))))
-        (atomic-fxbox-fetch-add! (CasStore-gc-blobs-box store) reclaimed-blobs (memory-order relaxed))
-        (atomic-fxbox-fetch-add! (CasStore-gc-bytes-box store) reclaimed-bytes (memory-order relaxed))
-        (list reclaimed-blobs: reclaimed-blobs
-              reclaimed-bytes: reclaimed-bytes
-              remaining-bytes: (- total-bytes reclaimed-bytes)
-              deferred-by-lease?: #f)))))
+                 (let* ((too-old? (and max-age-sec (> (- now mt) max-age-sec)))
+                        (over-man? (and man-budget (> (- man-bytes man-freed) man-budget)))
+                        (dangling?
+                         (and (fx> reclaimed-blobs 0)
+                              (let ((data (cas-read-manifest-sexp mp)))
+                                (or (not (and (pair? data)
+                                              (eq? (car data) +cas-manifest-magic+)
+                                              (fx= (length data) 4)))
+                                    (ormap (lambda (e)
+                                             (and (not (cas-entry-inline? e))
+                                                  (hash-get deleted-digests (vector-ref e 1))))
+                                           (caddr data)))))))
+                   (when (or dangling? too-old? over-man?)
+                     (let ((sh (cas-shard-for store akey)))
+                       (with-lock (CasShard-mx sh)
+                         (lambda () (hash-remove! (CasShard-man-cache sh) akey))))
+                     (cas-safe-unlink! mp)
+                     (set! man-freed (+ man-freed msz)))))))
+           manifests)
+          ;; Keep auxiliary CAS metadata stores (`pkg-snapshots/` and `stat-cache/`)
+          ;; bounded proportionally under the same LRU GC policy.
+          (let ((aux-cap (and max-bytes (min max-bytes (max 1 (quotient max-bytes 10)))))
+                (aux-freed 0))
+            (for-each
+             (lambda (sub)
+               (let ((sdir (path-expand sub (CasStore-root store))))
+                 (when (and (file-exists? sdir)
+                            (eq? (file-info-type (file-info sdir #f)) 'directory))
+                   (let-values (((f1 _r1) (cas-gc-flat-dir! sdir aux-cap max-age-sec)))
+                     (set! aux-freed (+ aux-freed f1)))
+                   (let* ((sharded (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3)))
+                                              (cas-collect-files-under sdir)))
+                          (stot (foldl (lambda (x acc) (+ acc (vector-ref x 2))) 0 sharded))
+                          (sfreed 0))
+                     (for-each
+                      (lambda (x)
+                        (when (or (and aux-cap (> (- stot sfreed) aux-cap))
+                                  (and max-age-sec (> (- now (vector-ref x 3)) max-age-sec)))
+                          (cas-safe-unlink! (vector-ref x 0))
+                          (set! sfreed (+ sfreed (vector-ref x 2)))))
+                      sharded)
+                     (set! aux-freed (+ aux-freed sfreed))))))
+             '("pkg-snapshots" "stat-cache"))
+            (atomic-fxbox-fetch-add! (CasStore-gc-blobs-box store) reclaimed-blobs (memory-order relaxed))
+            (atomic-fxbox-fetch-add! (CasStore-gc-bytes-box store) (+ reclaimed-bytes man-freed aux-freed) (memory-order relaxed))
+            (list reclaimed-blobs: reclaimed-blobs
+                  reclaimed-bytes: (+ reclaimed-bytes man-freed aux-freed)
+                  remaining-bytes: (- total-bytes reclaimed-bytes)
+                  deferred-by-lease?: #f)))))))
 
 
 (def (cas-stats (store :- CasStore))

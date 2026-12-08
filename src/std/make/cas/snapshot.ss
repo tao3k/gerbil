@@ -56,6 +56,26 @@
 
 (def +pkg-baseline-file+ ".pkg-baseline.sexp")
 
+;; Skip syntax-phase (phi > 0) `.c` and `.d` intermediates under `.bundle-obj/`
+;; when archiving a whole-package snapshot: `resolve-exe-shared-stage` only ever
+;; reuses runtime `~0` stages, and bundle relinking only consumes `.o` objects.
+(def (snap-redundant-bundle-intermediate? rel)
+  (and (string-prefix? ".bundle-obj/" rel)
+       (or (string-suffix? ".c" rel)
+           (string-suffix? ".d" rel))
+       (let* ((stem (substring rel 0 (- (string-length rel) 2)))
+              (len (string-length stem))
+              (tilde (let lp ((i (fx- len 1)))
+                       (cond
+                        ((fx< i 0) #f)
+                        ((char=? (string-ref stem i) #\~) i)
+                        ((char=? (string-ref stem i) #\/) #f)
+                        (else (lp (fx- i 1)))))))
+         (and tilde
+              (fx< (fx+ tilde 1) len)
+              (let ((n (string->number (substring stem (fx+ tilde 1) len))))
+                (and (fixnum? n) (fx> n 0)))))))
+
 (def (snap-skip-name? name)
   (or (equal? name ".make-fastpath.db")
       (string-prefix? ".make-fastpath.db." name)
@@ -609,23 +629,24 @@
                                        (let* ((pfx (substring tag-rel 0 2))
                                               (rel (substring tag-rel 2 (string-length tag-rel))))
                                          (and (cas-safe-rel-path? rel)
-                                              (cas-has-blob? cas dig)
+                                              (or (cas-entry-inline? e)
+                                                  (cas-has-blob? cas dig))
                                               (cond
                                                ((equal? pfx "L/")
                                                 (lp (cdr es)
                                                     (cons (vector (path-expand rel libdir)
-                                                                  dig #f #t rel
+                                                                  e #f #t rel
                                                                   (equal? rel "libgerbil-bundle.o1"))
                                                           acc)))
                                                ((equal? pfx "B/")
                                                 (lp (cdr es)
                                                     (cons (vector (path-expand rel bindir)
-                                                                  dig #f #t #f #t)
+                                                                  e #f #t #f #t)
                                                           acc)))
                                                ((equal? pfx "X/")
                                                 (lp (cdr es)
                                                     (cons (vector (path-expand rel bindir)
-                                                                  dig #t #t #f #t)
+                                                                  e #t #t #f #t)
                                                           acc)))
                                                (else #f))))))))))
                       (if (not plan)
@@ -648,24 +669,25 @@
                             (lambda (item)
                               (let ((rel (vector-ref item 4)))
                                 (when rel
-                                  (hash-put! known-digs rel (vector-ref item 1)))))
+                                  (hash-put! known-digs rel (vector-ref (vector-ref item 1) 1)))))
                             plan)
                           (def (mat-one item)
-                            (let ((dest (vector-ref item 0))
-                                  (dig (vector-ref item 1))
-                                  (exec? (vector-ref item 2))
-                                  (writable? (vector-ref item 3))
-                                  (rel (vector-ref item 4))
-                                  (late-ts? (vector-ref item 5)))
+                            (let* ((dest (vector-ref item 0))
+                                   (entry (vector-ref item 1))
+                                   (dig (vector-ref entry 1))
+                                   (exec? (vector-ref item 2))
+                                   (writable? (vector-ref item 3))
+                                   (rel (vector-ref item 4))
+                                   (late-ts? (vector-ref item 5)))
                               (with-catch
                                (lambda (_)
                                  (with-lock written-mx (lambda () (set! failed? #t)))
                                  #f)
                                (lambda ()
-                                 (cas-materialize-file! cas dig dest
-                                                        executable?: exec?
-                                                        mode: 'auto
-                                                        writable?: writable?)
+                                 (cas-materialize-entry! cas entry dest
+                                                         executable?: exec?
+                                                         mode: 'auto
+                                                         writable?: writable?)
                                  (let ((ts (if late-ts? bin-ts lib-ts)))
                                    (file-last-access-and-modification-times-set! dest ts ts))
 ;; (`inv_SeededStatIndexExact`): seed 7-tuple stat-index
@@ -768,7 +790,8 @@
                                           (string-append (path-strip-extension abs-f) ".c"))))
                                (when (pair? hdrs)
                                  (set! hdr-paths-acc (append hdrs hdr-paths-acc)))))
-                           (when valid-outs?
+                           (when (and valid-outs?
+                                      (not (snap-redundant-bundle-intermediate? rel)))
                              (set! out-entries
                                (cons (cons (string-append "L/" rel) abs-f) out-entries))))))))
                  post-lib-tbl)

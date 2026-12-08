@@ -33,9 +33,12 @@
   cas-put-bytes!
   cas-put-file!
   cas-get-bytes
+  cas-entry-inline?
+  cas-entry-bytes
   cas-publish-manifest!
   cas-lookup-manifest
   cas-materialize-file!
+  cas-materialize-entry!
   cas-materialize-manifest!
   cas-acquire-lease!
   cas-lease-pin!

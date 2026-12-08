@@ -11,10 +11,12 @@
 
 (import :std/test
         :std/io
+        :std/misc/ports
         :std/misc/process
         :std/os/pid
         :std/os/process
         :std/make/cas
+        (only-in :std/make/cas/store cas-collect-files-under)
         :std/make/broker
         (only-in :std/make/build/settings
                  make-settings settings-parallelize settings-cas settings-cas-dir
@@ -116,6 +118,37 @@
             (if orig-gp (setenv "GERBIL_PATH" orig-gp) (setenv "GERBIL_PATH"))
             (if orig-cd (setenv "GERBIL_CAS_DIR" orig-cd) (setenv "GERBIL_CAS_DIR"))
             (if orig-nc (setenv "GERBIL_NO_CAS" orig-nc) (setenv "GERBIL_NO_CAS"))
+            (dcp-rm-rf! tmp)))))
+
+    (test-case "default (gerbil-path) resolves to <git-toplevel>/.gerbil inside git repos and differs from (gerbil-home)"
+      (let* ((tmp (dcp-make-tmp "dcp-git-gp"))
+             (repo (path-expand "repo" tmp))
+             (nested (path-expand "sub/deep" repo))
+             (non-git (path-expand "plain" tmp))
+             (orig-gp (getenv "GERBIL_PATH" #f)))
+        (unwind-protect
+          (begin
+            (create-directory* nested)
+            (create-directory* non-git)
+            (run-process ["git" "init" "-q"] directory: repo)
+            (setenv "GERBIL_PATH")
+            (let ((norm-repo (path-strip-trailing-directory-separator (path-normalize repo))))
+              ;; Inside repo root and nested subdirectories -> <git-toplevel>/.gerbil
+              (parameterize ((current-directory repo))
+                (check (gerbil-path) => (path-expand ".gerbil" norm-repo))
+                (check (not (equal? (gerbil-path) (gerbil-home))) => #t))
+              (parameterize ((current-directory nested))
+                (check (gerbil-path) => (path-expand ".gerbil" norm-repo)))
+              ;; Outside any git repo -> ~/.gerbil
+              (parameterize ((current-directory non-git))
+                (check (gerbil-path) => (path-expand "~/.gerbil")))
+              ;; Explicit GERBIL_PATH always overrides git toplevel discovery
+              (let ((explicit (path-expand "custom-gp" tmp)))
+                (setenv "GERBIL_PATH" explicit)
+                (parameterize ((current-directory nested))
+                  (check (gerbil-path) => explicit)))))
+          (begin
+            (if orig-gp (setenv "GERBIL_PATH" orig-gp) (setenv "GERBIL_PATH"))
             (dcp-rm-rf! tmp)))))
 
     (test-case "parallel build is ON by default and GERBIL_BUILD_CORES=1 forces serial execution"
@@ -252,13 +285,22 @@
             (setenv "GERBIL_CAS_MAX_MB" "1")
             (check (cas-auto-gc-max-bytes) => (* 1024 1024))
             (let ((store (open-cas-store cas-dir)))
-              ;; Write ~1.5 MiB across 3 blobs inside a lease; releasing the lease triggers auto-GC to <= 1 MiB!
+              ;; Write ~1.8 MiB of incompressible pseudo-random bytes across 3 blobs inside
+              ;; a lease; releasing the lease triggers auto-GC to <= 1 MiB!
+              (def (make-rand-u8 n seed)
+                (let ((v (make-u8vector n)))
+                  (let lp ((i 0) (s seed))
+                    (when (fx< i n)
+                      (let ((ns (fxand (fx+ (fx* s 48271) 12345) #x3fffffff)))
+                        (u8vector-set! v i (fxand (fxarithmetic-shift-right ns 14) 255))
+                        (lp (fx+ i 1) ns))))
+                  v))
               (cas-with-lease
                store
                (lambda (lease)
-                 (let ((b1 (make-u8vector (* 600 1024) 1))
-                       (b2 (make-u8vector (* 600 1024) 2))
-                       (b3 (make-u8vector (* 600 1024) 3)))
+                 (let ((b1 (make-rand-u8 (* 600 1024) 17))
+                       (b2 (make-rand-u8 (* 600 1024) 37))
+                       (b3 (make-rand-u8 (* 600 1024) 73)))
                    (let ((d1 (cas-put-bytes! store b1 lease: lease)))
                      (thread-sleep! 0.05)
                      (let ((d2 (cas-put-bytes! store b2 lease: lease)))
@@ -273,6 +315,101 @@
           (begin
             (if orig-max (setenv "GERBIL_CAS_MAX_MB" orig-max) (setenv "GERBIL_CAS_MAX_MB"))
             (dcp-rm-rf! tmp)))))
+
+    (test-case "CAS zlib-1 compression, inline small blobs, tamper rejection, unified GC, and /tmp isolation"
+      (let* ((tmp (dcp-make-tmp "dcp-compact"))
+             (cas-dir (path-expand "cas" tmp))
+             (mat-dir (path-expand "mat" tmp))
+             (store (open-cas-store cas-dir)))
+        (unwind-protect
+          (begin
+            ;; 1. Large compressible blob (>= 4 KiB) shrinks dramatically via GCZ1 zlib-1 framing,
+            ;;    round-trips bit-for-bit, and rejects tampered compressed bytes!
+            (let* ((raw (make-u8vector (* 64 1024) 65))
+                   (dig (cas-put-bytes! store raw))
+                   (bp (cas-blob-path store dig))
+                   (disk-sz (file-info-size (file-info bp #t))))
+              (check (< disk-sz 4096) => #t)
+              (check (equal? (cas-get-bytes store dig verify?: #t) raw) => #t)
+              (let ((out-f (path-expand "unpacked.bin" mat-dir)))
+                (cas-materialize-file! store dig out-f verify?: #t writable?: #t)
+                (check (equal? (read-file-u8vector out-f) raw) => #t))
+              ;; Tamper the compressed blob on disk -> verify?: #t MUST raise CasDigestMismatchError!
+              (let ((p-chmod (open-process (list path: "/bin/chmod" arguments: (list "0644" bp)))))
+                (process-status p-chmod)
+                (close-port p-chmod))
+              (let ((corrupt (read-file-u8vector bp)))
+                (u8vector-set! corrupt (- (u8vector-length corrupt) 1)
+                               (fxxor (u8vector-ref corrupt (- (u8vector-length corrupt) 1)) #xFF))
+                (call-with-output-file bp
+                  (lambda (port) (write-subu8vector corrupt 0 (u8vector-length corrupt) port))))
+              (check-exception (cas-get-bytes store dig verify?: #t) CasDigestMismatchError?)
+              (check-exception (cas-materialize-file! store dig (path-expand "bad.bin" mat-dir) verify?: #t)
+                               CasDigestMismatchError?))
+
+            ;; 2. Small outputs (<= 2 KiB) are inlined inside ActionManifest with ZERO separate blob files!
+            (let* ((inline-cas-dir (path-expand "cas-inline" tmp))
+                   (istore (open-cas-store inline-cas-dir))
+                   (small-src (path-expand "tiny.ssi" tmp))
+                   (akey "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+              (dcp-write-file! small-src "(gerbil-tiny-interface-v1 1 2 3)\n")
+              (let* ((man (cas-publish-manifest!
+                           istore akey
+                           (list (cons "tiny.ssi" small-src)
+                                 (cons "deps.sexp" (string->utf8 "(deps a b c)\n")))))
+                     (outs (CasManifest-outputs man)))
+                (check (cas-entry-inline? (car outs)) => #t)
+                (check (cas-entry-inline? (cadr outs)) => #t)
+                ;; Zero separate blob files created for inline entries!
+                (check (null? (cas-collect-files-under (path-expand "blobs" inline-cas-dir))) => #t)
+                ;; Lookup & materialization work transparently!
+                (let ((found (cas-lookup-manifest istore akey)))
+                  (check (CasManifest? found) => #t)
+                  (check (equal? (utf8->string (cas-entry-bytes istore (cadr (CasManifest-outputs found)) verify?: #t))
+                                 "(deps a b c)\n")
+                         => #t)
+                  (let ((out-d (path-expand "inline-out" tmp)))
+                    (cas-materialize-manifest! istore found out-d verify?: #t)
+                    (check (read-file-string (path-expand "tiny.ssi" out-d))
+                           => "(gerbil-tiny-interface-v1 1 2 3)\n")))))
+
+            ;; 3. Unified GC also bounds auxiliary `pkg-snapshots/` and `stat-cache/` directories.
+            (let* ((gc-cas-dir (path-expand "cas-auxgc" tmp))
+                   (gstore (open-cas-store gc-cas-dir))
+                   (snap-dir (path-expand "pkg-snapshots" gc-cas-dir))
+                   (stat-dir (path-expand "stat-cache" gc-cas-dir)))
+              (create-directory* snap-dir)
+              (create-directory* stat-dir)
+              (dcp-write-file! (path-expand "old-snap.sexp" snap-dir) (make-string 16384 #\x))
+              (dcp-write-file! (path-expand "old-stat.sexp" stat-dir) (make-string 16384 #\y))
+              (let ((res (cas-gc! gstore max-bytes: 4096)))
+                (check (> (pgetq reclaimed-bytes: res) 0) => #t)
+                (check (file-exists? (path-expand "old-snap.sexp" snap-dir)) => #f)
+                (check (file-exists? (path-expand "old-stat.sexp" stat-dir)) => #f)))
+
+            ;; 4. Ephemeral `/tmp` build with persistent (non-tmp) GERBIL_PATH skips polluting global CAS,
+            ;;    while isolated temp GERBIL_PATH or explicit cas-dir: keeps CAS enabled.
+            (let* ((orig-gp (getenv "GERBIL_PATH" #f))
+                   (orig-cas (getenv "GERBIL_CAS_DIR" #f))
+                   (orig-no (getenv "GERBIL_NO_CAS" #f)))
+              (unwind-protect
+                (begin
+                  (setenv "GERBIL_CAS_DIR")
+                  (setenv "GERBIL_NO_CAS")
+                  (setenv "GERBIL_PATH" (path-expand ".gerbil" (or (getenv "HOME" #f) "/")))
+                  (let ((s-tmp (make-settings srcdir: tmp libdir: (path-expand "lib" tmp) bindir: (path-expand "bin" tmp)))
+                        (s-explicit (make-settings srcdir: tmp libdir: (path-expand "lib" tmp) bindir: (path-expand "bin" tmp)
+                                                   cas-dir: (path-expand "explicit-cas" tmp))))
+                    (check (settings-cas s-tmp) => #f)
+                    (check (settings-cas s-explicit) => #t))
+                  (setenv "GERBIL_PATH" (path-expand "isolated-gp" tmp))
+                  (let ((s-iso (make-settings srcdir: tmp libdir: (path-expand "lib" tmp) bindir: (path-expand "bin" tmp))))
+                    (check (settings-cas s-iso) => #t)))
+                (begin
+                  (if orig-gp (setenv "GERBIL_PATH" orig-gp) (setenv "GERBIL_PATH"))
+                  (if orig-cas (setenv "GERBIL_CAS_DIR" orig-cas) (setenv "GERBIL_CAS_DIR"))
+                  (if orig-no (setenv "GERBIL_NO_CAS" orig-no) (setenv "GERBIL_NO_CAS"))))))
+          (dcp-rm-rf! tmp))))
 
     (test-case "gxtest defaults to true multicore SMP when (gerbil-runtime-smp?) is #t, and honors GAMBOPT=p1 / GERBIL_BUILD_CORES=1"
       (check (gxtest-gambopt-single-proc? #f) => #f)

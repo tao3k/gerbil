@@ -119,20 +119,34 @@ uncached executable stubs concurrently with `gsc -link` and loading HTTP
 remote-cache clients only on demand.
 
 Environment variables and CLI flags control these defaults:
+- `GERBIL_HOME` (`(gerbil-home)`) points to the Gerbil toolchain installation
+  prefix (default: `"~~"`).
+- `GERBIL_PATH` (`(gerbil-path)`) points to the workspace/user build state
+  directory (`lib/`, `bin/`, `pkg/`, `cache/`, `cas/`). When unset and `git` is
+  available on `PATH` inside a Git repository, it defaults to
+  `<git-toplevel>/.gerbil` (cached per working directory); outside a Git
+  repository it falls back to `~/.gerbil`. Pass `-g` / `--global-env` to target
+  `~/.gerbil` explicitly even inside a Git repository.
 - `GERBIL_BUILD_CORES=1` forces deterministic serial compilation (similar to
   `CARGO_BUILD_JOBS=1`); omit or set to `N` to control build concurrency.
 - `GERBIL_CAS_DIR=<dir>` or `--cas-dir <dir>` overrides the CAS directory
   (default: `<gerbil-path>/cas`).
 - `GERBIL_CAS_MAX_MB=<mb>` sets the soft LRU auto-GC budget for the CAS store
-  (default: `2048` MiB; `0` disables automatic LRU eviction).
+  (default: `512` MiB; `0` disables automatic LRU eviction), covering blobs,
+  manifests, package snapshots, stat-cache shards, and `cache/gxtest-expand`.
+  Compressible blobs and manifests (`>= 4 KiB`) are stored transparently with
+  fast `zlib` level-1 framing, small outputs (`<= 2 KiB`) are inlined inside
+  action manifests to avoid filesystem block fragmentation, and ephemeral builds
+  under `/tmp` / `$TMPDIR` avoid polluting a persistent global `<gerbil-path>/cas`.
 - `GERBIL_NO_CAS=1` or `--no-cas` disables CAS for a build or test run.
 - Incremental builds automatically reconcile structural refactors (deleted,
   renamed, or moved source modules) by pruning orphaned `.ssi`/`.ssxi.ss`/
   `.bundle-obj` artifacts and relinking `libgerbil-bundle.o1`, while reusing
   CAS entries for all unchanged modules.
 - `gerbil clean` (and `./build.ss clean`) removes build outputs, bundles,
-  incremental caches, and `<gerbil-path>/cas` cleanly (preserving installed
-  dependencies under `<gerbil-path>/pkg`).
+  incremental caches (including `cache/gxtest-expand` and legacy `cache/cas`),
+  and `<gerbil-path>/cas` cleanly (preserving installed dependencies under
+  `<gerbil-path>/pkg`).
 - `gxtest` / `gerbil test` defaults to true multicore SMP when Gerbil is built
   with SMP enabled (`(gerbil-runtime-smp?)`), and honors `GAMBOPT=p1` or
   `GERBIL_BUILD_CORES=1` for single-core execution.

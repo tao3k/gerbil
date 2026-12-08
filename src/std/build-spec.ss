@@ -497,7 +497,11 @@
     "text/markup/tal/runtime"
     "text/markup/tal"
 
-    "make/cas/store"
+    ,@(if config-enable-zlib
+        `((gxc: "make/cas/store"
+                "-cc-options" ,(cppflags "zlib" "")
+                "-ld-options" ,(ldflags "zlib" "-lz")))
+        '("make/cas/store"))
     "make/cas/remote"
     "make/cas/stat-index"
     "make/cas/hooks"

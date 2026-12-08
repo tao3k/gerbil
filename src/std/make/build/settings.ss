@@ -186,6 +186,23 @@ TODO:
          (let ((s (string-downcase v)))
            (and (member s '("1" "t" "true" "yes")) #t)))))
 
+(def (make-temp-path? path)
+  (and (string? path)
+       (fx> (string-length path) 0)
+       (let* ((exp (path-expand path))
+              (norm (if (file-exists? exp)
+                      (path-normalize exp)
+                      exp))
+              (tmp-env (getenv "TMPDIR" #f))
+              (tmp-norm (and (string? tmp-env) (fx> (string-length tmp-env) 0)
+                             (let ((te (path-expand tmp-env)))
+                               (path-expand "" (if (file-exists? te) (path-normalize te) te))))))
+         (or (string-prefix? "/tmp/" norm)
+             (string-prefix? "/private/tmp/" norm)
+             (string-prefix? "/var/folders/" norm)
+             (string-prefix? "/private/var/folders/" norm)
+             (and tmp-norm (string-prefix? tmp-norm norm))))))
+
 (def (make-default-cas-dir (override #f))
   (or (and (string? override) (fx> (string-length override) 0) override)
       (let ((env-dir (getenv "GERBIL_CAS_DIR" #f)))
@@ -247,13 +264,25 @@ TODO:
            (not full-program-optimization)
            (eq? target 'C)
            (gsc-resolve-fast-runtime-flag fast-runtime_)))
-    (def cas
-      (if (eq? cas_ 'default)
-        (not (make-cas-disabled-by-env?))
-        (and cas_ #t)))
     (def cas-dir
       (or (and (string? cas-dir_) (fx> (string-length cas-dir_) 0) cas-dir_)
           (and (string? cas_) (fx> (string-length cas_) 0) cas_)))
+    (def cas
+      (if (eq? cas_ 'default)
+        (and (not (make-cas-disabled-by-env?))
+             ;; Avoid polluting persistent global `<gerbil-path>/cas` with
+             ;; ephemeral throwaway builds under `/tmp` / `$TMPDIR` unless the
+             ;; caller explicitly configured `cas-dir:` / `GERBIL_CAS_DIR` or
+             ;; isolated `GERBIL_PATH` itself under a temp directory.
+             (let ((env-cas (getenv "GERBIL_CAS_DIR" #f)))
+               (if (or cas-dir
+                       (and (string? env-cas) (fx> (string-length env-cas) 0)))
+                 #t
+                 (let ((def-cas (make-default-cas-dir #f)))
+                   (not (and (make-temp-path? srcdir)
+                             def-cas
+                             (not (make-temp-path? def-cas))))))))
+        (and cas_ #t)))
     (struct-instance-init!
       self
       srcdir libdir bindir prefix force? optimize debug verbose build-deps
