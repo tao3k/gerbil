@@ -103,7 +103,7 @@
         ascii-ci-prefix?
         known-name
         atom-vector)
-(declare (not safe))
+(declare (not safe) (inlining-limit 150))
 
 ;;; known atoms
 

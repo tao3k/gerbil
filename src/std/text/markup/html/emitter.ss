@@ -37,7 +37,7 @@
         html-escape-escapes
         literal-escapes
         verbatim-escapes)
-(declare (not safe))
+(declare (not safe) (inlining-limit 150))
 
 (defstruct HTMLEmitter
   ((out        :- basic-output-buffer)

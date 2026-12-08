@@ -24,6 +24,7 @@
         ../html/emitter
         ./reader)
 (export compile-tal-template)
+(declare (inlining-limit 150))
 
 ;;; The statements, in the order they apply.
 (def statement-names

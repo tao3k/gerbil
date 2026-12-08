@@ -8,6 +8,7 @@
         ./attributes)
 (export parse-blocks
         document-source)
+(declare (inlining-limit 150))
 
 (def (document-source (input : :string)) => djot-source-range
   (let loop ((index 0) (line 1) (column 1)) => djot-source-range
@@ -88,42 +89,73 @@
 (def (no-token (p : :fixnum)) => block-token
   (make-block-token 'none p 0 "" [] #f))
 
-(def (all-characters? (text      : :string)
-                      (predicate : :procedure)) => :boolean
-  (let loop ((p 0)) => :boolean
-    (or (= p (string-length text))
-        (and (predicate (string-ref text p)) (loop (+ p 1))))))
+(def (%ascii-digit? (c : :char)) => :boolean
+  (char<=? #\0 c #\9))
+
+(def (%not-ascii-space? (c : :char)) => :boolean
+  (not (ascii-space? c)))
+
+(def (%div-info-char? (c : :char)) => :boolean
+  (and (attribute-key-char? c) (not (char=? c #\:))))
+
+(def (%code-info-char? (c : :char)) => :boolean
+  (not (or (ascii-space? c) (char=? c #\`))))
+
+(def (all-characters-in-range? (text      : :string)
+                               (start     : :fixnum)
+                               (end       : :fixnum)
+                               (predicate : :procedure)) => :boolean
+  (let ((len (string-length text)))
+    (unless (and (fx>= start 0) (fx<= start end) (fx<= end len))
+      (error "Invalid string slice bounds" start end len))
+    (let loop ((p start)) => :boolean
+      (or (fx= p end)
+          (and (predicate (##string-ref text p)) (loop (fx+ p 1)))))))
 
 (def (roman-character? (c : :char)) => :boolean
-  (and (memv c '(#\i #\v #\x #\l #\c #\d #\m #\I #\V #\X #\L #\C #\D #\M)) #t))
+  (case c
+    ((#\i #\v #\x #\l #\c #\d #\m #\I #\V #\X #\L #\C #\D #\M) #t)
+    (else #f)))
 
 (def (list-styles (marker : :string)) => :list
   (let (size (string-length marker))
     (cond
-     ((and (= size 1) (memv (string-ref marker 0) '(#\- #\+ #\* #\:))) [marker])
-     ((< size 2) [])
+     ((and (fx= size 1) (memv (string-ref marker 0) '(#\- #\+ #\* #\:))) [marker])
+     ((fx< size 2) [])
      (else
       (let* ((parenthesized? (char=? (string-ref marker 0) #\())
-             (last (string-ref marker (- size 1)))
-             (prefix (if parenthesized? "(" ""))
-             (suffix (string last))
-             (number (substring marker (if parenthesized? 1 0) (- size 1))))
-        (if (or (string=? number "")
-                (not (if parenthesized? (char=? last #\)) (memv last '(#\. #\)))))) []
+             (last (string-ref marker (fx- size 1)))
+             (num-start (if parenthesized? 1 0))
+             (num-end (fx- size 1))
+             (num-len (fx- num-end num-start)))
+        (if (or (fx= num-len 0)
+                (not (if parenthesized? (char=? last #\))
+                         (or (char=? last #\.) (char=? last #\))))))
+          []
+          (let ((dot? (and (not parenthesized?) (char=? last #\.))))
+            (cond
+             ((all-characters-in-range? marker num-start num-end %ascii-digit?)
+              (if parenthesized? '("(1)") (if dot? '("1.") '("1)"))))
+             ((and (all-characters-in-range? marker num-start num-end roman-character?)
+                   (or (all-characters-in-range? marker num-start num-end char-lower-case?)
+                       (all-characters-in-range? marker num-start num-end char-upper-case?)))
+              (let ((lower? (char-lower-case? (string-ref marker num-start))))
+                (if (fx= num-len 1)
+                  (if lower?
+                    (if parenthesized? '("(i)" "(a)") (if dot? '("i." "a.") '("i)" "a)")))
+                    (if parenthesized? '("(I)" "(A)") (if dot? '("I." "A.") '("I)" "A)"))))
+                  (if lower?
+                    (if parenthesized? '("(i)") (if dot? '("i.") '("i)")))
+                    (if parenthesized? '("(I)") (if dot? '("I.") '("I)")))))))
+             ((fx= num-len 1)
+              (let ((ch (string-ref marker num-start)))
                 (cond
-                 ((all-characters? number (lambda ((c : :char)) => :boolean (char<=? #\0 c #\9)))
-                  [(string-append prefix "1" suffix)])
-                 ((and (all-characters? number roman-character?)
-                       (or (all-characters? number char-lower-case?) (all-characters? number char-upper-case?)))
-                  (let* ((lower? (char-lower-case? (string-ref number 0)))
-                         (roman (string-append prefix (if lower? "i" "I") suffix)))
-                    (if (= (string-length number) 1)
-                      [roman (string-append prefix (if lower? "a" "A") suffix)] [roman])))
-                 ((and (= (string-length number) 1)
-                       (or (char<=? #\a (string-ref number 0) #\z)
-                           (char<=? #\A (string-ref number 0) #\Z)))
-                  [(string-append prefix (if (char-lower-case? (string-ref number 0)) "a" "A") suffix)])
-                 (else []))))))))
+                 ((char<=? #\a ch #\z)
+                  (if parenthesized? '("(a)") (if dot? '("a.") '("a)"))))
+                 ((char<=? #\A ch #\Z)
+                  (if parenthesized? '("(A)") (if dot? '("A.") '("A)"))))
+                 (else []))))
+             (else [])))))))))
 
 (def (list-token (input : :string)
                  (p     : :fixnum)
@@ -161,18 +193,16 @@
   (if (or (= p end) (not (memv (string-ref input p) '(#\` #\~ #\:)))) (no-token p)
       (let* ((c (string-ref input p))
              (stop (character-run input p end c))
-             (width (- stop p))
-             (info-start (skip-horizontal input stop end))
-             (info-end (trim-horizontal input info-start end))
-             (info (substring input info-start info-end)))
-        (if (and (>= width 3)
-                 (all-characters? info
-                                  (lambda ((ch : :char)) => :boolean
-                                    (if (char=? c #\:)
-                                      (and (attribute-key-char? ch) (not (char=? ch #\:)))
-                                      (not (or (ascii-space? ch) (char=? ch #\`)))))))
-          (make-block-token (if (char=? c #\:) 'div 'code) stop width info [] #f)
-          (no-token p)))))
+             (width (fx- stop p)))
+        (if (fx< width 3)
+          (no-token p)
+          (let* ((info-start (skip-horizontal input stop end))
+                 (info-end (trim-horizontal input info-start end))
+                 (pred (if (char=? c #\:) %div-info-char? %code-info-char?)))
+            (if (all-characters-in-range? input info-start info-end pred)
+              (make-block-token (if (char=? c #\:) 'div 'code) stop width
+                                (substring input info-start info-end) [] #f)
+              (no-token p)))))))
 
 (def (definition-token (input : :string)
        (p     : :fixnum)
@@ -183,12 +213,11 @@
         (if (and (< (+ close 1) end) (char=? (string-ref input (+ close 1)) #\:)
                  (or (= (+ close 2) end) (ascii-space? (string-ref input (+ close 2)))))
           (let* ((note? (and (< (+ p 2) close) (char=? (string-ref input (+ p 1)) #\^)))
-                 (label (substring input (+ p (if note? 2 1)) close))
                  (value-start (skip-horizontal input (+ close 2) end))
                  (value-end (trim-horizontal input value-start end)))
-            (if (or note? (all-characters? (substring input value-start value-end)
-                                           (lambda ((c : :char)) => :boolean (not (ascii-space? c)))))
-              (make-block-token (if note? 'footnote 'reference) value-start 0 label [] #f)
+            (if (or note? (all-characters-in-range? input value-start value-end %not-ascii-space?))
+              (make-block-token (if note? 'footnote 'reference) value-start 0
+                                (substring input (+ p (if note? 2 1)) close) [] #f)
               (no-token p)))
           (no-token p)))))
 
@@ -562,9 +591,7 @@
       ((reference)
        (let (value-end (trim-horizontal input p end))
          (and (> (indentation parser) frame.indent) (not blank?)
-              (all-characters? (substring input p value-end)
-                               (lambda ((c : :char)) => :boolean
-                                 (not (ascii-space? c))))
+              (all-characters-in-range? input p value-end %not-ascii-space?)
               (begin
                 (set! frame.lines (cons (substring input p value-end) frame.lines))
                 (touch-frames! parser)

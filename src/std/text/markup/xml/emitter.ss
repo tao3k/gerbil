@@ -20,7 +20,7 @@
 (export XMLEmitter
         make-xml-emitter
         emit-xml!)
-(declare (not safe))
+(declare (not safe) (inlining-limit 150))
 
 ;;; The scopes in effect by prefix or namespace, found as the reader finds
 ;;; prefixes (./scanner): in a list of the first max-listed-scopes, then in

@@ -10,6 +10,7 @@
         parse-inlines
         normalize-reference-label
         inline-string-content)
+(declare (inlining-limit 150))
 
 ;;; A slice always indexes the original input, even after a block prefix is removed.
 (defstruct source-slice
