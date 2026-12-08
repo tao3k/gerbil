@@ -51,8 +51,47 @@ namespace: gxc
 (def (__set-optimizer-demand-load-sym! fn)
   (set! __optimizer-demand-load-sym! fn))
 
-(defstruct optimizer-overlay (snapshot type classes class-names methods)
+(defstruct optimizer-overlay (snapshot type classes class-names methods prim-classes)
   final: #t)
+
+(def +optimizer-prim-class-count+ 16)
+
+(def (make-optimizer-prim-class-cache)
+  (##make-vector +optimizer-prim-class-count+ #f))
+
+(def (optimizer-prim-class-index sym)
+  (declare (not safe))
+  (cond
+   ((##eq? sym 't::t) 0)
+   ((##eq? sym 'false::t) 1)
+   ((##eq? sym 'true::t) 2)
+   ((##eq? sym 'fixnum::t) 3)
+   ((##eq? sym 'string::t) 4)
+   ((##eq? sym 'symbol::t) 5)
+   ((##eq? sym 'pair::t) 6)
+   ((##eq? sym 'null::t) 7)
+   ((##eq? sym 'void::t) 8)
+   ((##eq? sym 'boolean::t) 9)
+   ((##eq? sym 'procedure::t) 10)
+   ((##eq? sym 'char::t) 11)
+   ((##eq? sym 'flonum::t) 12)
+   ((##eq? sym 'vector::t) 13)
+   ((##eq? sym 'keyword::t) 14)
+   ((##eq? sym 'list::t) 15)
+   (else #f)))
+
+(def (optimizer-overlay-clear-prim-classes! ov)
+  (declare (not safe))
+  (let ((pc (&optimizer-overlay-prim-classes ov)))
+    (when pc
+      (let lp ((i 0))
+        (when (##fx< i +optimizer-prim-class-count+)
+          (##vector-set! pc i #f)
+          (lp (##fx+ i 1)))))))
+
+(def (optimizer-overlay-set-snapshot! ov snap)
+  (&optimizer-overlay-snapshot-set! ov snap)
+  (optimizer-overlay-clear-prim-classes! ov))
 
 (def (make-sharded-table)
   (let (v (make-vector +optimizer-shard-count+))
@@ -138,11 +177,24 @@ namespace: gxc
          (else (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 0) sym)))))))
 
 (def (optimizer-overlay-lookup-class ov sym)
-  (let ((ov-cls (&optimizer-overlay-classes ov)))
-    (if (##fx= (&raw-table-count ov-cls) 0)
-      (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)
-      (or (symbolic-table-ref ov-cls sym #f)
-          (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)))))
+  (let ((idx (optimizer-prim-class-index sym)))
+    (if idx
+      (let* ((pc (&optimizer-overlay-prim-classes ov))
+             (cached (and pc (##vector-ref pc idx))))
+        (or cached
+            (let* ((ov-cls (&optimizer-overlay-classes ov))
+                   (res (if (##fx= (&raw-table-count ov-cls) 0)
+                          (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)
+                          (or (symbolic-table-ref ov-cls sym #f)
+                              (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)))))
+              (when (and res pc)
+                (##vector-set! pc idx res))
+              res)))
+      (let ((ov-cls (&optimizer-overlay-classes ov)))
+        (if (##fx= (&raw-table-count ov-cls) 0)
+          (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)
+          (or (symbolic-table-ref ov-cls sym #f)
+              (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 1) sym)))))))
 
 ;;; optimizer-info: types
 (defstruct !type (id)
@@ -592,12 +644,11 @@ namespace: gxc
   (alet (delta (current-compile-optimizer-delta))
     (set-box! delta (cons entry (unbox delta)))))
 
-(def (optimizer-declare-type! sym type (local? #f))
+(def (optimizer-declare-type!/stk sym type local? stk)
   (unless (!type? type)
     (error "bad declaration: expected !type" sym type))
   (verbose "declare-type " sym " " type)
-  (let* ((stk (current-compile-context-stack))
-         (active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
+  (let* ((active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
          (ov (and (not local?) (if active? (##vector-ref stk 8) (current-compile-optimizer-overlay))))
          (changed? (if active? (##vector-ref stk 9) (current-compile-type-changed?))))
     (if ov
@@ -623,6 +674,9 @@ namespace: gxc
         (unless local?
           (optimizer-record-delta! ['type sym type]))))))
 
+(def (optimizer-declare-type! sym type (local? #f))
+  (optimizer-declare-type!/stk sym type local? (current-compile-context-stack)))
+
 (def (optimizer-declare-class! sym type)
   (unless (!class? type)
     (error "bad declaration: expected !class" sym type))
@@ -632,6 +686,10 @@ namespace: gxc
       (begin
         (symbolic-table-set! (&optimizer-overlay-classes ov) sym type)
         (hash-put! (&optimizer-overlay-class-names ov) type sym)
+        (let ((idx (optimizer-prim-class-index sym))
+              (pc (&optimizer-overlay-prim-classes ov)))
+          (when (and idx pc)
+            (##vector-set! pc idx type)))
         (optimizer-record-delta! ['class sym type]))
       (let (table (optimizer-info-classes (current-compile-optimizer-info)))
         (hash-put! table sym type)
@@ -647,6 +705,10 @@ namespace: gxc
         (verbose "declare-builtin-class " sym " " (struct->list type))
         (symbolic-table-set! (&optimizer-overlay-classes ov) sym type)
         (hash-put! (&optimizer-overlay-class-names ov) type sym)
+        (let ((idx (optimizer-prim-class-index sym))
+              (pc (&optimizer-overlay-prim-classes ov)))
+          (when (and idx pc)
+            (##vector-set! pc idx type)))
         (optimizer-record-delta! ['builtin-class sym type]))
       (let (table (optimizer-info-classes (current-compile-optimizer-info)))
         (unless (hash-get table sym)
@@ -699,7 +761,7 @@ namespace: gxc
     (and (vector? latest)
          (not (eq? (optimizer-overlay-snapshot ov) latest))
          (begin
-           (set! (optimizer-overlay-snapshot ov) latest)
+           (optimizer-overlay-set-snapshot! ov latest)
            #t))))
 
 (def (optimizer-lookup-type/stk sym stk)

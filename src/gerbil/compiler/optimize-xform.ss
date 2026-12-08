@@ -106,12 +106,18 @@ namespace: gxc
 
 ;;; apply-collect-mutators
 (def (collect-mutators-setq% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     (let (sym (identifier-symbol #'id))
-       (verbose "collect mutator " sym)
-       (compile-symtab-put! (compile-mutators-ref) sym #t) ; just set for now
-       (compile-e self #'expr)))))
+  (let* ((frame (current-compile-pass-frame))
+         (stk (and frame (##vector-ref frame 4)))
+         (active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
+         (e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (id (##car tail))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (sym (identifier-symbol/stk id stk))
+         (muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
+    (verbose "collect mutator " sym)
+    (compile-symtab-put! muts sym #t) ; just set for now
+    (compile-e-fast self expr frame)))
 
 ;;; apply-subst-refs
 (def (expression-subst-ref% self stx)
@@ -201,20 +207,49 @@ namespace: gxc
 
 ;;; ::find-expression
 (def (find-body% self stx)
-  (ast-case stx ()
-    ((_ expr ...)
-     (ormap (cut compile-e self <>) #'(expr ...)))))
+  (let ((frame (current-compile-pass-frame))
+        (e (compile-ast-e stx)))
+    (let lp ((rest (##cdr e)))
+      (cond
+       ((##pair? rest)
+        (or (compile-e-fast self (##car rest) frame)
+            (lp (##cdr rest))))
+       ((##null? rest) #f)
+       (else
+        (let ((re (compile-ast-e rest)))
+          (and (##pair? re) (lp re))))))))
 
 (def (find-case-lambda% self stx)
-  (ast-case stx ()
-    ((_ (_ body) ...)
-     (ormap (cut compile-e self <>) #'(body ...)))))
+  (let ((frame (current-compile-pass-frame))
+        (e (compile-ast-e stx)))
+    (let lp ((rest (##cdr e)))
+      (cond
+       ((##pair? rest)
+        (let ((ce (compile-ast-e (##car rest))))
+          (or (compile-e-fast self (##car (compile-ast-e (##cdr ce))) frame)
+              (lp (##cdr rest)))))
+       ((##null? rest) #f)
+       (else
+        (let ((re (compile-ast-e rest)))
+          (and (##pair? re) (lp re))))))))
 
 (def (find-let-values% self stx)
-  (ast-case stx ()
-    ((_ ((bind expr) ...) body)
-     (or (ormap (cut compile-e self <>) #'(expr ...))
-         (compile-e self #'body)))))
+  (let* ((frame (current-compile-pass-frame))
+         (e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (binds (##car tail))
+         (body (##car (compile-ast-e (##cdr tail)))))
+    (or (let lp ((rest binds))
+          (cond
+           ((##pair? rest)
+            (let ((be (compile-ast-e (##car rest))))
+              (or (compile-e-fast self (##car (compile-ast-e (##cdr be))) frame)
+                  (lp (##cdr rest)))))
+           ((##null? rest) #f)
+           (else
+            (let ((re (compile-ast-e rest)))
+              (and (##pair? re) (lp re))))))
+        (compile-e-fast self body frame))))
 
 ;;; apply-find-var-refs
 (def (find-var-refs-ref% self stx)

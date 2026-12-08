@@ -43,116 +43,152 @@ namespace: gxc
   (%#set!             apply-body-setq%))
 
 ;;; apply-optimize-call
-(def (optimize-call% self stx)
-  (ast-case stx (%#ref %#lambda)
-    ((_ (%#ref rator) rand ...)
-     (let* ((rator-id (identifier-symbol #'rator))
-            (rator-type (optimizer-resolve-type rator-id)))
-       (cond
-        ((symbolic-table-ref special-procedure-optimizers-raw rator-id #f)
-         => (lambda (optimize)
-              (optimize self stx)))
-         ((or (not rator-type)
-              (!nullable-type? rator-type)
-             (eq? (!type-id rator-type) 't))
-         (xform-call% self stx))
-        ((!procedure? rator-type)
-         (verbose "optimize-call " rator-id  " => " rator-type " " (!type-id rator-type))
-         (let (optimized (procedure-optimize-call/direct rator-type self stx #'(rand ...)))
-           (ast-case optimized (%#call %#ref)
-             ((%#call (%#ref optimized-rator) arg ...)
-              (let* ((optimized-rator-id (identifier-symbol #'optimized-rator))
-                     (rator-type (or (optimizer-lookup-type optimized-rator-id)
-                                     rator-type)))
-                (if (or
-                      ;; may be unsafe or unecessary to %#call-unchecked
-                      (!primitive? rator-type)
-                      ;; definitely unsafe, can't #%call-unchecked
-                      (memq optimized-rator-id checked-primitives)
-                      ;; in the current module, no need for %#call-unchecked
-                      ;; because of module block semantics
-                      (and (!procedure? rator-type)
-                           (eq? (!procedure-origin rator-type)
-                                (expander-context-id (current-expander-context)))))
-                  optimized
-                  ;; %#call-unchecked to known procedure
-                  (xform-wrap-source
-                   (cons* '%#call-unchecked #'(%#ref optimized-rator) #'(arg ...))
-                   stx))))
-             (_ optimized))))
-        ((and (!class? rator-type) (eq? (&!type-id rator-type) 'procedure))
-         ;; known to be procedure, %#call-unchecked
-         (xform-wrap-source
-          (cons* '%#call-unchecked
-                 #'(%#ref rator)
-                 (map (cut compile-e self <>) #'(rand ...)))
-          stx))
-        (else
-         (raise-compile-error "illegal application; not a procedure" stx rator-type)))))
+(def (optimize-call-inline-lambda self stx rator rands)
+  (ast-case stx (%#lambda)
     ((_ (%#lambda (arg ...) body) rand ...)
      (and (= (length #'(arg ...)) (length #'(rand ...)))
-	  (andmap (lambda (id) (not (mutable-binding? id)))
-		  #'(arg ...))
-	  (andmap (lambda (rand)
-		    (ast-case rand (%#ref)
-		      ((%#ref id)
-		       (stable-binding? #'id))
-		      (_ #t)))
-		  #'(rand ...)))
+          (andmap (lambda (id) (not (mutable-binding? id)))
+                  #'(arg ...))
+          (andmap (lambda (rand)
+                    (let ((re (compile-ast-e rand)))
+                      (if (and (##pair? re)
+                               (let ((rh (##car re)))
+                                 (##eq? (if (##symbol? rh) rh (stx-e rh)) '%#ref)))
+                        (stable-binding? (##car (compile-ast-e (##cdr re))))
+                        #t)))
+                  #'(rand ...)))
      (let loop ((rest-arg #'(arg ...))
-		(rest-rand #'(rand ...))
-		(bind [])
-		(subst []))
+                (rest-rand #'(rand ...))
+                (bind [])
+                (subst []))
        (match rest-arg
-	 ([arg-id . rest-arg]
-	  (match rest-rand
-	    ([rand . rest-rand]
-	     (ast-case rand (%#ref %#quote)
-	       ((%#quote datum)
-		(loop rest-arg rest-rand
-		      bind
-		      (cons (cons arg-id rand) subst)))
-	       ((%#ref id)
-		(loop rest-arg rest-rand
-		      bind
-		      (cons (cons arg-id rand) subst)))
-	       (_
-		(loop rest-arg rest-rand
-		      (cons [[arg-id] rand] bind)
-		      subst))))
-	    (else
-	     (raise-compile-error "inline lambda arity mismatch" stx #'(arg ...) #'(rand ...)))))
-	 (else
-	  (let* ((body (if (null? subst)
-			 #'body
-			 (xform-wrap-source
-			  (apply-inline-subst #'body subst: subst)
-			  stx)))
-		 (expr (xform-wrap-source
-			['%#let-values bind body]
-			stx)))
-	    (apply-refine-type-info expr)
-	    (compile-e self expr))))))
-    ((_ rator rand ...)
-     (let (rator-type (apply-basic-expression-type #'rator))
-       (cond
-        ((and rator-type
-              (eq? (!type-id rator-type) 'procedure)
-              (not (!primitive? rator-type))
-              (not (and (!procedure? rator-type)
-                        (eq? (!procedure-origin rator-type)
-                             (expander-context-id (current-expander-context))))))
-         ;; known to be procedure, %#call-unchecked
-         (xform-wrap-source
-          (cons* '%#call-unchecked
-                 (compile-e self #'rator)
-                 (map (cut compile-e self <>) #'(rand ...)))
-          stx))
+         ([arg-id . rest-arg]
+          (match rest-rand
+            ([rand . rest-rand]
+             (ast-case rand (%#ref %#quote)
+               ((%#quote datum)
+                (loop rest-arg rest-rand
+                      bind
+                      (cons (cons arg-id rand) subst)))
+               ((%#ref id)
+                (loop rest-arg rest-rand
+                      bind
+                      (cons (cons arg-id rand) subst)))
+               (_
+                (loop rest-arg rest-rand
+                      (cons [[arg-id] rand] bind)
+                      subst))))
+            (else
+             (raise-compile-error "inline lambda arity mismatch" stx #'(arg ...) #'(rand ...)))))
+         (else
+          (let* ((body (if (null? subst)
+                         #'body
+                         (xform-wrap-source
+                          (apply-inline-subst #'body subst: subst)
+                          stx)))
+                 (expr (xform-wrap-source
+                        ['%#let-values bind body]
+                        stx)))
+            (apply-refine-type-info expr)
+            (compile-e self expr))))))
+    (_ #f)))
+
+(def (optimize-call% self stx)
+  (let* ((frame (current-compile-pass-frame))
+         (stk (and frame (##vector-ref frame 4)))
+         (e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (rator (##car tail))
+         (rands (##cdr tail))
+         (re (compile-ast-e rator))
+         (rtag (and (##pair? re)
+                    (let ((rh (##car re)))
+                      (if (##symbol? rh) rh (stx-e rh))))))
+    (cond
+     ((##eq? rtag '%#ref)
+      (let* ((rator-id-stx (##car (compile-ast-e (##cdr re))))
+             (rator-id (identifier-symbol/stk rator-id-stx stk))
+             (rator-type (optimizer-resolve-type/stk rator-id stk)))
+        (cond
+         ((symbolic-table-ref special-procedure-optimizers-raw rator-id #f)
+          => (lambda (optimize)
+               (optimize self stx)))
+         ((or (not rator-type)
+              (!nullable-type? rator-type)
+              (eq? (!type-id rator-type) 't))
+          (xform-operands/frame self stx e frame))
+         ((!procedure? rator-type)
+          (verbose "optimize-call " rator-id  " => " rator-type " " (!type-id rator-type))
+          (let* ((rands-list (if (or (##pair? rands) (##null? rands)) rands (compile-ast-e rands)))
+                 (optimized (procedure-optimize-call/direct rator-type self stx rands-list))
+                 (oe (compile-ast-e optimized)))
+            (if (and (##pair? oe)
+                     (let ((oh (##car oe)))
+                       (##eq? (if (##symbol? oh) oh (stx-e oh)) '%#call)))
+              (let* ((otail (compile-ast-e (##cdr oe)))
+                     (orator (and (##pair? otail) (##car otail)))
+                     (ore (and orator (compile-ast-e orator))))
+                (if (and (##pair? ore)
+                         (let ((orh (##car ore)))
+                           (##eq? (if (##symbol? orh) orh (stx-e orh)) '%#ref)))
+                  (let* ((opt-rator-stx (##car (compile-ast-e (##cdr ore))))
+                         (optimized-rator-id (if (##eq? opt-rator-stx rator-id-stx)
+                                               rator-id
+                                               (identifier-symbol/stk opt-rator-stx stk)))
+                         (opt-rator-type (or (optimizer-lookup-type/stk optimized-rator-id stk)
+                                             rator-type)))
+                    (if (or
+                         ;; may be unsafe or unecessary to %#call-unchecked
+                         (!primitive? opt-rator-type)
+                         ;; definitely unsafe, can't #%call-unchecked
+                         (memq optimized-rator-id checked-primitives)
+                         ;; in the current module, no need for %#call-unchecked
+                         ;; because of module block semantics
+                         (and (!procedure? opt-rator-type)
+                              (eq? (!procedure-origin opt-rator-type)
+                                   (expander-context-id (current-expander-context)))))
+                      optimized
+                      ;; %#call-unchecked to known procedure
+                      (let ((oargs (##cdr otail)))
+                        (xform-wrap-source
+                         (cons* '%#call-unchecked
+                                orator
+                                (if (or (##pair? oargs) (##null? oargs)) oargs (compile-ast-e oargs)))
+                         stx))))
+                  optimized))
+              optimized)))
+         ((and (!class? rator-type) (eq? (&!type-id rator-type) 'procedure))
+          ;; known to be procedure, %#call-unchecked
+          (xform-wrap-source
+           (cons* '%#call-unchecked
+                  rator
+                  (compile-e-map/frame self rands frame))
+           stx))
+         (else
+          (raise-compile-error "illegal application; not a procedure" stx rator-type)))))
+     ((and (##eq? rtag '%#lambda)
+           (optimize-call-inline-lambda self stx rator rands))
+      => identity)
+     (else
+      (let ((rator-type (basic-expression-type-eval/stk rator #f stk)))
+        (cond
+         ((and rator-type
+               (eq? (!type-id rator-type) 'procedure)
+               (not (!primitive? rator-type))
+               (not (and (!procedure? rator-type)
+                         (eq? (!procedure-origin rator-type)
+                              (expander-context-id (current-expander-context))))))
+          ;; known to be procedure, %#call-unchecked
+          (xform-wrap-source
+           (cons* '%#call-unchecked
+                  (compile-e-fast self rator frame)
+                  (compile-e-map/frame self rands frame))
+           stx))
          ((or (not rator-type) (!nullable-type? rator-type)
               (memq (!type-id rator-type) '(t procedure)))
-         (xform-call% self stx))
-        (else
-         (raise-compile-error "illegal application; not a procedure" stx rator-type)))))))
+          (xform-operands/frame self stx e frame))
+         (else
+          (raise-compile-error "illegal application; not a procedure" stx rator-type))))))))
 
 (def (optimize-special-cast self stx)
   (ast-case stx (%#ref)
@@ -303,7 +339,7 @@ namespace: gxc
           => (lambda (unchecked)
                (if (symbol-in-local-scope? unchecked)
                  (xform-wrap-apply
-                  (cons* '%#call ['%#ref unchecked] (map (cut compile-e ctx <>) args))
+                  (cons* '%#call ['%#ref unchecked] (compile-e-map/frame ctx args (current-compile-pass-frame)))
                   stx ctx)
                  (xform-call% ctx stx))))
          (else
@@ -942,33 +978,44 @@ namespace: gxc
     (xform-call% ctx stx)))
 
 (def (apply-check-return-type-begin-annotation% self stx)
-  (ast-case stx (@type.signature @type.return)
-    ((_ (@type.return declared) body)
-     (let ((type (optimizer-resolve-type-expression stx (type-expression->datum #'declared)))
-           (expr-type (apply-basic-expression-type #'body)))
-       (cond
-        ((!nullable-type? type)
-         ;; Check before adaptation, allowing false overlap and interface casts.
-         (unless (and expr-type
-                      (!type-subtype? (optimizer-resolve-class stx 'false::t) expr-type))
-           (check-expression-type! stx #'body (!nullable-type-base type))))
-        ((memq (!type-id type) '(t void)))
-        ;; Preserve typed def/c's existing ordinary return assertions, except
-        ;; that nullable evidence cannot prove an ordinary nonnullable result.
-        ((and expr-type (!nullable-type? expr-type))
-         (check-return-type! stx #'body type)))
-       (compile-e self #'body)))
-    ((_ (@type.signature signature ...) body)
-     (cond
-      ((member return: #'(signature ...) stx-eq?)
-       => (lambda (tail)
-             (let (type (optimizer-resolve-type-expression stx (type-expression->datum (cadr tail))))
-              (check-return-type! stx #'body type)
-              (compile-e self #'body))))
-      (else
-       (compile-e self #'body))))
-    ((_ ann body)
-     (compile-e self #'body))))
+  (let* ((frame (current-compile-pass-frame))
+         (e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (ann (##car tail))
+         (body (##car (compile-ast-e (##cdr tail))))
+         (ae (compile-ast-e ann))
+         (atag (and (##pair? ae)
+                    (let ((ah (##car ae)))
+                      (if (##symbol? ah) ah (stx-e ah))))))
+    (cond
+     ((##eq? atag '@type.return)
+      (let* ((declared (##car (compile-ast-e (##cdr ae))))
+             (type (optimizer-resolve-type-expression stx (type-expression->datum declared)))
+             (expr-type (basic-expression-type-eval/stk body #f (and frame (##vector-ref frame 4)))))
+        (cond
+         ((!nullable-type? type)
+          ;; Check before adaptation, allowing false overlap and interface casts.
+          (unless (and expr-type
+                       (!type-subtype? (optimizer-resolve-class stx 'false::t) expr-type))
+            (check-expression-type! stx body (!nullable-type-base type))))
+         ((memq (!type-id type) '(t void)))
+         ;; Preserve typed def/c's existing ordinary return assertions, except
+         ;; that nullable evidence cannot prove an ordinary nonnullable result.
+         ((and expr-type (!nullable-type? expr-type))
+          (check-return-type! stx body type)))
+        (compile-e-fast self body frame)))
+     ((##eq? atag '@type.signature)
+      (let ((sig (compile-ast-e (##cdr ae))))
+        (cond
+         ((member return: sig stx-eq?)
+          => (lambda (rtail)
+               (let ((type (optimizer-resolve-type-expression stx (type-expression->datum (cadr rtail)))))
+                 (check-return-type! stx body type)
+                 (compile-e-fast self body frame))))
+         (else
+          (compile-e-fast self body frame)))))
+     (else
+      (compile-e-fast self body frame)))))
 
 (def (check-return-type! stx expr type)
   (cond
@@ -999,44 +1046,78 @@ namespace: gxc
         (raise-compile-error "procedure return type does not match signature" stx type expr-type)))))))
 
 (def (optimize-if% self stx)
-  (check-contract-violation!
-   stx
-   (ast-case stx (%#call %#ref %#quote)
-     ((_ (%#quote val) K E)
-      (if (stx-e #'val)
-	(compile-e self #'K)
-	(compile-e self #'E)))
-      ((_ (%#call (%#ref -not) expr) K E)
-      (runtime-identifier=? #'-not 'not)
-      (optimize-if%
-       self
-       (xform-wrap-source
-	#'(%#if expr E K)
-	stx)))
-      ((_ test K E)
-       (let ((cur-path (compile-path-type-ref)))
-         (let-values (((true-path false-path) (expression-path-types #'test)))
-           (let ((test (compile-e self #'test)))
-             (def (compile-branch branch path)
-               (if (eq? path cur-path)
-                 (compile-e self branch)
-                 (with-compile-path-type path
-                   (compile-e self branch))))
-             (ast-case test (%#quote)
-               ((%#quote val)
-                (if (stx-e #'val)
-                  (compile-branch #'K true-path)
-                  (compile-branch #'E false-path)))
-               (_
-                (xform-wrap-source
-                 ['%#if test
-                   (compile-branch #'K true-path)
-                   (compile-branch #'E false-path)]
-                 stx))))))))))
+  (let* ((frame (current-compile-pass-frame))
+         (stk (and frame (##vector-ref frame 4)))
+         (e (compile-ast-e stx))
+         (t1 (compile-ast-e (##cdr e)))
+         (test (##car t1))
+         (t2 (compile-ast-e (##cdr t1)))
+         (K (##car t2))
+         (E (##car (compile-ast-e (##cdr t2))))
+         (te (compile-ast-e test))
+         (ttag (and (##pair? te)
+                    (let ((th (##car te)))
+                      (if (##symbol? th) th (stx-e th))))))
+    (check-contract-violation!
+     stx
+     (cond
+      ((##eq? ttag '%#quote)
+       (if (compile-ast-e (##car (compile-ast-e (##cdr te))))
+         (compile-e-fast self K frame)
+         (compile-e-fast self E frame)))
+      ((and (##eq? ttag '%#call)
+            (let ((ct (compile-ast-e (##cdr te))))
+              (and (##pair? ct)
+                   (let ((cr1 (compile-ast-e (##cdr ct))))
+                     (and (##pair? cr1)
+                          (##null? (compile-ast-e (##cdr cr1)))
+                          (let ((cre (compile-ast-e (##car ct))))
+                            (and (##pair? cre)
+                                 (let ((crh (##car cre)))
+                                   (##eq? (if (##symbol? crh) crh (stx-e crh)) '%#ref))
+                                 (runtime-identifier=? (##car (compile-ast-e (##cdr cre))) 'not)
+                                 (##car cr1))))))))
+       => (lambda (not-expr)
+            (optimize-if% self (xform-wrap-source ['%#if not-expr E K] stx))))
+      (else
+       (let ((cur-path (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                         (##vector-ref stk 3)
+                         (current-compile-path-type))))
+         (let-values (((true-path false-path) (expression-path-types/stk test stk)))
+           (let* ((test* (compile-e-fast self test frame))
+                  (te* (compile-ast-e test*)))
+             (if (and (##pair? te*)
+                      (let ((th* (##car te*)))
+                        (##eq? (if (##symbol? th*) th* (stx-e th*)) '%#quote)))
+               (if (compile-ast-e (##car (compile-ast-e (##cdr te*))))
+                 (if (eq? true-path cur-path)
+                   (compile-e-fast self K frame)
+                   (with-compile-path-type/stk stk true-path
+                     (compile-e-fast self K frame)))
+                 (if (eq? false-path cur-path)
+                   (compile-e-fast self E frame)
+                   (with-compile-path-type/stk stk false-path
+                     (compile-e-fast self E frame))))
+               (let ((K* (if (eq? true-path cur-path)
+                           (compile-e-fast self K frame)
+                           (with-compile-path-type/stk stk true-path
+                             (compile-e-fast self K frame))))
+                     (E* (if (eq? false-path cur-path)
+                           (compile-e-fast self E frame)
+                           (with-compile-path-type/stk stk false-path
+                             (compile-e-fast self E frame)))))
+                 (if (and (##eq? test* test) (##eq? K* K) (##eq? E* E))
+                   stx
+                   (xform-wrap-source ['%#if test* K* E*] stx))))))))))))
 
 (def (check-contract-violation! stx expr)
-  (ast-case expr (%#begin-annotation @contract-violation)
-    ((%#begin-annotation (@contract-violation ctx expr value) _)
-     (raise-compile-error "contract violation"
-			  stx #'ctx #'expr #'value))
-    (_ expr)))
+  (let ((e (compile-ast-e expr)))
+    (if (and (##pair? e)
+             (let ((h (##car e)))
+               (##eq? (if (##symbol? h) h (stx-e h)) '%#begin-annotation)))
+      (ast-case expr (%#begin-annotation @contract-violation)
+        ((%#begin-annotation (@contract-violation ctx expr value) _)
+         (raise-compile-error "contract violation"
+                              stx #'ctx #'expr #'value))
+        (_ expr))
+      expr)))

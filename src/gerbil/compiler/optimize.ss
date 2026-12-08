@@ -328,7 +328,8 @@ namespace: gxc
                                                        (make-symbolic-table #f 0)
                                                        (make-symbolic-table #f 0)
                                                        (make-hash-table-eq)
-                                                       (make-symbolic-table #f 0)))
+                                                       (make-symbolic-table #f 0)
+                                                       (make-optimizer-prim-class-cache)))
                       (load-class-ov (make-hash-table-eq))
                       (load-delta (box [])))
                   (set! +completed-reentrant-ns+ [])
@@ -354,7 +355,7 @@ namespace: gxc
                     (optimizer-purge-committed-deferred-ns! to-purge))
                   (let ((cur-ov (current-compile-optimizer-overlay)))
                     (when cur-ov
-                      (set! (optimizer-overlay-snapshot cur-ov)
+                      (optimizer-overlay-set-snapshot! cur-ov
                         (unbox +shared-optimizer-snapshot-box+))))))
               (begin
                 (when marked1? (hash-remove! +loading-ssxi-ns+ ns1))
@@ -366,7 +367,7 @@ namespace: gxc
             (unless reentrant?
               (let ((cur-ov (current-compile-optimizer-overlay)))
                 (when cur-ov
-                  (set! (optimizer-overlay-snapshot cur-ov)
+                  (optimizer-overlay-set-snapshot! cur-ov
                     (unbox +shared-optimizer-snapshot-box+)))))
             (not reentrant?)))))
     (if reentrant?
@@ -526,7 +527,8 @@ namespace: gxc
                                                  (make-symbolic-table #f 0)
                                                  (make-symbolic-table #f 0)
                                                  (make-hash-table-eq)
-                                                 (make-symbolic-table #f 0)))
+                                                 (make-symbolic-table #f 0)
+                                                 (make-optimizer-prim-class-cache)))
                 (load-class-ov (make-hash-table-eq))
                 (load-delta (box [])))
             ;; Track ssxi loaded into +shared-optimizer-snapshot-box+ via snap-info
@@ -550,7 +552,8 @@ namespace: gxc
                                                   (make-symbolic-table #f 0)
                                                   (make-symbolic-table #f 0)
                                                   (make-hash-table-eq)
-                                                  (make-symbolic-table #f 0)))
+                                                  (make-symbolic-table #f 0)
+                                                  (make-optimizer-prim-class-cache)))
                   (class-ov (make-hash-table-eq))
                   (delta (box [])))
               (values base snap-info opt-ov class-ov delta)))

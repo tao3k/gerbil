@@ -281,8 +281,8 @@ namespace: gxc
       (parameterize ((current-expander-phi val))
         body ...))))
 
-(defrule (with-compile-local-env new-env body ...)
-  (let ((stk (current-compile-context-stack))
+(defrule (with-compile-local-env/stk stk-expr new-env body ...)
+  (let ((stk stk-expr)
         (val new-env))
     (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
       (let ((saved (##vector-ref stk 2)))
@@ -293,8 +293,11 @@ namespace: gxc
       (parameterize ((current-compile-local-env val))
         body ...))))
 
-(defrule (with-compile-path-type new-path body ...)
-  (let ((stk (current-compile-context-stack))
+(defrule (with-compile-local-env new-env body ...)
+  (with-compile-local-env/stk (current-compile-context-stack) new-env body ...))
+
+(defrule (with-compile-path-type/stk stk-expr new-path body ...)
+  (let ((stk stk-expr)
         (val new-path))
     (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
       (let ((saved (##vector-ref stk 3)))
@@ -304,6 +307,9 @@ namespace: gxc
           res))
       (parameterize ((current-compile-path-type val))
         body ...))))
+
+(defrule (with-compile-path-type new-path body ...)
+  (with-compile-path-type/stk (current-compile-context-stack) new-path body ...))
 
 (defstruct symbol-table (gensyms bindings id-cache)
   id: gxc#symbol-table::t
@@ -435,11 +441,21 @@ namespace: gxc
       (make-symbol base suffix (gensym '__)))))
 
 (def (generate-runtime-binding-id/stk id stk)
-  (if (syntax-quote? id)
+  (cond
+   ((##symbol? id)
+    (if (interned-symbol? id)
+      id
+      (raise-compile-error "Cannot compile reference to uninterned identifier" id)))
+   ((and (##structure? id)
+         (##eq? (##type-id (##structure-type id)) 'gx#syntax-quote::t))
     (let* ((active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
            (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
            (phi0? (and st (##fx= (if active? (##vector-ref stk 10) (current-expander-phi)) 0)))
-           (cache (and phi0? (symbol-table-id-cache st)))
+           (cache (and phi0?
+                       (if (and (##structure? st)
+                                (##eq? (##type-id (##structure-type st)) 'gxc#symbol-table::t))
+                         (&symbol-table-id-cache st)
+                         (symbol-table-id-cache st))))
            (hit (and cache (id-cache-ref cache id))))
       (if hit
         (if (##symbol? hit) hit (##car hit))
@@ -480,20 +496,21 @@ namespace: gxc
               (when cache
                 (id-cache-set! cache id (if local? (cons gid #t) gid)))
               gid)
-            (let ((e (stx-e id)))
+            (let ((e (&AST-e id)))
               (if (interned-symbol? e)
                 ;; implicit extern or optimizer introduced symbol
                 e
                 ;; gensymed reference, where did you get this one?
                 (raise-compile-error "Cannot compile reference to uninterned identifier"
-                                     id)))))))
+                                     id))))))))
+   (else
     (let ((e (stx-e id)))
       (if (interned-symbol? e)
         ;; implicit extern or optimizer introduced symbol
         e
         ;; gensymed reference, where did you get this one?
         (raise-compile-error "Cannot compile reference to uninterned identifier"
-                             id)))))
+                             id))))))
 
 (def (generate-runtime-binding-id id)
   (generate-runtime-binding-id/stk id (current-compile-context-stack)))
@@ -502,11 +519,22 @@ namespace: gxc
   (generate-runtime-binding-id/stk id stk))
 
 (def (identifier-symbol+local?/stk id stk)
-  (if (syntax-quote? id)
+  (cond
+   ((##symbol? id)
+    (let ((le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                (##vector-ref stk 2)
+                (current-compile-local-env))))
+      (values id (and (memq id le) #t))))
+   ((and (##structure? id)
+         (##eq? (##type-id (##structure-type id)) 'gx#syntax-quote::t))
     (let* ((active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
            (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
            (phi0? (and st (##fx= (if active? (##vector-ref stk 10) (current-expander-phi)) 0)))
-           (cache (and phi0? (symbol-table-id-cache st)))
+           (cache (and phi0?
+                       (if (and (##structure? st)
+                                (##eq? (##type-id (##structure-type st)) 'gxc#symbol-table::t))
+                         (&symbol-table-id-cache st)
+                         (symbol-table-id-cache st))))
            (hit (and cache (id-cache-ref cache id))))
       (if hit
         (if (##symbol? hit)
@@ -519,12 +547,13 @@ namespace: gxc
                 (values hit2 #f)
                 (values (##car hit2) #t))
               (let ((bind (resolve-identifier id)))
-                (values sym (and bind (local-binding? bind) #t))))))))
+                (values sym (and bind (local-binding? bind) #t)))))))))
+   (else
     (let ((sym (stx-e id))
           (le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
                 (##vector-ref stk 2)
                 (current-compile-local-env))))
-      (values sym (and (memq sym le) #t)))))
+      (values sym (and (memq sym le) #t))))))
 
 (def (identifier-symbol+local? id)
   (identifier-symbol+local?/stk id (current-compile-context-stack)))

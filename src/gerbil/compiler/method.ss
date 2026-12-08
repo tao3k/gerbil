@@ -56,18 +56,127 @@ namespace: gxc
                expr)))))
    (else expr)))
 
+;; Fast zero-allocation compiler AST helpers.
+;; Exact `##type-id` dispatch recognizes both `gx#syntax-quote::t` (100% of
+;; expanded AST nodes) and `gerbil#AST::t` (`xform-wrap-source` nodes),
+;; falling back to `stx-e` / `stx-source` for `syntax-wrap` or custom structs.
+(def (compile-ast-e stx)
+  (declare (not safe))
+  (cond
+   ((##pair? stx) stx)
+   ((##structure? stx)
+    (let ((tid (##type-id (##structure-type stx))))
+      (if (or (##eq? tid 'gx#syntax-quote::t)
+              (##eq? tid 'gerbil#AST::t))
+        (&AST-e stx)
+        (stx-e stx))))
+   (else stx)))
+
+(def (compile-ast-source stx)
+  (declare (not safe))
+  (if (##structure? stx)
+    (let ((tid (##type-id (##structure-type stx))))
+      (if (or (##eq? tid 'gx#syntax-quote::t)
+              (##eq? tid 'gerbil#AST::t))
+        (&AST-source stx)
+        (stx-source stx)))
+    #f))
+
+(def (compile-ast-tag stx)
+  (declare (not safe))
+  (let ((e (compile-ast-e stx)))
+    (if (##pair? e)
+      (let ((hd (##car e)))
+        (if (##symbol? hd) hd (stx-e hd)))
+      #f)))
+
+(def (compile-ast-last tail)
+  (declare (not safe))
+  (let lp ((cur tail))
+    (cond
+     ((##pair? cur)
+      (let ((nxt (##cdr cur)))
+        (if (##null? nxt)
+          (##car cur)
+          (if (##pair? nxt)
+            (lp nxt)
+            (let ((ne (compile-ast-e nxt)))
+              (if (##pair? ne) (lp ne) (##car cur)))))))
+     (else
+      (let ((e (compile-ast-e cur)))
+        (if (##pair? e) (lp e) cur))))))
+
+(def (make-compile-tag-cache dtab)
+  (##vector dtab
+            (symbolic-table-ref dtab '%#ref #f)
+            (symbolic-table-ref dtab '%#call #f)
+            (symbolic-table-ref dtab '%#quote #f)
+            (symbolic-table-ref dtab '%#begin-annotation #f)
+            (symbolic-table-ref dtab '%#let-values #f)
+            (symbolic-table-ref dtab '%#if #f)
+            (symbolic-table-ref dtab '%#begin #f)
+            (symbolic-table-ref dtab '%#lambda #f)))
+
 (def (compile-e-dispatch self tag frame)
   (declare (not safe))
   (if (and frame
            (##eq? (##structure-type self) (##vector-ref frame 0))
            (or (##vector-ref frame 2)
                (##fx= (##vector-ref frame 3) (__mop-method-epoch))))
-    (symbolic-table-ref (##vector-ref frame 1) tag #f)
+    (if (##fx>= (##vector-length frame) 6)
+      (let ((tc (##vector-ref frame 5)))
+        (cond
+         ((##eq? tag '%#ref) (##vector-ref tc 1))
+         ((##eq? tag '%#call) (##vector-ref tc 2))
+         ((##eq? tag '%#quote) (##vector-ref tc 3))
+         ((##eq? tag '%#begin-annotation) (##vector-ref tc 4))
+         ((##eq? tag '%#let-values) (##vector-ref tc 5))
+         ((##eq? tag '%#if) (##vector-ref tc 6))
+         ((##eq? tag '%#begin) (##vector-ref tc 7))
+         ((##eq? tag '%#lambda) (##vector-ref tc 8))
+         (else (symbolic-table-ref (##vector-ref tc 0) tag #f))))
+      (symbolic-table-ref (##vector-ref frame 1) tag #f))
     (method-ref self tag)))
+
+(def (compile-e-invoke self stx e method frame)
+  (declare (not safe))
+  (cond
+   ((##eq? method apply-operands)
+    (apply-operands/frame self e frame))
+   ((##eq? method apply-begin-annotation%)
+    (apply-begin-annotation/frame self e frame))
+   ((##eq? method xform-operands)
+    (xform-operands/frame self stx e frame))
+   ((##eq? method xform-begin-annotation%)
+    (xform-begin-annotation/frame self stx e frame))
+   ((##eq? method xform-let-values%)
+    (xform-let-values/frame self stx e frame))
+   ((##eq? method apply-begin%)
+    (apply-begin/frame self e frame))
+   ((##eq? method xform-begin%)
+    (xform-begin/frame self stx e frame))
+   ((##eq? method apply-body-lambda%)
+    (apply-body-lambda/frame self e frame))
+   ((##eq? method apply-body-let-values%)
+    (apply-body-let-values/frame self e frame))
+   ((##eq? method apply-define-values%)
+    (apply-define-values/frame self e frame))
+   ((##eq? method apply-body-setq%)
+    (apply-body-setq/frame self e frame))
+   ((##eq? method xform-lambda%)
+    (xform-lambda/frame self stx e frame))
+   ((##eq? method xform-letrec-values%)
+    (xform-letrec-values/frame self stx e frame))
+   ((##eq? method xform-define-values%)
+    (xform-define-values/frame self stx e frame))
+   ((##eq? method xform-setq%)
+    (xform-setq/frame self stx e frame))
+   (else
+    (method self stx))))
 
 (def (compile-e-apply self stx method frame)
   (declare (not safe))
-  (let ((src (if (##pair? stx) #f (stx-source stx))))
+  (let ((src (if (##pair? stx) #f (compile-ast-source stx))))
     (if src
       (let ((stk (if frame (##vector-ref frame 4) (current-compile-context-stack))))
         (if stk
@@ -93,11 +202,15 @@ namespace: gxc
 
 (def (compile-e-fast self stx frame)
   (declare (not safe))
+  (when __DEBUG-COMPILE
+    (displayln "@compile " (syntax->datum stx)))
   (let* ((fast-ast? (and (##structure? stx)
-                         (##eq? (##type-id (##structure-type stx)) 'gerbil#AST::t)))
+                         (let ((tid (##type-id (##structure-type stx))))
+                           (or (##eq? tid 'gx#syntax-quote::t)
+                               (##eq? tid 'gerbil#AST::t)))))
          (e (cond
-             ((##pair? stx) stx)
              (fast-ast? (&AST-e stx))
+             ((##pair? stx) stx)
              (else (stx-e stx))))
          (hd (##car e))
          (tag (if (##symbol? hd) hd (stx-e hd)))
@@ -106,12 +219,28 @@ namespace: gxc
                    (##eq? (##structure-type self) (##vector-ref frame 0))
                    (or (##vector-ref frame 2)
                        (##fx= (##vector-ref frame 3) (__mop-method-epoch))))
-            (symbolic-table-ref (##vector-ref frame 1) tag #f)
+            (if (##fx>= (##vector-length frame) 6)
+              (let ((tc (##vector-ref frame 5)))
+                (cond
+                 ((##eq? tag '%#ref) (##vector-ref tc 1))
+                 ((##eq? tag '%#call) (##vector-ref tc 2))
+                 ((##eq? tag '%#quote) (##vector-ref tc 3))
+                 ((##eq? tag '%#begin-annotation) (##vector-ref tc 4))
+                 ((##eq? tag '%#let-values) (##vector-ref tc 5))
+                 ((##eq? tag '%#if) (##vector-ref tc 6))
+                 ((##eq? tag '%#begin) (##vector-ref tc 7))
+                 ((##eq? tag '%#lambda) (##vector-ref tc 8))
+                 (else (symbolic-table-ref (##vector-ref tc 0) tag #f))))
+              (symbolic-table-ref (##vector-ref frame 1) tag #f))
             (method-ref self tag))))
-    (if method
+    (cond
+     ;; Pure leaf methods never inspect context stack, mutate state, or raise.
+     ((##eq? method void-method) #!void)
+     ((##eq? method identity-method) stx)
+     ((##eq? method false-method) #f)
+     ((##eq? method true-method) #t)
+     (method
       (cond
-       ((##pair? stx)
-        (method self stx))
        (fast-ast?
         (let ((src (&AST-source stx)))
           (if src
@@ -123,37 +252,33 @@ namespace: gxc
                     (begin
                       (##vector-set! buf top src)
                       (##vector-set! stk 1 (##fx+ top 1))
-                      (let ((res (method self stx)))
+                      (let ((res (compile-e-invoke self stx e method frame)))
                         (##vector-set! buf top #f)
                         (##vector-set! stk 1 top)
                         res))
                     (begin
                       (compile-context-stack-push! stk src)
-                      (let ((res (method self stx)))
+                      (let ((res (compile-e-invoke self stx e method frame)))
                         (compile-context-stack-pop! stk)
                         res))))
                 (compile-e-apply self stx method frame)))
-            (method self stx))))
+            (compile-e-invoke self stx e method frame))))
+       ((##pair? stx)
+        (compile-e-invoke self stx e method frame))
        (else
-        (compile-e-apply self stx method frame)))
-      (error "missing method" self tag (syntax->datum stx)))))
+        (compile-e-apply self stx method frame))))
+     (else
+      (error "missing method" self tag (syntax->datum stx))))))
 
 ;;; compilation method application
 (def* compile-e
   ((stx)
-   (when __DEBUG-COMPILE
-     (displayln "@compile " (syntax->datum stx)))
    (compile-e-fast (current-compile-method) stx (current-compile-pass-frame)))
   ((self stx)
-   (when __DEBUG-COMPILE
-     (displayln "@compile " (syntax->datum stx)))
    (compile-e-fast self stx (current-compile-pass-frame))))
 
 (def (stx-car-e stx)
-  (declare (not safe))
-  (let* ((e (if (##pair? stx) stx (stx-e stx)))
-         (hd (##car e)))
-    (if (##symbol? hd) hd (stx-e hd))))
+  (compile-ast-tag stx))
 
 ;;; compilation method definitions
 (defsyntax (defcompile-method stx)
@@ -208,7 +333,8 @@ namespace: gxc
                     (saved-ov (and has-session? (##vector-ref stk 8)))
                     (saved-tc (and has-session? (##vector-ref stk 9)))
                     (saved-phi (and has-session? (##vector-ref stk 10)))
-                    (frame (##vector klass::t dtab #f ep stk)))
+                    (tc (make-compile-tag-cache dtab))
+                    (frame (##vector klass::t dtab #f ep stk tc)))
                (when (and has-state? (not saved-act))
                  (##vector-set! stk 2 (current-compile-local-env))
                  (##vector-set! stk 3 (current-compile-path-type))
@@ -224,7 +350,7 @@ namespace: gxc
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
                                 (current-compile-context-stack stk))
-                   (compile-e self stx))
+                   (compile-e-fast self stx frame))
                  (begin
                    (compile-context-stack-restore! stk saved-top)
                    (when has-state?
@@ -253,9 +379,10 @@ namespace: gxc
                  (force super-bind-methods!) ...
                  (bind-method! klass::t 'method implementation) ...
                  (seal-class! klass::t)
-                 (specialize-class klass::t))))
+                 (make-compile-tag-cache (specialize-class klass::t)))))
            (def (compile-method stx arg ...)
-             (let* ((dtab (force klass-bind-methods!))
+             (let* ((tc (force klass-bind-methods!))
+                    (dtab (##vector-ref tc 0))
                     (self (klass arg ...))
                     (stk (or (current-compile-context-stack)
                              (make-compile-context-stack)))
@@ -271,7 +398,7 @@ namespace: gxc
                     (saved-ov (and has-session? (##vector-ref stk 8)))
                     (saved-tc (and has-session? (##vector-ref stk 9)))
                     (saved-phi (and has-session? (##vector-ref stk 10)))
-                    (frame (##vector klass::t dtab #t 0 stk)))
+                    (frame (##vector klass::t dtab #t 0 stk tc)))
                (when (and has-state? (not saved-act))
                  (##vector-set! stk 2 (current-compile-local-env))
                  (##vector-set! stk 3 (current-compile-path-type))
@@ -287,7 +414,7 @@ namespace: gxc
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
                                 (current-compile-context-stack stk))
-                   (compile-e self stx))
+                   (compile-e-fast self stx frame))
                  (begin
                    (compile-context-stack-restore! stk saved-top)
                    (when has-state?
@@ -467,217 +594,449 @@ namespace: gxc
   (%#define-syntax  xform-define-syntax%))
 
 
+;;; Frame-threaded zero-closure traversal & structural-sharing helpers
+(def (compile-e-each/frame self tail frame)
+  (declare (not safe))
+  (let lp ((rest tail))
+    (cond
+     ((##pair? rest)
+      (compile-e-fast self (##car rest) frame)
+      (lp (##cdr rest)))
+     ((##null? rest) (void))
+     (else
+      (let ((e (compile-ast-e rest)))
+        (when (##pair? e)
+          (compile-e-fast self (##car e) frame)
+          (lp (##cdr e))))))))
+
+(def (compile-e-map/share self tail frame)
+  (declare (not safe))
+  (let scan ((cur tail) (idx 0))
+    (cond
+     ((##pair? cur)
+      (let* ((el (##car cur))
+             (el* (compile-e-fast self el frame)))
+        (if (##eq? el* el)
+          (scan (##cdr cur) (##fx+ idx 1))
+          (let ((rest* (let lp ((r (##cdr cur)) (acc '()))
+                         (cond
+                          ((##pair? r)
+                           (lp (##cdr r)
+                               (##cons (compile-e-fast self (##car r) frame) acc)))
+                          ((##null? r) (reverse acc))
+                          (else
+                           (let ((e (compile-ast-e r)))
+                             (if (##pair? e)
+                               (lp (##cdr e)
+                                   (##cons (compile-e-fast self (##car e) frame) acc))
+                               (reverse acc))))))))
+            (let copy ((p tail) (i 0) (racc '()))
+              (if (##fx< i idx)
+                (let ((pe (if (##pair? p) p (compile-ast-e p))))
+                  (copy (##cdr pe) (##fx+ i 1) (##cons (##car pe) racc)))
+                (values (foldl ##cons (##cons el* rest*) racc) #t)))))))
+     ((##null? cur)
+      (values tail #f))
+     (else
+      (let ((e (compile-ast-e cur)))
+        (if (##pair? e)
+          (scan e idx)
+          (values tail #f)))))))
+
+(def (compile-e-map/frame self tail frame)
+  (let-values (((res _) (compile-e-map/share self tail frame)))
+    (if (or (##pair? res) (##null? res))
+      res
+      (compile-ast-e res))))
+
 ;;; Common definitions for compile methods
 ;;; applicative methods: the method is applied to the AST to extract a value,
 ;;; possibly by side effect.
+(def (apply-begin/frame self e frame)
+  (compile-e-each/frame self (##cdr e) frame))
+
 (def (apply-begin% self stx)
-  (ast-case stx ()
-    ((_ . body)
-     (for-each (cut compile-e self <>) (stx-e #'body)))))
+  (apply-begin/frame self (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (apply-last-begin% self stx)
-  (ast-case stx ()
-    ((_ . body)
-     (compile-e self (last #'body)))))
+  (let ((frame (current-compile-pass-frame))
+        (e (compile-ast-e stx)))
+    (compile-e-fast self (compile-ast-last (##cdr e)) frame)))
 
 (def (apply-begin-syntax% self stx)
   (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
     (apply-begin% self stx)))
 
 (def (apply-module% self stx)
-  (ast-case stx ()
-    ((_ id . body)
-     (let* ((ctx (syntax-local-e #'id))
-            (ctx-stx (module-context-code ctx)))
-       (parameterize ((current-expander-context ctx))
-         (compile-e self ctx-stx))))))
+  (let* ((e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (id (##car tail))
+         (ctx (syntax-local-e id))
+         (ctx-stx (module-context-code ctx))
+         (frame (current-compile-pass-frame)))
+    (parameterize ((current-expander-context ctx))
+      (compile-e-fast self ctx-stx frame))))
+
+(def (apply-begin-annotation/frame self e frame)
+  (let ((tail (compile-ast-e (##cdr e))))
+    (compile-e-fast self (##car (compile-ast-e (##cdr tail))) frame)))
 
 (def (apply-begin-annotation% self stx)
-  (ast-case stx ()
-    ((_ ann expr)
-     (compile-e self #'expr))))
+  (apply-begin-annotation/frame self (compile-ast-e stx) (current-compile-pass-frame)))
+
+(def (apply-define-values/frame self e frame)
+  (let ((tail (compile-ast-e (##cdr e))))
+    (compile-e-fast self (##car (compile-ast-e (##cdr tail))) frame)))
 
 (def (apply-define-values% self stx)
-  (ast-case stx ()
-    ((_ hd expr)
-     (compile-e self #'expr))))
+  (apply-define-values/frame self (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (apply-define-syntax% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
-       (compile-e self #'expr)))))
+  (let* ((e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (frame (current-compile-pass-frame)))
+    (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
+      (compile-e-fast self expr frame))))
+
+(def (apply-body-lambda/frame self e frame)
+  (let ((tail (compile-ast-e (##cdr e))))
+    (compile-e-fast self (##car (compile-ast-e (##cdr tail))) frame)))
 
 (def (apply-body-lambda% self stx)
-  (ast-case stx ()
-    ((_ hd body)
-     (compile-e self #'body))))
+  (apply-body-lambda/frame self (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (apply-body-case-lambda% self stx)
-  (ast-case stx ()
-    ((_ (hd body) ...)
-     (for-each (cut compile-e self <>) #'(body ...)))))
+  (let ((frame (current-compile-pass-frame))
+        (e (compile-ast-e stx)))
+    (let lp ((rest (##cdr e)))
+      (cond
+       ((##pair? rest)
+        (let ((ce (compile-ast-e (##car rest))))
+          (compile-e-fast self (##car (compile-ast-e (##cdr ce))) frame))
+        (lp (##cdr rest)))
+       ((##null? rest) (void))
+       (else
+        (let ((re (compile-ast-e rest)))
+          (when (##pair? re) (lp re))))))))
+
+(def (apply-body-let-values/frame self e frame)
+  (let* ((tail (compile-ast-e (##cdr e)))
+         (binds (##car tail))
+         (body (##car (compile-ast-e (##cdr tail)))))
+    (let lp ((rest binds))
+      (cond
+       ((##pair? rest)
+        (let ((be (compile-ast-e (##car rest))))
+          (compile-e-fast self (##car (compile-ast-e (##cdr be))) frame))
+        (lp (##cdr rest)))
+       ((##null? rest) (void))
+       (else
+        (let ((re (compile-ast-e rest)))
+          (when (##pair? re) (lp re))))))
+    (compile-e-fast self body frame)))
 
 (def (apply-body-let-values% self stx)
-  (ast-case stx ()
-    ((_ ((hd expr) ...) body)
-     (for-each (cut compile-e self <>) #'(expr ... body)))))
+  (apply-body-let-values/frame self (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (apply-body-last-let-values% self stx)
-  (ast-case stx ()
-    ((_ bind . body)
-     (compile-e self (last #'body)))))
+  (let* ((frame (current-compile-pass-frame))
+         (e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e))))
+    (compile-e-fast self (compile-ast-last (##cdr tail)) frame)))
+
+(def (apply-body-setq/frame self e frame)
+  (let ((tail (compile-ast-e (##cdr e))))
+    (compile-e-fast self (##car (compile-ast-e (##cdr tail))) frame)))
 
 (def (apply-body-setq% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     (compile-e self #'expr))))
+  (apply-body-setq/frame self (compile-ast-e stx) (current-compile-pass-frame)))
+
+(def (apply-operands/frame self e frame)
+  (compile-e-each/frame self (##cdr e) frame))
 
 (def (apply-operands self stx)
-  (ast-case stx ()
-    ((_ rands ...)
-     (for-each (cut compile-e self <>) #'(rands ...)))))
+  (apply-operands/frame self (compile-ast-e stx) (current-compile-pass-frame)))
 
 ;; source to source transforms
 (def (xform-wrap-source stx src-stx)
-  (stx-wrap-source stx (stx-source src-stx)))
+  (stx-wrap-source stx (compile-ast-source src-stx)))
 
 (def (xform-wrap-apply stx src-stx ctx)
   (compile-e ctx (xform-wrap-source stx src-stx)))
 
+(def (xform-begin/frame self stx e frame)
+  (let-values (((forms changed?) (compile-e-map/share self (##cdr e) frame)))
+    (if changed?
+      (xform-wrap-source (cons '%#begin forms) stx)
+      stx)))
+
 (def (xform-begin% self stx)
-  (ast-case stx ()
-    ((_ . forms)
-     (let (forms (map (cut compile-e self <>) #'forms))
-       (xform-wrap-source
-        ['%#begin forms ...]
-        stx)))))
+  (xform-begin/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (xform-begin-syntax% self stx)
-  (ast-case stx ()
-    ((_ . forms)
-     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
-       (let (forms (map (cut compile-e self <>) #'forms))
-         (xform-wrap-source
-          ['%#begin-syntax forms ...]
-          stx))))))
+  (let ((e (compile-ast-e stx))
+        (frame (current-compile-pass-frame)))
+    (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
+      (let-values (((forms changed?) (compile-e-map/share self (##cdr e) frame)))
+        (if changed?
+          (xform-wrap-source (cons '%#begin-syntax forms) stx)
+          stx)))))
 
 (def (xform-module% self stx)
-  (ast-case stx ()
-    ((_ id . body)
-     (let* ((ctx (syntax-local-e #'id))
-            (code (module-context-code ctx))
-            (code
-             (parameterize ((current-expander-context ctx))
-               (compile-e self code))))
-       (set! (module-context-code ctx)
-         code)
-       (xform-wrap-source
-        ['%#module #'id code]
-        stx)))))
+  (let* ((e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (id (##car tail))
+         (ctx (syntax-local-e id))
+         (code (module-context-code ctx))
+         (frame (current-compile-pass-frame))
+         (code* (parameterize ((current-expander-context ctx))
+                  (compile-e-fast self code frame))))
+    (set! (module-context-code ctx) code*)
+    (xform-wrap-source ['%#module id code*] stx)))
+
+(def (xform-define-values/frame self stx e frame)
+  (let* ((tail (compile-ast-e (##cdr e)))
+         (hd (##car tail))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (expr* (compile-e-fast self expr frame)))
+    (if (##eq? expr* expr)
+      stx
+      (xform-wrap-source ['%#define-values hd expr*] stx))))
 
 (def (xform-define-values% self stx)
-  (ast-case stx ()
-    ((_ hd expr)
-     (let (expr (compile-e self #'expr))
-       (xform-wrap-source
-        ['%#define-values #'hd expr]
-        stx)))))
+  (xform-define-values/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (xform-define-syntax% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
-       (let (expr (compile-e self #'expr))
-         (xform-wrap-source
-          ['%#define-syntax #'id expr]
-          stx))))))
+  (let* ((e (compile-ast-e stx))
+         (tail (compile-ast-e (##cdr e)))
+         (id (##car tail))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (frame (current-compile-pass-frame)))
+    (with-compile-expander-phi (fx1+ (compile-expander-phi-ref))
+      (let ((expr* (compile-e-fast self expr frame)))
+        (if (##eq? expr* expr)
+          stx
+          (xform-wrap-source ['%#define-syntax id expr*] stx))))))
+
+(def (xform-begin-annotation/frame self stx e frame)
+  (let* ((tail (compile-ast-e (##cdr e)))
+         (ann (##car tail))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (expr* (compile-e-fast self expr frame)))
+    (if (##eq? expr* expr)
+      stx
+      (xform-wrap-source ['%#begin-annotation ann expr*] stx))))
 
 (def (xform-begin-annotation% self stx)
-  (ast-case stx ()
-    ((_ ann expr)
-     (let (expr (compile-e self #'expr))
-       (xform-wrap-source
-        ['%#begin-annotation #'ann expr]
-        stx)))))
+  (xform-begin-annotation/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
+
+(def (xform-lambda/frame self stx e frame)
+  (let* ((tail (compile-ast-e (##cdr e)))
+         (hd (##car tail))
+         (body (##cdr tail))
+         (stk (and frame (##vector-ref frame 4)))
+         (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                   (##vector-ref stk 2)
+                   (current-compile-local-env))))
+    (with-compile-local-env/stk stk (xform-let-locals-push!/stk hd cur-le stk)
+      (let-values (((body* changed?) (compile-e-map/share self body frame)))
+        (if changed?
+          (xform-wrap-source (cons* '%#lambda hd body*) stx)
+          stx)))))
 
 (def (xform-lambda% self stx)
-  (ast-case stx ()
-    ((_ hd . body)
-     (with-compile-local-env (xform-let-locals #'hd)
-       (let (body (map (cut compile-e self <>) #'body))
-         (xform-wrap-source
-          ['%#lambda #'hd body ...]
-          stx))))))
+  (xform-lambda/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def (xform-case-lambda% self stx)
-  (def (clause-e clause)
-    (ast-case clause ()
-      ((hd . body)
-       (with-compile-local-env (xform-let-locals #'hd)
-         (let (body (map (cut compile-e self <>) #'body))
-           [#'hd body ...])))))
+  (let* ((e (compile-ast-e stx))
+         (frame (current-compile-pass-frame))
+         (stk (and frame (##vector-ref frame 4)))
+         (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                   (##vector-ref stk 2)
+                   (current-compile-local-env)))
+         (clauses (##cdr e)))
+    (let lp ((rest clauses) (acc '()) (changed? #f))
+      (cond
+       ((##pair? rest)
+        (let* ((cl (##car rest))
+               (ce (compile-ast-e cl))
+               (hd (##car ce))
+               (body (##cdr ce)))
+          (let-values (((body* c?)
+                        (with-compile-local-env/stk stk (xform-let-locals-push!/stk hd cur-le stk)
+                          (compile-e-map/share self body frame))))
+            (lp (##cdr rest)
+                (cons (if c? (cons hd body*) cl) acc)
+                (or changed? c?)))))
+       ((##null? rest)
+        (if changed?
+          (xform-wrap-source (cons '%#case-lambda (reverse acc)) stx)
+          stx))
+       (else
+        (let ((re (compile-ast-e rest)))
+          (if (##pair? re)
+            (lp re acc changed?)
+            (if changed?
+              (xform-wrap-source (cons '%#case-lambda (reverse acc)) stx)
+              stx))))))))
 
-  (ast-case stx ()
-    ((_ . clauses)
-     (let (clauses (map clause-e #'clauses))
-       (xform-wrap-source
-        ['%#case-lambda clauses ...]
-        stx)))))
+(def (xform-let-binds/share self binds frame)
+  (declare (not safe))
+  (let scan ((cur binds) (idx 0))
+    (cond
+     ((##pair? cur)
+      (let* ((b (##car cur))
+             (be (compile-ast-e b))
+             (hd (##car be))
+             (expr (##car (compile-ast-e (##cdr be))))
+             (expr* (compile-e-fast self expr frame)))
+        (if (##eq? expr* expr)
+          (scan (##cdr cur) (##fx+ idx 1))
+          (let ((first-b* (list hd expr*))
+                (rest* (let lp ((r (##cdr cur)) (acc '()))
+                         (cond
+                          ((##pair? r)
+                           (let* ((rb (##car r))
+                                  (rbe (compile-ast-e rb))
+                                  (rhd (##car rbe))
+                                  (rexpr (##car (compile-ast-e (##cdr rbe))))
+                                  (rexpr* (compile-e-fast self rexpr frame)))
+                             (lp (##cdr r)
+                                 (##cons (if (##eq? rexpr* rexpr) rb (list rhd rexpr*)) acc))))
+                          ((##null? r) (reverse acc))
+                          (else
+                           (let ((re (compile-ast-e r)))
+                             (if (##pair? re) (lp re acc) (reverse acc))))))))
+            (let copy ((p binds) (i 0) (racc '()))
+              (if (##fx< i idx)
+                (let ((pe (if (##pair? p) p (compile-ast-e p))))
+                  (copy (##cdr pe) (##fx+ i 1) (##cons (##car pe) racc)))
+                (values (foldl ##cons (##cons first-b* rest*) racc) #t)))))))
+     ((##null? cur)
+      (values binds #f))
+     (else
+      (let ((e (compile-ast-e cur)))
+        (if (##pair? e)
+          (scan e idx)
+          (values binds #f)))))))
+
+(def (xform-let-values/frame self stx e frame)
+  (let* ((form (##car e))
+         (tail (compile-ast-e (##cdr e)))
+         (binds (##car tail))
+         (body (##cdr tail))
+         (stk (and frame (##vector-ref frame 4)))
+         (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                   (##vector-ref stk 2)
+                   (current-compile-local-env))))
+    (let-values (((binds* binds-changed?) (xform-let-binds/share self binds frame)))
+      (with-compile-local-env/stk stk (xform-let-locals-binds/stk binds cur-le stk)
+        (let-values (((body* body-changed?) (compile-e-map/share self body frame)))
+          (if (or binds-changed? body-changed?)
+            (let ((b-out (if (or (##pair? binds*) (##null? binds*)) binds* (compile-ast-e binds*)))
+                  (bd-out (if (or (##pair? body*) (##null? body*)) body* (compile-ast-e body*))))
+              (xform-wrap-source (cons* form b-out bd-out) stx))
+            stx))))))
 
 (def (xform-let-values% self stx)
-  (ast-case stx ()
-    ((form ((hd expr) ...) . body)
-     (with-syntax (((expr ...) (map (cut compile-e self <>) #'(expr ...))))
-       (with-compile-local-env (xform-let-locals #'(hd ...))
-         (with-syntax ((body (map (cut compile-e self <>) #'body)))
-           (xform-wrap-source
-            #'(form ((hd expr) ...) . body)
-            stx)))))))
+  (xform-let-values/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
+
+(def (xform-letrec-values/frame self stx e frame)
+  (let* ((form (##car e))
+         (tail (compile-ast-e (##cdr e)))
+         (binds (##car tail))
+         (body (##cdr tail))
+         (stk (and frame (##vector-ref frame 4)))
+         (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                   (##vector-ref stk 2)
+                   (current-compile-local-env))))
+    (with-compile-local-env/stk stk (xform-let-locals-binds/stk binds cur-le stk)
+      (let-values (((binds* binds-changed?) (xform-let-binds/share self binds frame)))
+        (let-values (((body* body-changed?) (compile-e-map/share self body frame)))
+          (if (or binds-changed? body-changed?)
+            (let ((b-out (if (or (##pair? binds*) (##null? binds*)) binds* (compile-ast-e binds*)))
+                  (bd-out (if (or (##pair? body*) (##null? body*)) body* (compile-ast-e body*))))
+              (xform-wrap-source (cons* form b-out bd-out) stx))
+            stx))))))
 
 (def (xform-letrec-values% self stx)
-  (ast-case stx ()
-    ((form ((hd expr) ...) . body)
-     (with-compile-local-env (xform-let-locals #'(hd ...))
-       (with-syntax (((expr ...) (map (cut compile-e self <>) #'(expr ...))))
-         (with-syntax ((body (map (cut compile-e self <>) #'body)))
-           (xform-wrap-source
-            #'(form ((hd expr) ...) . body)
-            stx)))))))
+  (xform-letrec-values/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
 
-(def (xform-let-locals-push! node locals)
+(def (xform-let-locals-push!/stk node locals stk)
   (cond
-   ((identifier? node)
-    (cons (identifier-symbol node) locals))
-   ((pair? node)
+   ((##symbol? node)
+    (cons (identifier-symbol/stk node stk) locals))
+   ((##pair? node)
     (let lp ((rest node) (acc locals))
       (cond
-       ((pair? rest)
-        (lp (##cdr rest) (xform-let-locals-push! (##car rest) acc)))
-       ((identifier? rest)
-        (cons (identifier-symbol rest) acc))
-       (else acc))))
-   ((stx-pair? node)
-    (xform-let-locals-push! (stx-e node) locals))
+       ((##pair? rest)
+        (lp (##cdr rest) (xform-let-locals-push!/stk (##car rest) acc stk)))
+       ((##null? rest) acc)
+       (else
+        (xform-let-locals-push!/stk rest acc stk)))))
+   ((##structure? node)
+    (let ((tid (##type-id (##structure-type node))))
+      (cond
+       ((or (##eq? tid 'gx#syntax-quote::t)
+            (##eq? tid 'gerbil#AST::t))
+        (let ((inner (&AST-e node)))
+          (cond
+           ((##symbol? inner)
+            (cons (identifier-symbol/stk node stk) locals))
+           ((##pair? inner)
+            (xform-let-locals-push!/stk inner locals stk))
+           (else locals))))
+       ((identifier? node)
+        (cons (identifier-symbol/stk node stk) locals))
+       ((stx-pair? node)
+        (xform-let-locals-push!/stk (stx-e node) locals stk))
+       (else locals))))
    (else locals)))
 
+(def (xform-let-locals-binds/stk binds locals stk)
+  (let lp ((rest binds) (acc locals))
+    (cond
+     ((##pair? rest)
+      (let ((be (compile-ast-e (##car rest))))
+        (lp (##cdr rest)
+            (if (##pair? be)
+              (xform-let-locals-push!/stk (##car be) acc stk)
+              acc))))
+     ((##null? rest) acc)
+     (else
+      (let ((e (compile-ast-e rest)))
+        (if (##pair? e) (lp e acc) acc))))))
+
+(def (xform-let-locals-push! node locals)
+  (xform-let-locals-push!/stk node locals (current-compile-context-stack)))
+
 (def (xform-let-locals bindings)
-  (xform-let-locals-push! bindings (compile-local-env-ref)))
+  (let* ((stk (current-compile-context-stack))
+         (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                   (##vector-ref stk 2)
+                   (current-compile-local-env))))
+    (xform-let-locals-push!/stk bindings cur-le stk)))
+
+(def (xform-operands/frame self stx e frame)
+  (let-values (((rands* changed?) (compile-e-map/share self (##cdr e) frame)))
+    (if changed?
+      (xform-wrap-source (cons (##car e) rands*) stx)
+      stx)))
 
 (def (xform-operands self stx)
-  (ast-case stx ()
-    ((form . rands)
-     (let (rands (map (cut compile-e self <>) #'rands))
-       (xform-wrap-source
-        [#'form rands ...]
-        stx)))))
+  (xform-operands/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
 
 (def xform-call% xform-operands)
 
+(def (xform-setq/frame self stx e frame)
+  (let* ((tail (compile-ast-e (##cdr e)))
+         (id (##car tail))
+         (expr (##car (compile-ast-e (##cdr tail))))
+         (expr* (compile-e-fast self expr frame)))
+    (if (##eq? expr* expr)
+      stx
+      (xform-wrap-source ['%#set! id expr*] stx))))
+
 (def (xform-setq% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     (let (expr (compile-e self #'expr))
-       (xform-wrap-source
-        ['%#set! #'id expr]
-        stx)))))
+  (xform-setq/frame self stx (compile-ast-e stx) (current-compile-pass-frame)))
