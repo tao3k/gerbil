@@ -124,14 +124,15 @@
       (error "process exited abnormally" program status))))
 
 (def (bach-build-cores)
-  ;; Runs under stage0 boot-gxi (src/bootstrap/) before stage1 compiler/base is loaded,
-  ;; so avoid importing stage1-only available-build-cores here.
+  ;; Runs under stage0 boot-gxi (src/bootstrap/) with GAMBOPT=p1 before stage1
+  ;; compiler/base is loaded; query physical `##core-count` rather than VM VP count
+  ;; so native C compilation uses all host cores even when GERBIL_BUILD_CORES is unset.
   (let* ((env (getenv "GERBIL_BUILD_CORES" #f))
          (n (and env (string->number env))))
     (if (and (integer? n) (> n 0))
       n
-      (let ((vm (##current-vm-processor-count)))
-        (if (and (fixnum? vm) (> vm 0)) vm 1)))))
+      (let ((hw (##core-count)))
+        (if (and (fixnum? hw) (> hw 0)) hw 1)))))
 
 (def (simple-shell-flags? str)
   (let (len (string-length str))

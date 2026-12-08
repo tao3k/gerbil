@@ -13,6 +13,8 @@
         :std/io/tempfile
         :std/make/broker
         :std/make/host-scheduler
+        :std/make/memo
+        :std/make/vfs
         :std/os/pid
         :std/os/process
         :std/os/zygote)
@@ -315,4 +317,43 @@
                       (let ((p-fin (host-scheduler-ping)))
                         (when p-fin
                           (check (list-ref p-fin 4) => 0)
-                          (check (list-ref p-fin 5) => 0))))))))))))))
+                          (check (list-ref p-fin 5) => 0))))))))))))
+
+      (test-case "Dynamic self-token promotion prevents nested Memo DAG deadlock under saturated host scheduler"
+        (with-isolated-host-scheduler 2 2048
+          (lambda (_sock _lock)
+            ;; External sibling agent saturates all 2 CPU slots of the host scheduler
+            (let ((ext1 (host-scheduler-acquire! 0 class: 'test mem-mb: 128 agent-id: 9001))
+                  (ext2 (host-scheduler-acquire! 1 class: 'test mem-mb: 128 agent-id: 9001)))
+              (unwind-protect
+                (begin
+                  (check (vector? ext1) => #t)
+                  (check (vector? ext2) => #t)
+                  ;; Run a 6-root depth-3 nested Memo DAG via `broker-memo-hooks` inside our process:
+                  ;; without dynamic self-token promotion, suspending Thread A while Thread B is queued
+                  ;; behind `ext1`/`ext2` (`used-cpu == 2`) would deadlock permanently!
+                  (let*-values (((broker) (make-resource-broker max-cpu: 2))
+                                ((on-susp on-res on-slice) (broker-memo-hooks broker)))
+                    (let* ((vfs (open-snapshot-vfs))
+                           (eng (make-memo-engine
+                                 vfs
+                                 (lambda (key)
+                                   (let ((depth (car key)) (idx (cdr key)))
+                                     (if (fx<= depth 0)
+                                       (begin (thread-sleep! 0.002) (fx+ idx 1))
+                                       (let ((cs (memo-need-all
+                                                  (list (cons (fx- depth 1) idx)
+                                                        (cons (fx- depth 1) (fxmodulo (fx+ idx 1) 6))))))
+                                         (fx+ (car cs) (cadr cs))))))
+                                 on-suspend: on-susp
+                                 on-resume: on-res
+                                 on-slice: on-slice))
+                           (roots (let lp ((i 0) (acc '()))
+                                    (if (fx= i 6) acc (lp (fx+ i 1) (cons (cons 3 i) acc)))))
+                           (vals (memo-eval-batch eng roots)))
+                      (check (length vals) => 6)
+                      (check (andmap (lambda (v) (and (fixnum? v) (fx> v 0))) vals) => #t)
+                      (check (broker-active-cpu broker) => 0))))
+                (begin
+                  (when ext2 (host-scheduler-release! ext2))
+                  (when ext1 (host-scheduler-release! ext1))))))))))

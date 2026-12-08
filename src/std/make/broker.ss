@@ -467,28 +467,31 @@
              (m (if (fx> mem-mb 0) mem-mb 128)))
          (host-scheduler-acquire! slot-idx class: cls mem-mb: m))))
 
+;; Acquire local `broker` credit FIRST, then cross-agent DRR host lease SECOND,
+;; preventing lock-order inversion where a thread holds a global host slot while
+;; blocked on a local broker semaphore.
 (def (broker-with-credit (broker :- SMPResourceBroker)
                          thunk
                          credits: (credits 1)
                          mem-mb: (mem-mb 0)
                          tier: (tier 'scheme))
-  (let* ((hlease (broker-acquire-host-lease! broker mem-mb tier))
-         (hbox (box hlease)))
+  (let ((lbox (box (broker-acquire-tracked! broker credits: credits mem-mb: mem-mb tier: tier))))
     (unwind-protect
-      (let* ((lbox (box (broker-acquire-tracked! broker credits: credits mem-mb: mem-mb tier: tier)))
+      (let* ((hlease (broker-acquire-host-lease! broker mem-mb tier))
+             (hbox (box hlease))
              (slot (vector broker credits mem-mb tier lbox (current-thread) hbox)))
-        (parameterize ((current-broker-lease-slot slot)
-                       (current-host-scheduler-lease (or hlease (current-host-scheduler-lease))))
-          (unwind-protect
-            (thunk)
-            (let ((held (unbox lbox)))
-              (when held
-                (set-box! lbox #f)
-                (broker-release-tracked! broker held))))))
-      (let ((h (unbox hbox)))
-        (when h
-          (set-box! hbox #f)
-          (host-scheduler-release! h))))))
+        (unwind-protect
+          (parameterize ((current-broker-lease-slot slot)
+                         (current-host-scheduler-lease (or hlease (current-host-scheduler-lease))))
+            (thunk))
+          (let ((h (unbox hbox)))
+            (when h
+              (set-box! hbox #f)
+              (host-scheduler-release! h)))))
+      (let ((held (unbox lbox)))
+        (when held
+          (set-box! lbox #f)
+          (broker-release-tracked! broker held))))))
 
 ;; Returns #t iff this call actually released a held lease belonging to `(current-thread)`.
 (def (broker-suspend-current-credit! (expected-broker :- SMPResourceBroker))
@@ -521,16 +524,16 @@
       (let ((lbox (vector-ref slot 4))
             (hbox (vector-ref slot 6)))
         (unless (unbox lbox)
-          (unless (unbox hbox)
-            (let ((nh (broker-acquire-host-lease! expected-broker
-                                                  (vector-ref slot 2)
-                                                  (vector-ref slot 3))))
-              (when nh (set-box! hbox nh))))
           (let ((new-lease (broker-acquire-tracked! expected-broker
                                                     credits: (vector-ref slot 1)
                                                     mem-mb:  (vector-ref slot 2)
                                                     tier:    (vector-ref slot 3))))
             (set-box! lbox new-lease)
+            (unless (unbox hbox)
+              (let ((nh (broker-acquire-host-lease! expected-broker
+                                                    (vector-ref slot 2)
+                                                    (vector-ref slot 3))))
+                (when nh (set-box! hbox nh))))
             (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-resumes expected-broker)
                                      1 (memory-order relaxed))))))))
 

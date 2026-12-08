@@ -1139,7 +1139,7 @@ namespace: gxc
 (def __pressure-mx (make-mutex 'gerbil/pressure))
 (def __pressure-last-ts 0.0)
 (def __pressure-cached #f)
-(def +pressure-sample-interval+ 0.5)
+(def +pressure-sample-interval+ 2.0)
 
 (def (parse-first-flonum str)
   (let ((len (string-length str)))
@@ -1303,58 +1303,74 @@ namespace: gxc
 (def (admission-reserved-mem-mb)
   (with-lock __admission-mx (lambda () __admission-reserved-mem-mb)))
 
-(def (admission-aimd-update-locked! configured-cap)
+(def (admission-aimd-update-locked! configured-cap sample now)
   (let* ((cap (fxmax 1 configured-cap))
-         (now (time->seconds (current-time)))
-         (probe? (and (current-pressure-probe) #t))
          (cur-eff (if (and (fixnum? __admission-eff-cap)
                            (fx>= __admission-eff-cap 1)
                            (fx<= __admission-eff-cap cap))
                     __admission-eff-cap
-                    cap)))
-    (if (and (not probe?)
-             (fixnum? __admission-eff-cap)
-             __admission-last-avail-mb
-             (< (- now __admission-last-aimd-ts) +pressure-sample-interval+))
-      (values cur-eff __admission-last-avail-mb __admission-last-total-mb)
-      (let* ((sample (sample-host-pressure! probe?))
-             (load-1m (vector-ref sample 0))
-             (avail-mb (fxmax 128 (vector-ref sample 1)))
-             (total-mb (fxmax 256 (vector-ref sample 2)))
-             (hw-cores (max 1 (##core-count)))
-             (mem-low (fxmax 512 (fxquotient total-mb 6)))
-             (mem-mid (fxquotient (fx* mem-low 3) 2))
-             ;; Separate hard memory-OOM floor (`1`) from soft CPU-load floor (`floor(2*cap/3)`):
-             ;; on shared hosts with non-cooperative external workloads, CPU loadavg alone must
-             ;; NEVER trigger TCP-Vegas self-starvation down to 1 core when RAM is healthy;
-             ;; genuine memory exhaustion still contracts multiplicatively all the way to `1`.
-             (cpu-load-floor (fxmax 1 (fxmin cap (fxquotient (fx* cap 2) 3))))
-             (next-eff
-              (cond
-               ((fx< avail-mb mem-low)
-                (fxmax 1 (fxquotient cur-eff 2)))
-               ((> load-1m (* 2.0 hw-cores))
-                (fxmax cpu-load-floor (fxquotient cur-eff 2)))
-               ((fx< avail-mb mem-mid)
-                (let ((half-cap (fxmax 1 (fxquotient (fx+ cap 1) 2))))
-                  (if (fx> cur-eff half-cap) (fx1- cur-eff) cur-eff)))
-               ((> load-1m (* 1.35 hw-cores))
-                (if (fx> cur-eff cpu-load-floor) (fx1- cur-eff) cur-eff))
-               ((and (<= load-1m (* 1.1 hw-cores))
-                     (fx>= avail-mb mem-mid))
-                (fxmin cap (fx1+ cur-eff)))
-               (else cur-eff))))
-        (set! __admission-eff-cap next-eff)
-        (set! __admission-last-aimd-ts now)
-        (set! __admission-last-avail-mb avail-mb)
-        (set! __admission-last-total-mb total-mb)
-        (values next-eff avail-mb total-mb)))))
+                    cap))
+         (load-1m (vector-ref sample 0))
+         (avail-mb (fxmax 128 (vector-ref sample 1)))
+         (total-mb (fxmax 256 (vector-ref sample 2)))
+         (hw-cores (max 1 (##core-count)))
+         (mem-low (fxmax 512 (fxquotient total-mb 6)))
+         (mem-mid (fxquotient (fx* mem-low 3) 2))
+         ;; Separate hard memory-OOM floor (`1`) from soft CPU-load floor (`floor(2*cap/3)`):
+         ;; normal C builds naturally drive 1-minute loadavg to ~1.5-2.0x hw-cores, so only
+         ;; genuinely heavy external CPU contention (> 2.5x / 4.0x hw-cores) trims concurrency
+         ;; to `cpu-load-floor`, avoiding TCP-Vegas self-throttling on dedicated/CI hosts;
+         ;; genuine memory exhaustion still contracts multiplicatively all the way to `1`.
+         (cpu-load-floor (fxmax 1 (fxmin cap (fxquotient (fx* cap 2) 3))))
+         (next-eff
+          (cond
+           ((fx< avail-mb mem-low)
+            (fxmax 1 (fxquotient cur-eff 2)))
+           ((> load-1m (* 4.0 hw-cores))
+            (fxmax cpu-load-floor (fxquotient cur-eff 2)))
+           ((fx< avail-mb mem-mid)
+            (let ((half-cap (fxmax 1 (fxquotient (fx+ cap 1) 2))))
+              (if (fx> cur-eff half-cap) (fx1- cur-eff) cur-eff)))
+           ((> load-1m (* 2.5 hw-cores))
+            (if (fx> cur-eff cpu-load-floor) (fx1- cur-eff) cur-eff))
+           ((and (<= load-1m (* 2.0 hw-cores))
+                 (fx>= avail-mb mem-mid))
+            (fxmin cap (fx1+ cur-eff)))
+           (else cur-eff))))
+    (set! __admission-eff-cap next-eff)
+    (set! __admission-last-aimd-ts now)
+    (set! __admission-last-avail-mb avail-mb)
+    (set! __admission-last-total-mb total-mb)
+    (values next-eff avail-mb total-mb)))
+
+;; Refresh host pressure OUTSIDE `__admission-mx` so Darwin `sysctl`/`vm_stat`
+;; subprocesses never block sibling compiler workers on `__admission-mx`.
+(def (admission-refresh-aimd! configured-cap)
+  (let* ((cap (fxmax 1 configured-cap))
+         (now (time->seconds (current-time)))
+         (probe? (and (current-pressure-probe) #t)))
+    (let-values (((fresh? eff avail total)
+                  (with-lock __admission-mx
+                    (lambda ()
+                      (if (and (not probe?)
+                               (fixnum? __admission-eff-cap)
+                               __admission-last-avail-mb
+                               (< (- now __admission-last-aimd-ts) +pressure-sample-interval+))
+                        (values #t
+                                (fxmin cap (fxmax 1 __admission-eff-cap))
+                                __admission-last-avail-mb
+                                __admission-last-total-mb)
+                        (values #f #f #f #f))))))
+      (if fresh?
+        (values eff avail total)
+        (let ((sample (sample-host-pressure! probe?)))
+          (with-lock __admission-mx
+            (lambda ()
+              (admission-aimd-update-locked! cap sample now))))))))
 
 (def (admission-effective-cap (configured-cap (available-build-cores)))
-  (with-lock __admission-mx
-    (lambda ()
-      (let-values (((eff _avail _total) (admission-aimd-update-locked! configured-cap)))
-        eff))))
+  (let-values (((eff _avail _total) (admission-refresh-aimd! configured-cap)))
+    eff))
 
 (def (compile-job-est-mem-mb name weight)
   (let ((tag (and (pair? name) (car name)))
@@ -1389,39 +1405,38 @@ namespace: gxc
                  #f)))))
       (or fast-tok
           ;; Extra concurrent slot: enforce AIMD concurrency cap, memory budget, and POSIX FIFO token.
-          (let ((allowed?
-                 (with-lock __admission-mx
-                   (lambda ()
-                     (let-values (((eff avail-mb total-mb)
-                                   (admission-aimd-update-locked! configured-cap)))
+          (let-values (((eff avail-mb total-mb) (admission-refresh-aimd! configured-cap)))
+            (let ((allowed?
+                   (with-lock __admission-mx
+                     (lambda ()
                        (let* ((mem-low (fxmax 512 (fxquotient total-mb 6)))
                               (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
                          (and (fx< __admission-active-slots eff)
-                              (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))))))))
-            (and allowed?
-                 (let ((js-on? (jobserver-active?)))
-                   (if (and js-on? (not (jobserver-try-acquire!)))
-                     #f
-                     (let ((committed?
-                            (with-lock __admission-mx
-                              (lambda ()
-                                (let* ((eff (or __admission-eff-cap (fxmax 1 configured-cap)))
-                                       (avail-mb (or __admission-last-avail-mb (available-host-mem-mb)))
-                                       (total-mb (or __admission-last-total-mb (available-host-mem-mb)))
-                                       (mem-low (fxmax 512 (fxquotient total-mb 6)))
-                                       (mem-budget (fxmax 512 (fx- avail-mb mem-low))))
-                                  (if (and (fx< __admission-active-slots eff)
-                                           (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))
-                                    (begin
-                                      (set! __admission-active-slots (fx1+ __admission-active-slots))
-                                      (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
-                                      #t)
-                                    #f))))))
-                       (if committed?
-                         (vector js-on? m #f)
-                         (begin
-                           (when js-on? (jobserver-release!))
-                           #f)))))))))))
+                              (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget)))))))
+              (and allowed?
+                   (let ((js-on? (jobserver-active?)))
+                     (if (and js-on? (not (jobserver-try-acquire!)))
+                       #f
+                       (let ((committed?
+                              (with-lock __admission-mx
+                                (lambda ()
+                                  (let* ((eff2 (or __admission-eff-cap (fxmax 1 configured-cap)))
+                                         (avail2 (or __admission-last-avail-mb (available-host-mem-mb)))
+                                         (total2 (or __admission-last-total-mb (available-host-mem-mb)))
+                                         (mem-low (fxmax 512 (fxquotient total2 6)))
+                                         (mem-budget (fxmax 512 (fx- avail2 mem-low))))
+                                    (if (and (fx< __admission-active-slots eff2)
+                                             (fx<= (fx+ __admission-reserved-mem-mb m) mem-budget))
+                                      (begin
+                                        (set! __admission-active-slots (fx1+ __admission-active-slots))
+                                        (set! __admission-reserved-mem-mb (fx+ __admission-reserved-mem-mb m))
+                                        #t)
+                                      #f))))))
+                         (if committed?
+                           (vector js-on? m #f)
+                           (begin
+                             (when js-on? (jobserver-release!))
+                             #f))))))))))))
 
 (def (admission-release! token)
   (when (vector? token)
@@ -1546,29 +1561,37 @@ namespace: gxc
 
   ;; Online LPT extraction: pop highest-weight job from ready list (O(1) head
   ;; pop when all queued weights are 0 so FIFO order is preserved for unweighted jobs).
-  (def (pop-heaviest-ready!)
-    (let ((head (car front))
-          (tail (cdr front)))
-      (if (null? tail)
-        (begin
+  ;; When `max-mem-mb` is a fixnum, restrict candidates to jobs whose estimated memory
+  ;; fits `<= max-mem-mb` (eliminating head-of-line memory blocking while strictly
+  ;; preserving `inv_MemoryBudgetNeverBreached`). Returns `#f` if no ready job fits.
+  (def (pop-heaviest-ready! (max-mem-mb #f))
+    (let ((fits? (lambda (j)
+                   (or (not max-mem-mb)
+                       (fx<= (compile-job-est-mem-mb (compile-job-record-name j)
+                                                     (compile-job-record-weight j))
+                             max-mem-mb)))))
+      (if (and (not max-mem-mb) (null? (cdr front)))
+        (let ((head (car front)))
           (set! front [])
           head)
-        (let loop ((rest tail) (best head) (best-w (compile-job-record-weight head)))
+        (let loop ((rest front) (best #f) (best-w -1))
           (if (null? rest)
-            (if (eq? best head)
-              (begin
-                (set! front tail)
-                head)
-              (let rebuild ((xs front) (acc []))
-                (cond
-                 ((null? xs) (set! front (reverse! acc)) best)
-                 ((eq? (car xs) best)
-                  (set! front (append (reverse! acc) (cdr xs)))
+            (if (not best)
+              #f
+              (if (eq? best (car front))
+                (begin
+                  (set! front (cdr front))
                   best)
-                 (else (rebuild (cdr xs) (cons (car xs) acc))))))
+                (let rebuild ((xs front) (acc []))
+                  (cond
+                   ((null? xs) (set! front (reverse! acc)) best)
+                   ((eq? (car xs) best)
+                    (set! front (append (reverse! acc) (cdr xs)))
+                    best)
+                   (else (rebuild (cdr xs) (cons (car xs) acc)))))))
             (let* ((cand (car rest))
                    (cw (compile-job-record-weight cand)))
-              (if (fx> cw best-w)
+              (if (and (fits? cand) (or (not best) (fx> cw best-w)))
                 (loop (cdr rest) cand cw)
                 (loop (cdr rest) best best-w))))))))
 
@@ -1697,7 +1720,7 @@ namespace: gxc
 
   ;; Non-blocking job claim for extra jobserver-gated workers (`index >= 1`):
   ;; returns `(cons job pre-failed?)`, `'empty`, or `#f` (closing and drained).
-  (def (try-next-job-into! job-box)
+  (def (try-next-job-into! job-box (max-mem-mb #f))
     (let* ((self (##current-thread))
            (state (##vector 0))
            (eh (##current-exception-handler)))
@@ -1715,12 +1738,16 @@ namespace: gxc
           ((pair? front)
            (let ()
              (declare (not interrupts-enabled))
-             (let* ((job (pop-heaviest-ready!))
-                    (pre-failed? (compile-job-record-failed? job)))
-               (set! active (fx1+ active))
-               (##vector-set! job-box 0 job)
-               (__runtime-mx-unlock-if-held! mx self state)
-               (cons job pre-failed?))))
+             (let ((job (pop-heaviest-ready! max-mem-mb)))
+               (if (not job)
+                 (begin
+                   (__runtime-mx-unlock-if-held! mx self state)
+                   'empty)
+                 (let ((pre-failed? (compile-job-record-failed? job)))
+                   (set! active (fx1+ active))
+                   (##vector-set! job-box 0 job)
+                   (__runtime-mx-unlock-if-held! mx self state)
+                   (cons job pre-failed?))))))
           ((and closing? (fxzero? active))
            (__runtime-mx-unlock-if-held! mx self state)
            #f)
@@ -1774,8 +1801,9 @@ namespace: gxc
                       (and (not pre-failed?) (not (##vector-ref has-err-box 0)))
                       (##vector-ref err-box 0))))
 
-  ;; Peek the estimated memory weight (MB) of the next heaviest ready job under `mx`
-  ;; without popping it so memory-weighted admission checks accurately before claiming.
+  ;; Peek estimated memory weights (MB) across ready jobs under `mx` without popping:
+  ;; `peek-ready-mem-mb` returns the heaviest LPT job's estimate; `peek-min-ready-mem-mb`
+  ;; returns the lightest ready job's estimate so tight memory budgets avoid head-of-line blocking.
   (def (peek-ready-mem-mb)
     (with-lock mx
       (lambda ()
@@ -1798,6 +1826,20 @@ namespace: gxc
             (compile-job-est-mem-mb (compile-job-record-name best) best-w)
             128)))))
 
+  (def (peek-min-ready-mem-mb)
+    (with-lock mx
+      (lambda ()
+        (let ((min-m #f))
+          (let ((scan
+                 (lambda (j)
+                   (let ((m (compile-job-est-mem-mb (compile-job-record-name j)
+                                                    (compile-job-record-weight j))))
+                     (when (or (not min-m) (fx< m min-m))
+                       (set! min-m m))))))
+            (for-each scan front)
+            (for-each scan back))
+          (or min-m 128)))))
+
   ;; Every worker acquires a unified AIMD + memory-weighted + POSIX FIFO admission
   ;; reservation BEFORE claiming ready work and releases exact-once in `unwind-protect`.
   ;; When `__admission-active-slots == 0`, the first worker to arrive receives the
@@ -1808,7 +1850,15 @@ namespace: gxc
       (let loop ()
         (let ((st (wait-ready-or-closing?)))
           (when (eq? st 'ready)
-            (let ((admit-tok (admission-try-acquire! index cap (peek-ready-mem-mb))))
+            (let* ((tok-max (admission-try-acquire! index cap (peek-ready-mem-mb)))
+                   (mem-limit #f)
+                   (admit-tok
+                    (or tok-max
+                        (let ((min-m (peek-min-ready-mem-mb)))
+                          (let ((tok-min (admission-try-acquire! index cap min-m)))
+                            (when tok-min
+                              (set! mem-limit min-m))
+                            tok-min)))))
               (if (not admit-tok)
                 (begin
                   (thread-sleep! 0.015)
@@ -1819,7 +1869,7 @@ namespace: gxc
                       (err-box (##vector #f)))
                   (let ((continue?
                          (unwind-protect
-                           (let ((entry (try-next-job-into! job-box)))
+                           (let ((entry (try-next-job-into! job-box mem-limit)))
                              (cond
                               ((pair? entry)
                                (run-claimed-entry! entry done-box has-err-box err-box)

@@ -45,10 +45,13 @@
 
 (def +host-sched-default-idle-sec+ 60.0)
 (def +host-sched-req-seq+ (make-atomic-fxbox 0))
+(def +host-sched-self-held+ (make-atomic-fxbox 0))
 (def +host-sched-pool-mx+ (make-mutex 'host-scheduler/fd-pool))
 (def +host-sched-pool-sock+ #f)
 (def +host-sched-pool-fds+ [])
+(def +host-sched-spawn-mx+ (make-mutex 'host-scheduler/spawn))
 (def +host-sched-spawn-fail-ts+ 0.0)
+(def +host-sched-spawn-fail-sock+ #f)
 (def +host-sched-max-idle-fds+ 16)
 
 ;; Thread-local active lease guard to prevent re-entrant double acquisition
@@ -64,7 +67,12 @@
 (def (host-scheduler-enabled?)
   (and (zygote-supported?)
        (not (equal? (getenv "GERBIL_HOST_SCHEDULER" "1") "0"))
-       (not (equal? (getenv "GERBIL_SHARED_JOBSERVER" "1") "0"))))
+       (not (equal? (getenv "GERBIL_SHARED_JOBSERVER" "1") "0"))
+       ;; Skip implicit host-scheduler spawn during Gerbil's own bootstrap build
+       ;; (before `~~bin/gxtest` exists) unless an explicit test socket is provided.
+       (or (let ((ov (getenv "GERBIL_HOST_SCHED_SOCK" #f)))
+             (and (string? ov) (fx> (string-length ov) 0)))
+           (not (getenv "GERBIL_BUILD_PREFIX" #f)))))
 
 (def (host-scheduler-default-cpu-cap)
   (let* ((env-s (getenv "GERBIL_HOST_CORES" #f))
@@ -157,28 +165,40 @@
       (let ((fd (zygote-unix-connect sock-path)))
         (if (fx>= fd 0)
           fd
-          (let ((now (time->seconds (current-time))))
-            (if (< (- now +host-sched-spawn-fail-ts+) 5.0)
-              -1
-              (begin
-                (host-scheduler-spawn! sock-path lock-path)
-                (let ((deadline (+ (time->seconds (current-time)) 0.8)))
-                  (let lp ()
-                    (let ((fd2 (zygote-unix-connect sock-path)))
-                      (cond
-                       ((fx>= fd2 0) fd2)
-                       ((< (time->seconds (current-time)) deadline)
-                        (thread-sleep! 0.005)
-                        (lp))
-                       (else
-                        (set! +host-sched-spawn-fail-ts+ (time->seconds (current-time)))
-                        -1)))))))))))))
+          (with-lock +host-sched-spawn-mx+
+            (lambda ()
+              (let ((fd-recheck (zygote-unix-connect sock-path)))
+                (if (fx>= fd-recheck 0)
+                  fd-recheck
+                  (let ((now (time->seconds (current-time))))
+                    (if (and (equal? +host-sched-spawn-fail-sock+ sock-path)
+                             (< (- now +host-sched-spawn-fail-ts+) 5.0))
+                      -1
+                      (if (not (host-scheduler-spawn! sock-path lock-path))
+                        (begin
+                          (set! +host-sched-spawn-fail-sock+ sock-path)
+                          (set! +host-sched-spawn-fail-ts+ (time->seconds (current-time)))
+                          -1)
+                        (let ((deadline (+ (time->seconds (current-time)) 3.0)))
+                          (let lp ()
+                            (let ((fd2 (zygote-unix-connect sock-path)))
+                              (cond
+                               ((fx>= fd2 0) fd2)
+                               ((< (time->seconds (current-time)) deadline)
+                                (thread-sleep! 0.005)
+                                (lp))
+                               (else
+                                (set! +host-sched-spawn-fail-sock+ sock-path)
+                                (set! +host-sched-spawn-fail-ts+ (time->seconds (current-time)))
+                                -1)))))))))))))))))
 
 ;; Non-blocking green-thread-friendly line read on raw AF_UNIX fd:
 ;; fast path returns within 2ms C poll (~35us when uncontended); contended wait
 ;; yields to the Gambit SMP scheduler in 2ms slices so sibling green threads
-;; never stall on a blocked OS carrier thread!
-(def (host-sched-read-line-coop! (fd : :fixnum))
+;; never stall on a blocked OS carrier thread, and invokes `on-wait-tick` (if set)
+;; so a waiting extra thread promotes immediately to the process's self-token if
+;; all active threads in this process finish or suspend (nested Memo DAG liveness).
+(def (host-sched-read-line-coop! (fd : :fixnum) (on-wait-tick #f))
   (let ((buf ""))
     (let lp ((first? #t))
       (let ((nl (host-sched-string-index-char buf #\newline)))
@@ -195,7 +215,9 @@
               (set! buf (string-append buf chunk))
               (lp #f))
              ((eq? chunk #f)
-              ;; EAGAIN: still queued in DRR fair queue -> yield Gambit VP briefly
+              ;; EAGAIN: still queued in DRR fair queue -> check self-token promotion & yield
+              (when on-wait-tick
+                (on-wait-tick))
               (thread-sleep! 0.002)
               (lp #f))
              (else
@@ -229,8 +251,18 @@
             (zygote-fd-read-line fd 500))
           (zygote-fd-close fd))))))
 
-;; Acquire a host coordinator lease. Returns `#(sock-path fd req-id)` on grant,
+(def (host-sched-try-claim-self-token!)
+  (fx= (atomic-fxbox-compare-and-swap! +host-sched-self-held+ 0 1 (memory-order acquire-release)) 0))
+
+(def (host-sched-release-self-token!)
+  (atomic-fxbox-set! +host-sched-self-held+ 0 (memory-order release)))
+
+;; Acquire a host coordinator lease. Returns `#(sock-path fd req-id owns-self?)` on grant,
 ;; or `#f` on fail-open (`inv_BrokerFailOpenNoHang`).
+;; When `agent-id` is `#f` (default real-process mode), dynamically binds the process's
+;; single guaranteed self-token (`+host-sched-self-held+`) on entry OR via live promotion
+;; while queued, preventing nested Memo-DAG / barrier deadlocks when an outer parent
+;; already saturates `cpu-cap` and this process's self-token holder suspends.
 (def (host-scheduler-acquire! (slot-index : :fixnum)
                               class: (class 'build)
                               mem-mb: (mem-mb 128)
@@ -238,48 +270,72 @@
   (if (not (host-scheduler-enabled?))
     #f
     (let-values (((sock lock) (host-scheduler-socket-paths)))
-      (let* ((aid (if (fixnum? agent-id) agent-id (getpid)))
+      (let* ((explicit-aid? (fixnum? agent-id))
+             (aid (if explicit-aid? agent-id (getpid)))
              (req-id (atomic-fxbox-fetch-add! +host-sched-req-seq+ 1 (memory-order relaxed)))
              (cls (if (eq? class 'test) 'test 'build))
              (m (max 0 (if (fixnum? mem-mb) mem-mb 128)))
-             (self? (fx<= slot-index 0))
+             (owns-self? (and (not explicit-aid?) (host-sched-try-claim-self-token!)))
+             (self? (if explicit-aid? (fx<= slot-index 0) owns-self?))
              (msg (string-append
                    (object->string (list 'acquire aid req-id cls m self?))
-                   "\n")))
-        (let attempt ((tries 0))
-          (if (fx>= tries 2)
-            #f
-            (let ((fd (host-sched-connect-or-spawn! sock lock)))
-              (if (fx< fd 0)
-                #f
-                (if (not (zygote-fd-write-all fd msg))
-                  (begin
-                    (zygote-fd-close fd)
-                    (attempt (fx1+ tries)))
-                  (let ((line (host-sched-read-line-coop! fd)))
-                    (if (not (string? line))
-                      (begin
-                        (zygote-fd-close fd)
-                        (if (fx= tries 0)
-                          ;; Pooled FD may have gone stale after idle server exit; retry once cleanly
-                          (attempt (fx1+ tries))
-                          #f))
-                      (let ((reply (with-catch (lambda (_) #f)
-                                     (lambda () (call-with-input-string line read)))))
-                        (match reply
-                          (['grant gid _kind]
-                           (if (eqv? gid req-id)
-                             (vector sock fd req-id)
-                             (begin (zygote-fd-close fd) #f)))
-                          (_
-                           (zygote-fd-close fd)
-                           #f))))))))))))))
+                   "\n"))
+             (returned-lease #f))
+        (unwind-protect
+          (let attempt ((tries 0))
+            (if (fx>= tries 2)
+              #f
+              (let ((fd (host-sched-connect-or-spawn! sock lock)))
+                (if (fx< fd 0)
+                  #f
+                  (if (not (zygote-fd-write-all fd msg))
+                    (begin
+                      (zygote-fd-close fd)
+                      (attempt (fx1+ tries)))
+                    (let* ((promote-tick
+                            (and (not explicit-aid?)
+                                 (not owns-self?)
+                                 (lambda ()
+                                   (when (and (not owns-self?)
+                                              (host-sched-try-claim-self-token!))
+                                     (set! owns-self? #t)
+                                     (let ((pmsg (string-append
+                                                  (object->string (list 'promote req-id))
+                                                  "\n")))
+                                       (zygote-fd-write-all fd pmsg))))))
+                           (line (host-sched-read-line-coop! fd promote-tick)))
+                      (if (not (string? line))
+                        (begin
+                          (zygote-fd-close fd)
+                          (if (fx= tries 0)
+                            ;; Pooled FD may have gone stale after idle server exit; retry once cleanly
+                            (attempt (fx1+ tries))
+                            #f))
+                        (let ((reply (with-catch (lambda (_) #f)
+                                       (lambda () (call-with-input-string line read)))))
+                          (match reply
+                            (['grant gid _kind]
+                             (if (eqv? gid req-id)
+                               (let ((lease (vector sock fd req-id owns-self?)))
+                                 (set! returned-lease lease)
+                                 lease)
+                               (begin (zygote-fd-close fd) #f)))
+                            (_
+                             (zygote-fd-close fd)
+                             #f))))))))))
+          (when (and owns-self? (not returned-lease))
+            (set! owns-self? #f)
+            (host-sched-release-self-token!)))))))
 
 (def (host-scheduler-release! lease)
   (when (and (vector? lease) (fx>= (vector-length lease) 3))
     (let ((sock (vector-ref lease 0))
           (fd   (vector-ref lease 1))
-          (rid  (vector-ref lease 2)))
+          (rid  (vector-ref lease 2))
+          (owns-self? (and (fx>= (vector-length lease) 4) (vector-ref lease 3))))
+      (when owns-self?
+        (vector-set! lease 3 #f)
+        (host-sched-release-self-token!))
       (when (and (fixnum? fd) (fx>= fd 0))
         (vector-set! lease 1 -1)
         (let ((msg (string-append (object->string (list 'release rid)) "\n")))
@@ -482,6 +538,19 @@
                              (set! (sched-conn-enqueue-seq c) enq-seq)
                              (set! (sched-conn-state c) 'waiting)
                              (dispatch-fair-queue!)))))
+                      (['promote rid]
+                       ;; Dynamic self-token promotion: if this connection is still waiting
+                       ;; for `rid`, immediately grant as `self` (no-op if already granted).
+                       (when (and (eq? (sched-conn-state c) 'waiting)
+                                  (eqv? (sched-conn-req-id c) rid))
+                         (let ((reply (string-append (object->string (list 'grant rid 'self)) "\n")))
+                           (if (zygote-fd-write-all (sched-conn-fd c) reply)
+                             (begin
+                               (set! (sched-conn-self? c) #t)
+                               (set! (sched-conn-state c) 'active)
+                               (set! used-cpu (fx1+ used-cpu))
+                               (set! used-mem (fx+ used-mem (sched-conn-mem-mb c))))
+                             (disconnect-conn! c)))))
                       (['release _rid]
                        (let ((st (sched-conn-state c)))
                          (set! (sched-conn-state c) 'idle)

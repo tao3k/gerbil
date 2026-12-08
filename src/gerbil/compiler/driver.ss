@@ -3057,7 +3057,15 @@ namespace: gxc
       (equal? f "-freschedule-modulo-scheduled-loops")
       (equal? f "-foptimize-sibling-calls")
       (equal? f "-fipa-ra")
+      (equal? f "-fno-ipa-ra")
       (equal? f "-fmove-loop-invariants")
+      (equal? f "-fno-move-loop-invariants")
+      (equal? f "-fexpensive-optimizations")
+      (equal? f "-fgcse")
+      (equal? f "-fno-gcse")
+      (equal? f "-fno-keep-inline-dllexport")
+      (equal? f "-fno-var-tracking")
+      (equal? f "-fno-var-tracking-assignments")
       (equal? f "-ftrack-macro-expansion=0")
       (equal? f "-Wdisabled-optimization")))
 
@@ -3124,16 +3132,49 @@ namespace: gxc
           #f)
          (else (lp (cdr fs))))))))
 
+(def (gsc-fast-o0-opt-in-auto? val)
+  (and (string? val)
+       (or (equal? val "1")
+           (equal? val "on")
+           (equal? val "ON")
+           (equal? val "true")
+           (equal? val "TRUE")
+           (equal? val "yes")
+           (equal? val "auto"))))
+
+(def (gsc-find-executable-in-path name environment)
+  (let* ((path-env (or (and environment (env-list-ref environment "PATH"))
+                       (getenv "PATH" #f)))
+         (dirs (if (and (string? path-env) (fx> (string-length path-env) 0))
+                 (string-split path-env #\:)
+                 '())))
+    (let lp ((rest dirs))
+      (if (null? rest)
+        #f
+        (let* ((d (car rest))
+               (cand (if (fx> (string-length d) 0) (path-expand name d) #f)))
+          (if (and cand
+                   (file-exists? cand)
+                   (not (eq? (file-type cand) 'directory)))
+            cand
+            (lp (cdr rest))))))))
+
 (def (gsc-fast-o0-candidate-cc environment)
   (let ((ev (gsc-fast-o0-env-value environment)))
     (cond
-     ((gsc-fast-o0-opt-out? ev) #f)
-     ((and (string? ev) (fx> (string-length ev) 0))
+     ((gsc-fast-o0-opt-out? ev)
+      #f)
+     ((gsc-fast-o0-opt-in-auto? ev)
+      (gsc-find-executable-in-path "clang" environment))
+     ((or (not (string? ev))
+          (fx= (string-length ev) 0))
+      (cond-expand
+        (darwin (gsc-find-executable-in-path "clang" environment))
+        (else #f)))
+     ((string-contains-sub? ev "/")
       (and (file-exists? ev) ev))
      (else
-      (cond-expand
-        (darwin (and (file-exists? "/usr/bin/clang") "/usr/bin/clang"))
-        (else #f))))))
+      (gsc-find-executable-in-path ev environment)))))
 
 ;; Single-flight cached C23 integrated-assembler probe for the fast `-O0` clang binary.
 (def (gsc-probe-fast-o0-cc! cc-path environment)

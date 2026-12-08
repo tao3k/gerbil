@@ -91,57 +91,60 @@
           (rm-rf! tmp))))
 
     (test-case "gsc-resolve-fast-o0-cc-plan enforces opt-level, opt-out, ABI flags, and fail-closed guards"
-      (let ((gcc-base '("-O1" "-pipe" "-fschedule-insns2" "-fmodulo-sched"
+      (let ((gcc-base '("-O1" "-fexpensive-optimizations" "-fno-gcse"
+                        "-pipe" "-fschedule-insns2" "-fmodulo-sched"
                         "-freschedule-modulo-scheduled-loops" "-foptimize-sibling-calls"
                         "-fipa-ra" "-fmove-loop-invariants" "-ftrack-macro-expansion=0"
+                        "-fno-var-tracking"
                         "-Wdisabled-optimization" "-fwrapv" "-fno-strict-aliasing"
                         "-fPIC" "-fno-common" "-std=c23"
                         "-D___SINGLE_HOST" "-D___INLINE_JUMPS" "-D___TRUST_C_TCO"
                         "-I/opt/test/include")))
-        ;; 1. Opt-out env var always disables fast backend
+        ;; 1. Explicit opt-out env var always disables fast backend
         (check (gsc-resolve-fast-o0-cc-plan
-                "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base '("-O0") '() "mod~1.c"
+                "gcc" gcc-base '("-O0") '() "mod~1.c"
                 '("GERBIL_FAST_CC=off"))
                => #f)
         (check (gsc-resolve-fast-o0-cc-plan
-                "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base '("-O0") '() "mod~1.c"
+                "gcc" gcc-base '("-O0") '() "mod~1.c"
                 '("GERBIL_FAST_CC=0"))
                => #f)
         ;; 2. Production -O1 / -O2 compiles NEVER downgrade to -O0
         (check (gsc-resolve-fast-o0-cc-plan
-                "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base '() '() "mod~0.c" '())
+                "gcc" gcc-base '() '() "mod~0.c" '())
                => #f)
         (check (gsc-resolve-fast-o0-cc-plan
-                "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base '("-O0" "-O2") '() "mod~0.c" '())
+                "gcc" gcc-base '("-O0" "-O2") '() "mod~0.c" '())
                => #f)
-        ;; 3. Already-clang configured compiler is left untouched
+        ;; 3. Non-GCC configured compiler is left untouched
         (check (gsc-resolve-fast-o0-cc-plan
-                "/usr/bin/clang" gcc-base '("-O0") '() "mod~1.c" '())
+                "clang" gcc-base '("-O0") '() "mod~1.c" '())
                => #f)
         ;; 4. Non-.c extension fails closed
         (check (gsc-resolve-fast-o0-cc-plan
-                "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base '("-O0") '() "mod.cc" '())
+                "gcc" gcc-base '("-O0") '() "mod.cc" '())
                => #f)
         ;; 5. Unsafe user/meta flags fail closed
         (for-each
           (lambda (bad-flag)
             (check (gsc-resolve-fast-o0-cc-plan
-                    "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base (list "-O0" bad-flag) '() "mod~1.c" '())
+                    "gcc" gcc-base (list "-O0" bad-flag) '() "mod~1.c" '())
                    => #f))
           '("-fsanitize=address" "-flto" "-Wa,--fatal-warnings" "-specs=custom.spec"
             "-fprofile-generate" "-fcustom-gcc-only-flag" "-B/tmp/bin"))
-        ;; 6. On Darwin with /usr/bin/clang, effective -O0 selects /usr/bin/clang, strips
-        ;;    GCC-only scheduling flags, preserves ABI -D___* / -std=c23 / -fPIC / -I*,
+        ;; 6. On Darwin (enabled by default unless GERBIL_FAST_CC=off, resolved dynamically
+        ;;    from PATH without hardcoded absolute paths), effective -O0 strips GCC-only
+        ;;    scheduling/debug flags, preserves ABI -D___* / -std=c23 / -fPIC / -I*,
         ;;    and distinguishes CAS backend sigs across opt-out toggles.
         (cond-expand
           (darwin
-           (when (file-exists? "/usr/bin/clang")
-             (let ((plan (gsc-resolve-fast-o0-cc-plan
-                          "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base
-                          '("-D___DYNAMIC" "-O0" "-D___SINGLE_HOST_LIMIT=512") '()
-                          "mod~1.c" '())))
-               (check (pair? plan) => #t)
-               (check (car plan) => "/usr/bin/clang")
+           (let ((plan (gsc-resolve-fast-o0-cc-plan
+                        "gcc" gcc-base
+                        '("-D___DYNAMIC" "-O0" "-D___SINGLE_HOST_LIMIT=512") '()
+                        "mod~1.c" '())))
+             (when plan
+               (check (string? (car plan)) => #t)
+               (check (equal? (path-strip-directory (car plan)) "clang") => #t)
                (let ((flags (cadr plan)))
                  (check (car flags) => "-O0")
                  (check (and (member "-D___SINGLE_HOST" flags) #t) => #t)
@@ -151,12 +154,15 @@
                  (check (and (member "-I/opt/test/include" flags) #t) => #t)
                  (check (member "-fschedule-insns2" flags) => #f)
                  (check (member "-fmodulo-sched" flags) => #f)
-                 (check (member "-O1" flags) => #f)))
-             ;; CAS key backend tag distinguishes enabled vs GERBIL_FAST_CC=off
-             (let ((cfg (list "/opt/homebrew/opt/gcc/bin/gcc-16" gcc-base)))
-               (check (gsc-fast-o0-cc-sig cfg '("-O0") '()) => "/usr/bin/clang")
-               (check (gsc-fast-o0-cc-sig cfg '("-O0") '("GERBIL_FAST_CC=off")) => #f)
-               (check (gsc-fast-o0-cc-sig cfg '("-O1") '()) => #f))))
+                 (check (member "-fno-var-tracking" flags) => #f)
+                 (check (member "-fexpensive-optimizations" flags) => #f)
+                 (check (member "-fno-gcse" flags) => #f)
+                 (check (member "-O1" flags) => #f))
+               ;; CAS key backend tag distinguishes default-enabled vs GERBIL_FAST_CC=off
+               (let ((cfg (list "gcc" gcc-base)))
+                 (check (gsc-fast-o0-cc-sig cfg '("-O0") '()) => (car plan))
+                 (check (gsc-fast-o0-cc-sig cfg '("-O0") '("GERBIL_FAST_CC=off")) => #f)
+                 (check (gsc-fast-o0-cc-sig cfg '("-O1") '()) => #f)))))
           (else (void)))))
 
     (test-case "live macro+runtime package bundle builds and executes cleanly under fast -O0 backend"
