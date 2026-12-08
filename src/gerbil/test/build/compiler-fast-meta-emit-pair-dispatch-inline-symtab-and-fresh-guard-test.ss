@@ -9,6 +9,7 @@
         :gerbil/compiler/base
         :gerbil/compiler/method
         :gerbil/compiler/optimize-base
+        (only-in :gerbil/compiler/optimize +optimizer-info-mutex+ commit-delta-to-snapshot!)
         :gerbil/compiler/driver)
 (export compiler-fast-meta-emit-pair-dispatch-inline-symtab-and-fresh-guard-test)
 
@@ -175,7 +176,48 @@
         (check (sharded-symbolic-get shards1 'sharded-c) => 303)
         (check (sharded-symbolic-get shards2 'sharded-a) => 101)
         (check (sharded-symbolic-get shards2 'sharded-b) => #f)
-        (check (sharded-symbolic-get shards2 'sharded-c) => 333)))
+        (check (sharded-symbolic-get shards2 'sharded-c) => 333)
+        ;; Non-symbol keys (#f, fixnum, string) must return #f safely without unsafe ##symbol-hash
+        (check (sharded-symbolic-get shards2 #f) => #f)
+        (check (sharded-symbolic-get shards2 42) => #f)
+        (check (sharded-symbolic-get shards2 "not-a-symbol") => #f)
+        (let ((raw-nonempty (make-symbolic-table #f 0))
+              (sym-ht (make-hash-table-eq)))
+          (symbolic-table-set! raw-nonempty 'live-key 77)
+          (check (symbolic-table-ref/inline raw-nonempty #f 'miss) => 'miss)
+          (check (symbolic-table-ref/inline raw-nonempty 42 'miss) => 'miss)
+          (check (symbolic-table-ref/inline raw-nonempty "not-a-symbol" 'miss) => 'miss)
+          (check (symbolic-table-ref/inline raw-nonempty 'live-key 'miss) => 77)
+          (compile-symtab-put! sym-ht 'live-key 88)
+          (check (compile-symtab-get sym-ht #f) => #f)
+          (check (compile-symtab-get sym-ht 42) => #f)
+          (check (compile-symtab-get sym-ht "not-a-symbol") => #f)
+          (check (compile-symtab-get sym-ht 'live-key) => 88)
+          (check (compile-symtab-get* sym-ht #f) => #f)
+          (check (compile-symtab-get* sym-ht 'live-key) => 88))
+        ;; Method-clone snapshot updates must preserve prior immutable !class -> sym
+        ;; reverse mappings so parallel overlays never emit `'#f` in `.ssxi.ss`.
+        (let* ((orig-snap (unbox +shared-optimizer-snapshot-box+))
+               (test-sym 'concurrent-clone-guard-test::t)
+               (k0 (make-!class test-sym [] ['t::t] [] [] #f #f #f #f #f [])))
+          (unwind-protect
+            (begin
+              (with-lock +optimizer-info-mutex+
+                (lambda ()
+                  (commit-delta-to-snapshot! [['class test-sym k0]])))
+              (let ((snap1 (unbox +shared-optimizer-snapshot-box+)))
+                (check (sharded-get (vector-ref snap1 3) k0) => test-sym)
+                (with-lock +optimizer-info-mutex+
+                  (lambda ()
+                    (commit-delta-to-snapshot! [['method test-sym 'm1 'impl1 #f]])))
+                (let* ((snap2 (unbox +shared-optimizer-snapshot-box+))
+                       (k1 (sharded-symbolic-get (vector-ref snap2 1) test-sym)))
+                  (check (not (eq? k0 k1)) => #t)
+                  (check (sharded-get (vector-ref snap2 3) k1) => test-sym)
+                  (check (sharded-get (vector-ref snap2 3) k0) => test-sym))))
+            (with-lock +optimizer-info-mutex+
+              (lambda ()
+                (set-box! +shared-optimizer-snapshot-box+ orig-snap)))))))
 
     (test-case "stat-first runtime-native-output-fresh? matches oracle on missing, size-diff, byte-diff, and fresh artifacts"
       (let* ((dir (create-temporary-directory "fresh-guard-"))
@@ -213,6 +255,7 @@
                 (display "package: detmeta\n" p)
                 (display "(export #t)\n" p)
                 (display "(defstruct pair-box (a b) equal: #t)\n" p)
+                (display "(defvalues (_ wildcard-bound) (values 10 20))\n" p)
                 (display "(def (compute n)\n" p)
                 (display "  (let lp ((i 0) (acc 0))\n" p)
                 (display "    (if (fx< i n) (lp (fx+ i 1) (fx+ acc (pair-box-a (make-pair-box i 1)))) acc)))\n" p)))

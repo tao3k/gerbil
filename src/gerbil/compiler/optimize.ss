@@ -467,9 +467,9 @@ namespace: gxc
            (['clear-type sym]
             (set! type-updates (cons (cons sym +optimizer-cleared+) type-updates)))
            (['class sym klass]
-            (alet (prev (or (hash-get pending-classes sym)
-                            (sharded-symbolic-get cur-classes sym)))
-              (set! class-name-updates (cons (cons prev +optimizer-cleared+) class-name-updates)))
+            ;; Preserve prior immutable !class -> sym mappings in class-names so
+            ;; concurrent overlays holding an earlier !class instance still resolve
+            ;; its class name after refreshing their snapshot pointer.
             (hash-put! pending-classes sym klass)
             (set! class-updates (cons (cons sym klass) class-updates))
             (set! class-name-updates (cons (cons klass sym) class-name-updates)))
@@ -491,7 +491,9 @@ namespace: gxc
                      (updated (clone-!class-with-methods klass tab)))
                 (hash-put! pending-classes type-t updated)
                 (set! class-updates (cons (cons type-t updated) class-updates))
-                (set! class-name-updates (cons (cons klass +optimizer-cleared+) class-name-updates))
+                ;; Keep `klass -> type-t` alongside `updated -> type-t` so parallel
+                ;; overlays that cached `klass` before a snapshot refresh never lose
+                ;; their reverse class-name lookup during `.ssxi.ss` emission.
                 (set! class-name-updates (cons (cons updated type-t) class-name-updates))
                 ;; O(1) stale type-key update instead of O(|types|) full-table scan.
                 (alet (keys (hash-get +shared-optimizer-class-type-keys+ klass))
@@ -1272,6 +1274,7 @@ namespace: gxc
   (def (generate-e id)
     (let (sym (and (identifier? #'id) (identifier-symbol id)))
       (cond
+       ((not sym) '(begin))
        ((optimizer-lookup-class sym)
         => (lambda (klass)
              (verbose "generate class decl" sym)
@@ -1282,7 +1285,10 @@ namespace: gxc
         => (lambda (type)
              (verbose "generate typedecl " sym " " type)
              (if (!class? type)
-               ['declare-type sym `(optimizer-resolve-class '(typedecl ,sym) ',(optimizer-lookup-class-name type))]
+               (let ((cname (optimizer-lookup-class-name type)))
+                 (if cname
+                   ['declare-type sym `(optimizer-resolve-class '(typedecl ,sym) ',cname)]
+                   '(begin)))
                ['declare-type sym {type.typedecl}])))
        (else '(begin)))))
 

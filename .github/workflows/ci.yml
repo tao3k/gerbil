@@ -1,5 +1,8 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ${{ matrix.runner }}
@@ -19,10 +22,11 @@ jobs:
             shared-mode: '--enable-shared'
             smp-mode: '--enable-smp --enable-multiple-vms --enable-multiple-threaded-vms'
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
           sudo apt-get -y install openssl libssl-dev sqlite3 libsqlite3-dev
           echo "GERBIL_BUILD_CORES=$(nproc)" >> "$GITHUB_ENV"
       - name: Install Darwin dependencies

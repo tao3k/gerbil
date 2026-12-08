@@ -367,6 +367,7 @@
      (def libdir (path-expand "lib" directory))
      (def prefix (path-strip-directory directory))
      (def saved-load-path (load-path))
+     (def saved-fast-meta (getenv "GERBIL_FAST_META" #f))
      (def (write-source name text)
        (call-with-output-file (path-expand name srcdir)
          (lambda (port) (display text port))))
@@ -381,6 +382,7 @@
      (def phi-scm (path-expand (string-append prefix "/mac~1.scm") libdir))
      (def phi-obj (path-expand (string-append ".bundle-obj/" prefix "/mac~1.o") libdir))
      (try
+      (setenv "GERBIL_FAST_META" "native")
       (create-directory srcdir)
       (write-source "gerbil.pkg" (object->string `(package: ,(string->symbol prefix))))
       (write-source "mac.ss"
@@ -405,6 +407,9 @@
         (build)
         (check (file-exists? phi-obj) => #t))
       (finally
+       (if saved-fast-meta
+         (setenv "GERBIL_FAST_META" saved-fast-meta)
+         (setenv "GERBIL_FAST_META"))
        (set-load-path! saved-load-path)))))
   (void))
 

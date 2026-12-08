@@ -182,9 +182,10 @@ namespace: gxc
 
 (def (sharded-symbolic-get vec sym)
   (declare (not safe))
-  (let* ((h (##symbol-hash sym))
-         (shard (##vector-ref vec (##fxand h 63))))
-    (symbolic-table-ref/inline-hash shard sym h #f)))
+  (and (##symbol? sym)
+       (let* ((h (##symbol-hash sym))
+              (shard (##vector-ref vec (##fxand h 63))))
+         (symbolic-table-ref/inline-hash shard sym h #f))))
 
 (def (sharded-symbolic-copy-with-updates vec updates)
   (if (null? updates)
@@ -213,51 +214,53 @@ namespace: gxc
 
 (def (optimizer-overlay-lookup-type ov sym)
   (declare (not safe))
-  (let ((ov-type (&optimizer-overlay-type ov))
-        (h (##symbol-hash sym)))
-    (if (##fx= (##unchecked-structure-ref ov-type 2 #f #f) 0)
-      (symbolic-table-ref/inline-hash
-       (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 0) (##fxand h 63))
-       sym h #f)
-      (let ((v (symbolic-table-ref/inline-hash ov-type sym h #!void)))
-        (cond
-         ((##eq? v +optimizer-cleared+) #f)
-         ((not (##eq? v #!void)) v)
-         (else
-          (symbolic-table-ref/inline-hash
-           (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 0) (##fxand h 63))
-           sym h #f)))))))
+  (and (##symbol? sym)
+       (let ((ov-type (&optimizer-overlay-type ov))
+             (h (##symbol-hash sym)))
+         (if (##fx= (##unchecked-structure-ref ov-type 2 #f #f) 0)
+           (symbolic-table-ref/inline-hash
+            (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 0) (##fxand h 63))
+            sym h #f)
+           (let ((v (symbolic-table-ref/inline-hash ov-type sym h #!void)))
+             (cond
+              ((##eq? v +optimizer-cleared+) #f)
+              ((not (##eq? v #!void)) v)
+              (else
+               (symbolic-table-ref/inline-hash
+                (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 0) (##fxand h 63))
+                sym h #f))))))))
 
 (def (optimizer-overlay-lookup-class ov sym)
   (declare (not safe))
-  (let ((idx (optimizer-prim-class-index sym)))
-    (if idx
-      (let* ((pc (&optimizer-overlay-prim-classes ov))
-             (cached (and pc (##vector-ref pc idx))))
-        (or cached
-            (let* ((ov-cls (&optimizer-overlay-classes ov))
-                   (h (##symbol-hash sym))
-                   (res (if (##fx= (##unchecked-structure-ref ov-cls 2 #f #f) 0)
-                          (symbolic-table-ref/inline-hash
-                           (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
-                           sym h #f)
-                          (or (symbolic-table-ref/inline-hash ov-cls sym h #f)
-                              (symbolic-table-ref/inline-hash
-                               (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
-                               sym h #f)))))
-              (when (and res pc)
-                (##vector-set! pc idx res))
-              res)))
-      (let ((ov-cls (&optimizer-overlay-classes ov))
-            (h (##symbol-hash sym)))
-        (if (##fx= (##unchecked-structure-ref ov-cls 2 #f #f) 0)
-          (symbolic-table-ref/inline-hash
-           (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
-           sym h #f)
-          (or (symbolic-table-ref/inline-hash ov-cls sym h #f)
-              (symbolic-table-ref/inline-hash
-               (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
-               sym h #f)))))))
+  (and (##symbol? sym)
+       (let ((idx (optimizer-prim-class-index sym)))
+         (if idx
+           (let* ((pc (&optimizer-overlay-prim-classes ov))
+                  (cached (and pc (##vector-ref pc idx))))
+             (or cached
+                 (let* ((ov-cls (&optimizer-overlay-classes ov))
+                        (h (##symbol-hash sym))
+                        (res (if (##fx= (##unchecked-structure-ref ov-cls 2 #f #f) 0)
+                               (symbolic-table-ref/inline-hash
+                                (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
+                                sym h #f)
+                               (or (symbolic-table-ref/inline-hash ov-cls sym h #f)
+                                   (symbolic-table-ref/inline-hash
+                                    (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
+                                    sym h #f)))))
+                   (when (and res pc)
+                     (##vector-set! pc idx res))
+                   res)))
+           (let ((ov-cls (&optimizer-overlay-classes ov))
+                 (h (##symbol-hash sym)))
+             (if (##fx= (##unchecked-structure-ref ov-cls 2 #f #f) 0)
+               (symbolic-table-ref/inline-hash
+                (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
+                sym h #f)
+               (or (symbolic-table-ref/inline-hash ov-cls sym h #f)
+                   (symbolic-table-ref/inline-hash
+                    (##vector-ref (##vector-ref (&optimizer-overlay-snapshot ov) 1) (##fxand h 63))
+                    sym h #f))))))))
 
 ;;; optimizer-info: types
 (defstruct !type (id)
@@ -990,18 +993,19 @@ namespace: gxc
   (!class-lookup-method (optimizer-resolve-class 'lookup-method type-t) method))
 
 (def (optimizer-top-level-method? sym)
-  (let (ov (compile-optimizer-overlay-ref))
-    (if ov
-      (or (let ((ov-m (&optimizer-overlay-methods ov)))
-            (and (##fx> (&raw-table-count ov-m) 0)
-                 (symbolic-table-ref ov-m sym #f)))
-          (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 2) sym))
-      (let (info (current-compile-optimizer-info))
-        (or (hash-get (optimizer-info-methods info) sym)
-            (let (snap (unbox +shared-optimizer-snapshot-box+))
-              (and (eq? info (unbox +shared-optimizer-info-box+))
-                   (vector? snap)
-                   (sharded-symbolic-get (##vector-ref snap 2) sym))))))))
+  (and (##symbol? sym)
+       (let (ov (compile-optimizer-overlay-ref))
+         (if ov
+           (or (let ((ov-m (&optimizer-overlay-methods ov)))
+                 (and (##fx> (&raw-table-count ov-m) 0)
+                      (symbolic-table-ref ov-m sym #f)))
+               (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 2) sym))
+           (let (info (current-compile-optimizer-info))
+             (or (hash-get (optimizer-info-methods info) sym)
+                 (let (snap (unbox +shared-optimizer-snapshot-box+))
+                   (and (eq? info (unbox +shared-optimizer-info-box+))
+                        (vector? snap)
+                        (sharded-symbolic-get (##vector-ref snap 2) sym)))))))))
 
 (def (optimizer-type-key t)
   (let loop ((t t) (seen []))

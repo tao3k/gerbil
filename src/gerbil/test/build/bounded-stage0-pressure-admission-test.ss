@@ -234,14 +234,14 @@
             (set-load-path! orig-lp)
             (s0test-rm-rf tmp)))))
 
-    (test-case "Gambit max_heap GC-thrashing circuit breaker fails fast with recoverable Heap overflow"
+    (test-case "Gambit max_heap hard ceiling fails fast with recoverable Heap overflow"
       (let* ((gsc (or (getenv "GERBIL_GSC" #f)
-                      (path-expand "bin/gsc" (getenv "GERBIL_HOME" "."))))
+                      (path-expand "bin/gsc" (gerbil-home))))
              (t0 (time->seconds (current-time)))
              (p (open-process
                  [path: gsc
-                  arguments: ["-:h256M" "-i" "-e"
-                              "(with-exception-catcher (lambda (e) (display \"RECOVERABLE_HEAP_OVERFLOW\\n\") (exit 0)) (lambda () (let lp ((n 0) (acc '())) (if (< n 5500000) (lp (+ n 1) (cons n acc)) (length acc)))))"]
+                  arguments: ["-:h64M" "-i" "-e"
+                              "(with-exception-catcher (lambda (e) (display \"RECOVERABLE_HEAP_OVERFLOW\\n\") (exit 0)) (lambda () (let lp ((n 0) (acc '())) (if (< n 1000) (lp (+ n 1) (cons (make-u8vector 262144 0) acc)) (length acc)))))"]
                   stdin-redirection: #f
                   stdout-redirection: #t
                   stderr-redirection: #t]))

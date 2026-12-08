@@ -17,6 +17,7 @@
         :std/iter
         :std/hash/misc
         :std/io
+        (only-in :std/io/tempfile current-temporary-directory)
         :std/list/plist
         :std/make/broker
         :std/make/cas
@@ -44,12 +45,14 @@
         gxtest-zygote-collect-transitive-prewarm
         gxtest-zygote-transitive-pure?
         gxtest-zygote-record-watched!
+        gxtest-gambopt-multi-proc?
         gxtest-zygote-eligible?
         gxtest-expand-form-serializable?
         gxtest-expand-cache-key
         gxtest-prepare-module-cached)
 
 (extern namespace: #f ##cvmr ##process-statistics ##get-max-heap
+                      ##get-heartbeat-interval! ##set-heartbeat-interval!
                       ##source? ##source-code ##eval)
 
 (def current-gxtest-features (make-parameter []))
@@ -288,7 +291,9 @@
         ((and (not has-daemon-override?)
               (gxtest-try-daemon-test args verbosity))
          => identity)
-        ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token)
+        ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token
+                                       (and (not .?parallel)
+                                            (gxtest-gambopt-multi-proc? (getenv "GAMBOPT" #f))))
               (or .?parallel
                   (fx>= default-cores 3)
                   (fx<= (length (collect-files args)) 1))
@@ -2732,7 +2737,39 @@
 (def +gxtest-zygote-default-idle-sec+ 300.0)
 (def +gxtest-zygote-out-seq+ (make-atomic-fxbox 0))
 
-(def (gxtest-zygote-eligible? no-zygote? no-daemon? cgroup isolate? worker-token)
+;; Return `#t` when `GAMBOPT` explicitly requests more than one Gambit VM
+;; processor (`p<N>` with `N > 1`), which a single-threaded `p1` fork-zygote
+;; cannot honor without downgrading SMP tests.
+(def (gxtest-gambopt-multi-proc? (gambopt :? :string))
+  => :boolean
+  (and (string? gambopt)
+       (let ((len (string-length gambopt)))
+         (let lp ((i 0))
+           (if (fx>= i len)
+             #f
+             (let* ((sep (or (string-index-char-from gambopt #\, i) len))
+                    (tok-len (fx- sep i)))
+               (if (and (fx>= tok-len 2)
+                        (eqv? (string-ref gambopt i) #\p)
+                        (let digits ((j (fx+ i 1)) (val 0))
+                          (if (fx>= j sep)
+                            (fx> val 1)
+                            (let ((c (string-ref gambopt j)))
+                              (and (char>=? c #\0) (char<=? c #\9)
+                                   (digits (fx+ j 1)
+                                           (fx+ (fx* val 10)
+                                                (fx- (char->integer c)
+                                                     (char->integer #\0)))))))))
+                 #t
+                 (lp (fx+ sep 1)))))))))
+
+(def (string-index-char-from (s : :string) (ch : :char) (start : :fixnum))
+  (let ((n (string-length s)))
+    (let lp ((i start))
+      (and (fx< i n)
+           (if (eqv? (string-ref s i) ch) i (lp (fx+ i 1)))))))
+
+(def (gxtest-zygote-eligible? no-zygote? no-daemon? cgroup isolate? worker-token (multi-proc? #f))
   => :boolean
   (and (zygote-supported?)
        (not no-zygote?)
@@ -2740,6 +2777,7 @@
        (not cgroup)
        (not isolate?)
        (not worker-token)
+       (not multi-proc?)
        #t))
 
 (def (gxtest-zygote-key (features : :list) (global? : :boolean))
@@ -3020,6 +3058,14 @@
   (let ((prep-rc (zygote-child-prepare-io! out-path cwd lock-fd listen-fd client-fd)))
     (unless (fxzero? prep-rc)
       (zygote-child-exit! 42)))
+  ;; Re-arm Gambit's preemptive heartbeat interval timer after POSIX fork(2).
+  (with-catch void
+    (lambda ()
+      (let ((fv (make-f64vector 1 0.0)))
+        (##get-heartbeat-interval! fv 0)
+        (let ((hb (f64vector-ref fv 0)))
+          (when (fl> hb 0.0)
+            (##set-heartbeat-interval! hb))))))
   (let ((code
          (with-catch
            (lambda (e)
@@ -3027,6 +3073,9 @@
              42)
            (lambda ()
              (gxtest-zygote-apply-env! env-alist max-par)
+             ;; Refresh cached `:std/io/tempfile` parameter from the client's live `TMPDIR`
+             ;; so a warm Zygote never writes into an earlier client's deleted temp directory.
+             (current-temporary-directory (getenv "TMPDIR" "/tmp"))
              ;; Prevent re-entrant self-deadlock if a test spawns a nested `gxtest`
              ;; targeting the exact same parent Zygote socket while this batch is active.
              (setenv "GERBIL_ZYGOTE_ACTIVE_SOCK" sock-path)

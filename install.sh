@@ -10,11 +10,10 @@ die() {
 install() {
     local prefix="${1}"
     mkdir -p "${prefix}" || die
-    # Model 48 (`inv_AtomicInstallPreservesCodeSig`):
-    # Unlink existing binaries/DSO bundles before copying so Apple Silicon macOS
-    # never keeps stale vnode code-signature caches (SIGKILL on exec/dlopen).
-    rm -rf "${prefix}/bin" || die
-    rm -f "${prefix}/lib/"*.dylib "${prefix}/lib/"*.so "${prefix}/lib/"*.o1 || die
+    # Unlink existing binaries/libraries/DSO bundles before copying so Apple Silicon macOS
+    # never keeps stale vnode code-signature caches (SIGKILL on exec/dlopen) and reinstalls
+    # across Gambit ABI updates never leave stale .o2..oN modules behind.
+    rm -rf "${prefix}/bin" "${prefix}/lib" || die
     if [ "$(uname -s)" = Darwin ]; then
         cp -a -c build/* "${prefix}" 2>/dev/null || cp -a build/* "${prefix}" || die
     else

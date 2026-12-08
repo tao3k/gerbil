@@ -26,6 +26,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -74,13 +75,29 @@ static int gerbil_zygote_os_thread_count(void) {
 #endif
 }
 
+static int gerbil_zygote_itimer_active(const struct itimerval *tv) {
+  return tv->it_interval.tv_sec != 0 || tv->it_interval.tv_usec != 0 ||
+         tv->it_value.tv_sec != 0 || tv->it_value.tv_usec != 0;
+}
+
 static int gerbil_zygote_fork_safe(void) {
 #if GERBIL_ZYGOTE_POSIX
   if (gerbil_zygote_os_thread_count() != 1) {
     return -2;
   }
+  struct itimerval itv_real, itv_virt, itv_prof;
+  int has_real = (getitimer(ITIMER_REAL, &itv_real) == 0 && gerbil_zygote_itimer_active(&itv_real));
+  int has_virt = (getitimer(ITIMER_VIRTUAL, &itv_virt) == 0 && gerbil_zygote_itimer_active(&itv_virt));
+  int has_prof = (getitimer(ITIMER_PROF, &itv_prof) == 0 && gerbil_zygote_itimer_active(&itv_prof));
   fflush(NULL);
   pid_t p = fork();
+  if (p == 0) {
+    /* POSIX fork(2) clears interval timers in the child; restore Gambit's
+       preemptive heartbeat timer immediately so multithreaded tests progress. */
+    if (has_real) (void)setitimer(ITIMER_REAL, &itv_real, NULL);
+    if (has_virt) (void)setitimer(ITIMER_VIRTUAL, &itv_virt, NULL);
+    if (has_prof) (void)setitimer(ITIMER_PROF, &itv_prof, NULL);
+  }
   return (int)p;
 #else
   return -2;

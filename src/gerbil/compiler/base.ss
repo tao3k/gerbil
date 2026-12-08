@@ -254,11 +254,10 @@ namespace: gxc
   ((_ tab-expr sym-expr default-expr)
    (let ((__tab tab-expr)
          (__k sym-expr))
-     (if (##fx= (##unchecked-structure-ref __tab 2 #f #f) 0)
+     (if (or (##fx= (##unchecked-structure-ref __tab 2 #f #f) 0)
+             (not (or (##symbol? __k) (##keyword? __k))))
        default-expr
-       (if (##symbol? __k)
-         (symbolic-table-ref/inline-hash __tab __k (##symbol-hash __k) default-expr)
-         (symbolic-table-ref __tab __k default-expr))))))
+       (symbolic-table-ref/inline-hash __tab __k (##symbol-hash __k) default-expr)))))
 
 (def (compile-symtab-get tab sym)
   (declare (not safe))
