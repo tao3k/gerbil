@@ -93,11 +93,12 @@
                           (object->string libdir)
                           " cas-dir: "
                           (object->string casdir) ")\n"))
-            ;; 1. Legacy plain build must compile util without loading cas-http/daemon/test-engine
+            ;; 1. Default plain build must compile util without loading cas-http/daemon/test-engine,
+            ;;    and `--no-cas` must also avoid loading `std/make/cas`!
             (let* ((check-legacy
                     (string-append
                      "(load " (object->string build-ss) ")"
-                     "(main)"
+                     "(main \"--no-cas\")"
                      "(let* ((reg gx#__module-registry)"
                      "       (sub? (lambda (s pat)"
                      "               (let ((n (string-length s)) (m (string-length pat)))"

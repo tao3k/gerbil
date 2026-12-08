@@ -92,9 +92,10 @@
 
 (def (broker-worker-gambopt (existing :? :string)
                             (live-ratio :? :fixnum := #f)
-                            (max-heap-kb :? :fixnum := #f))
+                            (max-heap-kb :? :fixnum := #f)
+                            (procs :? :fixnum := 1))
   => :string
-  (worker-gambopt existing live-ratio max-heap-kb))
+  (worker-gambopt existing live-ratio max-heap-kb procs))
 
 ;;;----------------------------------------------------------------------------
 ;;; Data Structures & Atomic Max Helper

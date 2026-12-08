@@ -1002,7 +1002,7 @@ namespace: gxc
          (share-mb (fxquotient (fx* mb 3) (fx* s 4))))
     (fx* (fxmax 512 (fxmin 2048 share-mb)) 1024)))
 
-(def (worker-gambopt (existing #f) (live-ratio #f) (max-heap-kb #f))
+(def (worker-gambopt (existing #f) (live-ratio #f) (max-heap-kb #f) (procs 1))
   (let* ((raw-tokens (if (and (string? existing) (fx> (string-length existing) 0))
                        (filter (lambda (s) (fx> (string-length s) 0))
                                (string-split existing #\,))
@@ -1016,7 +1016,8 @@ namespace: gxc
                              (or (worker-gambopt-flag-digits? tok #\h)
                                  (string-prefix? "max-heap=" tok)))
                            kept))
-         (extra (append ["p1"]
+         (eff-procs (if (and (fixnum? procs) (fx> procs 1)) procs 1))
+         (extra (append [(string-append "p" (number->string eff-procs))]
                         (if (and live-ratio (fx> live-ratio 0) (not has-live?))
                           [(string-append "l" (number->string live-ratio))]
                           [])

@@ -46,6 +46,9 @@
         gxtest-zygote-transitive-pure?
         gxtest-zygote-record-watched!
         gxtest-gambopt-multi-proc?
+        gxtest-gambopt-single-proc?
+        gxtest-smp-multicore-enabled?
+        gxtest-worker-smp-vps
         gxtest-zygote-eligible?
         gxtest-expand-form-serializable?
         gxtest-expand-cache-key
@@ -120,10 +123,12 @@
             help: "internal persistent worker token for parallel execution")
     (flag 'no-cache "--no-cache"
           help: "disable content-addressed incremental test caching and run all matching tests")
+    (flag 'no-cas "--no-cas"
+          help: "disable shared CAS pass-only test receipt caching (<gerbil-path>/cas)")
     (option 'cache-dir "--cache-dir"
             help: "directory for incremental test cache receipts (defaults to <gerbil-path>/cache/gxtest)")
     (option 'cas-dir "--cas-dir"
-            help: "override local shared CAS directory for cross-project/remote pass-only test receipts")
+            help: "override local shared CAS directory for cross-project/remote pass-only test receipts (defaults to <gerbil-path>/cas)")
     (option 'remote-cas "--remote-cas"
             help: "remote CAS directory or http(s):// URL mirror for verified pass-only test receipts")
     (flag 'push-cas "--push-cas"
@@ -230,21 +235,20 @@
      (else path))))
 
 (def (gxtest-shared-cas-dir (cli-cas-dir :? :string))
-  (or cli-cas-dir
-      (let ((home (getenv "HOME" #f)))
-        (if (and home (> (string-length home) 0))
-          (path-expand ".gerbil/cache/cas" home)
-          (path-expand "cache/cas" (gerbil-path))))))
+  (default-cas-dir cli-cas-dir))
 
 ;; (`inv_RemoteCasPassOnlyNoFailedReceipt`, `inv_RemoteCasReadOnlyRespectsPushFlag`):
 ;; Open unified `:std/make/cas` store for verified read-through (and explicit `--push-cas` write-through).
+;; Enabled by default at `<gerbil-path>/cas` whenever incremental caching is active (unless `--no-cas` or `GERBIL_NO_CAS=1`).
 (def (gxtest-open-cas-store (incremental? : :boolean)
                             (cas-dir :? :string)
                             (remote-cas :? :string)
                             (push-cas? : :boolean)
-                            (auth-token :? :string))
+                            (auth-token :? :string)
+                            (no-cas? : :boolean := #f))
   (and incremental?
-       (or cas-dir remote-cas push-cas?)
+       (not no-cas?)
+       (or cas-dir remote-cas push-cas? (not (cas-disabled-by-env?)))
        (open-cas-store (gxtest-shared-cas-dir cas-dir)
                        remote: remote-cas
                        write-through?: (and remote-cas push-cas? #t)
@@ -275,10 +279,15 @@
            (cache-dir (or .?cache-dir (default-gxtest-cache-dir)))
            (default-cores (available-build-cores))
            (has-daemon-override?
-            (or .?no-daemon .?no-cache .?isolate .?parallel .?cgroup
+            (or .?no-daemon .?no-cache .?no-cas .?isolate .?parallel .?cgroup
                 .?run (pair? .features) .?cache-dir .?cas-dir
                 .?remote-cas .?push-cas .?auth-token .?global-env .?worker-token))
-           (cas (gxtest-open-cas-store incremental? .?cas-dir .?remote-cas (and .?push-cas #t) .?auth-token)))
+           (smp-multi?
+            (gxtest-smp-multicore-enabled? (or .?parallel default-cores)))
+           (eff-cas-dir (or .?cas-dir
+                            (and .?cache-dir (not .?remote-cas) (not .?push-cas)
+                                 (path-expand "cas" .?cache-dir))))
+           (cas (gxtest-open-cas-store incremental? eff-cas-dir .?remote-cas (and .?push-cas #t) .?auth-token (and .?no-cas #t))))
       (exit
        (cond
         (.?zygote-server
@@ -292,8 +301,9 @@
               (gxtest-try-daemon-test args verbosity))
          => identity)
         ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token
-                                       (and (not .?parallel)
-                                            (gxtest-gambopt-multi-proc? (getenv "GAMBOPT" #f))))
+                                       (or smp-multi?
+                                           (and (not .?parallel)
+                                                (gxtest-gambopt-multi-proc? (getenv "GAMBOPT" #f)))))
               (or .?parallel
                   (fx>= default-cores 3)
                   (fx<= (length (collect-files args)) 1))
@@ -1394,9 +1404,10 @@
 ;; heap ceiling while preserving paths and explicit user overrides.
 (def (gxtest-worker-gambopt (existing :? :string)
                             (live-ratio :? :fixnum := #f)
-                            (max-heap-kb :? :fixnum := #f))
+                            (max-heap-kb :? :fixnum := #f)
+                            (procs :? :fixnum := 1))
   => :string
-  (broker-worker-gambopt existing live-ratio max-heap-kb))
+  (broker-worker-gambopt existing live-ratio max-heap-kb procs))
 
 ;; (`inv_HybridCoreBudgetAndPCoreCap`):
 ;; Derive OS-subprocess concurrency ceiling natively from host RAM (~1 GB per
@@ -1522,6 +1533,9 @@
   (def worker-heap-cap-kb
     (broker-worker-heap-cap-kb
      (max 1 (min (max 1 cores) (gxtest-mem-proc-cap) (max 1 (length files))))))
+  (def worker-smp-vps
+    (gxtest-worker-smp-vps (max 1 cores)
+                           (min (max 1 cores) (gxtest-mem-proc-cap) (max 1 (length files)))))
   (def (build-worker-env)
     (let* ((js-on? (jobserver-active?))
            (env (for/fold (acc []) (entry (get-environment-variables))
@@ -1536,7 +1550,7 @@
         ;; sibling slots are busy, and dynamically reclaim freed tokens to parallelize critical-path tails!
         (cons* (string-append "GERBIL_BUILD_CORES="
                               (number->string (if js-on? (max 1 cores) 1)))
-               (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60 worker-heap-cap-kb))
+               (string-append "GAMBOPT=" (gxtest-worker-gambopt (getenv "GAMBOPT" #f) 60 worker-heap-cap-kb worker-smp-vps))
                env)
         env)))
   (def use-pool? (and (fx> cores 1) (not isolate?) (not cgroup) (pair? files)))
@@ -2211,6 +2225,9 @@
         (force-output))
       0)
     (begin
+      (let ((default-cores (available-build-cores)))
+        (when (gxtest-smp-multicore-enabled? default-cores)
+          (ensure-smp-test-runtime! default-cores)))
       (gerbil-load-expander!)
       (when features
         (let (root (core-context-root))
@@ -2762,6 +2779,51 @@
                                                      (char->integer #\0)))))))))
                  #t
                  (lp (fx+ sep 1)))))))))
+
+(def (gxtest-gambopt-single-proc? (gambopt :? :string))
+  => :boolean
+  (and (string? gambopt)
+       (let ((len (string-length gambopt)))
+         (let lp ((i 0))
+           (if (fx>= i len)
+             #f
+             (let* ((sep (or (string-index-char-from gambopt #\, i) len))
+                    (tok-len (fx- sep i)))
+               (if (and (fx>= tok-len 2)
+                        (eqv? (string-ref gambopt i) #\p)
+                        (let digits ((j (fx+ i 1)) (val 0))
+                          (if (fx>= j sep)
+                            (fx<= val 1)
+                            (let ((c (string-ref gambopt j)))
+                              (and (char>=? c #\0) (char<=? c #\9)
+                                   (digits (fx+ j 1)
+                                           (fx+ (fx* val 10)
+                                                (fx- (char->integer c)
+                                                     (char->integer #\0)))))))))
+                 #t
+                 (lp (fx+ sep 1)))))))))
+
+;; True multicore SMP is enabled by default in `gxtest` whenever the Gerbil runtime
+;; has SMP enabled, `cores > 1` (e.g. `GERBIL_BUILD_CORES` is not pinned to `1`),
+;; and `GAMBOPT` does not explicitly pin single-core `p1`.
+(def (gxtest-smp-multicore-enabled? (cores : :fixnum))
+  => :boolean
+  (and (gerbil-runtime-smp?)
+       (fx> cores 1)
+       (not (gxtest-gambopt-single-proc? (getenv "GAMBOPT" #f)))))
+
+;; Compute per-worker Gambit VM processor count for parallel/isolated child processes:
+;; returns `>= 2` when SMP multicore is active on a multi-core host so every worker
+;; runs true multicore SMP without N x N VP oversubscription, or `1` when single-core.
+(def (gxtest-worker-smp-vps (cores : :fixnum) (slots : :fixnum))
+  => :fixnum
+  (if (gxtest-smp-multicore-enabled? cores)
+    (let ((pcores (max 1 (broker-host-perf-cores))))
+      (cond
+       ((fx<= pcores 1) 1)
+       ((fx<= slots 1) (max 2 (min cores pcores)))
+       (else (max 2 (fxquotient pcores (max 1 slots))))))
+    1))
 
 (def (string-index-char-from (s : :string) (ch : :char) (start : :fixnum))
   (let ((n (string-length s)))

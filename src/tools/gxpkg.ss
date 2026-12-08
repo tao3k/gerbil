@@ -51,7 +51,7 @@
         pkg-install pkg-uninstall pkg-update
         pkg-fetch-graph! pkg-build-graph!
         pkg-link pkg-unlink
-        with-pkg-build-env pkg-build pkg-clean
+        with-pkg-build-env pkg-build pkg-clean pkg-clean-cas!
         pkg-list pkg-topo-layers
         pkg-retag
         pkg-plist pkg-dependents pkg-dependents*
@@ -126,8 +126,9 @@
       cas-flag no-cas-flag cas-dir-opt remote-cas-opt push-cas-flag auth-token-opt no-daemon-flag
       (rest-arguments 'pkg help: "package to build; all for all packages, omit to build in current directory")))
   (def clean-cmd
-    (command 'clean help: "clean compilation artefacts from one or more packages"
+    (command 'clean help: "clean compilation artefacts and build/CAS caches"
       global-env-flag
+      cas-dir-opt
       (rest-arguments 'pkg help: "package to clean; all for all packages, omit to clean in current directory")))
   (def new-cmd
     (command 'new help: "create a new package template in the current directory"
@@ -208,6 +209,7 @@
       (let ((eff-cas? (cond
                        (.?no-cas #f)
                        ((or .?build-cas .?cas-dir .?remote-cas .?push-cas) #t)
+                       ((cas-disabled-by-env?) #f)
                        (else default-cas?))))
         (when (and .?frozen .?no-lock)
           (error "--frozen cannot be combined with --no-lock"))
@@ -233,7 +235,7 @@
            (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
                        .?build-optimized .?build-debug .?global-env))))
       ((clean)
-       (clean-pkgs .pkg .?global-env))
+       (clean-pkgs .pkg .?global-env .?cas-dir))
       ((deps)
        ;; `gerbil deps -i` / `-u` enables shared cross-project CAS & two-phase concurrency by default!
        (with-cas-opts #t
@@ -320,7 +322,7 @@
 ;; TODO: add completions for each stage for the build???
 (def pkg-build-env (make-parameter #f))
 (def pkg-build-env-mx (make-mutex 'pkg-build-env))
-(def pkg-build-cas? (make-parameter #f))
+(def pkg-build-cas? (make-parameter #t))
 (def pkg-build-cas-dir (make-parameter #f))
 (def pkg-build-remote-cas (make-parameter #f))
 (def pkg-build-push-cas? (make-parameter #f))
@@ -464,11 +466,7 @@
       (getenv "GERBIL_BUILD_DEBUG" #f)))
 
 (def (pkg-shared-cas-dir)
-  (or (pkg-build-cas-dir)
-      (let ((home (getenv "HOME" #f)))
-        (if (and home (> (string-length home) 0))
-          (path-expand ".gerbil/cache/cas" home)
-          (path-expand "cache/cas" (gerbil-path))))))
+  (default-cas-dir (pkg-build-cas-dir)))
 
 (def (pkg-shared-git-cache-dir)
   (let ((home (getenv "HOME" #f)))
@@ -530,14 +528,57 @@
      (pkg-build "." dependencies? dependents?)
      (for-each (cut pkg-build <> dependencies? dependents?) pkgs))))
 
-(def (clean-pkgs pkgs global?)
+(def (pkg-safe-purge-dir! target label)
+  (let ((expanded (and (string? target) (fx> (string-length target) 0)
+                       (path-expand target))))
+    (when (and expanded (file-exists? expanded))
+      (let* ((norm (path-strip-trailing-directory-separator (path-normalize expanded)))
+             (home (let ((h (getenv "HOME" #f)))
+                     (and (string? h) (fx> (string-length h) 0) (file-exists? h)
+                          (path-strip-trailing-directory-separator (path-normalize (path-expand h)))))))
+        (when (or (string=? norm "")
+                  (string=? norm "/")
+                  (and home (string=? norm home)))
+          (error (string-append "Refusing to purge unsafe " label " directory") norm))
+        (displayln "... clean " label " " norm)
+        (delete-file-or-directory norm #t)))))
+
+(def (pkg-clean-cas! (cas-dir #f))
+  (let ((raw (default-cas-dir (or cas-dir (pkg-build-cas-dir)))))
+    (pkg-safe-purge-dir! raw "CAS")))
+
+(def (clean-pkgs pkgs global? (cas-dir #f))
   (with-pkg-build-env
    (unless global?
      (setup-local-pkg-env! #t))
-   (if (null? pkgs)
-     ;; do local clean
-     (pkg-clean ".")
-     (for-each pkg-clean pkgs))))
+   (let* ((gp (gerbil-path))
+          (gp-norm (and (string? gp) (fx> (string-length gp) 0)
+                        (path-strip-trailing-directory-separator
+                         (if (file-exists? gp) (path-normalize (path-expand gp)) (path-expand gp)))))
+          (local-env? (and (not global?)
+                           gp-norm
+                           (string-suffix? "/.gerbil" gp-norm))))
+     (if (null? pkgs)
+       (when (file-exists? (path-expand "build.ss" (current-directory)))
+         (if local-env?
+           (with-catch
+            (lambda (e)
+              (displayln "... warning: build.ss clean failed (" e "); proceeding with local clean"))
+            (lambda () (pkg-clean ".")))
+           (pkg-clean ".")))
+       (for-each pkg-clean pkgs))
+     ;; Clean build caches & CAS completely (never touching `<gerbil-path>/pkg` dependencies).
+     (when (and local-env? (null? pkgs))
+       (for-each
+         (lambda (sub)
+           (pkg-safe-purge-dir! (path-expand sub gp) sub))
+         '("lib" "bin" "cache")))
+     (when (and (not local-env?) gp-norm)
+       (for-each
+         (lambda (sub)
+           (pkg-safe-purge-dir! (path-expand sub gp) sub))
+         '("cache/gxtest" "cache/spec" "cache/owned")))
+     (pkg-clean-cas! cas-dir))))
 
 (def (list-pkgs global?)
   (with-pkg-build-env
@@ -1135,7 +1176,7 @@
   (let* ((options [])
          (options (if (pkg-build-cas?)
                     (cons* "--cas" "--cas-dir" (pkg-shared-cas-dir) options)
-                    options))
+                    (cons "--no-cas" options)))
          (options (if (pkg-build-remote-cas)
                     (cons* "--remote-cas" (pkg-build-remote-cas) options)
                     options))

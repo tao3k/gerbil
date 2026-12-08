@@ -20,6 +20,10 @@
   CasHttpRemote-base-url
   CasStore CasStore?
   CasLease CasLease?
+  cas-disabled-by-env?
+  default-cas-dir
+  cas-auto-gc-max-bytes
+  cas-maybe-auto-gc!
   open-cas-store
   cas-store-root
   cas-store-remote

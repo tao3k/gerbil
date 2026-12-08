@@ -55,6 +55,7 @@
       (stage0-reset-stats!)
       (bundle-cas-reset-stats!)
       (prepare-build-directories! settings)
+      (bs-prune-orphaned-outputs! bs buildspec)
       (let ((spec-count (length buildspec)))
         (let-values (((pre-info local-dirty-count)
                       (bs-prescan-and-init! bs buildspec spec-count)))
@@ -64,9 +65,12 @@
               (if zero-thread-clean?
                 (begin
                   (save-make-fastpath-db! fp-db libdir)
-                  (bs-finalize-package-bundle! bs))
+                  (bs-finalize-package-bundle! bs)
+                  (bs-save-owned-manifest! bs buildspec))
                 (if (bs-try-pkg-snapshot-hit! bs buildspec spec-count local-dirty-count)
-                  (save-make-fastpath-db! fp-db libdir)
+                  (begin
+                    (save-make-fastpath-db! fp-db libdir)
+                    (bs-save-owned-manifest! bs buildspec))
                   (begin
                     (let-values (((ordered-pairs pre-scanned-hints)
                                   (bs-order-active-specs bs buildspec active-specs local-dirty-count)))
@@ -77,6 +81,7 @@
                                                      use-stage0-pool? dyn-cas-hook orig-load-path))))
                     (save-make-fastpath-db! fp-db libdir)
                     (bs-finalize-package-bundle! bs)
+                    (bs-save-owned-manifest! bs buildspec)
                     (bs-publish-pkg-snapshot! bs buildspec))))
               (when pkg-bundle-dir
                 (gsc-worker-pool-shutdown!)))))))))

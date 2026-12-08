@@ -19,6 +19,13 @@
 (export resolve-pkg-bundle-dir
         validate-unique-buildspec!
         prepare-build-directories!
+        bs-owned-manifest-path
+        bs-read-owned-entries
+        bs-prune-module-outputs!
+        bs-prune-orphaned-entries!
+        bs-save-owned-entries!
+        bs-prune-orphaned-outputs!
+        bs-save-owned-manifest!
         bs-prescan-and-init!
         bs-order-active-specs
         bs-populate-stage0-active-graph!
@@ -54,6 +61,157 @@
   (create-directory* (settings-bindir settings))
   (create-directory* (settings-libdir settings))
   (create-directory* (path-expand "static" (settings-libdir settings))))
+
+;; Per-package ownership ledger (`<gerbil-path>/cache/owned/owned-<hash>.sexp`)
+;; keyed by `(norm-srcdir, prefix, norm-libdir)` for automatic structural orphan
+;; pruning when source modules are deleted, renamed, or moved, without placing
+;; extra dotfiles into `libdir`.
+(def (bs-owned-manifest-path srcdir prefix libdir)
+  (let* ((norm-src (with-catch (lambda (_) srcdir)
+                     (lambda () (path-normalize (path-expand srcdir)))))
+         (norm-lib (with-catch (lambda (_) libdir)
+                     (lambda () (path-normalize (path-expand libdir)))))
+         (key-hash (number->string (equal?-hash (list norm-src (or prefix "") norm-lib)) 16))
+         (gp (gerbil-path))
+         (dir (if (and (string? gp) (fx> (string-length gp) 0))
+                (path-expand "cache/owned" gp)
+                libdir)))
+    (path-expand (string-append "owned-" key-hash ".sexp") dir)))
+
+(def (bs-spec-module-rel-and-src spec settings)
+  (let ((modf
+         (match spec
+           ((? string? m) m)
+           ([gxc: m . _] m)
+           ([gsc: m . _] m)
+           ([ssi: m . _] m)
+           ([(or exe: static-exe: optimized-exe: optimized-static-exe:) m . _] m)
+           (else #f))))
+    (and modf
+         (let* ((rel (prefix/ (settings-prefix settings) modf))
+                (src (with-catch (lambda (_) #f)
+                       (lambda () (path-normalize (path-expand (spec-file spec settings)))))))
+           (and src (cons rel src))))))
+
+(def (bs-read-owned-entries path)
+  (if (and (string? path) (file-exists? path))
+    (with-catch
+     (lambda (_) '())
+     (lambda ()
+       (let ((data (call-with-input-file path read)))
+         (if (and (pair? data)
+                  (eq? (car data) 'gerbil-pkg-owned-v1)
+                  (pair? (cdr data))
+                  (list? (cadr data)))
+           (cadr data)
+           '()))))
+    '()))
+
+(def (bs-unlink-matching-prefix! dir base suffixes tilde-prefix?)
+  (when (and (string? dir) (file-exists? dir) (eq? (file-type dir) 'directory))
+    (let ((tilde (string-append base "~")))
+      (for-each
+        (lambda (name)
+          (when (or (and tilde-prefix? (string-prefix? tilde name))
+                    (ormap (lambda (sfx) (string=? name (string-append base sfx))) suffixes))
+            (let ((full (path-expand name dir)))
+              (with-catch void (lambda () (when (file-exists? full) (delete-file-or-directory full #t)))))))
+        (with-catch (lambda (_) '())
+          (lambda () (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot])))))))
+
+;; Delete all compiled & staged artifacts for an orphaned module `mod-rel` under `libdir`.
+(def (bs-prune-module-outputs! libdir mod-rel)
+  (let* ((lib-target (path-expand mod-rel libdir))
+         (lib-dir (path-directory lib-target))
+         (base (path-strip-directory lib-target))
+         (stage-dir (path-expand ".bundle-obj" libdir))
+         (stage-target (path-expand mod-rel stage-dir))
+         (stage-parent (path-directory stage-target))
+         (static-dir (path-expand "static" libdir))
+         (flat (string-join (string-split mod-rel #\/) "__")))
+    (bs-unlink-matching-prefix! lib-dir base '(".ssi" ".ssib" ".ssxi.ss" ".ssxi.ssb" ".scm") #t)
+    (bs-unlink-matching-prefix! stage-parent base '(".c" ".o" ".d" ".opt-sig" ".ldd") #t)
+    (bs-unlink-matching-prefix! static-dir flat '(".scm" ".c" ".o") #t)))
+
+;; Shared entry-level orphan pruning & ownership persistence for both `:std/make`
+;; and `:std/make/compiler-graph`. Returns `#t` if any orphaned module was pruned.
+(def (bs-prune-orphaned-entries! srcdir prefix libdir current-pairs)
+  (let* ((ledger-path (bs-owned-manifest-path srcdir prefix libdir))
+         (prev-entries (bs-read-owned-entries ledger-path)))
+    (if (null? prev-entries)
+      #f
+      (let ((cur-rels (make-hash-table))
+            (pruned? #f))
+        (for-each
+          (lambda (p)
+            (when (and (pair? p) (string? (car p)))
+              (hash-put! cur-rels (car p) #t)))
+          current-pairs)
+        (for-each
+          (lambda (entry)
+            (when (and (pair? entry) (string? (car entry)) (string? (cdr entry)))
+              (let ((rel (car entry))
+                    (src (cdr entry)))
+                (when (and (not (hash-get cur-rels rel))
+                           (not (file-exists? src)))
+                  (bs-prune-module-outputs! libdir rel)
+                  (set! pruned? #t)))))
+          prev-entries)
+        (when pruned?
+          (for-each
+            (lambda (p)
+              (with-catch void (lambda () (when (file-exists? p) (delete-file p)))))
+            (list (path-expand ".pkg-baseline.sexp" libdir)
+                  (path-expand ".bundle-obj/.bundle-base.sexp" libdir))))
+        pruned?))))
+
+(def (bs-save-owned-entries! srcdir prefix libdir current-pairs)
+  (let* ((ledger-path (bs-owned-manifest-path srcdir prefix libdir))
+         (merged (make-hash-table)))
+    (for-each
+      (lambda (entry)
+        (when (and (pair? entry) (string? (car entry)) (string? (cdr entry))
+                   (file-exists? (cdr entry)))
+          (hash-put! merged (car entry) (cdr entry))))
+      (bs-read-owned-entries ledger-path))
+    (for-each
+      (lambda (p)
+        (when (and (pair? p) (string? (car p)) (string? (cdr p)))
+          (hash-put! merged (car p) (cdr p))))
+      current-pairs)
+    (let* ((entries (list-sort (lambda (a b) (string<? (car a) (car b)))
+                               (hash->list merged)))
+           (tmp (string-append ledger-path ".tmp." (number->string (##os-getpid)))))
+      (with-catch void
+        (lambda ()
+          (create-directory* (path-directory ledger-path))
+          (unwind-protect
+            (begin
+              (call-with-output-file [path: tmp create: 'maybe truncate: #t]
+                (lambda (p)
+                  (write (list 'gerbil-pkg-owned-v1 entries) p)
+                  (newline p)))
+              (rename-file tmp ledger-path #t))
+            (when (file-exists? tmp)
+              (with-catch void (lambda () (delete-file tmp))))))))))
+
+;; Prune any previously-built module whose source file no longer exists on disk
+;; (deleted, renamed, or moved) before planning/building, ensuring stale `.ssi`
+;; and `.bundle-obj/*.o` artifacts never survive structural refactors while
+;; preserving live sibling targets in multi-target build scripts.
+(def (bs-prune-orphaned-outputs! bs buildspec)
+  (let* ((settings (BuildState-settings bs))
+         (libdir (BuildState-libdir bs))
+         (cur-pairs (filter-map (lambda (sp) (bs-spec-module-rel-and-src sp settings)) buildspec)))
+    (when (bs-prune-orphaned-entries! (settings-srcdir settings) (settings-prefix settings) libdir cur-pairs)
+      (set! (BuildState-bundle-stale? bs) #t))))
+
+;; Atomically persist merged live `(mod-rel . abs-src-path)` ownership ledger.
+(def (bs-save-owned-manifest! bs buildspec)
+  (let* ((settings (BuildState-settings bs))
+         (libdir (BuildState-libdir bs))
+         (cur-pairs (filter-map (lambda (sp) (bs-spec-module-rel-and-src sp settings)) buildspec)))
+    (bs-save-owned-entries! (settings-srcdir settings) (settings-prefix settings) libdir cur-pairs)))
 
 ;; Pre-populate module IDs, check local staleness concurrently across SMP VPs,
 ;; initialize the per-module completion table, and invalidate any same-process
@@ -213,13 +371,12 @@
                (file-exists? (gerbil-gxi))
                (fx>= dirty-eligible-count +stage0-pool-min-dirty+)))
          (use-dyn-stage-cas?
-          (and pkg-bundle-dir
+          (and (settings-cas settings)
+               pkg-bundle-dir
                (eq? (settings-target settings) 'C)
                (not (getenv "GERBIL_BUILD_PREFIX" #f))
-               (fx>= dirty-eligible-count +stage0-pool-min-dirty+)
-               (let ((gp (gerbil-path)))
-                 (and (string? gp)
-                      (fx> (string-length gp) 0)))))
+               (fx> dirty-eligible-count 0)
+               (make-default-cas-dir (settings-cas-dir settings))))
          (dyn-cas-hook
           (and use-dyn-stage-cas?
                (make-ensure-exe-obj-cache! settings))))
@@ -281,14 +438,14 @@
 
 (def (bs-pkg-snapshot-eligible? (bs :- BuildState) buildspec spec-count)
   (let ((settings (BuildState-settings bs)))
-    (and (BuildState-pkg-bundle-dir bs)
+    (and (settings-cas settings)
+         (BuildState-pkg-bundle-dir bs)
          (not (settings-force settings))
          (eq? (settings-target settings) 'C)
          (not (getenv "GERBIL_BUILD_PREFIX" #f))
          (not (settings-full-program-optimization settings))
-         (fx>= spec-count +stage0-pool-min-dirty+)
-         (let ((gp (gerbil-path)))
-           (and (string? gp) (fx> (string-length gp) 0)))
+         (fx> spec-count 0)
+         (make-default-cas-dir (settings-cas-dir settings))
          (andmap bs-spec-snapshot-eligible? buildspec))))
 
 (def (bs-extract-spec-ld-opts buildspec)

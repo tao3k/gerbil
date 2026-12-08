@@ -96,10 +96,10 @@
              (bs-bundle-link-needed? bs))
     (let* ((settings (BuildState-settings bs))
            (bh (or (BuildState-bundle-cas-hook bs)
-                   (and (eq? (settings-target settings) 'C)
+                   (and (settings-cas settings)
+                        (eq? (settings-target settings) 'C)
                         (not (getenv "GERBIL_BUILD_PREFIX" #f))
-                        (let ((gp (gerbil-path)))
-                          (and (string? gp) (fx> (string-length gp) 0)))
+                        (make-default-cas-dir (settings-cas-dir settings))
                         (make-ensure-bundle-link-cache! settings)))))
       (build-directory-bundle! (BuildState-pkg-bundle-dir bs) #t
                                bh

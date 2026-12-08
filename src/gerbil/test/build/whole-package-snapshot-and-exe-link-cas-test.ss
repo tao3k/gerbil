@@ -161,7 +161,7 @@
                 (ws-rm-rf! bin)
                 (create-directory* lib)
                 (create-directory* bin)
-                (let* ((cas-root (path-expand "cache/cas" gp))
+                (let* ((cas-root (path-expand "cas" gp))
                        (cas (open-cas-store cas-root))
                        (deleted-any? #f))
                   (for-each

@@ -107,13 +107,35 @@ dependent.  If you invoke the build tool with the `--optimized` and/or
 to `optimized-exe:`, `static-exe:` or `optimized-static-exe:` as
 applicable.  You can also define `GERBIL_BUILD_OPTIMIZED` and
 `GERBIL_BUILD_RELEASE` environment variables, which has the same effect.
-During separate executable compilation, `:std/make` lazily caches per-module and
-executable stub `.c`/`.o` pairs—as well as incremental link-stub (`__exe_.o`)
-objects keyed on the exact `#ifdef ___LINKER_INFO` headers of all linked `.c`
-inputs and `libgerbil_.c`—in `<gerbil-path>/cache/cas` (automatically bypassing
-modules with C-FFI `#include`/`c-declare` directives and `-warnings` links),
-while compiling uncached executable stubs concurrently with `gsc -link` and
-loading HTTP remote-cache clients only on demand.
+During compilation and separate executable linking, `:std/make` and
+`defbuild-script` enable parallel builds and content-addressed caching (CAS)
+by default. Build artifacts—including module compilation outputs, package
+bundles, per-module and executable stub `.c`/`.o` pairs, and incremental
+link-stub (`__exe_.o`) objects keyed on the exact `#ifdef ___LINKER_INFO`
+headers of all linked `.c` inputs and `libgerbil_.c`—are cached in
+`<gerbil-path>/cas` (automatically bypassing modules with C-FFI
+`#include`/`c-declare` directives and `-warnings` links), while compiling
+uncached executable stubs concurrently with `gsc -link` and loading HTTP
+remote-cache clients only on demand.
+
+Environment variables and CLI flags control these defaults:
+- `GERBIL_BUILD_CORES=1` forces deterministic serial compilation (similar to
+  `CARGO_BUILD_JOBS=1`); omit or set to `N` to control build concurrency.
+- `GERBIL_CAS_DIR=<dir>` or `--cas-dir <dir>` overrides the CAS directory
+  (default: `<gerbil-path>/cas`).
+- `GERBIL_CAS_MAX_MB=<mb>` sets the soft LRU auto-GC budget for the CAS store
+  (default: `2048` MiB; `0` disables automatic LRU eviction).
+- `GERBIL_NO_CAS=1` or `--no-cas` disables CAS for a build or test run.
+- Incremental builds automatically reconcile structural refactors (deleted,
+  renamed, or moved source modules) by pruning orphaned `.ssi`/`.ssxi.ss`/
+  `.bundle-obj` artifacts and relinking `libgerbil-bundle.o1`, while reusing
+  CAS entries for all unchanged modules.
+- `gerbil clean` (and `./build.ss clean`) removes build outputs, bundles,
+  incremental caches, and `<gerbil-path>/cas` cleanly (preserving installed
+  dependencies under `<gerbil-path>/pkg`).
+- `gxtest` / `gerbil test` defaults to true multicore SMP when Gerbil is built
+  with SMP enabled (`(gerbil-runtime-smp?)`), and honors `GAMBOPT=p1` or
+  `GERBIL_BUILD_CORES=1` for single-core execution.
 
 So to build executables with full program optimization:
 ```shell

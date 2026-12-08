@@ -154,11 +154,11 @@
               "(import :std/build-script)\n(defbuild-script '(\"a\"))\n")
             (let-values (((st out)
                           (run-cmd! (path-expand "~~bin/gxi")
-                                    [(path-expand "build.ss" src)]
+                                    [(path-expand "build.ss" src) "--no-cas"]
                                     (env-with-gerbil-path gp)
                                     src)))
               (check st => 0)
-              (check (file-exists? (path-expand "cache/cas" gp)) => #f)))
+              (check (file-exists? (path-expand "cas" gp)) => #f)))
           (rm-rf! tmp))))
 
     (test-case "live 8-module `defbuild-script` + `exe:` skips ALL unchanged `.c`/`.o` on leaf edit"
@@ -183,10 +183,10 @@
               "(import ./m7)\n(export main)\n(def (main . args) (displayln (list 'v1 (f7 10))))\n")
             (write-text! (path-expand "build.ss" src)
               "(import :std/build-script)\n(defbuild-script '(\"m0\" \"m1\" \"m2\" \"m3\" \"m4\" \"m5\" \"m6\" \"m7\" (exe: \"main\" bin: \"eoc-bin\")))\n")
-            ;; Cold build populates `<gp>/cache/cas`
+            ;; Cold build populates `<gp>/cas`
             (let-values (((st1 out1) (run-cmd! (path-expand "~~bin/gxi") [(path-expand "build.ss" src)] env src)))
               (check st1 => 0)
-              (check (file-exists? (path-expand "cache/cas" gp)) => #t)
+              (check (file-exists? (path-expand "cas" gp)) => #t)
               (let-values (((rst1 rout1) (run-cmd! (path-expand "bin/eoc-bin" gp) [] env src)))
                 (check rst1 => 0)
                 (check (count-substr rout1 "(v1 39)") => 1)))

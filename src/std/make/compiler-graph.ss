@@ -34,6 +34,9 @@
         :std/make/memo
         :std/make/cas
         :std/make/broker
+        (only-in :std/make/build/prepare
+                 bs-prune-orphaned-entries!
+                 bs-save-owned-entries!)
         :std/misc/ports
         :std/os/pid
         :std/string/path
@@ -763,11 +766,19 @@
   (broker-ensure-smp-vps! (CompilerGraph-broker cg))
   (let* ((srcdir (CompilerGraph-srcdir cg))
          (libdir (CompilerGraph-libdir cg))
+         (prefix (CompilerGraph-prefix cg))
          (ids (or target-ids (CompilerGraph-spec-ids cg)))
          (compile-keys (map (lambda (id) (cons 'compile id)) ids))
+         (owned-pairs (filter-map
+                       (lambda (id)
+                         (let ((sp (hash-get (CompilerGraph-specs-by-id cg) id)))
+                           (and sp (cons (cg-prefix/ prefix (ModuleSpec-mod-name sp))
+                                         (ModuleSpec-src-path sp)))))
+                       (CompilerGraph-spec-ids cg)))
          (saved-lp (load-path)))
     (cg-ensure-dir! libdir)
     (cg-ensure-dir! (path-expand "static" libdir))
+    (bs-prune-orphaned-entries! srcdir prefix libdir owned-pairs)
     (let ((need-lp? (not (and (pair? saved-lp) (equal? (car saved-lp) libdir)))))
       (unwind-protect
         (begin
@@ -780,7 +791,9 @@
              (unwind-protect
                (parameterize ((current-directory srcdir)
                               (current-expander-compiling? #t))
-                 (memo-eval-batch (CompilerGraph-memo cg) compile-keys))
+                 (let ((res (memo-eval-batch (CompilerGraph-memo cg) compile-keys)))
+                   (bs-save-owned-entries! srcdir prefix libdir owned-pairs)
+                   res))
                (set-box! (CompilerGraph-lease-box cg) #f)))))
         (begin
 ;; (`inv_GscWorkerPoolBoundedAndDrained`): reap idle `gsc -i` OS workers post-wave!

@@ -1,10 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; Gate 3 semantic tests (unified_library_stage_cas.qnt):
-;;;   1. inv_LazyCasZeroStartupOnSmallLibOnly:
-;;;        Tiny library-only build (< 4 dirty modules) with fresh GERBIL_PATH
-;;;        NEVER creates `cache/cas`.
+;;;   1. Default-ON CAS at `<gerbil-path>/cas` (even for 1-module builds) with `--no-cas` opt-out.
 ;;;   2. Unified persistent library `.bundle-obj/*.{c,o}` CAS across clean rebuilds:
-;;;        - Cold >= 4-module library + C-FFI + exe: build populates `cache/cas`
+;;;        - Cold >= 4-module library + C-FFI + exe: build populates `<gerbil-path>/cas`
 ;;;        - `rm -rf lib bin` + warm CAS clean rebuild materializes writable `.bundle-obj`
 ;;;          (0644, never read-only hardlink), valid `stage-d` depfiles, causal mtimes,
 ;;;          and `stage-opt-sig`, producing working `libgerbil-bundle.o1` + `exe:` binary.
@@ -85,15 +83,17 @@
 (def unified-library-stage-cas-test
   (test-suite "unified persistent library stage CAS"
 
-    (test-case "tiny 1-module lib-only build never creates cache/cas"
+    (test-case "tiny 1-module lib-only build populates <gerbil-path>/cas by default and respects --no-cas"
       (let* ((tmp (string-append "/tmp/gerbil-libcas-tiny-" (number->string (##os-getpid))))
              (src (path-expand "src" tmp))
-             (gp  (path-expand "gp" tmp)))
+             (gp  (path-expand "gp" tmp))
+             (gp-nocas (path-expand "gp-nocas" tmp)))
         (libcas-rm-rf tmp)
         (unwind-protect
           (begin
             (create-directory* src)
             (create-directory* gp)
+            (create-directory* gp-nocas)
             (libcas-write-file (path-expand "gerbil.pkg" src) "(package: libcastiny)\n")
             (libcas-write-file (path-expand "only.ss" src) "(export v) (def v 7)\n")
             (libcas-write-file (path-expand "build.ss" src)
@@ -103,7 +103,14 @@
                                                 (libcas-env-with-gp gp 4)
                                                 src)))
               (check st => 0)
-              (check (file-exists? (path-expand "cache/cas" gp)) => #f)))
+              (check (file-exists? (path-expand "cas" gp)) => #t)
+              (check (file-exists? (path-expand "cache/cas" gp)) => #f))
+            (let-values (((st2 out2) (libcas-run-cmd (path-expand "~~bin/gxi")
+                                                  [(path-expand "build.ss" src) "--no-cas"]
+                                                  (libcas-env-with-gp gp-nocas 4)
+                                                  src)))
+              (check st2 => 0)
+              (check (file-exists? (path-expand "cas" gp-nocas)) => #f)))
           (libcas-rm-rf tmp))))
 
     (test-case "clean rebuild CAS hit, depfile/writable soundness, FFI header & -cc-options invalidation, and in-place overwrite"
@@ -152,26 +159,26 @@
                "    (gxc: \"ffi\" \"-cc-options\" \"-I" inc " -DLIBCAS_FLAG=7\")\n"
                "    (exe: \"main\" bin: \"libcas-app\" \"-cc-options\" \"-I" inc " -DLIBCAS_FLAG=7\")))\n"))
 
-            ;; 1. Cold build populates cache/cas (manifests + blobs) and produces working bundle + exe
+            ;; 1. Cold build populates <gp>/cas (manifests + blobs) and produces working bundle + exe
             (let-values (((st1 out1) (libcas-run-cmd (path-expand "~~bin/gxi")
                                                   [(path-expand "build.ss" src)] env src)))
               (check st1 => 0)
-              (check (file-exists? (path-expand "cache/cas" gp)) => #t)
-              (check (> (libcas-count-files (path-expand "cache/cas/manifests" gp)) 4) => #t)
+              (check (file-exists? (path-expand "cas" gp)) => #t)
+              (check (> (libcas-count-files (path-expand "cas/manifests" gp)) 4) => #t)
               (let-values (((bst1 bout1) (libcas-run-cmd bin [] env src)))
                 (check bst1 => 0)
                 (check (libcas-trim-eol bout1) => "(100 42 7)")))
 
             ;; Snapshot CAS manifest count after cold build
-            (let ((cold-manifests (libcas-count-files (path-expand "cache/cas/manifests" gp))))
-              ;; 2. Clean `lib` and `bin`, keep `cache/cas` -> warm CAS clean rebuild!
+            (let ((cold-manifests (libcas-count-files (path-expand "cas/manifests" gp))))
+              ;; 2. Clean `lib` and `bin`, keep `cas` -> warm CAS clean rebuild!
               (libcas-rm-rf (path-expand "lib" gp))
               (libcas-rm-rf (path-expand "bin" gp))
               (let-values (((st2 out2) (libcas-run-cmd (path-expand "~~bin/gxi")
                                                     [(path-expand "build.ss" src)] env src)))
                 (check st2 => 0)
                 ;; Zero new manifests published -> 100% CAS hit across all library + exe stages!
-                (check (libcas-count-files (path-expand "cache/cas/manifests" gp)) => cold-manifests)
+                (check (libcas-count-files (path-expand "cas/manifests" gp)) => cold-manifests)
                 ;; Verify bundle + exe both exist and execute cleanly
                 (check (file-exists? (path-expand "lib/libgerbil-bundle.o1" gp)) => #t)
                 (let-values (((bst2 bout2) (libcas-run-cmd bin [] env src)))

@@ -57,6 +57,10 @@
   cas-sha256-bytes
   cas-sha256-file
   ;; Public Store API
+  cas-disabled-by-env?
+  default-cas-dir
+  cas-auto-gc-max-bytes
+  cas-maybe-auto-gc!
   open-cas-store
   cas-store-root
   cas-store-remote
@@ -479,11 +483,52 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Store Initialization
 
+(def (cas-disabled-by-env?)
+  (let ((v (getenv "GERBIL_NO_CAS" #f)))
+    (and (string? v)
+         (let ((s (string-downcase v)))
+           (and (member s '("1" "t" "true" "yes")) #t)))))
+
+(def (default-cas-dir (override #f))
+  (or (and (string? override) (fx> (string-length override) 0) override)
+      (let ((env-dir (getenv "GERBIL_CAS_DIR" #f)))
+        (and (string? env-dir) (fx> (string-length env-dir) 0) env-dir))
+      (path-expand "cas" (gerbil-path))))
+
+(def +cas-default-auto-gc-max-mb+ 2048)
+(def +cas-auto-gc-active+ (make-atomic-fxbox 0))
+(def +cas-unleased-publish-seq+ (make-atomic-fxbox 0))
+
+;; Soft-cap LRU auto-GC threshold in bytes.
+;; Controlled by `GERBIL_CAS_MAX_MB` (`0` disables auto-GC; default 2048 MiB).
+(def (cas-auto-gc-max-bytes)
+  (let* ((v (getenv "GERBIL_CAS_MAX_MB" #f))
+         (n (and (string? v) (string->number v))))
+    (cond
+     ((and (integer? n) (<= n 0)) #f)
+     ((and (integer? n) (> n 0)) (* n 1024 1024))
+     (else (* +cas-default-auto-gc-max-mb+ 1024 1024)))))
+
+;; Best-effort lease-safe soft-cap LRU GC so long-running structural code evolution
+;; self-cleans cold manifests and unreferenced blobs without manual intervention.
+(def (cas-maybe-auto-gc! (store :- CasStore) max-bytes: (max-bytes_ #f))
+  (let ((limit (if max-bytes_ max-bytes_ (cas-auto-gc-max-bytes))))
+    (and limit
+         (> limit 0)
+         (fx= (atomic-fxbox-ref (CasStore-active-leases store) (memory-order acquire)) 0)
+         (fx= (atomic-fxbox-compare-and-swap! +cas-auto-gc-active+ 0 1 (memory-order acquire-release)) 0)
+         (unwind-protect
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (cas-gc! store max-bytes: limit respect-any-lease?: #t)))
+           (atomic-fxbox-set! +cas-auto-gc-active+ 0 (memory-order release))))))
+
 (def (open-cas-store (root #f)
                      remote: (remote #f)
                      write-through?: (write-through? #f)
                      auth-token: (auth-token #f))
-  (let* ((base (path-expand (or root (path-expand "cache/cas" (gerbil-path)))))
+  (let* ((base (path-expand (default-cas-dir root)))
          (blobs-dir (path-expand "blobs" base))
          (manifests-dir (path-expand "manifests" base))
          (tmp-dir (path-expand "tmp" base))
@@ -558,8 +603,11 @@ END-C
         (hash-remove! (CasStore-leases store) (CasLease-id lease))
         (set! (CasLease-pinned lease) '())))
     (let ((rem (fx- (atomic-fxbox-fetch-sub! (CasStore-active-leases store) 1 (memory-order acquire-release)) 1)))
-      (when (and (fx<= rem 0) +cas-on-lease-idle-hook+)
-        (+cas-on-lease-idle-hook+ store)))))
+      (when (fx<= rem 0)
+        (when +cas-on-lease-idle-hook+
+          (+cas-on-lease-idle-hook+ store))
+        (when (fx> (atomic-fxbox-ref (CasStore-puts-box store) (memory-order acquire)) 0)
+          (cas-maybe-auto-gc! store))))))
 
 (def (cas-with-lease (store :- CasStore) proc)
   (let ((lease (cas-acquire-lease! store)))
@@ -739,7 +787,12 @@ END-C
                   (atomic-fxbox-fetch-add! (CasStore-remote-pushes-box store) 1 (memory-order relaxed))))))
           manifest)
         (unless committed?
-          (cas-safe-unlink! tmp))))))
+          (cas-safe-unlink! tmp))
+        (when (and committed?
+                   (not lease)
+                   (fx= (atomic-fxbox-ref (CasStore-active-leases store) (memory-order acquire)) 0)
+                   (fx= (fxand (atomic-fxbox-fetch-add! +cas-unleased-publish-seq+ 1 (memory-order relaxed)) 31) 31))
+          (cas-maybe-auto-gc! store))))))
 
 (def (cas-lookup-manifest-local (store :- CasStore)
                                 (action-key : :string)
@@ -825,6 +878,15 @@ END-C
              (actual (cas-sha256-file bp sz)))
         (unless (string=? actual digest)
           (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
+    (when (file-exists? bp)
+      ;; Lightly refresh hot blob mtime (at most once per 60s) so actively reused
+      ;; modules stay warm while deleted/renamed historical structures age out in LRU GC.
+      (with-catch void
+        (lambda ()
+          (let ((now (time->seconds (current-time)))
+                (mt (time->seconds (file-info-last-modification-time (file-info bp #t)))))
+            (when (> (- now mt) 60.0)
+              (file-last-access-and-modification-times-set! bp))))))
     (let* ((dst-dir (path-directory dst-path))
            (_ (when (and (> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
                 (with-catch

@@ -53,51 +53,49 @@
 (def current-make-exe-skip-gxc? (make-parameter #f))
 
 (def (make-ensure-exe-obj-cache! settings)
-  (let ((st (current-make-exe-cas-state)))
-    (and st
-         (with-lock (vector-ref st 0)
-           (lambda ()
-             (if (vector-ref st 1)
-               (vector-ref st 2)
-               (begin
-                 (vector-set! st 1 #t)
-                 (let ((hook
-                        (with-catch
-                         (lambda (e)
-                           (if (or (os-exception? e)
-                                   (no-such-file-or-directory-exception? e))
-                             #f
-                             (raise e)))
-                         (lambda ()
-                           (let* ((gp (gerbil-path))
-                                  (cas-root (and (string? gp)
-                                                 (fx> (string-length gp) 0)
-                                                 (path-expand "cache/cas" gp))))
-                             (and cas-root
-                                  (let ((_ (import-module ':std/make/cas #f #t))
-                                        (open-cas (eval 'std/make/cas/store#open-cas-store))
-                                        (acq-lease (eval 'std/make/cas/store#cas-acquire-lease!))
-                                        (rel-lease (eval 'std/make/cas/store#cas-release-lease!))
-                                        (mk-hook (eval 'std/make/cas/hooks#cas-make-exe-obj-cache-hook))
-                                        (mk-s0-hook (eval 'std/make/cas/hooks#cas-make-stage0-cache-hook))
-                                        (mk-bundle-hook (eval 'std/make/cas/hooks#cas-make-bundle-link-cache-hook))
-                                        (mk-snap-hook (eval 'std/make/cas/snapshot#cas-make-pkg-snapshot-hook)))
-                                    (let* ((cas (open-cas cas-root))
-                                           (lease (acq-lease cas))
-                                           (workers (max 1 (min (settings-parallelize settings)
-                                                                (available-perf-cores))))
-                                           (h (mk-hook cas lease workers: workers))
-                                           (s0 (mk-s0-hook cas lease))
-                                           (bh (mk-bundle-hook cas lease workers: workers))
-                                           (sh (mk-snap-hook cas lease workers: workers)))
-                                      (vector-set! st 3 (lambda () (rel-lease cas lease)))
-                                      (vector-set! st 4 s0)
-                                      (vector-set! st 5 bh)
-                                      (when (fx>= (vector-length st) 7)
-                                        (vector-set! st 6 sh))
-                                      h))))))))
-                   (vector-set! st 2 hook)
-                   hook))))))))
+  (and (settings-cas settings)
+       (let ((st (current-make-exe-cas-state)))
+         (and st
+              (with-lock (vector-ref st 0)
+                (lambda ()
+                  (if (vector-ref st 1)
+                    (vector-ref st 2)
+                    (begin
+                      (vector-set! st 1 #t)
+                      (let ((hook
+                             (with-catch
+                              (lambda (e)
+                                (if (or (os-exception? e)
+                                        (no-such-file-or-directory-exception? e))
+                                  #f
+                                  (raise e)))
+                              (lambda ()
+                                (let ((cas-root (make-default-cas-dir (settings-cas-dir settings))))
+                                  (and cas-root
+                                       (let ((_ (import-module ':std/make/cas #f #t))
+                                             (open-cas (eval 'std/make/cas/store#open-cas-store))
+                                             (acq-lease (eval 'std/make/cas/store#cas-acquire-lease!))
+                                             (rel-lease (eval 'std/make/cas/store#cas-release-lease!))
+                                             (mk-hook (eval 'std/make/cas/hooks#cas-make-exe-obj-cache-hook))
+                                             (mk-s0-hook (eval 'std/make/cas/hooks#cas-make-stage0-cache-hook))
+                                             (mk-bundle-hook (eval 'std/make/cas/hooks#cas-make-bundle-link-cache-hook))
+                                             (mk-snap-hook (eval 'std/make/cas/snapshot#cas-make-pkg-snapshot-hook)))
+                                         (let* ((cas (open-cas cas-root))
+                                                (lease (acq-lease cas))
+                                                (workers (max 1 (min (settings-parallelize settings)
+                                                                     (available-perf-cores))))
+                                                (h (mk-hook cas lease workers: workers))
+                                                (s0 (mk-s0-hook cas lease))
+                                                (bh (mk-bundle-hook cas lease workers: workers))
+                                                (sh (mk-snap-hook cas lease workers: workers)))
+                                           (vector-set! st 3 (lambda () (rel-lease cas lease)))
+                                           (vector-set! st 4 s0)
+                                           (vector-set! st 5 bh)
+                                           (when (fx>= (vector-length st) 7)
+                                             (vector-set! st 6 sh))
+                                           h))))))))
+                        (vector-set! st 2 hook)
+                        hook)))))))))
 
 (def (make-ensure-stage0-cache! settings)
   (let ((st (current-make-exe-cas-state)))
@@ -133,12 +131,35 @@
   (defvalues (positionals keywords) (separate-keyword-arguments args #t))
   (def buildspec (match positionals ([x] x) (_ (error "invalid arguments" make-clean positionals))))
   (def settings (apply make-settings keywords))
+  (def libdir (settings-libdir settings))
 
   (for* ((spec buildspec)
          (f    (spec-outputs spec settings)))
     (when (file-exists? f)
       (displayln "... remove " f)
-      (delete-file-or-directory f))))
+      (delete-file-or-directory f)))
+  ;; Also clean bundle, fastpath, baseline, and ownership metadata under libdir.
+  (when (and (string? libdir) (file-exists? libdir))
+    (for-each
+      (lambda (name)
+        (let ((p (path-expand name libdir)))
+          (when (file-exists? p)
+            (displayln "... remove " p)
+            (delete-file-or-directory p #t))))
+      '("libgerbil-bundle.o1"
+        "libgerbil-bundle-delta.o1"
+        ".bundle-obj"
+        ".make-fastpath.db"
+        ".pkg-baseline.sexp"))
+    (for-each
+      (lambda (name)
+        (when (and (string-prefix? ".pkg-owned-" name)
+                   (string-suffix? ".sexp" name))
+          (let ((p (path-expand name libdir)))
+            (when (file-exists? p)
+              (delete-file-or-directory p)))))
+      (with-catch (lambda (_) '())
+        (lambda () (directory-files [path: libdir ignore-hidden: 'dot-and-dot-dot]))))))
 
 
 ;; Normalize-buildspec : buildspec -> buildspec

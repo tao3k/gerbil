@@ -43,6 +43,10 @@
   settings-build-optimized settings-build-optimized-set!
   settings-target settings-target-set!
   settings-fast-runtime settings-fast-runtime-set!
+  settings-cas settings-cas-set!
+  settings-cas-dir settings-cas-dir-set!
+  make-cas-disabled-by-env?
+  make-default-cas-dir
   gerbil-build-cores
   settings-verbose>=?
   read-package-prefix
@@ -176,6 +180,20 @@ TODO:
     (string-append prefix "/" path)
     path))
 
+(def (make-cas-disabled-by-env?)
+  (let ((v (getenv "GERBIL_NO_CAS" #f)))
+    (and (string? v)
+         (let ((s (string-downcase v)))
+           (and (member s '("1" "t" "true" "yes")) #t)))))
+
+(def (make-default-cas-dir (override #f))
+  (or (and (string? override) (fx> (string-length override) 0) override)
+      (let ((env-dir (getenv "GERBIL_CAS_DIR" #f)))
+        (and (string? env-dir) (fx> (string-length env-dir) 0) env-dir))
+      (let ((gp (gerbil-path)))
+        (and (string? gp) (fx> (string-length gp) 0)
+             (path-expand "cas" gp)))))
+
 ;;; Settings: see details in doc/reference/make.md
 (defstruct settings
   (srcdir libdir bindir prefix force optimize debug verbose build-deps
@@ -184,7 +202,9 @@ TODO:
    build-release
    build-optimized
    target
-   fast-runtime)
+   fast-runtime
+   cas
+   cas-dir)
   transparent: #t constructor: :init!)
 
 (defmethod {:init! settings}
@@ -199,7 +219,9 @@ TODO:
       full-program-optimization: (full-program-optimization #f)
       build-release: (build-release #f)
       build-optimized: (build-optimized #f)
-      fast-runtime: (fast-runtime_ #f))
+      fast-runtime: (fast-runtime_ #f)
+      cas: (cas_ 'default)
+      cas-dir: (cas-dir_ #f))
 
     (def gerbil-path_ (delay-atomic (gerbil-path)))
     (def srcdir (or srcdir_ (error "srcdir must be specified")))
@@ -225,6 +247,13 @@ TODO:
            (not full-program-optimization)
            (eq? target 'C)
            (gsc-resolve-fast-runtime-flag fast-runtime_)))
+    (def cas
+      (if (eq? cas_ 'default)
+        (not (make-cas-disabled-by-env?))
+        (and cas_ #t)))
+    (def cas-dir
+      (or (and (string? cas-dir_) (fx> (string-length cas-dir_) 0) cas-dir_)
+          (and (string? cas_) (fx> (string-length cas_) 0) cas_)))
     (struct-instance-init!
       self
       srcdir libdir bindir prefix force? optimize debug verbose build-deps
@@ -233,7 +262,9 @@ TODO:
       build-release
       build-optimized
       target
-      fast-runtime)))
+      fast-runtime
+      cas
+      cas-dir)))
 
 (def (gerbil-build-cores (cpu-count-spec #t))
   ;; Default to true multi-core SMP build across available host cores;

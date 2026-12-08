@@ -312,7 +312,10 @@
          (abs-lib (vfs-canonicalize-path (path-expand (or libdir ".gerbil/lib") abs-root)))
          (abs-bin (vfs-canonicalize-path (path-expand (or bindir ".gerbil/bin") abs-root)))
          (eff-vfs (or vfs (open-snapshot-vfs)))
-         (eff-cas (or cas (open-cas-store (or cas-dir (path-expand ".gerbil/cache/cas" abs-root))
+         (eff-cas (or cas (open-cas-store (or cas-dir
+                                              (let ((e (getenv "GERBIL_CAS_DIR" #f)))
+                                                (and (string? e) (fx> (string-length e) 0) e))
+                                              (path-expand ".gerbil/cas" abs-root))
                                           remote: remote-cas
                                           write-through?: write-through-cas?
                                           auth-token: auth-token)))
