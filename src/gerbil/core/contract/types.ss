@@ -321,37 +321,78 @@ package: gerbil/core/contract
      (or expr (nil-dereference! expr))))
 
   (defsyntax (contract-violation! stx)
-    (syntax-case stx ()
-      ((macro ctx contract-expr value)
-       (with-syntax ((src-ctx
-                      (cond
-                       ((or (stx-source #'ctx)
-                            (stx-source stx)
-                            (stx-source #'macro))
-                        => (lambda (locat)
-                             (call-with-output-string ""
-                               (cut ##display-locat locat #t <>))))
-                       (else
-                        (expander-context-id (core-context-top))))))
-         #'(begin-annotation (@contract-violation src-ctx contract-expr value)
-             (abort!
-              (__raise-contract-violation 'src-ctx 'contract-expr value)))))))
+    (let ((e (syntax-e stx)))
+      (if (pair? e)
+        (let* ((macro (car e))
+               (r1 (syntax-e (cdr e))))
+          (if (pair? r1)
+            (let* ((ctx (car r1))
+                   (r2 (syntax-e (cdr r1))))
+              (if (pair? r2)
+                (let* ((contract-expr (car r2))
+                       (r3 (syntax-e (cdr r2))))
+                  (if (and (pair? r3) (stx-null? (cdr r3)))
+                    (let* ((val (car r3))
+                           (src-ctx
+                            (cond
+                             ((or (stx-source ctx)
+                                  (stx-source stx)
+                                  (stx-source macro))
+                              => (lambda (locat)
+                                   (call-with-output-string ""
+                                     (cut ##display-locat locat #t <>))))
+                             (else
+                              (expander-context-id (core-context-top))))))
+                      (list #'%#begin-annotation
+                            (list #'@contract-violation src-ctx contract-expr val)
+                            (list #'%#begin-annotation
+                                  (list #'@abort)
+                                  (list #'%#begin
+                                        (list #'__raise-contract-violation
+                                              (list #'%#quote src-ctx)
+                                              (list #'%#quote contract-expr)
+                                              val)
+                                        #'(void)))))
+                    (raise-syntax-error #f "Bad syntax" stx)))
+                (raise-syntax-error #f "Bad syntax" stx)))
+            (raise-syntax-error #f "Bad syntax" stx)))
+        (raise-syntax-error #f "Bad syntax" stx))))
 
   (defsyntax (runtime-contract-violation! stx)
-    (syntax-case stx ()
-      ((macro ctx contract-expr value)
-       (with-syntax ((src-ctx
-                      (cond
-                       ((or (stx-source #'ctx)
-                            (stx-source stx)
-                            (stx-source #'macro))
-                        => (lambda (locat)
-                             (call-with-output-string ""
-                               (cut ##display-locat locat #t <>))))
-                       (else
-                        (expander-context-id (core-context-top))))))
-         #'(abort!
-            (__raise-contract-violation 'src-ctx 'contract-expr value))))))
+    (let ((e (syntax-e stx)))
+      (if (pair? e)
+        (let* ((macro (car e))
+               (r1 (syntax-e (cdr e))))
+          (if (pair? r1)
+            (let* ((ctx (car r1))
+                   (r2 (syntax-e (cdr r1))))
+              (if (pair? r2)
+                (let* ((contract-expr (car r2))
+                       (r3 (syntax-e (cdr r2))))
+                  (if (and (pair? r3) (stx-null? (cdr r3)))
+                    (let* ((val (car r3))
+                           (src-ctx
+                            (cond
+                             ((or (stx-source ctx)
+                                  (stx-source stx)
+                                  (stx-source macro))
+                              => (lambda (locat)
+                                   (call-with-output-string ""
+                                     (cut ##display-locat locat #t <>))))
+                             (else
+                              (expander-context-id (core-context-top))))))
+                      (list #'%#begin-annotation
+                            (list #'@abort)
+                            (list #'%#begin
+                                  (list #'__raise-contract-violation
+                                        (list #'%#quote src-ctx)
+                                        (list #'%#quote contract-expr)
+                                        val)
+                                  #'(void))))
+                    (raise-syntax-error #f "Bad syntax" stx)))
+                (raise-syntax-error #f "Bad syntax" stx)))
+            (raise-syntax-error #f "Bad syntax" stx)))
+        (raise-syntax-error #f "Bad syntax" stx))))
 
   (defsyntax (nil-dereference! stx)
     (syntax-case stx ()

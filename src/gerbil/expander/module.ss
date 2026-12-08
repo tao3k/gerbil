@@ -223,11 +223,14 @@ namespace: gx
 
 (defmethod {:init! module-context}
   (lambda (self id super ns path)
-    (let ((tab (make-hash-table-symbolic)))
+    (let* ((source? (core-source-path? path))
+           (tab (if source?
+                  (make-hash-table-symbolic size: 127)
+                  (make-hash-table-symbolic))))
       (struct-instance-init! self id tab super #f #f
                              ns path [] [] #f #f
                              (core-extract-raw-symtab tab)
-                             (core-source-path? path)
+                             source?
                              0))))
 
 ;; Zero-copy lock-free lazy `prelude-context` initialization:

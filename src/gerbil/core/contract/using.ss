@@ -50,7 +50,173 @@ package: gerbil/core/contract
                       ((free-identifier=? id #'::-) '::-)
                       ((free-identifier=? id #':?) ':?)
                       ((free-identifier=? id #':~) ':~)
-                      (else #f)))))))))
+                      (else #f))))))))
+
+    ;; Direct single-step predicate contract emission (zero `defrules` / `if` hops).
+    (def (expand-using-contract var pred body)
+      (list #'%#if
+            (list pred var)
+            (cons* #'%#let-values '() body)
+            (list #'contract-violation! var pred var)))
+
+    ;; Direct single-step class check wrapper:
+    ;; For nullable `:?`, uses inline `(%#if var (pred var) (%#quote #t))`
+    ;; instead of expanding `:gerbil/core/match` `(? (or not pred))`, while
+    ;; keeping the exact `(? (or not pred))` contract annotation on violation.
+    (def (wrap-using-class-check var klass maybe? inner)
+      (let ((instance? (!class-type-predicate klass)))
+        (if maybe?
+          (list #'%#if
+                (list #'%#if var (list instance? var) (list #'%#quote #t))
+                inner
+                (list #'contract-violation!
+                      var
+                      (list #'? (list #'or #'not instance?))
+                      var))
+          (list #'%#if
+                (list instance? var)
+                inner
+                (list #'contract-violation! var instance? var)))))
+
+    ;; Direct single-step multi-spec class batch emission:
+    ;; `specs` is a non-empty list of `#(var klass checked? checked-mutators? maybe?)`
+    ;; with strictly distinct `var` symbols. Emits one parallel `%#let-values`
+    ;; and one `%#let-syntax` (`@@type`) building the exact `type-env` chain
+    ;; via core `%#call`/`%#ref`/`%#quote-syntax`/`%#quote`, wrapped in
+    ;; left-to-right predicate checks.
+    (def (expand-using-class-batch specs body)
+      (let* ((cte (current-type-env))
+             (@@type (syntax-local-introduce '@@type))
+             (let-binds
+              (map (lambda (s)
+                     (let* ((var (##vector-ref s 0))
+                            (klass (##vector-ref s 1))
+                            (maybe? (##vector-ref s 4))
+                            (td (if maybe?
+                                  (list 'nullable (!class-type-descriptor klass))
+                                  (!class-type-descriptor klass))))
+                       (list (list var)
+                             (list #'%#begin-annotation (list #'@type td) var))))
+                   specs))
+             (te-expr
+              (let lp ((rest specs) (acc (list #'%#quote cte)))
+                (if (null? rest)
+                  acc
+                  (let* ((s (car rest))
+                         (var (##vector-ref s 0))
+                         (klass (##vector-ref s 1))
+                         (chk? (##vector-ref s 2))
+                         (mut? (##vector-ref s 3))
+                         (maybe? (##vector-ref s 4)))
+                    (lp (cdr rest)
+                        (list #'%#call
+                              (list #'%#ref #'make-type-env)
+                              (list #'%#quote-syntax var)
+                              (list #'%#quote klass)
+                              (list #'%#quote (or chk? mut?))
+                              (list #'%#quote maybe?)
+                              acc))))))
+             (inner-body
+              (list #'%#let-values
+                    let-binds
+                    (cons* #'%#let-syntax
+                           (list (list @@type te-expr))
+                           body))))
+        (let lp ((rest (reverse specs)) (acc inner-body))
+          (if (null? rest)
+            acc
+            (let ((s (car rest)))
+              (lp (cdr rest)
+                  (if (##vector-ref s 2)
+                    (wrap-using-class-check (##vector-ref s 0)
+                                            (##vector-ref s 1)
+                                            (##vector-ref s 4)
+                                            acc)
+                    acc)))))))
+
+    ;; Direct single-step interface emission (no redundant inner `(%#let-values () ...)`).
+    (def (expand-using-interface type var iface-id body checked? checked-methods? maybe?)
+      (let* ((cte (current-type-env))
+             (@@type (syntax-local-introduce '@@type))
+             (td (if maybe?
+                   (list 'nullable (!runtime-type-descriptor type))
+                   (!runtime-type-descriptor type)))
+             (te-expr
+              (list #'%#call
+                    (list #'%#ref #'make-type-env)
+                    (list #'%#quote-syntax var)
+                    (list #'%#quote type)
+                    (list #'%#quote (or checked? checked-methods?))
+                    (list #'%#quote maybe?)
+                    (list #'%#quote cte)))
+             (expr-body
+              (list #'%#let-values
+                    (list (list (list var)
+                                (list #'%#begin-annotation (list #'@type td) var)))
+                    (cons* #'%#let-syntax
+                           (list (list @@type te-expr))
+                           body))))
+        (if checked?
+          (if maybe?
+            (list #'%#let-values
+                  (list (list (list var)
+                              (list #'%#if var (list iface-id var) (list #'%#quote #f))))
+                  expr-body)
+            (list #'%#let-values
+                  (list (list (list var) (list iface-id var)))
+                  expr-body))
+          expr-body)))
+
+    ;; Resolve an interface identifier or type-reference to `(values info iface-id)`.
+    (def (resolve-using-iface stx Type)
+      (if (identifier? Type)
+        (let ((t (syntax-local-value Type false)))
+          (cond
+           ((interface-info? t) (values t Type))
+           ((type-reference? t)
+            (let* ((id (resolve-type->identifier stx Type))
+                   (resolved (syntax-local-value id false)))
+              (if (interface-info? resolved)
+                (values resolved id)
+                (values #f #f))))
+           (else (values #f #f))))
+        (values #f #f)))
+
+    ;; Classify a single spec if it is a pure class spec suitable for batch fusion:
+    ;; returns `#(var klass checked? checked-mutators? maybe?)` or `#f`.
+    (def (try-parse-class-spec stx spec)
+      (let ((se (syntax-e spec)))
+        (and (pair? se)
+             (let ((a (car se))
+                   (r1 (syntax-e (cdr se))))
+               (and (identifier? a)
+                    (pair? r1)
+                    (let ((b (car r1))
+                          (r2 (syntax-e (cdr r1))))
+                      (and (pair? r2)
+                           (let ((c (car r2))
+                                 (r3 (syntax-e (cdr r2))))
+                             (cond
+                              ((and (null? r3) (identifier? c))
+                               (let ((sk (using-sigil-kind b)))
+                                 (and sk (not (eq? sk ':~))
+                                      (let ((meta (resolve-type stx c)))
+                                        (and (class-type-info? meta)
+                                             (case sk
+                                               ((:)   (##vector a meta #t #t #f))
+                                               ((:?)  (##vector a meta #t #t #t))
+                                               ((:-)  (##vector a meta #f #f #f))
+                                               ((::-) (##vector a meta #f #t #f))
+                                               (else #f)))))))
+                              ((and (pair? r3)
+                                    (stx-null? (cdr r3))
+                                    (identifier? c)
+                                    (eq? (using-sigil-kind b) ':?)
+                                    (eq? (stx-e (car r3)) 'unchecked:))
+                               (let ((meta (resolve-type stx c)))
+                                 (and (class-type-info? meta)
+                                      (##vector a meta #f #t #t))))
+                              (else #f)))))))))))
 
   (defsyntax (using stx)
     (def (expand-single spec body)
@@ -70,14 +236,25 @@ package: gerbil/core/contract
                       (let ((sk (using-sigil-kind b)))
                         (cond
                          ((and (eq? sk ':~) (identifier? a))
-                          (cons* #'with-contract spec body))
+                          (expand-using-contract a c body))
                          ((and sk (identifier? a) (identifier? c))
                           (let ((meta (resolve-type stx c)))
                             (cond
-                             ((interface-info? meta)
-                              (cons* #'with-interface spec body))
                              ((class-type-info? meta)
-                              (cons* #'with-class spec body))
+                              (case sk
+                                ((:)   (expand-using-class-batch (list (##vector a meta #t #t #f)) body))
+                                ((:?)  (expand-using-class-batch (list (##vector a meta #t #t #t)) body))
+                                ((:-)  (expand-using-class-batch (list (##vector a meta #f #f #f)) body))
+                                ((::-) (expand-using-class-batch (list (##vector a meta #f #t #f)) body))
+                                (else #f)))
+                             ((interface-info? meta)
+                              (let ((iface-id (resolve-type->identifier stx c)))
+                                (case sk
+                                  ((:)   (expand-using-interface meta a iface-id body #t #t #f))
+                                  ((:?)  (expand-using-interface meta a iface-id body #t #t #t))
+                                  ((:-)  (expand-using-interface meta a iface-id body #f #f #f))
+                                  ((::-) (expand-using-interface meta a iface-id body #f #t #f))
+                                  (else #f))))
                              (else
                               (raise-syntax-error #f "unexpected type; must be a class type or interface" stx c meta)))))
                          (else #f))))
@@ -88,11 +265,19 @@ package: gerbil/core/contract
                         (cond
                          ((null? r4)
                           (cond
-                           ((and (eq? (using-sigil-kind b) ':?)
+                           ((and (identifier? a)
+                                 (identifier? c)
+                                 (eq? (using-sigil-kind b) ':?)
                                  (eq? (stx-e d) 'unchecked:))
-                            (if (interface-info? (resolve-type stx c))
-                              (cons* #'with-interface spec body)
-                              (cons* #'with-class spec body)))
+                            (let ((meta (resolve-type stx c)))
+                              (cond
+                               ((class-type-info? meta)
+                                (expand-using-class-batch (list (##vector a meta #f #t #t)) body))
+                               ((interface-info? meta)
+                                (let ((iface-id (resolve-type->identifier stx c)))
+                                  (expand-using-interface meta a iface-id body #f #t #t)))
+                               (else
+                                (raise-syntax-error #f "unexpected type; must be a class type or interface" stx c meta)))))
                            ((and (identifier? a) (using-sigil-kind c))
                             (list #'%#let-values
                                   (list (list (list a) b))
@@ -134,6 +319,33 @@ package: gerbil/core/contract
               #f))
           #f)))
 
+    ;; Collect a maximal contiguous prefix of distinct-var pure class specs;
+    ;; break cleanly before any duplicate variable symbol, interface, predicate,
+    ;; or value-binding spec to preserve exact shadowing & evaluation order.
+    (def (expand-multi specs body)
+      (let lp ((rest specs) (seen '()) (acc '()))
+        (let ((re (syntax-e rest)))
+          (if (pair? re)
+            (let* ((spec (car re))
+                   (cs (try-parse-class-spec stx spec)))
+              (if (and cs (not (memq (stx-e (##vector-ref cs 0)) seen)))
+                (lp (cdr re)
+                    (cons (stx-e (##vector-ref cs 0)) seen)
+                    (cons cs acc))
+                (if (pair? acc)
+                  (expand-using-class-batch
+                   (reverse acc)
+                   (list (cons* #'using rest body)))
+                  (let ((next-specs (cdr re)))
+                    (if (stx-null? next-specs)
+                      (or (expand-single spec body)
+                          (raise-syntax-error #f "Bad syntax" stx))
+                      (or (expand-single spec (list (cons* #'using next-specs body)))
+                          (raise-syntax-error #f "Bad syntax" stx)))))))
+            (if (pair? acc)
+              (expand-using-class-batch (reverse acc) body)
+              (cons* #'%#let-values '() body))))))
+
     (let ((e (syntax-e stx)))
       (if (pair? e)
         (let ((t1 (syntax-e (cdr e))))
@@ -143,21 +355,14 @@ package: gerbil/core/contract
               (if (stx-list? body)
                 (let ((se (syntax-e spec)))
                   (cond
-                   ;; Empty spec `(using () body ...)` -> preserve local-block scope (`inv_UsingAndWithClassFusionExact`).
+                   ;; Empty spec `(using () body ...)` -> preserve local-block scope.
                    ((null? se)
                     (cons* #'%#let-values '() body))
-                   ;; Multi-spec `(using ((hd . contract) . rest) body ...)` -> fold without trailing `(using () ...)`.
+                   ;; Multi-spec `(using ((hd . contract) . rest) body ...)` -> batch-fuse distinct class runs.
                    ((and (pair? se)
                          (let ((hd (syntax-e (car se))))
                            (and (pair? hd) (identifier? (car hd)))))
-                    (let ((first-spec (car se))
-                          (rest-specs (cdr se)))
-                      (if (stx-null? rest-specs)
-                        (or (expand-single first-spec body)
-                            (raise-syntax-error #f "Bad syntax" stx))
-                        (let ((inner (list (cons* #'using rest-specs body))))
-                          (or (expand-single first-spec inner)
-                              (raise-syntax-error #f "Bad syntax" stx))))))
+                    (expand-multi spec body))
                    (else
                     (or (expand-single spec body)
                         (raise-syntax-error #f "Bad syntax" stx)))))
@@ -165,12 +370,28 @@ package: gerbil/core/contract
             (raise-syntax-error #f "Bad syntax" stx)))
         (raise-syntax-error #f "Bad syntax" stx))))
 
-  (defrules with-contract (:~)
-    ((_ (id :~ predicate-expr) body ...)
-     (identifier? #'id)
-     (if (predicate-expr id)
-       (%#let-values () body ...)
-       (contract-violation! id predicate-expr id))))
+  (defsyntax (with-contract stx)
+    (let ((e (syntax-e stx)))
+      (if (pair? e)
+        (let ((t1 (syntax-e (cdr e))))
+          (if (pair? t1)
+            (let ((spec (syntax-e (car t1)))
+                  (body (cdr t1)))
+              (if (and (pair? spec) (stx-list? body))
+                (let* ((id (car spec))
+                       (r1 (syntax-e (cdr spec))))
+                  (if (and (identifier? id) (pair? r1))
+                    (let* ((sigil (car r1))
+                           (r2 (syntax-e (cdr r1))))
+                      (if (and (eq? (using-sigil-kind sigil) ':~)
+                               (pair? r2)
+                               (stx-null? (cdr r2)))
+                        (expand-using-contract id (car r2) body)
+                        (raise-syntax-error #f "Bad syntax" stx)))
+                    (raise-syntax-error #f "Bad syntax" stx)))
+                (raise-syntax-error #f "Bad syntax" stx)))
+            (raise-syntax-error #f "Bad syntax" stx)))
+        (raise-syntax-error #f "Bad syntax" stx))))
 
   (begin-syntax
     (def (!class-slot-type klass slot)
@@ -316,40 +537,10 @@ package: gerbil/core/contract
           (raise-syntax-error #f "no mutator for slot" stx klass slot))))))
 
   (defsyntax (with-class stx)
-    (def (expand-body klass var body checked? maybe?)
-      (with-syntax ((@@type (syntax-local-introduce '@@type))
-                    (Type::t (if maybe?
-                               ['nullable (!class-type-descriptor klass)]
-                               (!class-type-descriptor klass)))
-                    (var var)
-                    (klass klass)
-                    (checked? checked?)
-                    (nullable? maybe?)
-                    (cte (current-type-env)))
-        (list #'%#let-values
-              (list (list (list #'var) #'(begin-annotation (@type Type::t) var)))
-              (list #'%#let-syntax
-                    (list (list #'@@type
-                                #'(make-type-env (quote-syntax var)
-                                                 'klass
-                                                 checked?
-                                                 nullable?
-                                                 'cte)))
-                    (cons* #'%#let-values '() body)))))
-
     (def (expand klass var body checked? checked-mutators? maybe?)
-      (let ((expr-body (expand-body klass var body (or checked? checked-mutators?) maybe?)))
-        (if checked?
-          (with-syntax ((predicate
-                         (let (instance? (!class-type-predicate klass))
-                           (if maybe?
-                             `(? (or not ,instance?))
-                             instance?)))
-                        (var var)
-                        (expr-body expr-body))
-            #'(with-contract (var :~ predicate)
-                expr-body))
-          expr-body)))
+      (expand-using-class-batch
+       (list (##vector var klass checked? checked-mutators? maybe?))
+       body))
 
     (def (resolve-class Type)
       (and (identifier? Type)
@@ -378,7 +569,7 @@ package: gerbil/core/contract
                                (r3 (syntax-e (cdr r2)))
                                (sk (using-sigil-kind sigil)))
                           (cond
-                           ((and (null? r3) sk)
+                           ((and (null? r3) (identifier? var) sk)
                             (let ((klass (resolve-class Type)))
                               (if klass
                                 (case sk
@@ -390,6 +581,7 @@ package: gerbil/core/contract
                                 (raise-syntax-error #f "Bad syntax" stx))))
                            ((and (pair? r3)
                                  (stx-null? (cdr r3))
+                                 (identifier? var)
                                  (eq? sk ':?)
                                  (eq? (stx-e (car r3)) 'unchecked:))
                             (let ((klass (resolve-type stx Type)))
@@ -405,55 +597,6 @@ package: gerbil/core/contract
         (raise-syntax-error #f "Bad syntax" stx))))
 
   (defsyntax (with-interface stx)
-    (def (expand-body type var body checked? maybe?)
-      (with-syntax ((@@type (syntax-local-introduce '@@type))
-                    (type type)
-                    (Instance::t (if maybe?
-                                   ['nullable (!runtime-type-descriptor type)]
-                                   (!runtime-type-descriptor type)))
-                    (var var)
-                    (checked? checked?)
-                    (nullable? maybe?)
-                    (cte (current-type-env)))
-        (list #'%#let-values
-              (list (list (list #'var) #'(begin-annotation (@type Instance::t) var)))
-              (list #'%#let-syntax
-                    (list (list #'@@type
-                                #'(make-type-env (quote-syntax var)
-                                                 'type
-                                                 checked?
-                                                 nullable?
-                                                 'cte)))
-                    (cons* #'%#let-values '() body)))))
-
-    (def (expand type var Interface body checked? checked-methods? maybe?)
-      (let ((expr-body (expand-body type var body (or checked? checked-methods?) maybe?)))
-        (if checked?
-          (if maybe?
-            (with-syntax ((var var) (Interface Interface))
-              (list #'%#let-values
-                    (list (list (list #'var) #'(and var (Interface var))))
-                    expr-body))
-            (with-syntax ((var var) (Interface Interface))
-              (list #'%#let-values
-                    (list (list (list #'var) #'(Interface var)))
-                    expr-body)))
-          expr-body)))
-
-    (def (resolve-iface Type)
-      (if (identifier? Type)
-        (let ((t (syntax-local-value Type false)))
-          (cond
-           ((interface-info? t) (values t Type))
-           ((type-reference? t)
-            (let* ((id (resolve-type->identifier stx Type))
-                   (resolved (syntax-local-value id false)))
-              (if (interface-info? resolved)
-                (values resolved id)
-                (values #f #f))))
-           (else (values #f #f))))
-        (values #f #f)))
-
     (let ((e (syntax-e stx)))
       (if (pair? e)
         (let ((t1 (syntax-e (cdr e))))
@@ -472,23 +615,24 @@ package: gerbil/core/contract
                                (sk (using-sigil-kind sigil)))
                           (cond
                            ((and (null? r3) (identifier? var) sk)
-                            (let-values (((type iface-id) (resolve-iface Type)))
+                            (let-values (((type iface-id) (resolve-using-iface stx Type)))
                               (if type
                                 (case sk
-                                  ((:)  (expand type var iface-id body #t #t #f))
-                                  ((:?) (expand type var iface-id body #t #t #t))
-                                  ((:-) (expand type var iface-id body #f #f #f))
-                                  ((::-) (expand type var iface-id body #f #t #f))
+                                  ((:)  (expand-using-interface type var iface-id body #t #t #f))
+                                  ((:?) (expand-using-interface type var iface-id body #t #t #t))
+                                  ((:-) (expand-using-interface type var iface-id body #f #f #f))
+                                  ((::-) (expand-using-interface type var iface-id body #f #t #f))
                                   (else (raise-syntax-error #f "Bad syntax" stx)))
                                 (raise-syntax-error #f "Bad syntax" stx))))
                            ((and (pair? r3)
                                  (stx-null? (cdr r3))
+                                 (identifier? var)
                                  (eq? sk ':?)
                                  (eq? (stx-e (car r3)) 'unchecked:))
                             (let* ((iface-id (resolve-type->identifier stx Type))
                                    (type (syntax-local-value iface-id false)))
                               (if (interface-info? type)
-                                (expand type var iface-id body #f #t #t)
+                                (expand-using-interface type var iface-id body #f #t #t)
                                 (raise-syntax-error #f "Bad syntax" stx))))
                            (else
                             (raise-syntax-error #f "Bad syntax" stx))))

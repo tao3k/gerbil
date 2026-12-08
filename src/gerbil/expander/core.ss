@@ -428,6 +428,13 @@ namespace: gx
                 (let (sym (core-fast-eval-ref-symbol (stx-car rest)))
                   (and sym
                        (not (##unbound? (##global-var-ref (##make-global-var sym))))))))
+          ((eq? hd '%#lambda)
+           (and (stx-pair? rest)
+                (stx-null? (stx-car rest))
+                (let (r2 (stx-cdr rest))
+                  (and (stx-pair? r2)
+                       (stx-null? (stx-cdr r2))
+                       (core-fast-eval-expr-ready? (stx-car r2))))))
           ((eq? hd '%#call)
            (and (stx-pair? rest)
                 (let ((rator (stx-car rest))
@@ -451,6 +458,87 @@ namespace: gx
                           (else #f)))))))
           (else #f)))))
 
+;; Compile a zero-arg closed fast-eval-ready expression into a pure thunk.
+;; Lexical symbol resolution (`core-fast-eval-ref-symbol`) and `%#quote-syntax`
+;; are frozen at definition-site `eval-syntax*` time, while global variable
+;; values are read late via `##global-var-ref` at invocation time so Scheme
+;; late-binding and SMP immutability are preserved without `##eval`.
+(def (core-fast-eval-compile-thunk stx)
+  (let ((hd (stx-e (stx-car stx)))
+        (rest (stx-cdr stx)))
+    (cond
+     ((eq? hd '%#begin-annotation)
+      (core-fast-eval-compile-thunk (stx-car (stx-cdr rest))))
+     ((eq? hd '%#quote)
+      (let ((val (syntax->datum (stx-car rest))))
+        (lambda () val)))
+     ((eq? hd '%#quote-syntax)
+      (let ((sq (core-quote-syntax (stx-car rest))))
+        (lambda () sq)))
+     ((eq? hd '%#ref)
+      (let* ((sym (core-fast-eval-ref-symbol (stx-car rest)))
+             (gv (##make-global-var sym)))
+        (lambda ()
+          (let ((val (##global-var-ref gv)))
+            (when (##unbound? val)
+              (error "Unbound global variable" sym))
+            val))))
+     ((eq? hd '%#lambda)
+      (let ((inner (core-fast-eval-compile-thunk (stx-car (stx-cdr rest)))))
+        (lambda () inner)))
+     ((eq? hd '%#call)
+      (let* ((rator (stx-car rest))
+             (sym (core-fast-eval-ref-symbol (stx-car (stx-cdr rator))))
+             (gv (##make-global-var sym))
+             (arg-thunks
+              (let lp ((r (stx-cdr rest)) (acc []))
+                (if (stx-null? r)
+                  (reverse acc)
+                  (lp (stx-cdr r) (cons (core-fast-eval-compile-thunk (stx-car r)) acc))))))
+        (cond
+         ((null? arg-thunks)
+          (lambda ()
+            (let ((fn (##global-var-ref gv)))
+              (when (##unbound? fn) (error "Unbound global variable" sym))
+              (unless (procedure? fn) (error "Operator is not a PROCEDURE" fn))
+              (fn))))
+         ((null? (cdr arg-thunks))
+          (let ((a0 (car arg-thunks)))
+            (lambda ()
+              (let ((fn (##global-var-ref gv)))
+                (when (##unbound? fn) (error "Unbound global variable" sym))
+                (unless (procedure? fn) (error "Operator is not a PROCEDURE" fn))
+                (fn (a0))))))
+         ((null? (cddr arg-thunks))
+          (let ((a0 (car arg-thunks))
+                (a1 (cadr arg-thunks)))
+            (lambda ()
+              (let ((fn (##global-var-ref gv)))
+                (when (##unbound? fn) (error "Unbound global variable" sym))
+                (unless (procedure? fn) (error "Operator is not a PROCEDURE" fn))
+                (let* ((v0 (a0)) (v1 (a1)))
+                  (fn v0 v1))))))
+         ((null? (cdddr arg-thunks))
+          (let ((a0 (car arg-thunks))
+                (a1 (cadr arg-thunks))
+                (a2 (caddr arg-thunks)))
+            (lambda ()
+              (let ((fn (##global-var-ref gv)))
+                (when (##unbound? fn) (error "Unbound global variable" sym))
+                (unless (procedure? fn) (error "Operator is not a PROCEDURE" fn))
+                (let* ((v0 (a0)) (v1 (a1)) (v2 (a2)))
+                  (fn v0 v1 v2))))))
+         (else
+          (lambda ()
+            (let ((fn (##global-var-ref gv)))
+              (when (##unbound? fn) (error "Unbound global variable" sym))
+              (unless (procedure? fn) (error "Operator is not a PROCEDURE" fn))
+              (let ((args (let lp ((r arg-thunks) (acc []))
+                            (if (null? r)
+                              (reverse acc)
+                              (lp (cdr r) (cons ((car r)) acc))))))
+                (apply fn args)))))))))))
+
 (def (core-fast-eval-expr! stx)
   (let ((hd (stx-e (stx-car stx)))
         (rest (stx-cdr stx)))
@@ -467,6 +555,8 @@ namespace: gx
         (when (##unbound? val)
           (error "Unbound global variable" sym))
         val))
+     ((eq? hd '%#lambda)
+      (core-fast-eval-compile-thunk (stx-car (stx-cdr rest))))
      ((eq? hd '%#call)
       (let* ((rator (stx-car rest))
              (sym (core-fast-eval-ref-symbol (stx-car (stx-cdr rator))))
@@ -1679,12 +1769,28 @@ namespace: gx
                    (lp (&phi-context-super c)))))
            (else #f))))))))
 
+;; Right-size whole-chain resolution cache tables by context kind to avoid
+;; repeated `__raw-table-rehash!` cascades during module expansion:
+;; open source modules hold ~1k resolved symbols (hint 1023), preludes/phi/root
+;; hold ~400-500 (hint 511), and imported modules stay compact (hint 32).
+(def (core-expander-make-chain-ctab ctx source?)
+  (make-symbolic-table
+   (if source?
+     1023
+     (let ((tid (##type-id (##structure-type ctx))))
+       (if (or (##eq? tid 'gx#prelude-context::t)
+               (##eq? tid 'gx#root-context::t)
+               (##eq? tid 'gx#phi-context::t))
+         511
+         32)))
+   0))
+
 ;; Refresh a stale source `module-context` whole-chain cache entry after an
 ;; out-of-band / cross-thread `mut-ver` mismatch (`inv_CrossThreadVersionMismatchRefreshesEntry`).
 ;; Returns the refreshed 6-slot entry `#(ctx ctab live-ver 'uncomputed 'uncomputed 'uncomputed)`.
 (def (core-expander-mru-refresh-source! cache ctx dm-idx)
   (let* ((live-ver (&module-context-mut-ver ctx))
-         (nt (make-symbolic-table 32 0))
+         (nt (core-expander-make-chain-ctab ctx #t))
          (entry (##vector ctx nt live-ver 'uncomputed 'uncomputed 'uncomputed)))
     (gc-table-set! (##vector-ref cache 10) ctx entry)
     (##vector-set! (##vector-ref cache 29) dm-idx entry)
@@ -1729,7 +1835,7 @@ namespace: gx
   (let* ((cmap (##vector-ref cache 10))
          (dm-idx (core-expander-dm-index ctx))
          (entry (or (gc-table-ref cmap ctx #f)
-                    (let ((ne (##vector ctx (make-symbolic-table 32 0) #f 'uncomputed 'uncomputed 'uncomputed)))
+                    (let ((ne (##vector ctx (core-expander-make-chain-ctab ctx #f) #f 'uncomputed 'uncomputed 'uncomputed)))
                       (gc-table-set! cmap ctx ne)
                       ne)))
          (t (##vector-ref entry 1)))
@@ -1757,7 +1863,7 @@ namespace: gx
          (prev (gc-table-ref cmap ctx #f))
          (entry (if (and prev (fx= (##vector-ref prev 2) live-ver))
                   prev
-                  (let ((ne (##vector ctx (make-symbolic-table 32 0) live-ver 'uncomputed 'uncomputed 'uncomputed)))
+                  (let ((ne (##vector ctx (core-expander-make-chain-ctab ctx #t) live-ver 'uncomputed 'uncomputed 'uncomputed)))
                     (gc-table-set! cmap ctx ne)
                     ne)))
          (t (##vector-ref entry 1)))
