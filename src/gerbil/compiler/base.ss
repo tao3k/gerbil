@@ -437,7 +437,7 @@ namespace: gxc
     (struct-instance-init! self
       (make-hash-table-symbolic)
       (make-hash-table-symbolic)
-      (make-gc-table 64))))
+      (make-gc-table 512))))
 
 ;; Thread-private direct Gambit GCHT lookup/insert for `syntax-quote` keys.
 ;; Interrupts are disabled around `need-rehash` check + `##gc-hash-table-*` so
@@ -463,14 +463,23 @@ namespace: gxc
           (__gc-table-rehash! cache gcht)
           (loop))))))
 
+;; Inline non-looping leaf fast-path probe wrapped in an interrupt-masked scope
+;; so GC cannot relocate keys between `need-rehash` check and `##gc-hash-table-ref`,
+;; eliminating cross-procedure `id-cache-ref` calls in hot identifier lookups.
+(defrule (id-cache-ref/inline cache-expr id-expr)
+  (let ((c cache-expr)
+        (k id-expr))
+    (let ()
+      (declare (not safe) (not interrupts-enabled))
+      (let ((gcht (id-cache-gcht c)))
+        (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
+                              (macro-gc-hash-table-flag-need-rehash)))
+          (let ((v (##gc-hash-table-ref gcht k)))
+            (if (##eq? v (macro-unused-obj)) #f v))
+          (id-cache-ref-slow c k))))))
+
 (def (id-cache-ref cache id)
-  (declare (not safe) (not interrupts-enabled))
-  (let ((gcht (id-cache-gcht cache)))
-    (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
-                          (macro-gc-hash-table-flag-need-rehash)))
-      (let ((v (##gc-hash-table-ref gcht id)))
-        (if (##eq? v (macro-unused-obj)) #f v))
-      (id-cache-ref-slow cache id))))
+  (id-cache-ref/inline cache id))
 
 (def (id-cache-set!-slow cache id val)
   (declare (not safe) (not interrupts-enabled))
@@ -595,6 +604,58 @@ namespace: gxc
       (make-symbol base suffix "__$" (number->string n))
       (make-symbol base suffix (gensym '__)))))
 
+;; Shared single-miss resolution helper returning `(values gid local?)` directly
+;; so `identifier-symbol+local?/stk` resolves misses with at most one cache probe.
+(def (generate-runtime-binding-id-miss/stk id stk stk-len cache)
+  (declare (not safe))
+  (let ((st (if (and (##fx>= stk-len 11) (##vector-ref stk 4))
+              (##vector-ref stk 5)
+              (current-compile-symbol-table)))
+        (bind (resolve-identifier id)))
+    (if bind
+      (let* ((eid (binding-id bind))
+             (ht (and st (symbol-table-bindings st)))
+             (local? (and (local-binding? bind) #t))
+             (gid
+              (cond
+               ((interned-symbol? eid) eid)
+               ((expander-table-ref ht eid))
+               (local?
+                (let* ((n (next-compile-local-counter!))
+                       (gid (if n
+                              (string->symbol
+                               (string-append "_%"
+                                              (strip-trailing-digits (symbol->string eid))
+                                              "$"
+                                              (number->string n)
+                                              "%_"))
+                              (generate-runtime-gensym-reference eid))))
+                  (expander-table-set! ht eid gid)
+                  gid))
+               ((module-binding? bind)
+                (let (gid
+                      (cond
+                       ((module-context-ns (module-binding-context bind))
+                        => (lambda (ns)
+                             (string->symbol (string-append ns "#" (symbol->string eid)))))
+                       (else (generate-runtime-gensym-reference eid))))
+                  (expander-table-set! ht eid gid)
+                  gid))
+               (else
+                ;; module bindings have been mapped in collect-bindings.
+                (raise-compile-error "Cannot compile reference to uninterned binding"
+                                     id eid bind)))))
+        (when cache
+          (id-cache-set! cache id (if local? (cons gid #t) gid)))
+        (values gid local?))
+      (let ((e (&AST-e id)))
+        (if (interned-symbol? e)
+          ;; implicit extern or optimizer introduced symbol
+          (values e #f)
+          ;; gensymed reference, where did you get this one?
+          (raise-compile-error "Cannot compile reference to uninterned identifier"
+                               id))))))
+
 (def (generate-runtime-binding-id/stk id stk)
   (declare (not safe))
   (cond
@@ -612,56 +673,11 @@ namespace: gxc
                            (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
                            (phi (if active? (##vector-ref stk 10) (current-expander-phi))))
                       (compile-active-id-cache st phi))))
-           (hit (and cache (id-cache-ref cache id))))
+           (hit (and cache (id-cache-ref/inline cache id))))
       (if hit
         (if (##symbol? hit) hit (##car hit))
-        (let ((st (if (and (##fx>= stk-len 11) (##vector-ref stk 4))
-                    (##vector-ref stk 5)
-                    (current-compile-symbol-table)))
-              (bind (resolve-identifier id)))
-          (if bind
-            (let* ((eid (binding-id bind))
-                   (ht (and st (symbol-table-bindings st)))
-                   (local? (local-binding? bind))
-                   (gid
-                    (cond
-                     ((interned-symbol? eid) eid)
-                     ((expander-table-ref ht eid))
-                     (local?
-                      (let* ((n (next-compile-local-counter!))
-                             (gid (if n
-                                    (string->symbol
-                                     (string-append "_%"
-                                                    (strip-trailing-digits (symbol->string eid))
-                                                    "$"
-                                                    (number->string n)
-                                                    "%_"))
-                                    (generate-runtime-gensym-reference eid))))
-                        (expander-table-set! ht eid gid)
-                        gid))
-                     ((module-binding? bind)
-                      (let (gid
-                            (cond
-                             ((module-context-ns (module-binding-context bind))
-                              => (lambda (ns)
-                                   (string->symbol (string-append ns "#" (symbol->string eid)))))
-                             (else (generate-runtime-gensym-reference eid))))
-                        (expander-table-set! ht eid gid)
-                        gid))
-                     (else
-                      ;; module bindings have been mapped in collect-bindings.
-                      (raise-compile-error "Cannot compile reference to uninterned binding"
-                                           id eid bind)))))
-              (when cache
-                (id-cache-set! cache id (if local? (cons gid #t) gid)))
-              gid)
-            (let ((e (&AST-e id)))
-              (if (interned-symbol? e)
-                ;; implicit extern or optimizer introduced symbol
-                e
-                ;; gensymed reference, where did you get this one?
-                (raise-compile-error "Cannot compile reference to uninterned identifier"
-                                     id))))))))
+        (let-values (((gid _local?) (generate-runtime-binding-id-miss/stk id stk stk-len cache)))
+          gid))))
    (else
     (let ((e (stx-e id)))
       (if (interned-symbol? e)
@@ -693,19 +709,12 @@ namespace: gxc
                            (st (if active? (##vector-ref stk 5) (current-compile-symbol-table)))
                            (phi (if active? (##vector-ref stk 10) (current-expander-phi))))
                       (compile-active-id-cache st phi))))
-           (hit (and cache (id-cache-ref cache id))))
+           (hit (and cache (id-cache-ref/inline cache id))))
       (if hit
         (if (##symbol? hit)
           (values hit #f)
           (values (##car hit) #t))
-        (let ((sym (generate-runtime-binding-id/stk id stk)))
-          (let ((hit2 (and cache (id-cache-ref cache id))))
-            (if hit2
-              (if (##symbol? hit2)
-                (values hit2 #f)
-                (values (##car hit2) #t))
-              (let ((bind (resolve-identifier id)))
-                (values sym (and bind (local-binding? bind) #t)))))))))
+        (generate-runtime-binding-id-miss/stk id stk stk-len cache))))
    (else
     (let ((sym (stx-e id))
           (le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))

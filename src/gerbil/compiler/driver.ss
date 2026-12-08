@@ -19,7 +19,7 @@ namespace: gxc
         gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode gsc-skip-phi-native?
         gsc-resolve-fast-runtime-flag gsc-skip-runtime-native?
         scm-code-has-foreign? scm-file-has-foreign-forms?
-        emit-scm-code files-byte-equal? u8vector-range-equal?
+        emit-scm-code files-byte-equal? files-byte-equal-ignoring-timestamp? u8vector-range-equal?
         emit-compiled-ssib!
         emit-compiled-ssxib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
@@ -1570,23 +1570,27 @@ namespace: gxc
     (reverse (unbox modules))))
 
 ;;; utilities
-(def (u8vector-find-bytes hay needle)
-  (let ((hlen (u8vector-length hay))
-        (nlen (u8vector-length needle)))
-    (if (or (fx= nlen 0) (fx> nlen hlen))
+(def (u8vector-find-bytes/len hay hlen needle)
+  (let ((nlen (u8vector-length needle)))
+    (if (or (fx= nlen 0) (fx> nlen hlen) (fx> hlen (u8vector-length hay)))
       #f
       (let ((limit (fx- hlen nlen)))
-        (let outer ((i 0))
-          (cond
-           ((fx> i limit) #f)
-           ((let inner ((j 0))
-              (cond
-               ((fx= j nlen) #t)
-               ((fx= (u8vector-ref hay (fx+ i j)) (u8vector-ref needle j))
-                (inner (fx1+ j)))
-               (else #f)))
-            i)
-           (else (outer (fx1+ i)))))))))
+        (let ()
+          (declare (not safe))
+          (let outer ((i 0))
+            (cond
+             ((##fx> i limit) #f)
+             ((let inner ((j 0))
+                (cond
+                 ((##fx= j nlen) #t)
+                 ((##fx= (##u8vector-ref hay (##fx+ i j)) (##u8vector-ref needle j))
+                  (inner (##fx+ j 1)))
+                 (else #f)))
+              i)
+             (else (outer (##fx+ i 1))))))))))
+
+(def (u8vector-find-bytes hay needle)
+  (u8vector-find-bytes/len hay (u8vector-length hay) needle))
 
 (def (u8vector-range-equal? a off-a b off-b len)
   (let ((la (u8vector-length a))
@@ -1608,8 +1612,9 @@ namespace: gxc
             (lp (##fx+ i 1)))
            (else #f))))))))
 
-(def (u8vector-scan-ws-digits-to-rparen v start)
-  (let ((len (u8vector-length v)))
+(def (u8vector-scan-ws-digits-to-rparen/len v start len)
+  (if (or (fx< start 0) (fx> len (u8vector-length v)))
+    #f
     (let skip-ws ((i start) (ws 0))
       (if (fx>= i len)
         #f
@@ -1628,9 +1633,10 @@ namespace: gxc
                   j)
                  (else #f))))))))))
 
-;; Compare two emitted ~0.scm files byte-for-byte while ignoring ONLY the
-;; whitespace/digits inside the canonical `(define <ts-sym> <digits>)` header form.
-(def (files-byte-equal-ignoring-timestamp? path-a path-b ts-sym)
+(def (u8vector-scan-ws-digits-to-rparen v start)
+  (u8vector-scan-ws-digits-to-rparen/len v start (u8vector-length v)))
+
+(def (files-byte-equal-ignoring-timestamp/full? path-a path-b ts-sym)
   (let* ((a (read-file-bytes path-a))
          (b (read-file-bytes path-b))
          (la (u8vector-length a))
@@ -1651,6 +1657,105 @@ namespace: gxc
                           (rem-b (fx- lb eb)))
                       (and (fx= rem-a rem-b)
                            (u8vector-range-equal? a ea b eb rem-a))))))))))
+
+;; Compare two emitted ~0.scm files byte-for-byte while ignoring ONLY the
+;; whitespace/digits inside the canonical `(define <ts-sym> <digits>)` header form.
+;; Streams 64KB chunks in O(1) memory (`128 KB` total) with offset-aligned tail
+;; comparison and falls back to full-file scan only when the marker lies outside
+;; or straddles the 64KB chunk-0 boundary.
+(def (files-byte-equal-ignoring-timestamp? path-a path-b ts-sym)
+  (and (file-exists? path-a)
+       (file-exists? path-b)
+       (let ((sa (file-info-size (file-info path-a)))
+             (sb (file-info-size (file-info path-b))))
+         (let ((res
+                (call-with-input-file path-a
+                  (lambda (port-a)
+                    (call-with-input-file path-b
+                      (lambda (port-b)
+                        (let* ((buf-a (make-u8vector 65536))
+                               (buf-b (make-u8vector 65536))
+                               (na (read-subu8vector buf-a 0 65536 port-a))
+                               (nb (read-subu8vector buf-b 0 65536 port-b))
+                               (chunk0-eq?
+                                (and (fx= sa sb)
+                                     (fx= na nb)
+                                     (if (fx= na 65536)
+                                       (##equal? buf-a buf-b)
+                                       (u8vector-range-equal? buf-a 0 buf-b 0 na)))))
+                          (if chunk0-eq?
+                            ;; Exact-match fast streaming path; if a later chunk differs,
+                            ;; signal `'fallback` in case the timestamp header lies past 64KB.
+                            (if (fx< na 65536)
+                              #t
+                              (let lp ()
+                                (let ((ra (read-subu8vector buf-a 0 65536 port-a))
+                                      (rb (read-subu8vector buf-b 0 65536 port-b)))
+                                  (cond
+                                   ((not (fx= ra rb)) 'fallback)
+                                   ((fx= ra 0) #t)
+                                   ((fx= ra 65536)
+                                    (if (##equal? buf-a buf-b)
+                                      (lp)
+                                      'fallback))
+                                   (else
+                                    (if (u8vector-range-equal? buf-a 0 buf-b 0 ra)
+                                      (lp)
+                                      'fallback))))))
+                            ;; Locate canonical timestamp marker within chunk 0.
+                            (let* ((marker (string->utf8 (string-append "(define " (object->string ts-sym))))
+                                   (mlen (u8vector-length marker))
+                                   (pa (u8vector-find-bytes/len buf-a na marker))
+                                   (pb (u8vector-find-bytes/len buf-b nb marker)))
+                              (cond
+                               ((and pa pb (fx= pa pb))
+                                (if (not (u8vector-range-equal? buf-a 0 buf-b 0 (fx+ pa mlen)))
+                                  #f
+                                  (let ((ea (u8vector-scan-ws-digits-to-rparen/len buf-a (fx+ pa mlen) na))
+                                        (eb (u8vector-scan-ws-digits-to-rparen/len buf-b (fx+ pb mlen) nb)))
+                                    (cond
+                                     ((and ea eb)
+                                      (if (not (fx= (fx- sa ea) (fx- sb eb)))
+                                        #f
+                                        ;; Stream two-cursor aligned comparison over tail bytes.
+                                        (let lp ((pos-a ea) (len-a na) (pos-b eb) (len-b nb))
+                                          (let ((rem-a (fx- len-a pos-a))
+                                                (rem-b (fx- len-b pos-b)))
+                                            (cond
+                                             ((and (fx= rem-a 0) (fx= rem-b 0))
+                                              (let ((ra (read-subu8vector buf-a 0 65536 port-a))
+                                                    (rb (read-subu8vector buf-b 0 65536 port-b)))
+                                                (cond
+                                                 ((and (fx= ra 0) (fx= rb 0)) #t)
+                                                 ((or (fx= ra 0) (fx= rb 0)) #f)
+                                                 ((and (fx= ra 65536) (fx= rb 65536))
+                                                  (if (##equal? buf-a buf-b)
+                                                    (lp 0 0 0 0)
+                                                    #f))
+                                                 (else
+                                                  (lp 0 ra 0 rb)))))
+                                             ((fx= rem-a 0)
+                                              (let ((ra (read-subu8vector buf-a 0 65536 port-a)))
+                                                (if (fx= ra 0) #f (lp 0 ra pos-b len-b))))
+                                             ((fx= rem-b 0)
+                                              (let ((rb (read-subu8vector buf-b 0 65536 port-b)))
+                                                (if (fx= rb 0) #f (lp pos-a len-a 0 rb))))
+                                             (else
+                                              (let ((n (fxmin rem-a rem-b)))
+                                                (if (u8vector-range-equal? buf-a pos-a buf-b pos-b n)
+                                                  (lp (fx+ pos-a n) len-a (fx+ pos-b n) len-b)
+                                                  #f))))))))
+                                     ((and (fx<= sa 65536) (fx<= sb 65536))
+                                      #f)
+                                     (else
+                                      'fallback)))))
+                               ((and (fx<= sa 65536) (fx<= sb 65536))
+                                #f)
+                               (else
+                                'fallback)))))))))))
+           (if (eq? res 'fallback)
+             (files-byte-equal-ignoring-timestamp/full? path-a path-b ts-sym)
+             res)))))
 
 ;; Canonical compile-options signature for a dynamic `.scm` unit so runtime
 ;; ~0.scm Early Cutoff and unified bundle-to-exe object sharing
@@ -2138,6 +2243,26 @@ namespace: gxc
                (not (##fx= c 92))
                (lp (##fx+ i 1))))))))
 
+;; Classify a string for zero-flush buffered `.scm` emission:
+;;   0 = plain printable ASCII (no escapes -> single `##substring-move!`)
+;;   1 = escapable ASCII (contains `\"`, `\\`, `\t`, `\n`, `\r`, all others 32..126)
+;;   2 = exotic control or non-ASCII (delegate to Gambit `write` after flush)
+(def (scm-string-emit-kind str)
+  (declare (not safe))
+  (let ((n (##string-length str)))
+    (let lp ((i 0) (need-esc? #f))
+      (if (##fx>= i n)
+        (if need-esc? 1 0)
+        (let ((c (##char->integer (##string-ref str i))))
+          (cond
+           ((and (##fx>= c 32) (##fx<= c 126))
+            (if (or (##fx= c 34) (##fx= c 92))
+              (lp (##fx+ i 1) #t)
+              (lp (##fx+ i 1) need-esc?)))
+           ((or (##fx= c 9) (##fx= c 10) (##fx= c 13))
+            (lp (##fx+ i 1) #t))
+           (else 2)))))))
+
 ;; Fast buffered non-debug `.scm` S-expression writer.
 ;; Eliminates Gambit `write`'s global `marktable` GC-hash-table traversal across
 ;; acyclic generated code trees while flushing and delegating every compound
@@ -2178,6 +2303,23 @@ namespace: gxc
                 (flush!)
                 (##substring-move! s 0 slen buf 0)
                 (set! pos slen))))))
+        (def (put-escaped-ascii-string! s)
+          (declare (not safe))
+          (put-char! #\")
+          (let ((n (##string-length s)))
+            (let lp ((i 0))
+              (when (##fx< i n)
+                (let* ((ch (##string-ref s i))
+                       (c (##char->integer ch)))
+                  (cond
+                   ((##fx= c 34) (put-str! "\\\""))
+                   ((##fx= c 92) (put-str! "\\\\"))
+                   ((##fx= c 10) (put-str! "\\n"))
+                   ((##fx= c 9)  (put-str! "\\t"))
+                   ((##fx= c 13) (put-str! "\\r"))
+                   (else (put-char! ch))))
+                (lp (##fx+ i 1)))))
+          (put-char! #\"))
         (def (fallback! x)
           (flush!)
           (write x port))
@@ -2203,7 +2345,8 @@ namespace: gxc
                   (let ((v (##car tl)))
                     (put-char! #\')
                     (if (or (##symbol? v) (##null? v) (##fixnum? v)
-                            (##boolean? v) (##string? v) (##keyword? v))
+                            (##boolean? v) (##string? v) (##keyword? v)
+                            (##eq? v #!void) (##char? v))
                       (emit! v (##fx- depth 1))
                       (fallback! v))))
                  ((or (##eq? hd 'quasiquote)
@@ -2234,13 +2377,30 @@ namespace: gxc
               (put-str! (##number->string x 10))))
            ((##boolean? x)
             (put-str! (if x "#t" "#f")))
+           ((##eq? x #!void)
+            (put-str! "#!void"))
            ((##string? x)
-            (if (scm-plain-string? x)
-              (begin
+            (let ((kind (scm-string-emit-kind x)))
+              (cond
+               ((##fx= kind 0)
                 (put-char! #\")
                 (put-str! x)
                 (put-char! #\"))
-              (fallback! x)))
+               ((##fx= kind 1)
+                (put-escaped-ascii-string! x))
+               (else
+                (fallback! x)))))
+           ((##char? x)
+            (let ((c (##char->integer x)))
+              (cond
+               ((and (##fx>= c 33) (##fx<= c 126))
+                (put-str! "#\\")
+                (put-char! x))
+               ((##fx= c 32) (put-str! "#\\space"))
+               ((##fx= c 10) (put-str! "#\\newline"))
+               ((##fx= c 9)  (put-str! "#\\tab"))
+               ((##fx= c 13) (put-str! "#\\return"))
+               (else (fallback! x)))))
            ((##keyword? x)
             (if (##uninterned-keyword? x)
               (fallback! x)
