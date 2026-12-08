@@ -119,7 +119,7 @@
             (outer-mut (make-hash-table-symbolic))
             (st (make-symbol-table))
             (stk (make-compile-context-stack)))
-        (check (fx= (vector-length stk) 11) => #t)
+        (check (fx>= (vector-length stk) 11) => #t)
         (parameterize ((current-compile-context-stack stk)
                        (current-compile-symbol-table st)
                        (current-compile-local-type outer-lt)

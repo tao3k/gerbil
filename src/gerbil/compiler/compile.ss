@@ -327,6 +327,30 @@ namespace: gxc
          (compile-e self (module-context-code ctx)))))))
 
 ;;; runtime code generation
+(def (double-hash-symbol? sym)
+  (declare (not safe))
+  (and (##symbol? sym)
+       (let* ((s (##symbol->string sym))
+              (n (##string-length s)))
+         (and (##fx>= n 2)
+              (##char=? (##string-ref s 0) #\#)
+              (##char=? (##string-ref s 1) #\#)))))
+
+(defrules with-primitive-bind+args/frame ()
+  ((_ self frame (bind args init) body ...)
+   (let lp ((rest init)
+            (bind [])
+            (args []))
+     (match rest
+       ([e . rest]
+        (let* ((ee (compile-ast-e* e))
+               (tag (and (##pair? ee) (compile-ast-head-e (##car ee)))))
+          (if (or (##eq? tag '%#ref) (##eq? tag '%#quote))
+            (lp rest bind (##cons (compile-e-fast self e frame) args))
+            (let ((tmp (generate-compiler-temporary '__tmp)))
+              (lp rest (##cons [tmp (compile-e-fast self e frame)] bind) (##cons tmp args))))))
+       (else body ...)))))
+
 (defrules with-primitive-bind+args ()
   ((_ (bind args init) body ...)
    (let lp ((rest init)
@@ -377,63 +401,67 @@ namespace: gxc
 (def (generate-runtime-empty self stx)
   '(begin))
 
-(def (generate-runtime-begin% self stx)
-  (def (simplify body)
-    (let lp ((rest body) (stack []) (r []))
-      (match rest
-        ([hd . rest*]
-         (match hd
-           (['begin . exprs]
-            (if (null? rest*)
-              (lp exprs stack r)
-              (lp exprs (cons rest* stack) r)))
-           (['quote _]
-            (if (and (null? rest*) (null? stack))
-              (lp rest* stack (cons hd r))
-              (lp rest* stack r)))
-           ((? symbol?)
-            (if (and (null? rest*) (null? stack))
-              (lp rest* stack (cons hd r))
-              (lp rest* stack r)))
-           (else
-            (lp rest* stack (cons hd r)))))
-        (else
-         (if (null? stack)
-           (reverse r)
-           (lp (car stack) (cdr stack) r))))))
+(def (generate-runtime-begin-simplify body)
+  (let lp ((rest body) (stack []) (r []))
+    (match rest
+      ([hd . rest*]
+       (match hd
+         (['begin . exprs]
+          (if (null? rest*)
+            (lp exprs stack r)
+            (lp exprs (cons rest* stack) r)))
+         (['quote _]
+          (if (and (null? rest*) (null? stack))
+            (lp rest* stack (cons hd r))
+            (lp rest* stack r)))
+         ((? symbol?)
+          (if (and (null? rest*) (null? stack))
+            (lp rest* stack (cons hd r))
+            (lp rest* stack r)))
+         (else
+          (lp rest* stack (cons hd r)))))
+      (else
+       (if (null? stack)
+         (reverse r)
+         (lp (car stack) (cdr stack) r))))))
 
-  (ast-case stx ()
-    ((_ . body)
-     (let* ((body (map (cut compile-e self <>) #'body))
-            (body (simplify body)))
-       (if (fx= (length body) 1)
-         (car body)
-         ['begin body ...])))))
+(def (generate-runtime-begin/frame self _stx e frame)
+  (let* ((body (compile-e-map/frame self (##cdr e) frame))
+         (body (generate-runtime-begin-simplify body)))
+    (if (and (##pair? body) (##null? (##cdr body)))
+      (##car body)
+      (##cons 'begin body))))
+
+(def (generate-runtime-begin% self stx)
+  (generate-runtime-begin/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (generate-runtime-begin-foreign% self stx)
   (ast-case stx ()
     ((_ . body)
      ['begin (syntax->datum #'body) ...])))
 
+(def (generate-runtime-begin-annotation/frame self _stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (ann (##car tail))
+         (expr (##car (compile-ast-e* (##cdr tail)))))
+    (if (identifier? ann)
+      ;; context annotation mark
+      (compile-e-fast self expr frame)
+      (let ((ae (compile-ast-e* ann)))
+        (if (and (##pair? ae)
+                 (identifier? (##car ae))
+                 (let ((asym (compile-ast-head-e (##car ae))))
+                   (not (memq asym gambit-annotations))))
+          (if (##eq? (compile-ast-head-e (##car ae)) '@inline)
+            '(begin)
+            (compile-e-fast self expr frame))
+          (let ((decls (stx-map syntax->datum ann)))
+            (parameterize ((current-compile-decls (append decls (current-compile-decls))))
+              ['begin ['declare decls ...]
+                      (compile-e-fast self expr frame)])))))))
+
 (def (generate-runtime-begin-annotation% self stx)
-  (ast-case stx ()
-    ((_ ann expr)
-     (identifier? #'ann) ; context annotation mark
-     ;; TODO track the annotation context in parameter
-     (compile-e self #'expr))
-    ((_ (ann param ...) expr)
-     (and (identifier? #'ann) ; extended optimizer annotation?
-          (not (memq (stx-e #'ann) gambit-annotations)))
-     (if (memq (stx-e #'ann) '(@inline))
-       ;; optimizer declaration, skip
-       '(begin)
-       ;; other annotations
-       (compile-e self #'expr)))
-    ((_ ann expr)
-     (let (decls (map syntax->datum #'ann))
-       (parameterize ((current-compile-decls (append decls (current-compile-decls))))
-         ['begin ['declare decls ...]
-                 (compile-e self #'expr)])))))
+  (generate-runtime-begin-annotation/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (generate-runtime-declare% self stx)
   (ast-case stx ()
@@ -600,22 +628,39 @@ namespace: gxc
         '(declare (not safe))
         ['##list-tail ['##values->list var] i]]))))
 
+(def (generate-runtime-lambda-head/stk hd stk)
+  (let recur ((cur hd))
+    (let ((e (compile-ast-e* cur)))
+      (cond
+       ((##pair? e)
+        (##cons (generate-runtime-binding-id*/stk (##car e) stk)
+                (recur (##cdr e))))
+       ((##null? e) '())
+       (else (generate-runtime-binding-id*/stk cur stk))))))
+
+(def (generate-runtime-lambda-form/frame self hd body frame)
+  (let* ((stk (and frame (##vector-ref frame 4)))
+         (hd* (generate-runtime-lambda-head/stk hd stk))
+         (body* (compile-e-fast self body frame))
+         (body-forms (if (and (##pair? body*) (##eq? (##car body*) 'begin))
+                       (##cdr body*)
+                       (##list body*))))
+    (##cons 'lambda (##cons hd* body-forms))))
+
+(def (generate-runtime-lambda/frame self _stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (hd (##car tail))
+         (body (##car (compile-ast-e* (##cdr tail)))))
+    (generate-runtime-lambda-form/frame self hd body frame)))
+
 (def (generate-runtime-lambda% self stx)
-  (ast-case stx ()
-    ((_ hd body)
-     (generate-runtime-lambda-form self #'hd #'body))))
+  (generate-runtime-lambda/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (generate-runtime-lambda-form self hd body)
-  (let* ((hd (generate-runtime-lambda-head hd))
-         (body (compile-e self body))
-         (body
-          (match body
-            (['begin . exprs] exprs)
-            (else [body]))))
-    ['lambda hd body ...]))
+  (generate-runtime-lambda-form/frame self hd body (current-compile-pass-frame)))
 
 (def (generate-runtime-lambda-head hd)
-  (stx-map generate-runtime-binding-id* hd))
+  (generate-runtime-lambda-head/stk hd (current-compile-context-stack)))
 
 (def (generate-runtime-case-lambda% self stx)
   (def (dispatch-case? hd body)
@@ -906,19 +951,81 @@ namespace: gxc
       ([] #t)
       (else #f))))
 
-(def (generate-runtime-simple-let self form hd body compiled-body?)
-  (def (generate1 bind)
-    (with ([[id] expr] bind)
-      [(generate-runtime-binding-id* id) (compile-e self expr)]))
+(def (generate-runtime-simple-let/frame self form hd body compiled-body? frame)
+  (let* ((stk (and frame (##vector-ref frame 4)))
+         (bind (let lp ((rest hd) (acc '()))
+                 (if (##pair? rest)
+                   (let* ((b (##car rest))
+                          (id (##caar b))
+                          (expr (##cadr b)))
+                     (lp (##cdr rest)
+                         (##cons (##list (generate-runtime-binding-id*/stk id stk)
+                                         (compile-e-fast self expr frame))
+                                 acc)))
+                   (reverse acc))))
+         (body* (if compiled-body?
+                  body
+                  (compile-e-fast self body frame)))
+         (body-forms (if (and (##pair? body*) (##eq? (##car body*) 'begin))
+                       (##cdr body*)
+                       (##list body*))))
+    (##cons form (##cons bind body-forms))))
 
-  (let* ((bind (map generate1 hd))
-         (body (if compiled-body? body
-                   (compile-e self body)))
-         (body
-          (match body
-            (['begin . exprs] exprs)
-            (else [body]))))
-    [form bind body ...]))
+(def (generate-runtime-simple-let self form hd body compiled-body?)
+  (generate-runtime-simple-let/frame self form hd body compiled-body? (current-compile-pass-frame)))
+
+(def (generate-runtime-let-values/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (hd (##car tail))
+         (body (##car (compile-ast-e* (##cdr tail)))))
+    (if (generate-runtime-simple-let? hd)
+      (let* ((code (generate-runtime-simple-let/frame self 'let hd body #f frame))
+             (code (match code
+                     (['let [] expr] expr)
+                     (['let [[id expr]] ['let [] . b]] ['let [[id expr]] . b])
+                     (['let [[id1 expr1]] ['let [[id2 expr2]] . b]]
+                      ['let* [[id1 expr1] [id2 expr2]] . b])
+                     (['let [[id1 expr1]] ['let* bind . b]]
+                      ['let* [[id1 expr1] . bind] . b])
+                     (else code))))
+        (if (current-compile-boolean-context)
+          (match code
+            (['let [[id expr1]] ['if (eq? id) (eq? id) expr2]]
+             (if (let symbol-in? ((expr expr2))
+                   (cond
+                    ((##eq? expr id) #t)
+                    ((##pair? expr)
+                     (and (not (##eq? (##car expr) 'quote))
+                          (or (symbol-in? (##car expr))
+                              (symbol-in? (##cdr expr)))))
+                    (else #f)))
+               code
+               (if (and (##pair? expr2) (##eq? (##car expr2) 'or))
+                 (##cons 'or (##cons expr1 (##cdr expr2)))
+                 (##list 'or expr1 expr2))))
+            (else code))
+          code))
+      (generate-runtime-let-values% self stx))))
+
+(def (generate-runtime-letrec-values/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (hd (##car tail))
+         (body (##car (compile-ast-e* (##cdr tail)))))
+    (if (generate-runtime-simple-let? hd)
+      (generate-runtime-simple-let/frame self 'letrec hd body #f frame)
+      (generate-runtime-letrec-values% self stx))))
+
+(def (generate-runtime-quote/frame self stx e _frame)
+  (let ((d (compile-ast-e* (##car (compile-ast-e* (##cdr e))))))
+    (if (or (##null? d)
+            (##fixnum? d)
+            (##boolean? d)
+            (##char? d)
+            (##string? d)
+            (##keyword? d)
+            (interned-symbol? d))
+      (##list 'quote d)
+      (generate-runtime-quote% self stx))))
 
 (def (generate-runtime-quote% self stx)
   (def (generate1 datum)
@@ -950,82 +1057,125 @@ namespace: gxc
     ((_ datum)
      ['quote (generate1 (stx-e #'datum))])))
 
-(def (generate-runtime-call% self stx)
-  (def (compile-call rator rands)
-    (let ((rator (compile-e self rator))
-          (rands (map (cut compile-e self <>) rands)))
-      (ast-case rator (letrec lambda)
-        ;; decompile let loops -- Gambit optimizes them
-        ((letrec ((id (lambda (arg ...) body ...))) ret)
-         (eq? #'id #'ret)
-         (if (fx= (length rands) (length #'(arg ...)))
-           (let* ((id #'id)
-                  (args #'(arg ...))
-                  (body #'(body ...))
-                  (init (map list args rands)))
-             ['let id init body ...])
-           (raise-compile-error "Illegal loop application; arity mismatch"
-                                stx #'(arg ...) rands)))
-        (_ (cons rator rands)))))
+(def (generate-runtime-call-finish stx rator* rands*)
+  (if (and (##pair? rator*) (##eq? (##car rator*) 'letrec))
+    (ast-case rator* (letrec lambda)
+      ;; decompile let loops -- Gambit optimizes them
+      ((letrec ((id (lambda (arg ...) body ...))) ret)
+       (eq? #'id #'ret)
+       (if (fx= (length rands*) (length #'(arg ...)))
+         (let* ((id #'id)
+                (args #'(arg ...))
+                (body #'(body ...))
+                (init (map list args rands*)))
+           ['let id init body ...])
+         (raise-compile-error "Illegal loop application; arity mismatch"
+                              stx #'(arg ...) rands*)))
+      (_ (##cons rator* rands*)))
+    (##cons rator* rands*)))
 
-  (ast-case stx ()
-    ((_ rator rand ...)
-     ;; see gambit#422
-     (with-inline-unsafe-primitives (compile-call #'rator #'(rand ...))
-       (ast-case #'rator (%#ref)
-         ((%#ref _)
-          (let (f (compile-e self #'rator))
-            (if (and (string-prefix? "##" (symbol->string f))
+(def (generate-runtime-call/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (rator (##car tail))
+         (rands (##cdr tail)))
+    (with-inline-unsafe-primitives
+        (generate-runtime-call-finish
+         stx
+         (compile-e-fast self rator frame)
+         (compile-e-map/frame self rands frame))
+      (let ((re (compile-ast-e* rator)))
+        (if (and (##pair? re)
+                 (##eq? (compile-ast-head-e (##car re)) '%#ref))
+          (let ((f (compile-e-fast self rator frame)))
+            (if (and (double-hash-symbol? f)
                      (not (memq f checked-primitives)))
-              (with-primitive-bind+args (bind args (reverse #'(rand ...)))
-                ['let [bind ...]
-                  '(declare (not safe))
-                  (cons f args)])
-              (compile-call #'rator #'(rand ...)))))
-         (_ (compile-call #'rator #'(rand ...))))))))
+              (let ((rands-list (if (or (##pair? rands) (##null? rands))
+                                  rands
+                                  (syntax->list rands))))
+                (with-primitive-bind+args/frame self frame (bind args (reverse rands-list))
+                  ['let bind
+                    '(declare (not safe))
+                    (##cons f args)]))
+              (generate-runtime-call-finish
+               stx
+               f
+               (compile-e-map/frame self rands frame))))
+          (generate-runtime-call-finish
+           stx
+           (compile-e-fast self rator frame)
+           (compile-e-map/frame self rands frame)))))))
+
+(def (generate-runtime-call% self stx)
+  (generate-runtime-call/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
+
+(def (generate-runtime-call-unchecked/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (rator (##car tail))
+         (rands (##cdr tail))
+         (re (compile-ast-e* rator)))
+    (if (and (##pair? re)
+             (##eq? (compile-ast-head-e (##car re)) '%#ref))
+      (if (current-compile-decls-unsafe?)
+        (generate-runtime-call/frame self stx e frame)
+        (let ((f (compile-e-fast self rator frame))
+              (rands-list (if (or (##pair? rands) (##null? rands))
+                            rands
+                            (syntax->list rands))))
+          (with-primitive-bind+args/frame self frame (bind args (reverse rands-list))
+            ['let bind
+              '(declare (not safe))
+              (##cons f args)])))
+      (generate-runtime-call/frame self stx e frame))))
 
 (def (generate-runtime-call-unchecked% self stx)
-  (ast-case stx (%#ref)
-    ((_ (%#ref rator) rand ...)
-     (if (current-compile-decls-unsafe?)
-       (generate-runtime-call% self stx)
-       (let (f (compile-e self #'(%#ref rator)))
-         (with-primitive-bind+args (bind args (reverse #'(rand ...)))
-           ['let [bind ...]
-             '(declare (not safe))
-             (cons f args)]))))
-    (_ (generate-runtime-call% self stx))))
+  (generate-runtime-call-unchecked/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
+
+(def (generate-runtime-if/frame self _stx e frame)
+  (let* ((t1 (compile-ast-e* (##cdr e)))
+         (test (##car t1))
+         (t2 (compile-ast-e* (##cdr t1)))
+         (K (##car t2))
+         (E (##car (compile-ast-e* (##cdr t2)))))
+    (if (current-compile-boolean-context)
+      (let ((test* (compile-e-fast self test frame))
+            (K* (compile-e-fast self K frame))
+            (E* (compile-e-fast self E frame)))
+        (if (and (##pair? E*)
+                 (##eq? (##car E*) 'quote)
+                 (##pair? (##cdr E*))
+                 (##null? (##cddr E*))
+                 (not (##cadr E*)))
+          (if (and (##pair? K*) (##eq? (##car K*) 'and))
+            (##cons 'and (##cons test* (##cdr K*)))
+            (##list 'and test* K*))
+          (##list 'if test* K* E*)))
+      (##list 'if
+              (parameterize ((current-compile-boolean-context #t))
+                (compile-e-fast self test frame))
+              (compile-e-fast self K frame)
+              (compile-e-fast self E frame)))))
 
 (def (generate-runtime-if% self stx)
-  (def (simplify code)
-    (match code
-      (['if test expr ['quote #f]]
-       (match expr
-         (['and . exprs]
-          ['and test . exprs])
-         (else
-          ['and test expr])))
-      (else code)))
+  (generate-runtime-if/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
-  (ast-case stx ()
-    ((_ test K E)
-     (if (current-compile-boolean-context)
-       (simplify ['if (compile-e self #'test) (compile-e self #'K) (compile-e self #'E)])
-       ['if (parameterize ((current-compile-boolean-context #t))
-              (compile-e self #'test))
-         (compile-e self #'K)
-         (compile-e self #'E)]))))
+(def (generate-runtime-ref/frame _self _stx e frame)
+  (generate-runtime-binding-id/stk
+   (##car (compile-ast-e* (##cdr e)))
+   (and frame (##vector-ref frame 4))))
 
 (def (generate-runtime-ref% self stx)
-  (ast-case stx ()
-    ((_ id)
-     (generate-runtime-binding-id #'id))))
+  (generate-runtime-ref/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
+
+(def (generate-runtime-setq/frame self _stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (id (##car tail))
+         (expr (##car (compile-ast-e* (##cdr tail)))))
+    (##list 'set!
+            (generate-runtime-binding-id/stk id (and frame (##vector-ref frame 4)))
+            (compile-e-fast self expr frame))))
 
 (def (generate-runtime-setq% self stx)
-  (ast-case stx ()
-    ((_ id expr)
-     ['set! (generate-runtime-binding-id #'id)
-       (compile-e self #'expr)])))
+  (generate-runtime-setq/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (generate-runtime-struct-instancep% self stx)
   (ast-case stx ()
@@ -1966,3 +2116,16 @@ namespace: gxc
      (alet* ((c1 (compile-e self #'K))
              (c2 (compile-e self #'E)))
        (and (fx= c1 c2) c1)))))
+
+;; Register 4-arg `(self stx e frame)` runtime codegen handlers in CAS registry.
+(register-compile-frame-handler! generate-runtime-ref% generate-runtime-ref/frame)
+(register-compile-frame-handler! generate-runtime-quote% generate-runtime-quote/frame)
+(register-compile-frame-handler! generate-runtime-call% generate-runtime-call/frame)
+(register-compile-frame-handler! generate-runtime-call-unchecked% generate-runtime-call-unchecked/frame)
+(register-compile-frame-handler! generate-runtime-begin-annotation% generate-runtime-begin-annotation/frame)
+(register-compile-frame-handler! generate-runtime-if% generate-runtime-if/frame)
+(register-compile-frame-handler! generate-runtime-begin% generate-runtime-begin/frame)
+(register-compile-frame-handler! generate-runtime-let-values% generate-runtime-let-values/frame)
+(register-compile-frame-handler! generate-runtime-letrec-values% generate-runtime-letrec-values/frame)
+(register-compile-frame-handler! generate-runtime-lambda% generate-runtime-lambda/frame)
+(register-compile-frame-handler! generate-runtime-setq% generate-runtime-setq/frame)

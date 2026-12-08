@@ -22,7 +22,7 @@ namespace: gxc
          (active? (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4)))
          (sym (identifier-symbol/stk id stk))
          (muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
-    (and muts (compile-symtab-get muts sym))))
+    (and muts (compile-symtab-get* muts sym))))
 
 ;; Only immutable local bindings are immune to cross-module setters / SMP writes.
 (def (local-binding-id? id sym)
@@ -38,7 +38,7 @@ namespace: gxc
            (let ((muts (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
                          (##vector-ref stk 7)
                          (current-compile-mutators))))
-             (not (and muts (compile-symtab-get muts sym))))))))
+             (not (and muts (compile-symtab-get* muts sym))))))))
 
 ;; method to collect top level type information; types for top level bindings
 (defcompile-method (apply-collect-top-level-type-info)
@@ -183,26 +183,42 @@ namespace: gxc
            (_ (lp #'expr)))))
       #f)))
 
+(def (extract-lambda-signature/stk stx stk)
+  (declare (not safe))
+  (let lp ((cur stx))
+    (let ((e (compile-ast-e* cur)))
+      (if (##pair? e)
+        (let ((tag (compile-ast-head-e (##car e))))
+          (cond
+           ((##eq? tag '%#begin-annotation)
+            (let* ((tail (compile-ast-e* (##cdr e)))
+                   (ann (##car tail))
+                   (body (##car (compile-ast-e* (##cdr tail))))
+                   (ae (compile-ast-e* ann)))
+              (if (and (##pair? ae)
+                       (##eq? (compile-ast-head-e (##car ae)) '@type.signature))
+                (parse-lambda-signature cur (##cdr ae))
+                (lp body))))
+           ((##eq? tag '%#begin)
+            (lp (compile-ast-last (##cdr e))))
+           ((or (##eq? tag '%#let-values)
+                (##eq? tag '%#letrec-values)
+                (##eq? tag '%#letrec*-values))
+            (let* ((tail (compile-ast-e* (##cdr e)))
+                   (binds (##car tail))
+                   (body (##cdr tail))
+                   (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                             (##vector-ref stk 2)
+                             (current-compile-local-env))))
+              (with-compile-local-env/stk stk (xform-let-locals-binds/stk binds cur-le stk)
+                (lp (compile-ast-last body)))))
+           (else #f)))
+        #f))))
+
 (def (apply-extract-lambda-signature stx)
   (when __DEBUG-COMPILE
     (displayln "@compile " (syntax->datum stx)))
-  (let lp ((cur stx))
-    (case (stx-car-e cur)
-      ((%#begin)
-       (ast-case cur ()
-         ((_ . body) (lp (last #'body)))))
-      ((%#begin-annotation)
-       (ast-case cur (@type.signature)
-         ((_ (@type.signature signature ...) body)
-          (parse-lambda-signature cur #'(signature ...)))
-         ((_ ann body)
-          (lp #'body))))
-      ((%#let-values %#letrec-values %#letrec*-values)
-       (ast-case cur ()
-         ((_ ((hd _) ...) . body)
-          (with-compile-local-env (xform-let-locals #'(hd ...))
-            (lp (last #'body))))))
-      (else #f))))
+  (extract-lambda-signature/stk stx (current-compile-context-stack)))
 
 (def (compile-single-binding-id hd)
   (declare (not safe))
@@ -244,7 +260,7 @@ namespace: gxc
                               (##vector-ref stk 3)
                               (current-compile-path-type))))
              (let-values (((true-path false-path) (expression-path-types/stk test stk)))
-               (greatest-common-type stx
+               (greatest-common-type/stk stx
                  (if (eq? true-path cur-path)
                    (basic-expression-type-eval/stk K raw? stk)
                    (with-compile-path-type/stk stk true-path
@@ -252,7 +268,8 @@ namespace: gxc
                  (if (eq? false-path cur-path)
                    (basic-expression-type-eval/stk E raw? stk)
                    (with-compile-path-type/stk stk false-path
-                     (basic-expression-type-eval/stk E raw? stk)))))))
+                     (basic-expression-type-eval/stk E raw? stk)))
+                 stk))))
           ((%#let-values %#letrec-values %#letrec*-values)
            (let* ((t (compile-ast-e* tail))
                   (binds (##car t))
@@ -283,10 +300,10 @@ namespace: gxc
                (basic-expression-type-eval/stk expr raw? stk))))
           ((%#lambda)
            (if raw?
-             (raw-expression-type-lambda% #f stx)
-             (basic-expression-type-lambda% #f stx)))
+             (raw-expression-type-lambda/stk stx tail stk)
+             (basic-expression-type-lambda/stk stx tail stk)))
           ((%#case-lambda)
-           (basic-expression-type-case-lambda% #f stx))
+           (basic-expression-type-case-lambda/stk stx tail stk))
           (else #f)))
       #f)))
 
@@ -382,7 +399,7 @@ namespace: gxc
                       (ty (##car (compile-ast-e* (##cdr ase)))))
                   (optimizer-declare-type!/stk
                    (identifier-symbol/stk id stk)
-                   (optimizer-resolve-type-expression stx (type-expression->datum ty))
+                   (optimizer-resolve-type-expression/stk stx (type-expression->datum ty) stk)
                    #t stk))
                 (raise-compile-error "malformed type assertion" stx assertion)))
             (lp (##cdr rest)))
@@ -405,7 +422,7 @@ namespace: gxc
                    (##vector-ref stk 2)
                    (current-compile-local-env))))
     (with-compile-local-env/stk stk (xform-let-locals-push!/stk args cur-le stk)
-      (collect-type-lambda-formals-tail stx args)
+      (collect-type-lambda-formals-tail/stk stx args stk)
       (compile-e-fast self body frame))))
 
 (def (collect-type-lambda% self stx)
@@ -422,7 +439,7 @@ namespace: gxc
        ((##pair? rest)
         (let* ((ce (compile-ast-e* (##car rest)))
                (hd (##car ce)))
-          (collect-type-lambda-formals-tail stx hd))
+          (collect-type-lambda-formals-tail/stk stx hd stk))
         (lp (##cdr rest)))
        ((##null? rest) (void))
        (else (let ((re (compile-ast-e* rest))) (when (##pair? re) (lp re))))))
@@ -441,17 +458,20 @@ namespace: gxc
 (def (collect-type-case-lambda% self stx)
   (collect-type-case-lambda/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
-(def (collect-type-lambda-formals-tail stx formals)
+(def (collect-type-lambda-formals-tail/stk stx formals stk)
   (let loop ((rest formals))
     (let ((e (compile-ast-e* rest)))
       (cond
        ((##pair? e) (loop (##cdr e)))
        ((##null? e) (void))
        ((identifier? rest)
-        (optimizer-declare-type! (identifier-symbol rest)
-                                 (optimizer-resolve-class stx 'list::t)
-                                 #t))
+        (optimizer-declare-type!/stk (identifier-symbol/stk rest stk)
+                                     (optimizer-resolve-class/stk stx 'list::t stk)
+                                     #t stk))
        (else (void))))))
+
+(def (collect-type-lambda-formals-tail stx formals)
+  (collect-type-lambda-formals-tail/stk stx formals (current-compile-context-stack)))
 
 (def (collect-type-let-values/frame self stx e frame (expression-type apply-basic-expression-type))
   (let* ((stk (and frame (##vector-ref frame 4)))
@@ -520,7 +540,7 @@ namespace: gxc
                  (id (compile-single-binding-id hd)))
             (when id
               (let ((sym (identifier-symbol/stk id stk)))
-                (unless (and skip-mutated? muts (compile-symtab-get muts sym))
+                (unless (and skip-mutated? muts (compile-symtab-get* muts sym))
                   (let* ((expr (##car (compile-ast-e* (##cdr be))))
                          (type (cond
                                 (basic? (basic-expression-type-eval/stk expr #f stk))
@@ -593,7 +613,7 @@ namespace: gxc
          (sym (identifier-symbol/stk id stk))
          (bind-type (optimizer-resolve-type/stk sym stk))
          (expr-type (basic-expression-type-eval/stk expr #f stk))
-         (reduced-type (or (greatest-common-type stx bind-type expr-type)
+         (reduced-type (or (greatest-common-type/stk stx bind-type expr-type stk)
                            (optimizer-resolve-class/stk stx 't::t stk)))
          (cur-le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
                    (##vector-ref stk 2)
@@ -644,7 +664,7 @@ namespace: gxc
             (let-values (((sym local?) (identifier-symbol+local?/stk obj stk)))
               (if (and local?
                        (let ((muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
-                         (not (and muts (compile-symtab-get muts sym)))))
+                         (not (and muts (compile-symtab-get* muts sym)))))
                 (let ((type (optimizer-resolve-type/stk sym stk)))
                   (if (!nullable-type? type)
                     (values (cons (cons sym (!nullable-type-base type)) path)
@@ -673,7 +693,7 @@ namespace: gxc
                                 (let-values (((obj-sym local?) (identifier-symbol+local?/stk obj stk)))
                                   (if (and local?
                                            (let ((muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
-                                             (not (and muts (compile-symtab-get muts obj-sym)))))
+                                             (not (and muts (compile-symtab-get* muts obj-sym)))))
                                     (let ((type (optimizer-resolve-type/stk (identifier-symbol/stk pred-id stk) stk)))
                                       (if (or (!predicate? type) (!primitive-predicate? type))
                                         (values (cons (cons obj-sym
@@ -703,7 +723,7 @@ namespace: gxc
     (when id
       (let ((sym (identifier-symbol/stk id stk))
             (muts (if active? (##vector-ref stk 7) (current-compile-mutators))))
-        (unless (and muts (compile-symtab-get muts sym))
+        (unless (and muts (compile-symtab-get* muts sym))
           (alet (type (basic-expression-type-eval/stk expr #f stk))
             (unless (!class-meta? type)
               (optimizer-declare-type!/stk sym type #f stk))))))
@@ -730,7 +750,7 @@ namespace: gxc
                (id (compile-single-binding-id hd)))
           (when id
             (let ((sym (identifier-symbol/stk id stk)))
-              (unless (and muts (compile-symtab-get muts sym))
+              (unless (and muts (compile-symtab-get* muts sym))
                 (let* ((expr (##car (compile-ast-e* (##cdr be))))
                        (type (basic-expression-type-eval/stk expr #f stk)))
                   (when (and type (not (!class-meta? type)))
@@ -771,7 +791,7 @@ namespace: gxc
                  (id (compile-single-binding-id hd)))
             (when id
               (let ((sym (identifier-symbol/stk id stk)))
-                (unless (and muts (compile-symtab-get muts sym))
+                (unless (and muts (compile-symtab-get* muts sym))
                   (let* ((expr (##car (compile-ast-e* (##cdr be))))
                          (type (basic-expression-type-eval/stk expr #f stk)))
                     (when (and type (not (!class-meta? type)))
@@ -933,17 +953,81 @@ namespace: gxc
   (@predicate       basic-expression-type-annotation-predicate)
   (@abort           basic-expression-type-annotation-abort))
 
-(def (raw-expression-type-lambda% self stx)
-  (ast-case stx ()
-    ((_ . form)
-     ;; delegate dispatch
-     (dispatch-lambda-form? #'form)
-     (make-!lambda (lambda-form-arity #'form) (dispatch-lambda-form-delegate #'form)))
+(def (lambda-body-call-ref-head body)
+  (declare (not safe))
+  (let ((be (compile-ast-e* body)))
+    (and (##pair? be)
+         (##eq? (compile-ast-head-e (##car be)) '%#call)
+         (let ((tail (compile-ast-e* (##cdr be))))
+           (and (##pair? tail)
+                (let ((re (compile-ast-e* (##car tail))))
+                  (and (##pair? re)
+                       (##eq? (compile-ast-head-e (##car re)) '%#ref)
+                       (let ((rt (compile-ast-e* (##cdr re))))
+                         (and (##pair? rt)
+                              (##null? (compile-ast-e* (##cdr rt)))
+                              (##car rt))))))))))
 
-    ((_ . form)
-     ;; generic lambda -- track type for call arity checking and return type inference
-     (let (signature (lambda-form-infer-signature #'form))
-       (make-!lambda (lambda-form-arity #'form) #f signature: signature)))))
+(def (lambda-form-arity-hd hd)
+  (declare (not safe))
+  (let lp ((cur hd) (n 0))
+    (let ((e (compile-ast-e* cur)))
+      (cond
+       ((##pair? e) (lp (##cdr e) (##fx+ n 1)))
+       ((##null? e) n)
+       (else [n])))))
+
+(def (lambda-form-infer-signature/stk body stk)
+  (def (default-signature)
+    (make-!signature return: 't::t
+                     origin: (expander-context-id (current-expander-context))))
+  (cond
+   ((extract-lambda-signature/stk body stk))
+   ((basic-expression-type-eval/stk body #f stk)
+    => (lambda (return-type)
+         (cond
+          ((!procedure? return-type)
+           (make-!signature return: 'procedure::t
+                            origin: (expander-context-id (current-expander-context))))
+          ((optimizer-type-expression/stk return-type stk)
+           => (lambda (return-type-name)
+                (make-!signature return: return-type-name
+                                 origin: (expander-context-id (current-expander-context)))))
+          (else (default-signature)))))
+   (else (default-signature))))
+
+(def (raw-expression-type-lambda/stk stx tail stk)
+  (let* ((t (compile-ast-e* tail))
+         (hd (##car t))
+         (body (##car (compile-ast-e* (##cdr t)))))
+    (if (and (lambda-body-call-ref-head body)
+             (dispatch-lambda-form? tail))
+      (make-!lambda (lambda-form-arity-hd hd) (dispatch-lambda-form-delegate tail))
+      (make-!lambda (lambda-form-arity-hd hd) #f
+                    signature: (lambda-form-infer-signature/stk body stk)))))
+
+(def (raw-expression-type-lambda% self stx)
+  (raw-expression-type-lambda/stk stx (##cdr (compile-ast-e* stx)) (current-compile-context-stack)))
+
+(def (basic-expression-type-lambda/stk stx tail stk)
+  (let* ((t (compile-ast-e* tail))
+         (hd (##car t))
+         (body (##car (compile-ast-e* (##cdr t))))
+         (rator-id (lambda-body-call-ref-head body)))
+    (cond
+     ((not rator-id)
+      ;; Body is not `(%#call (%#ref ...) ...)`: provably neither kw-lambda,
+      ;; kw-lambda-primary, nor delegate-dispatch.
+      (make-!lambda (lambda-form-arity-hd hd) #f
+                    signature: (lambda-form-infer-signature/stk body stk)))
+     ((runtime-identifier=?/stk rator-id 'apply stk)
+      ;; Potential kw-lambda, kw-lambda-primary, or rest-arg delegate dispatch
+      (basic-expression-type-lambda% #f stx))
+     ((dispatch-lambda-form? tail)
+      (make-!lambda (lambda-form-arity-hd hd) (dispatch-lambda-form-delegate tail)))
+     (else
+      (make-!lambda (lambda-form-arity-hd hd) #f
+                    signature: (lambda-form-infer-signature/stk body stk))))))
 
 (def (basic-expression-type-lambda% self stx)
   (begin-annotation @match:prefix
@@ -985,11 +1069,15 @@ namespace: gxc
        (let (signature (lambda-form-infer-signature #'form))
          (make-!lambda (lambda-form-arity #'form) #f signature: signature))))))
 
-(def (basic-expression-type-case-lambda% self stx)
+(def (basic-expression-type-case-lambda/stk stx clauses-stx stk)
   (def (clause-e form)
-    (let (signature (lambda-form-infer-signature form))
-      (make-!lambda (lambda-form-arity form)
-             (and (dispatch-lambda-form? form)
+    (let* ((fe (compile-ast-e* form))
+           (hd (##car fe))
+           (body (##car (compile-ast-e* (##cdr fe))))
+           (signature (lambda-form-infer-signature/stk body stk)))
+      (make-!lambda (lambda-form-arity-hd hd)
+             (and (lambda-body-call-ref-head body)
+                  (dispatch-lambda-form? form)
                   (dispatch-lambda-form-delegate form))
              signature: signature)))
 
@@ -1002,22 +1090,29 @@ namespace: gxc
                    (using (signature clause.signature :- !signature)
                      (and signature
                           signature.return
-                           (optimizer-resolve-type-expression stx signature.return))))
-                   (result
-                    (greatest-common-type stx result
-                      (or return (optimizer-resolve-class stx 't::t)))))
+                          (optimizer-resolve-type-expression/stk stx signature.return stk))))
+                  (result
+                   (greatest-common-type/stk stx result
+                     (or return (optimizer-resolve-class/stk stx 't::t stk))
+                     stk)))
              (loop rest result))))
         (else result))))
 
-  (ast-case stx ()
-    ((_ . clauses)
-     (let* ((clauses (map clause-e #'clauses))
-            (return (return-type-e clauses)))
-       (make-!case-lambda
-        clauses
-        signature: (and return
-                         (alet (return-type (optimizer-type-expression return))
-                          (make-!signature return: return-type))))))))
+  (let* ((clauses (let lp ((r (compile-ast-e* clauses-stx)) (acc '()))
+                    (cond
+                     ((##pair? r) (lp (##cdr r) (##cons (clause-e (##car r)) acc)))
+                     ((##null? r) (reverse acc))
+                     (else (let ((re (compile-ast-e* r)))
+                             (if (##pair? re) (lp re acc) (reverse acc)))))))
+         (return (return-type-e clauses)))
+    (make-!case-lambda
+     clauses
+     signature: (and return
+                     (alet (return-type (optimizer-type-expression/stk return stk))
+                       (make-!signature return: return-type))))))
+
+(def (basic-expression-type-case-lambda% self stx)
+  (basic-expression-type-case-lambda/stk stx (##cdr (compile-ast-e* stx)) (current-compile-context-stack)))
 
 (def basic-expression-type-special (make-hash-table-symbolic))
 (def basic-expression-type-special-raw
@@ -1073,14 +1168,40 @@ namespace: gxc
       (##cdr cell)
       (verify-return-type-dispatch!))))
 
-(def (procedure-return-type/direct rator-type ctx stx args)
+(def (procedure-return-type/direct/stk rator-type ctx stx args stk)
   (if (return-type-dispatch-fast?)
     (let ((t (##structure-type rator-type)))
       (cond
        ((or (##eq? t !lambda::t) (##eq? t !primitive-lambda::t))
-        (!lambda::return-type rator-type ctx stx args))
+        (using (rator-type :- !lambda)
+          (if rator-type.dispatch
+            (let ((visited (current-return-type-visited)))
+              (and (not (memq rator-type visited))
+                   (parameterize ((current-return-type-visited (cons rator-type visited)))
+                     (alet (dispatch-type (optimizer-lookup-type/stk rator-type.dispatch stk))
+                       (and (!procedure? dispatch-type)
+                            (procedure-return-type/direct/stk dispatch-type ctx stx args stk))))))
+            (and rator-type.signature
+                 (optimizer-resolve-type-expression/stk
+                  stx
+                  (using (sig rator-type.signature :- !signature) sig.return)
+                  stk)))))
        ((or (##eq? t !case-lambda::t) (##eq? t !primitive-case-lambda::t))
-        (!case-lambda::return-type rator-type ctx stx args))
+        (using (rator-type :- !case-lambda)
+          (let ((nargs (length args)))
+            (let lp ((rest rator-type.clauses))
+              (if (##pair? rest)
+                (let ((c (##car rest)))
+                  (using (c :- !lambda)
+                    (let ((ar c.arity))
+                      (if (if (##fixnum? ar) (##fx= nargs ar) (##fx>= nargs (##car ar)))
+                        (procedure-return-type/direct/stk c ctx stx args stk)
+                        (lp (##cdr rest))))))
+                (and rator-type.signature
+                     (optimizer-resolve-type-expression/stk
+                      stx
+                      (using (sig rator-type.signature :- !signature) sig.return)
+                      stk)))))))
        ((or (##eq? t !primitive-predicate::t)
             (##eq? t !predicate::t)
             (##eq? t !accessor::t)
@@ -1088,12 +1209,27 @@ namespace: gxc
             (##eq? t !constructor::t)
             (##eq? t !kw-lambda-primary::t)
             (##eq? t !procedure::t))
-        (!procedure::return-type rator-type ctx stx args))
+        (using (rator-type :- !procedure)
+          (and rator-type.signature
+               (optimizer-resolve-type-expression/stk
+                stx
+                (using (sig rator-type.signature :- !signature) sig.return)
+                stk))))
        ((##eq? t !kw-lambda::t)
-        (!kw-lambda::return-type rator-type ctx stx args))
+        (using (rator-type :- !kw-lambda)
+          (match (optimizer-lookup-type/stk rator-type.dispatch stk)
+            ((!kw-lambda-primary _ _ keys main)
+             (alet (main-type (optimizer-lookup-type/stk main stk))
+               (procedure-return-type/direct/stk main-type ctx stx (extract-keyword-args args) stk)))
+            ((? !procedure? proc)
+             (procedure-return-type/direct/stk proc ctx stx (extract-keyword-args args) stk))
+            (else #f))))
        (else
         {rator-type.return-type ctx stx args})))
     {rator-type.return-type ctx stx args}))
+
+(def (procedure-return-type/direct rator-type ctx stx args)
+  (procedure-return-type/direct/stk rator-type ctx stx args (current-compile-context-stack)))
 
 (def (procedure-apply-return-type/direct rator-type ctx stx args)
   (if (return-type-dispatch-fast?)
@@ -1133,11 +1269,11 @@ namespace: gxc
           (let ((rator-type (optimizer-resolve-type/stk sym stk)))
             (and rator-type
                  (!procedure? rator-type)
-                 (procedure-return-type/direct rator-type #f stx args))))))
+                 (procedure-return-type/direct/stk rator-type #f stx args stk))))))
       (let ((rator-type (basic-expression-type-eval/stk rator raw? stk)))
         (and rator-type
              (!procedure? rator-type)
-             (procedure-return-type/direct rator-type #f stx args))))))
+             (procedure-return-type/direct/stk rator-type #f stx args stk))))))
 
 (def (basic-expression-type-call/eval stx raw? (stk (current-compile-context-stack)))
   (basic-expression-type-call/eval-parts stx (##cdr (compile-ast-e* stx)) raw? stk))
@@ -1327,15 +1463,15 @@ namespace: gxc
              (with-compile-path-type false-path
                (basic-expression-type-eval #'E #f)))))))))
 
-(def (greatest-common-type stx type-a type-b)
+(def (greatest-common-type/stk stx type-a type-b stk)
   (def (common-e left right)
     (let loop ((rest left))
       (match rest
         ([klass-name . rest]
          (if (memq klass-name right)
-           (optimizer-resolve-class stx klass-name)
+           (optimizer-resolve-class/stk stx klass-name stk)
            (loop rest)))
-        (else (optimizer-resolve-class stx 't::t)))))
+        (else (optimizer-resolve-class/stk stx 't::t stk)))))
 
   (def (common-tail precedence-list-a precedence-list-b)
     (let* ((rev-precedence-list-a (reverse precedence-list-a))
@@ -1349,28 +1485,29 @@ namespace: gxc
              ([super-b . rest-b]
               (if (eq? super-a super-b)
                 (loop rest-a rest-b super-a)
-                (and result (optimizer-resolve-class stx result))))
+                (and result (optimizer-resolve-class/stk stx result stk))))
              (else
-              (and result (optimizer-resolve-class stx result)))))
+              (and result (optimizer-resolve-class/stk stx result stk)))))
           (else
-           (and result (optimizer-resolve-class stx result)))))))
+           (and result (optimizer-resolve-class/stk stx result stk)))))))
 
   (cond
    ((or (not type-a) (not type-b))
-     (optimizer-resolve-class stx 't::t))
+    (optimizer-resolve-class/stk stx 't::t stk))
    ((!abort? type-a) type-b)
    ((!abort? type-b) type-a)
    ((!type-subtype? type-a type-b)
     type-b)
    ((!type-subtype? type-b type-a)
-     type-a)
+    type-a)
    ((eq? (!type-id type-a) 'false) (nullable-type type-b))
    ((eq? (!type-id type-b) 'false) (nullable-type type-a))
    ((or (!nullable-type? type-a) (!nullable-type? type-b))
     (nullable-type
-     (greatest-common-type stx
+     (greatest-common-type/stk stx
        (if (!nullable-type? type-a) (!nullable-type-base type-a) type-a)
-       (if (!nullable-type? type-b) (!nullable-type-base type-b) type-b))))
+       (if (!nullable-type? type-b) (!nullable-type-base type-b) type-b)
+       stk)))
    ((and (!class? type-a) (!class? type-b))
     (let* ((precedence-list-a (!class-precedence-list type-a))
            (precedence-list-b (!class-precedence-list type-b)))
@@ -1382,8 +1519,11 @@ namespace: gxc
        (else
         (common-tail precedence-list-a precedence-list-b)))))
    ((and (eq? (!type-id type-a) 'procedure) (eq? (!type-id type-b) 'procedure))
-    (optimizer-resolve-class stx 'procedure::t))
+    (optimizer-resolve-class/stk stx 'procedure::t stk))
    (else #f)))
+
+(def (greatest-common-type stx type-a type-b)
+  (greatest-common-type/stk stx type-a type-b (current-compile-context-stack)))
 
 (def (basic-expression-type-quote/datum stx obj stk)
   (cond
@@ -1470,36 +1610,14 @@ namespace: gxc
      (identifier-symbol #'rator))))
 
 (def (lambda-form-arity form)
-  (ast-case form ()
-    ((hd body)
-     (ast-case #'hd ()
-       ((arg ...)
-        (length #'(arg ...)))
-       ((arg ... . rest)
-        [(length #'(arg ...))])
-       (rest [0])))))
+  (let* ((fe (compile-ast-e* form))
+         (hd (##car fe)))
+    (lambda-form-arity-hd hd)))
 
 (def (lambda-form-infer-signature form)
-  (def (default-signature)
-    (make-!signature return: 't::t
-                     origin: (expander-context-id (current-expander-context))))
-
-  (ast-case form ()
-    ((hd body)
-     (cond
-      ((apply-extract-lambda-signature #'body))
-      ((apply-basic-expression-type #'body)
-       => (lambda (return-type)
-            (cond
-             ((!procedure? return-type)
-              (make-!signature return: 'procedure::t
-                               origin: (expander-context-id (current-expander-context))))
-              ((optimizer-type-expression return-type)
-              => (lambda (return-type-name)
-                   (make-!signature return: return-type-name
-                                    origin: (expander-context-id (current-expander-context)))))
-             (else (default-signature)))))
-      (else (default-signature))))))
+  (let* ((fe (compile-ast-e* form))
+         (body (##car (compile-ast-e* (##cdr fe)))))
+    (lambda-form-infer-signature/stk body (current-compile-context-stack))))
 
 (def (parse-lambda-signature stx sig-stx)
   (let loop ((rest sig-stx) (result []))

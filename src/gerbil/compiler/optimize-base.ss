@@ -904,33 +904,50 @@ namespace: gxc
 (def (optimizer-resolve-class where sym) => !class
   (optimizer-resolve-class/stk where sym (current-compile-context-stack)))
 
-(def (optimizer-lookup-class-name klass)
-  (let (ov (compile-optimizer-overlay-ref))
+(def (optimizer-lookup-class-name/stk klass stk)
+  (let ((ov (if (and stk (##fx>= (##vector-length stk) 11) (##vector-ref stk 4))
+              (##vector-ref stk 8)
+              (current-compile-optimizer-overlay))))
     (if ov
       (or (hash-get (&optimizer-overlay-class-names ov) klass)
-          (sharded-get (vector-ref (&optimizer-overlay-snapshot ov) 3) klass))
+          (sharded-get (##vector-ref (&optimizer-overlay-snapshot ov) 3) klass))
       (let (info (current-compile-optimizer-info))
         (or (hash-get (optimizer-info-classes info) klass)
             (let (snap (unbox +shared-optimizer-snapshot-box+))
               (and (eq? info (unbox +shared-optimizer-info-box+))
                    (vector? snap)
-                   (sharded-get (vector-ref snap 3) klass))))))))
+                   (sharded-get (##vector-ref snap 3) klass))))))))
+
+(def (optimizer-lookup-class-name klass)
+  (optimizer-lookup-class-name/stk klass (current-compile-context-stack)))
 
 ;; Type expressions are deliberately separate from class descriptor names.
-(def (optimizer-resolve-type-expression where expr)
-  (match expr
-    (['nullable base]
-     (nullable-type (optimizer-resolve-type-expression where base)))
-    (#f #f)
-    (else (optimizer-resolve-class where expr))))
+(def (optimizer-resolve-type-expression/stk where expr stk)
+  (cond
+   ((not expr) #f)
+   ((##symbol? expr)
+    (optimizer-resolve-class/stk where expr stk))
+   ((and (##pair? expr)
+         (##eq? (##car expr) 'nullable)
+         (##pair? (##cdr expr))
+         (##null? (##cddr expr)))
+    (nullable-type (optimizer-resolve-type-expression/stk where (##cadr expr) stk)))
+   (else
+    (optimizer-resolve-class/stk where expr stk))))
 
-(def (optimizer-type-expression type)
+(def (optimizer-resolve-type-expression where expr)
+  (optimizer-resolve-type-expression/stk where expr (current-compile-context-stack)))
+
+(def (optimizer-type-expression/stk type stk)
   (cond
    ((!nullable-type? type)
-    (alet (base (optimizer-type-expression (!nullable-type-base type)))
+    (alet (base (optimizer-type-expression/stk (!nullable-type-base type) stk))
       ['nullable base]))
    ((!procedure? type) 'procedure::t)
-   (else (optimizer-lookup-class-name type))))
+   (else (optimizer-lookup-class-name/stk type stk))))
+
+(def (optimizer-type-expression type)
+  (optimizer-type-expression/stk type (current-compile-context-stack)))
 
 (def (type-expression->datum stx)
   (ast-case stx ()
