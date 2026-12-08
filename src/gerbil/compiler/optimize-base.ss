@@ -43,16 +43,59 @@ namespace: gxc
 (def +shared-optimizer-info-box+ (box #f))
 (def +shared-optimizer-snapshot-box+ (box #f))
 
-;; Demand-driven `.ssxi.ss` loader hook populated by `gerbil/compiler/optimize`.
+;; Demand-driven `.ssxi.ss` loader hooks populated by `gerbil/compiler/optimize`.
 ;; Returns `#t` when a deferred namespace `.ssxi.ss` was loaded and the calling
 ;; thread's private `optimizer-overlay` snapshot pointer was refreshed.
 (def __optimizer-demand-load-sym! (lambda (_sym) #f))
+(def __optimizer-deferred-table-ref (lambda () #f))
 
 (def (__set-optimizer-demand-load-sym! fn)
   (set! __optimizer-demand-load-sym! fn))
 
-(defstruct optimizer-overlay (snapshot type classes class-names methods prim-classes)
+(def (__set-optimizer-deferred-table-ref! fn)
+  (set! __optimizer-deferred-table-ref fn))
+
+(defstruct optimizer-overlay (snapshot type classes class-names methods prim-classes demand-cache)
   final: #t)
+
+(def (make-optimizer-demand-cache)
+  (##vector #f (make-symbolic-table #f 0)))
+
+;; Thread-private RCU-guarded negative demand-load cache:
+;; caches confirmed non-deferred symbols keyed by the immutable RCU deferred
+;; table pointer identity (`+deferred-ssxi-by-ns-cell+`). Whenever another
+;; thread publishes a new RCU table (adding or purging deferred namespaces),
+;; the pointer comparison mismatches and resets the negative table before probe.
+(def (optimizer-overlay-demand-load-sym! ov sym)
+  (let ((cur-def-tbl (__optimizer-deferred-table-ref)))
+    (cond
+     ((not cur-def-tbl)
+      (__optimizer-demand-load-sym! sym))
+     ((##fx= (hash-length cur-def-tbl) 0)
+      #f)
+     (else
+      (let ((dc (&optimizer-overlay-demand-cache ov)))
+        (if (and dc (##eq? cur-def-tbl (##vector-ref dc 0)))
+          (let ((neg (##vector-ref dc 1)))
+            (if (and (##fx> (&raw-table-count neg) 0)
+                     (symbolic-table-ref neg sym #f))
+              #f
+              (if (__optimizer-demand-load-sym! sym)
+                #t
+                (begin
+                  (when (##eq? cur-def-tbl (__optimizer-deferred-table-ref))
+                    (symbolic-table-set! neg sym #t))
+                  #f))))
+          (begin
+            (when dc
+              (##vector-set! dc 0 cur-def-tbl)
+              (##vector-set! dc 1 (make-symbolic-table #f 0)))
+            (if (__optimizer-demand-load-sym! sym)
+              #t
+              (begin
+                (when (and dc (##eq? cur-def-tbl (__optimizer-deferred-table-ref)))
+                  (symbolic-table-set! (##vector-ref dc 1) sym #t))
+                #f)))))))))
 
 (def +optimizer-prim-class-count+ 16)
 
@@ -652,27 +695,53 @@ namespace: gxc
          (ov (and (not local?) (if active? (##vector-ref stk 8) (current-compile-optimizer-overlay))))
          (changed? (if active? (##vector-ref stk 9) (current-compile-type-changed?))))
     (if ov
-      (begin
-        (when (and changed? (not (unbox changed?)))
-          (let (prev (optimizer-overlay-lookup-type ov sym))
-            (when (or (not prev)
-                      (not (equal? (optimizer-type-key prev)
-                                   (optimizer-type-key type))))
-              (set-box! changed? #t))))
-        (symbolic-table-set! (&optimizer-overlay-type ov) sym type)
-        (optimizer-record-delta! ['type sym type]))
-      (let (table (if local?
-                    (if active? (##vector-ref stk 6) (current-compile-local-type))
-                    (optimizer-info-type (current-compile-optimizer-info))))
-        (when (and changed? (not (unbox changed?)))
-          (let (prev (compile-symtab-get table sym))
-            (when (or (not prev)
-                      (not (equal? (optimizer-type-key prev)
-                                   (optimizer-type-key type))))
-              (set-box! changed? #t))))
-        (compile-symtab-put! table sym type)
-        (unless local?
-          (optimizer-record-delta! ['type sym type]))))))
+      (let* ((ov-type (&optimizer-overlay-type ov))
+             (ov-prev (if (##fx= (&raw-table-count ov-type) 0)
+                        #!void
+                        (symbolic-table-ref ov-type sym #!void))))
+        (if (##eq? ov-prev type)
+          ;; Identical object already stored in overlay: skip type-key & table
+          ;; write (SATB barrier), while preserving non-local delta recording.
+          (optimizer-record-delta! ['type sym type])
+          (begin
+            (when (and changed? (not (unbox changed?)))
+              (let ((prev (cond
+                           ((##eq? ov-prev +optimizer-cleared+) #f)
+                           ((not (##eq? ov-prev #!void)) ov-prev)
+                           (else
+                            (sharded-symbolic-get (##vector-ref (&optimizer-overlay-snapshot ov) 0) sym)))))
+                (when (and (not (##eq? prev type))
+                           (or (not prev)
+                               (not (equal? (optimizer-type-key prev)
+                                            (optimizer-type-key type)))))
+                  (set-box! changed? #t))))
+            (symbolic-table-set! ov-type sym type)
+            (optimizer-record-delta! ['type sym type]))))
+      (let* ((table (if local?
+                      (if active? (##vector-ref stk 6) (current-compile-local-type))
+                      (optimizer-info-type (current-compile-optimizer-info))))
+             (raw? (and (##structure? table)
+                        (##eq? (##type-id (##structure-type table)) 'symbol-hash-table::t)))
+             (prev (if raw?
+                     (if (##fx= (&raw-table-count table) 0)
+                       #f
+                       (symbolic-table-ref table sym #f))
+                     (hash-get table sym))))
+        (if (and local? (##eq? prev type))
+          ;; Identical local binding type: skip type-key, equal?, and write barrier.
+          (void)
+          (begin
+            (when (and changed? (not (unbox changed?)) (not (##eq? prev type)))
+              (when (or (not prev)
+                        (not (equal? (optimizer-type-key prev)
+                                     (optimizer-type-key type))))
+                (set-box! changed? #t)))
+            (unless (##eq? prev type)
+              (if raw?
+                (symbolic-table-set! table sym type)
+                (hash-put! table sym type)))
+            (unless local?
+              (optimizer-record-delta! ['type sym type]))))))))
 
 (def (optimizer-declare-type! sym type (local? #f))
   (optimizer-declare-type!/stk sym type local? (current-compile-context-stack)))
@@ -769,13 +838,18 @@ namespace: gxc
          (pt (if active? (##vector-ref stk 3) (compile-path-type-ref)))
          (ht (if active? (##vector-ref stk 6) (current-compile-local-type))))
     (or (and (pair? pt) (agetq sym pt))
-        (and ht (compile-symtab-get ht sym))
+        (and ht
+             (if (and (##structure? ht)
+                      (##eq? (##type-id (##structure-type ht)) 'symbol-hash-table::t))
+               (and (##fx> (&raw-table-count ht) 0)
+                    (symbolic-table-ref ht sym #f))
+               (hash-get ht sym)))
         (let ((ov (if active? (##vector-ref stk 8) (current-compile-optimizer-overlay))))
           (if ov
             (or (optimizer-overlay-lookup-type ov sym)
                 (and (optimizer-overlay-refresh-snapshot! ov)
                      (optimizer-overlay-lookup-type ov sym))
-                (and (__optimizer-demand-load-sym! sym)
+                (and (optimizer-overlay-demand-load-sym! ov sym)
                      (optimizer-overlay-lookup-type ov sym)))
             (let (info (current-compile-optimizer-info))
               (or (hash-get (optimizer-info-type info) sym)
@@ -807,7 +881,7 @@ namespace: gxc
       (or (optimizer-overlay-lookup-class ov sym)
           (and (optimizer-overlay-refresh-snapshot! ov)
                (optimizer-overlay-lookup-class ov sym))
-          (and (__optimizer-demand-load-sym! sym)
+          (and (optimizer-overlay-demand-load-sym! ov sym)
                (optimizer-overlay-lookup-class ov sym)))
       (let (info (current-compile-optimizer-info))
         (or (hash-get (optimizer-info-classes info) sym)

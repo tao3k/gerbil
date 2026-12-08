@@ -26,7 +26,7 @@ namespace: gxc
 (extern namespace: #f
         make-gc-table &gc-table-gcht __gc-table-rehash! gc-table-clear! gc-table-length
         make-symbolic-table symbolic-table-ref symbolic-table-set! symbolic-table-delete!
-        raw-table-copy raw-table-for-each &raw-table-count)
+        raw-table-copy raw-table-for-each &raw-table-count &raw-table-table)
 
 (def __DEBUG-COMPILE
   (and (string? __DEBUG)
@@ -203,9 +203,12 @@ namespace: gxc
     ht))
 
 (def (compile-symtab-get tab sym)
+  (declare (not safe))
   (if (and (##structure? tab)
            (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
-    (symbolic-table-ref tab sym #f)
+    (if (##fx= (&raw-table-count tab) 0)
+      #f
+      (symbolic-table-ref tab sym #f))
     (hash-get tab sym)))
 
 (def (compile-symtab-put! tab sym val)
@@ -219,6 +222,18 @@ namespace: gxc
            (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
     (symbolic-table-delete! tab sym)
     (hash-remove! tab sym)))
+
+;; Locate the live key slot index (even fixnum) for `key` inside a raw
+;; `symbol-hash-table::t` backing vector, or `#f` if absent.
+(def (compile-symtab-find-slot tab key)
+  (declare (not safe))
+  (let* ((vec (&raw-table-table tab))
+         (len (##vector-length vec)))
+    (let lp ((i 0))
+      (cond
+       ((##fx>= i len) #f)
+       ((##eq? (##vector-ref vec i) key) i)
+       (else (lp (##fx+ i 2)))))))
 
 (def (compile-local-env-ref)
   (let ((stk (current-compile-context-stack)))
@@ -396,16 +411,27 @@ namespace: gxc
       ([] [])
       (tail (proc tail)))))
 
-(def (symbol-in-local-scope? sym)
-  (or ;; either not a gensym refernce (in which case it is global)
+(def (symbol-in-local-scope?/stk sym stk)
+  (or ;; either not a gensym reference (in which case it is global)
     (not (gensym-reference? sym))
     ;; or it should be in the local env
-    (memq sym (compile-local-env-ref))))
+    (let ((le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+                (##vector-ref stk 2)
+                (current-compile-local-env))))
+      (memq sym le))))
+
+(def (symbol-in-local-scope? sym)
+  (symbol-in-local-scope?/stk sym (current-compile-context-stack)))
 
 (def (gensym-reference? sym)
-  (let (str (symbol->string sym))
-    (and (string-prefix? "_%" str)
-         (string-suffix? "%_" str))))
+  (declare (not safe))
+  (let* ((str (##symbol->string sym))
+         (len (##string-length str)))
+    (and (##fx>= len 4)
+         (##char=? (##string-ref str 0) #\_)
+         (##char=? (##string-ref str 1) #\%)
+         (##char=? (##string-ref str (##fx- len 2)) #\%)
+         (##char=? (##string-ref str (##fx- len 1)) #\_))))
 
 (def (strip-trailing-digits str)
   (let lp ((i (string-length str)))
@@ -441,6 +467,7 @@ namespace: gxc
       (make-symbol base suffix (gensym '__)))))
 
 (def (generate-runtime-binding-id/stk id stk)
+  (declare (not safe))
   (cond
    ((##symbol? id)
     (if (interned-symbol? id)
@@ -515,10 +542,10 @@ namespace: gxc
 (def (generate-runtime-binding-id id)
   (generate-runtime-binding-id/stk id (current-compile-context-stack)))
 
-(def (identifier-symbol/stk id stk)
-  (generate-runtime-binding-id/stk id stk))
+(def identifier-symbol/stk generate-runtime-binding-id/stk)
 
 (def (identifier-symbol+local?/stk id stk)
+  (declare (not safe))
   (cond
    ((##symbol? id)
     (let ((le (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
@@ -624,11 +651,13 @@ namespace: gxc
         (else
          (generate-runtime-identifier-key eid))))))))
 
+(def (runtime-identifier=?/stk id1 id2 stk)
+  (declare (not safe))
+  (##eq? (if (##symbol? id1) id1 (generate-runtime-binding-id/stk id1 stk))
+         (if (##symbol? id2) id2 (generate-runtime-binding-id/stk id2 stk))))
+
 (def (runtime-identifier=? id1 id2)
-  (def (symbol-e id)
-    (if (symbol? id) id
-        (generate-runtime-binding-id id)))
-  (eq? (symbol-e id1) (symbol-e id2)))
+  (runtime-identifier=?/stk id1 id2 (current-compile-context-stack)))
 
 (def (identifier-symbol stx)
   (if (syntax-quote? stx)

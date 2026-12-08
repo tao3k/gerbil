@@ -115,22 +115,24 @@ namespace: gxc
 ;; Extract primary namespace prefix before `#` and optional base module prefix
 ;; before `~` or `[` (zero allocation when symbol contains no `#`).
 (def (ssxi-symbol-ns-prefixes sym)
-  (let* ((s (symbol->string sym))
-         (len (string-length s)))
-    (let lp ((i 0) (sub-end #f))
-      (if (fx< i len)
-        (let ((ch (string-ref s i)))
-          (cond
-           ((char=? ch #\#)
-            (if (fx> i 0)
-              (values (substring s 0 i)
-                      (and sub-end (fx> sub-end 0) (substring s 0 sub-end)))
-              (values #f #f)))
-           ((and (not sub-end) (or (char=? ch #\~) (char=? ch #\[)))
-            (lp (fx1+ i) i))
-           (else
-            (lp (fx1+ i) sub-end))))
-        (values #f #f)))))
+  (declare (not safe))
+  (let* ((s (##symbol->string sym))
+         (len (##string-length s)))
+    (if (or (##fx= len 0) (##char=? (##string-ref s 0) #\#))
+      (values #f #f)
+      (let lp ((i 1) (sub-end (let ((c0 (##string-ref s 0)))
+                                (if (or (##char=? c0 #\~) (##char=? c0 #\[)) 0 #f))))
+        (if (##fx< i len)
+          (let ((ch (##string-ref s i)))
+            (cond
+             ((##char=? ch #\#)
+              (values (##substring s 0 i)
+                      (and sub-end (##fx> sub-end 0) (##substring s 0 sub-end))))
+             ((and (not sub-end) (or (##char=? ch #\~) (##char=? ch #\[)))
+              (lp (##fx+ i 1) i))
+             (else
+              (lp (##fx+ i 1) sub-end))))
+          (values #f #f))))))
 
 ;; Collect unloaded transitive dependency `(id . ns-or-#f)` records in dependency order.
 (def (optimizer-collect-ssxi-deps ctx ssxi-ht)
@@ -329,7 +331,8 @@ namespace: gxc
                                                        (make-symbolic-table #f 0)
                                                        (make-hash-table-eq)
                                                        (make-symbolic-table #f 0)
-                                                       (make-optimizer-prim-class-cache)))
+                                                       (make-optimizer-prim-class-cache)
+                                                       (make-optimizer-demand-cache)))
                       (load-class-ov (make-hash-table-eq))
                       (load-delta (box [])))
                   (set! +completed-reentrant-ns+ [])
@@ -386,6 +389,8 @@ namespace: gxc
                        #f)))))))
 
 (__set-optimizer-demand-load-sym! optimizer-demand-load-sym!)
+(__set-optimizer-deferred-table-ref!
+ (lambda () (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire))))
 
 (def (ensure-shared-optimizer-state!)
   (unless (unbox +shared-optimizer-info-box+)
@@ -528,7 +533,8 @@ namespace: gxc
                                                  (make-symbolic-table #f 0)
                                                  (make-hash-table-eq)
                                                  (make-symbolic-table #f 0)
-                                                 (make-optimizer-prim-class-cache)))
+                                                 (make-optimizer-prim-class-cache)
+                                                 (make-optimizer-demand-cache)))
                 (load-class-ov (make-hash-table-eq))
                 (load-delta (box [])))
             ;; Track ssxi loaded into +shared-optimizer-snapshot-box+ via snap-info
@@ -553,7 +559,8 @@ namespace: gxc
                                                   (make-symbolic-table #f 0)
                                                   (make-hash-table-eq)
                                                   (make-symbolic-table #f 0)
-                                                  (make-optimizer-prim-class-cache)))
+                                                  (make-optimizer-prim-class-cache)
+                                                  (make-optimizer-demand-cache)))
                   (class-ov (make-hash-table-eq))
                   (delta (box [])))
               (values base snap-info opt-ov class-ov delta)))

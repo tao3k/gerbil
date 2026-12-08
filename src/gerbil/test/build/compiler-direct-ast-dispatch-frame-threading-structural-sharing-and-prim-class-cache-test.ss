@@ -197,7 +197,8 @@
                                          (make-symbolic-table #f 0)
                                          (make-hash-table-eq)
                                          (make-symbolic-table #f 0)
-                                         (make-optimizer-prim-class-cache))))
+                                         (make-optimizer-prim-class-cache)
+                                         (make-optimizer-demand-cache))))
         ;; Positive hit populates prim-classes slot for fixnum::t.
         (check (eq? (optimizer-overlay-lookup-class ov 'fixnum::t) c-fix1) => #t)
         (check (eq? (##vector-ref (&optimizer-overlay-prim-classes ov) (optimizer-prim-class-index 'fixnum::t)) c-fix1) => #t)

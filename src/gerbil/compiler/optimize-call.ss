@@ -16,7 +16,7 @@ namespace: gxc
         "optimize-xform"
         "optimize-top")
 (export #t)
-(extern namespace: #f symbolic-table-ref __mop-method-epoch)
+(extern namespace: #f symbolic-table-ref __mop-method-epoch &raw-table-count &raw-table-table)
 
 ;; method to optimize direct procedure calls
 (defcompile-method (apply-optimize-call) (::optimize-call ::basic-xform) ()
@@ -93,24 +93,20 @@ namespace: gxc
             (compile-e self expr))))))
     (_ #f)))
 
-(def (optimize-call% self stx)
-  (let* ((frame (current-compile-pass-frame))
-         (stk (and frame (##vector-ref frame 4)))
-         (e (compile-ast-e stx))
-         (tail (compile-ast-e (##cdr e)))
+(def (optimize-call/frame self stx e frame)
+  (let* ((stk (and frame (##vector-ref frame 4)))
+         (tail (compile-ast-e* (##cdr e)))
          (rator (##car tail))
          (rands (##cdr tail))
-         (re (compile-ast-e rator))
-         (rtag (and (##pair? re)
-                    (let ((rh (##car re)))
-                      (if (##symbol? rh) rh (stx-e rh))))))
+         (re (compile-ast-e* rator))
+         (rtag (and (##pair? re) (compile-ast-head-e (##car re)))))
     (cond
      ((##eq? rtag '%#ref)
-      (let* ((rator-id-stx (##car (compile-ast-e (##cdr re))))
+      (let* ((rator-id-stx (##car (compile-ast-e* (##cdr re))))
              (rator-id (identifier-symbol/stk rator-id-stx stk))
              (rator-type (optimizer-resolve-type/stk rator-id stk)))
         (cond
-         ((symbolic-table-ref special-procedure-optimizers-raw rator-id #f)
+         ((special-procedure-optimizer-lookup rator-id)
           => (lambda (optimize)
                (optimize self stx)))
          ((or (not rator-type)
@@ -119,41 +115,44 @@ namespace: gxc
           (xform-operands/frame self stx e frame))
          ((!procedure? rator-type)
           (verbose "optimize-call " rator-id  " => " rator-type " " (!type-id rator-type))
-          (let* ((rands-list (if (or (##pair? rands) (##null? rands)) rands (compile-ast-e rands)))
+          (let* ((rands-list (if (or (##pair? rands) (##null? rands)) rands (compile-ast-e* rands)))
                  (optimized (procedure-optimize-call/direct rator-type self stx rands-list))
-                 (oe (compile-ast-e optimized)))
+                 (oe (compile-ast-e* optimized)))
             (if (and (##pair? oe)
-                     (let ((oh (##car oe)))
-                       (##eq? (if (##symbol? oh) oh (stx-e oh)) '%#call)))
-              (let* ((otail (compile-ast-e (##cdr oe)))
+                     (##eq? (compile-ast-head-e (##car oe)) '%#call))
+              (let* ((otail (compile-ast-e* (##cdr oe)))
                      (orator (and (##pair? otail) (##car otail)))
-                     (ore (and orator (compile-ast-e orator))))
+                     (ore (and orator (compile-ast-e* orator))))
                 (if (and (##pair? ore)
-                         (let ((orh (##car ore)))
-                           (##eq? (if (##symbol? orh) orh (stx-e orh)) '%#ref)))
-                  (let* ((opt-rator-stx (##car (compile-ast-e (##cdr ore))))
+                         (##eq? (compile-ast-head-e (##car ore)) '%#ref))
+                  (let* ((opt-rator-stx (##car (compile-ast-e* (##cdr ore))))
                          (optimized-rator-id (if (##eq? opt-rator-stx rator-id-stx)
                                                rator-id
                                                (identifier-symbol/stk opt-rator-stx stk)))
                          (opt-rator-type (or (optimizer-lookup-type/stk optimized-rator-id stk)
                                              rator-type)))
                     (if (or
-                         ;; may be unsafe or unecessary to %#call-unchecked
+                         ;; may be unsafe or unnecessary to %#call-unchecked
                          (!primitive? opt-rator-type)
                          ;; definitely unsafe, can't #%call-unchecked
                          (memq optimized-rator-id checked-primitives)
                          ;; in the current module, no need for %#call-unchecked
                          ;; because of module block semantics
                          (and (!procedure? opt-rator-type)
-                              (eq? (!procedure-origin opt-rator-type)
-                                   (expander-context-id (current-expander-context)))))
+                              (let ((orig (!procedure-origin opt-rator-type)))
+                                (and orig
+                                     (eq? orig
+                                          (if (and frame (##fx>= (##vector-length frame) 7))
+                                            (##vector-ref frame 6)
+                                            (let ((c (current-expander-context)))
+                                              (and c (expander-context-id c)))))))))
                       optimized
                       ;; %#call-unchecked to known procedure
                       (let ((oargs (##cdr otail)))
                         (xform-wrap-source
                          (cons* '%#call-unchecked
                                 orator
-                                (if (or (##pair? oargs) (##null? oargs)) oargs (compile-ast-e oargs)))
+                                (if (or (##pair? oargs) (##null? oargs)) oargs (compile-ast-e* oargs)))
                          stx))))
                   optimized))
               optimized)))
@@ -176,8 +175,13 @@ namespace: gxc
                (eq? (!type-id rator-type) 'procedure)
                (not (!primitive? rator-type))
                (not (and (!procedure? rator-type)
-                         (eq? (!procedure-origin rator-type)
-                              (expander-context-id (current-expander-context))))))
+                         (let ((orig (!procedure-origin rator-type)))
+                           (and orig
+                                (eq? orig
+                                     (if (and frame (##fx>= (##vector-length frame) 7))
+                                       (##vector-ref frame 6)
+                                       (let ((c (current-expander-context)))
+                                         (and c (expander-context-id c))))))))))
           ;; known to be procedure, %#call-unchecked
           (xform-wrap-source
            (cons* '%#call-unchecked
@@ -189,6 +193,9 @@ namespace: gxc
           (xform-operands/frame self stx e frame))
          (else
           (raise-compile-error "illegal application; not a procedure" stx rator-type))))))))
+
+(def (optimize-call% self stx)
+  (optimize-call/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (optimize-special-cast self stx)
   (ast-case stx (%#ref)
@@ -232,6 +239,25 @@ namespace: gxc
     ht))
 (def special-procedure-optimizers-raw
   (compile-unwrap-symtab special-procedure-optimizers))
+
+;; Pigeonhole-proven 1-entry direct lookup for `special-procedure-optimizers-raw`.
+;; Checks exact live count == 1, unchanged backing vector, and live witness slot
+;; for `'cast`, reading the live value slot and falling back to
+;; `symbolic-table-ref` on any mutation to the key set.
+(def +special-proc-opt-vec+ (&raw-table-table special-procedure-optimizers-raw))
+(def +special-proc-cast-slot+ (compile-symtab-find-slot special-procedure-optimizers-raw 'cast))
+
+(def (special-procedure-optimizer-lookup sym)
+  (declare (not safe))
+  (let ((tab special-procedure-optimizers-raw)
+        (vec +special-proc-opt-vec+))
+    (if (and (##fx= (&raw-table-count tab) 1)
+             (##eq? (&raw-table-table tab) vec)
+             +special-proc-cast-slot+
+             (##eq? (##vector-ref vec +special-proc-cast-slot+) 'cast))
+      (and (##eq? sym 'cast)
+           (##vector-ref vec (##fx+ +special-proc-cast-slot+ 1)))
+      (symbolic-table-ref tab sym #f))))
 
 ;; Linearizable epoch-validated exact-type dispatch for `!procedure` `optimize-call`
 ;; and `check-arguments`: checks `ep1 == ep2` around verifying all 11
@@ -332,19 +358,21 @@ namespace: gxc
 
 (defmethod {optimize-call !procedure}
   (lambda (self ctx stx args)
-    (if (procedure-check-arguments/direct self ctx stx args)
-      (using (signature self.signature :- !signature)
-        (cond
-         ((and signature signature.unchecked)
-          => (lambda (unchecked)
-               (if (symbol-in-local-scope? unchecked)
-                 (xform-wrap-apply
-                  (cons* '%#call ['%#ref unchecked] (compile-e-map/frame ctx args (current-compile-pass-frame)))
-                  stx ctx)
-                 (xform-call% ctx stx))))
-         (else
-          (xform-call% ctx stx))))
-      (xform-call% ctx stx))))
+    (let* ((frame (current-compile-pass-frame))
+           (stk (and frame (##vector-ref frame 4))))
+      (if (procedure-check-arguments/direct self ctx stx args)
+        (using (signature self.signature :- !signature)
+          (cond
+           ((and signature signature.unchecked)
+            => (lambda (unchecked)
+                 (if (symbol-in-local-scope?/stk unchecked stk)
+                   (xform-wrap-apply
+                    (cons* '%#call ['%#ref unchecked] (compile-e-map/frame ctx args frame))
+                    stx ctx)
+                   (xform-operands/frame ctx stx (compile-ast-e* stx) frame))))
+           (else
+            (xform-operands/frame ctx stx (compile-ast-e* stx) frame))))
+        (xform-operands/frame ctx stx (compile-ast-e* stx) frame)))))
 
 (defmethod {check-arguments !procedure}
   (lambda (self ctx stx args)
@@ -395,29 +423,36 @@ namespace: gxc
 
 (defmethod {optimize-call !primitive-predicate}
   (lambda (self ctx stx args)
-    (ast-case args ()
-      ((expr)
-       (let* ((klass (optimizer-resolve-class stx self.id))
-              (object (compile-e ctx #'expr))
-              (cls (predicate-classify-expr object #'expr klass)))
-         (cond
-          ((eq? cls 'instance)
-           (xform-wrap-source
-            (if (expression-no-side-effects? object)
-              ['%#quote #t]
-              ['%#begin object '(%#quote #t)])
-            stx))
-          ((eq? cls 'incompatible)
-           (xform-wrap-source
-            (if (expression-no-side-effects? object)
-              ['%#quote #f]
-              ['%#begin object '(%#quote #f)])
-            stx))
-          (else
-           ;; Reuse already-optimized `object` to avoid O(2^N) nested re-traversal.
-           (ast-case stx ()
-             ((_ rator _)
-              (xform-wrap-source ['%#call #'rator object] stx))))))))))
+    (let ((ae (compile-ast-e* args)))
+      (if (and (##pair? ae) (##null? (compile-ast-e* (##cdr ae))))
+        (let* ((expr (##car ae))
+               (frame (current-compile-pass-frame))
+               (stk (and frame (##vector-ref frame 4)))
+               (klass (optimizer-resolve-class/stk stx self.id stk))
+               (object (compile-e-fast ctx expr frame))
+               (cls (predicate-classify-expr object expr klass)))
+          (cond
+           ((eq? cls 'instance)
+            (xform-wrap-source
+             (if (expression-no-side-effects? object)
+               ['%#quote #t]
+               ['%#begin object '(%#quote #t)])
+             stx))
+           ((eq? cls 'incompatible)
+            (xform-wrap-source
+             (if (expression-no-side-effects? object)
+               ['%#quote #f]
+               ['%#begin object '(%#quote #f)])
+             stx))
+           ((##eq? object expr)
+            ;; Structural sharing when operand is unchanged.
+            stx)
+           (else
+            ;; Reuse already-optimized `object` to avoid O(2^N) nested re-traversal.
+            (let* ((se (compile-ast-e* stx))
+                   (rator (##car (compile-ast-e* (##cdr se)))))
+              (xform-wrap-source ['%#call rator object] stx)))))
+        (raise-compile-error "illegal predicate application; arity mismatch" stx args)))))
 
 (defmethod {optimize-call !predicate}
   (lambda (self ctx stx args)
@@ -977,19 +1012,15 @@ namespace: gxc
   (lambda (self ctx stx args)
     (xform-call% ctx stx)))
 
-(def (apply-check-return-type-begin-annotation% self stx)
-  (let* ((frame (current-compile-pass-frame))
-         (e (compile-ast-e stx))
-         (tail (compile-ast-e (##cdr e)))
+(def (apply-check-return-type-begin-annotation/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
          (ann (##car tail))
-         (body (##car (compile-ast-e (##cdr tail))))
-         (ae (compile-ast-e ann))
-         (atag (and (##pair? ae)
-                    (let ((ah (##car ae)))
-                      (if (##symbol? ah) ah (stx-e ah))))))
+         (body (##car (compile-ast-e* (##cdr tail))))
+         (ae (compile-ast-e* ann))
+         (atag (and (##pair? ae) (compile-ast-head-e (##car ae)))))
     (cond
      ((##eq? atag '@type.return)
-      (let* ((declared (##car (compile-ast-e (##cdr ae))))
+      (let* ((declared (##car (compile-ast-e* (##cdr ae))))
              (type (optimizer-resolve-type-expression stx (type-expression->datum declared)))
              (expr-type (basic-expression-type-eval/stk body #f (and frame (##vector-ref frame 4)))))
         (cond
@@ -1005,7 +1036,7 @@ namespace: gxc
           (check-return-type! stx body type)))
         (compile-e-fast self body frame)))
      ((##eq? atag '@type.signature)
-      (let ((sig (compile-ast-e (##cdr ae))))
+      (let ((sig (compile-ast-e* (##cdr ae))))
         (cond
          ((member return: sig stx-eq?)
           => (lambda (rtail)
@@ -1016,6 +1047,9 @@ namespace: gxc
           (compile-e-fast self body frame)))))
      (else
       (compile-e-fast self body frame)))))
+
+(def (apply-check-return-type-begin-annotation% self stx)
+  (apply-check-return-type-begin-annotation/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
 
 (def (check-return-type! stx expr type)
   (cond
@@ -1045,51 +1079,46 @@ namespace: gxc
         ;; not happy; we can't verify type
         (raise-compile-error "procedure return type does not match signature" stx type expr-type)))))))
 
-(def (optimize-if% self stx)
-  (let* ((frame (current-compile-pass-frame))
-         (stk (and frame (##vector-ref frame 4)))
-         (e (compile-ast-e stx))
-         (t1 (compile-ast-e (##cdr e)))
+(def (optimize-if/frame self stx e frame)
+  (let* ((stk (and frame (##vector-ref frame 4)))
+         (t1 (compile-ast-e* (##cdr e)))
          (test (##car t1))
-         (t2 (compile-ast-e (##cdr t1)))
+         (t2 (compile-ast-e* (##cdr t1)))
          (K (##car t2))
-         (E (##car (compile-ast-e (##cdr t2))))
-         (te (compile-ast-e test))
-         (ttag (and (##pair? te)
-                    (let ((th (##car te)))
-                      (if (##symbol? th) th (stx-e th))))))
+         (E (##car (compile-ast-e* (##cdr t2))))
+         (te (compile-ast-e* test))
+         (ttag (and (##pair? te) (compile-ast-head-e (##car te)))))
     (check-contract-violation!
      stx
      (cond
       ((##eq? ttag '%#quote)
-       (if (compile-ast-e (##car (compile-ast-e (##cdr te))))
+       (if (compile-ast-e* (##car (compile-ast-e* (##cdr te))))
          (compile-e-fast self K frame)
          (compile-e-fast self E frame)))
       ((and (##eq? ttag '%#call)
-            (let ((ct (compile-ast-e (##cdr te))))
+            (let ((ct (compile-ast-e* (##cdr te))))
               (and (##pair? ct)
-                   (let ((cr1 (compile-ast-e (##cdr ct))))
+                   (let ((cr1 (compile-ast-e* (##cdr ct))))
                      (and (##pair? cr1)
-                          (##null? (compile-ast-e (##cdr cr1)))
-                          (let ((cre (compile-ast-e (##car ct))))
+                          (##null? (compile-ast-e* (##cdr cr1)))
+                          (let ((cre (compile-ast-e* (##car ct))))
                             (and (##pair? cre)
-                                 (let ((crh (##car cre)))
-                                   (##eq? (if (##symbol? crh) crh (stx-e crh)) '%#ref))
-                                 (runtime-identifier=? (##car (compile-ast-e (##cdr cre))) 'not)
+                                 (##eq? (compile-ast-head-e (##car cre)) '%#ref)
+                                 (runtime-identifier=?/stk (##car (compile-ast-e* (##cdr cre))) 'not stk)
                                  (##car cr1))))))))
        => (lambda (not-expr)
-            (optimize-if% self (xform-wrap-source ['%#if not-expr E K] stx))))
+            (let ((swapped (xform-wrap-source ['%#if not-expr E K] stx)))
+              (optimize-if/frame self swapped (compile-ast-e* swapped) frame))))
       (else
        (let ((cur-path (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
                          (##vector-ref stk 3)
                          (current-compile-path-type))))
          (let-values (((true-path false-path) (expression-path-types/stk test stk)))
            (let* ((test* (compile-e-fast self test frame))
-                  (te* (compile-ast-e test*)))
+                  (te* (compile-ast-e* test*)))
              (if (and (##pair? te*)
-                      (let ((th* (##car te*)))
-                        (##eq? (if (##symbol? th*) th* (stx-e th*)) '%#quote)))
-               (if (compile-ast-e (##car (compile-ast-e (##cdr te*))))
+                      (##eq? (compile-ast-head-e (##car te*)) '%#quote))
+               (if (compile-ast-e* (##car (compile-ast-e* (##cdr te*))))
                  (if (eq? true-path cur-path)
                    (compile-e-fast self K frame)
                    (with-compile-path-type/stk stk true-path
@@ -1110,14 +1139,21 @@ namespace: gxc
                    stx
                    (xform-wrap-source ['%#if test* K* E*] stx))))))))))))
 
+(def (optimize-if% self stx)
+  (optimize-if/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
+
 (def (check-contract-violation! stx expr)
-  (let ((e (compile-ast-e expr)))
+  (let ((e (compile-ast-e* expr)))
     (if (and (##pair? e)
-             (let ((h (##car e)))
-               (##eq? (if (##symbol? h) h (stx-e h)) '%#begin-annotation)))
+             (##eq? (compile-ast-head-e (##car e)) '%#begin-annotation))
       (ast-case expr (%#begin-annotation @contract-violation)
         ((%#begin-annotation (@contract-violation ctx expr value) _)
          (raise-compile-error "contract violation"
                               stx #'ctx #'expr #'value))
         (_ expr))
       expr)))
+
+;; Register 4-arg `(self stx e frame)` handlers in lock-free CAS registry.
+(register-compile-frame-handler! optimize-call% optimize-call/frame)
+(register-compile-frame-handler! optimize-if% optimize-if/frame)
+(register-compile-frame-handler! apply-check-return-type-begin-annotation% apply-check-return-type-begin-annotation/frame)

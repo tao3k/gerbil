@@ -43,31 +43,37 @@ namespace: gxc
   (make-parameter []))
 
 ;;; apply-optimize-annotated
+(def (optimize-annotation/frame self stx e frame)
+  (let* ((tail (compile-ast-e* (##cdr e)))
+         (ann-stx (##car tail))
+         (ae (compile-ast-e* ann-stx)))
+    (if (##symbol? ae)
+      (let ((expr (##car (compile-ast-e* (##cdr tail)))))
+        (parameterize ((current-annotation-optimizer
+                        (cons ae (current-annotation-optimizer))))
+          (case ae
+            ((@match)
+             (cond
+              ((memq '@no-optimize-match (current-annotation-optimizer))
+               (compile-e-fast self expr frame))
+              (else
+               (verbose "Optimizing match expansion")
+               (optimize-match expr))))
+            ((@syntax-case)
+             (cond
+              ((memq '@no-optimize-syntax-case (current-annotation-optimizer))
+               (compile-e-fast self expr frame))
+              (else
+               (verbose "Optimizing syntax-case expansion")
+               (optimize-syntax-case expr))))
+            (else
+             (compile-e-fast self expr frame)))))
+      (xform-begin-annotation/frame self stx e frame))))
+
 (def (optimize-annotation% self stx)
-  (ast-case stx ()
-    ((_ ann expr)
-     (identifier? #'ann)
-     (let (ann (stx-e #'ann))
-       (parameterize ((current-annotation-optimizer
-                       (cons ann (current-annotation-optimizer))))
-         (case ann
-           ((@match)
-            (cond
-             ((memq '@no-optimize-match (current-annotation-optimizer))
-              (compile-e #'expr))
-             (else
-              (verbose "Optimizing match expansion")
-              (optimize-match #'expr))))
-           ((@syntax-case)
-            (cond
-             ((memq '@no-optimize-syntax-case (current-annotation-optimizer))
-              (compile-e #'expr))
-             (else
-              (verbose "Optimizing syntax-case expansion")
-              (optimize-syntax-case #'expr))))
-           (else
-            (compile-e #'expr))))))
-     (_ (xform-begin-annotation% self stx))))
+  (optimize-annotation/frame self stx (compile-ast-e* stx) (current-compile-pass-frame)))
+
+(register-compile-frame-handler! optimize-annotation% optimize-annotation/frame)
 
 ;;; optimize-match
 (def (optimize-match stx)

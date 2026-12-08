@@ -146,7 +146,8 @@
                  (make-symbolic-table #f 0)
                  (make-hash-table-eq)
                  (make-symbolic-table #f 0)
-                 (make-optimizer-prim-class-cache)))
+                 (make-optimizer-prim-class-cache)
+                 (make-optimizer-demand-cache)))
             (lt-eq (make-hash-table-eq))
             (cls (##structure !class::t 'carrier-cls '() '(t::t) '() '() #f #t #t #f #f #f)))
         ;; Compatibility fallback: make-hash-table-eq still works transparently in local-type
