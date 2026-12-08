@@ -10,7 +10,7 @@ namespace: gxc
         "../runtime/c3"
         "base"
         "compile")
-(export #t (import: "../core/expander"))
+(export #t (import: "../core/expander") current-compile-path-type)
 
 (def current-compile-optimizer-info
   (make-parameter #f))
@@ -24,8 +24,6 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-local-type
   (make-parameter #f))
-(def current-compile-path-type
-  (make-parameter []))
 (def current-compile-type-changed?
   (make-parameter #f))
 
@@ -654,22 +652,23 @@ namespace: gxc
            #t))))
 
 (def (optimizer-lookup-type sym)
-  (or (agetq sym (current-compile-path-type))
-      (alet (ht (current-compile-local-type))
-        (hash-get ht sym))
-      (let (ov (current-compile-optimizer-overlay))
-        (if ov
-          (or (optimizer-overlay-lookup-type ov sym)
-              (and (optimizer-overlay-refresh-snapshot! ov)
-                   (optimizer-overlay-lookup-type ov sym))
-              (and (__optimizer-demand-load-sym! sym)
-                   (optimizer-overlay-lookup-type ov sym)))
-          (let (info (current-compile-optimizer-info))
-            (or (hash-get (optimizer-info-type info) sym)
-                (let (snap (unbox +shared-optimizer-snapshot-box+))
-                  (and (eq? info (unbox +shared-optimizer-info-box+))
-                       (vector? snap)
-                       (sharded-get (vector-ref snap 0) sym)))))))))
+  (let ((pt (compile-path-type-ref)))
+    (or (and (pair? pt) (agetq sym pt))
+        (alet (ht (current-compile-local-type))
+          (hash-get ht sym))
+        (let (ov (current-compile-optimizer-overlay))
+          (if ov
+            (or (optimizer-overlay-lookup-type ov sym)
+                (and (optimizer-overlay-refresh-snapshot! ov)
+                     (optimizer-overlay-lookup-type ov sym))
+                (and (__optimizer-demand-load-sym! sym)
+                     (optimizer-overlay-lookup-type ov sym)))
+            (let (info (current-compile-optimizer-info))
+              (or (hash-get (optimizer-info-type info) sym)
+                  (let (snap (unbox +shared-optimizer-snapshot-box+))
+                    (and (eq? info (unbox +shared-optimizer-info-box+))
+                         (vector? snap)
+                         (sharded-get (vector-ref snap 0) sym))))))))))
 
 (def (optimizer-resolve-type sym)
   (let lp ((cur sym) (seen '()))

@@ -82,14 +82,16 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-context
   (make-parameter #f))
-;; Thread-local resizable source-context stack `#(buf top)` populated by `compile-e`
-;; without per-AST-node `parameterize` / pair / closure allocation; materialized lazily
-;; only by `raise-compile-error` and `current-compile-context-list`.
+;; Thread-local resizable source-context stack & mutable pass-state vector
+;; `#(buf top local-env path-type active?)` populated by `compile-e` and
+;; `with-compile-local-env` / `with-compile-path-type` without per-AST-node
+;; `parameterize` / pair / closure allocation; source traces are materialized
+;; lazily only by `raise-compile-error` and `current-compile-context-list`.
 (def current-compile-context-stack
   (make-parameter #f))
 
 (def (make-compile-context-stack)
-  (##vector (##make-vector 64 #f) 0))
+  (##vector (##make-vector 64 #f) 0 [] [] #f))
 
 (def (compile-context-stack-push! stk src)
   (let* ((buf (##vector-ref stk 0))
@@ -156,17 +158,65 @@ namespace: gxc
     (symbol-hash (stx-e id)))
   (make-hash-table test: bound-identifier=? hash: hash-e))
 
-;; locally scoped identifiers
+;; locally scoped identifiers & branch path-type facts
 (def current-compile-local-env
   (make-parameter []))
 
-(defstruct symbol-table (gensyms bindings)
+(def current-compile-path-type
+  (make-parameter []))
+
+(def (compile-local-env-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+      (##vector-ref stk 2)
+      (current-compile-local-env))))
+
+(def (compile-path-type-ref)
+  (let ((stk (current-compile-context-stack)))
+    (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+      (##vector-ref stk 3)
+      (current-compile-path-type))))
+
+(defrule (with-compile-local-env new-env body ...)
+  (let ((stk (current-compile-context-stack))
+        (val new-env))
+    (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+      (let ((saved (##vector-ref stk 2)))
+        (##vector-set! stk 2 val)
+        (let ((res (begin body ...)))
+          (##vector-set! stk 2 saved)
+          res))
+      (parameterize ((current-compile-local-env val))
+        body ...))))
+
+(defrule (with-compile-path-type new-path body ...)
+  (let ((stk (current-compile-context-stack))
+        (val new-path))
+    (if (and stk (##fx>= (##vector-length stk) 5) (##vector-ref stk 4))
+      (let ((saved (##vector-ref stk 3)))
+        (##vector-set! stk 3 val)
+        (let ((res (begin body ...)))
+          (##vector-set! stk 3 saved)
+          res))
+      (parameterize ((current-compile-path-type val))
+        body ...))))
+
+(defstruct symbol-table (gensyms bindings id-cache)
   id: gxc#symbol-table::t
   constructor: :init!)
 
 (defmethod {:init! symbol-table}
   (lambda (self)
-    (struct-instance-init! self (make-hash-table-symbolic) (make-hash-table-symbolic))))
+    (struct-instance-init! self
+      (make-hash-table-symbolic)
+      (make-hash-table-symbolic)
+      (make-hash-table-eq))))
+
+(def (symbol-table-invalidate-id-cache! (st (current-compile-symbol-table)))
+  (when (symbol-table? st)
+    (let ((cache (symbol-table-id-cache st)))
+      (when (and cache (fx> (hash-length cache) 0))
+        (hash-clear! cache)))))
 
 (def (raise-compile-error message stx . details)
   (let (ctx (current-compile-context-list))
@@ -211,7 +261,7 @@ namespace: gxc
   (or ;; either not a gensym refernce (in which case it is global)
     (not (gensym-reference? sym))
     ;; or it should be in the local env
-    (memq sym (current-compile-local-env))))
+    (memq sym (compile-local-env-ref))))
 
 (def (gensym-reference? sym)
   (let (str (symbol->string sym))
@@ -252,46 +302,85 @@ namespace: gxc
       (make-symbol base suffix (gensym '__)))))
 
 (def (generate-runtime-binding-id id)
-  (cond
-   ((and (syntax-quote? id) (resolve-identifier id))
-    => (lambda (bind)
-         (let ((eid (binding-id bind))
-               (ht (symbol-table-bindings (current-compile-symbol-table))))
-           (cond
-            ((interned-symbol? eid) eid)
-            ((expander-table-ref ht eid))
-            ((local-binding? bind)
-             (let* ((n (next-compile-local-counter!))
-                    (gid (if n
-                           (string->symbol
-                            (string-append "_%"
-                                           (strip-trailing-digits (symbol->string eid))
-                                           "$"
-                                           (number->string n)
-                                           "%_"))
-                           (generate-runtime-gensym-reference eid))))
-               (expander-table-set! ht eid gid)
-               gid))
-            ((module-binding? bind)
-             (let (gid
-                   (cond
-                    ((module-context-ns (module-binding-context bind))
-                     => (lambda (ns)
-                          (string->symbol (string-append ns "#" (symbol->string eid)))))
-                    (else (generate-runtime-gensym-reference eid))))
-               (expander-table-set! ht eid gid)
-               gid))
-            (else
-             ;; module bindings have been mapped in collect-bindings.
-             (raise-compile-error "Cannot compile reference to uninterned binding"
-                                  id eid bind))))))
-   ((interned-symbol? (stx-e id))
-    ;; implicit extern or optimizer introduced symbol
-    (stx-e id))
-   (else
-    ;; gensymed reference, where did you get this one?
-    (raise-compile-error "Cannot compile reference to uninterned identifier"
-                         id))))
+  (if (syntax-quote? id)
+    (let* ((st (current-compile-symbol-table))
+           (phi0? (and st (fxzero? (current-expander-phi))))
+           (cache (and phi0? (symbol-table-id-cache st)))
+           (hit (and cache (hash-get cache id))))
+      (if hit
+        (if (##symbol? hit) hit (##car hit))
+        (let ((bind (resolve-identifier id)))
+          (if bind
+            (let* ((eid (binding-id bind))
+                   (ht (and st (symbol-table-bindings st)))
+                   (local? (local-binding? bind))
+                   (gid
+                    (cond
+                     ((interned-symbol? eid) eid)
+                     ((expander-table-ref ht eid))
+                     (local?
+                      (let* ((n (next-compile-local-counter!))
+                             (gid (if n
+                                    (string->symbol
+                                     (string-append "_%"
+                                                    (strip-trailing-digits (symbol->string eid))
+                                                    "$"
+                                                    (number->string n)
+                                                    "%_"))
+                                    (generate-runtime-gensym-reference eid))))
+                        (expander-table-set! ht eid gid)
+                        gid))
+                     ((module-binding? bind)
+                      (let (gid
+                            (cond
+                             ((module-context-ns (module-binding-context bind))
+                              => (lambda (ns)
+                                   (string->symbol (string-append ns "#" (symbol->string eid)))))
+                             (else (generate-runtime-gensym-reference eid))))
+                        (expander-table-set! ht eid gid)
+                        gid))
+                     (else
+                      ;; module bindings have been mapped in collect-bindings.
+                      (raise-compile-error "Cannot compile reference to uninterned binding"
+                                           id eid bind)))))
+              (when cache
+                (hash-put! cache id (if local? (cons gid #t) gid)))
+              gid)
+            (let ((e (stx-e id)))
+              (if (interned-symbol? e)
+                ;; implicit extern or optimizer introduced symbol
+                e
+                ;; gensymed reference, where did you get this one?
+                (raise-compile-error "Cannot compile reference to uninterned identifier"
+                                     id)))))))
+    (let ((e (stx-e id)))
+      (if (interned-symbol? e)
+        ;; implicit extern or optimizer introduced symbol
+        e
+        ;; gensymed reference, where did you get this one?
+        (raise-compile-error "Cannot compile reference to uninterned identifier"
+                             id)))))
+
+(def (identifier-symbol+local? id)
+  (if (syntax-quote? id)
+    (let* ((st (current-compile-symbol-table))
+           (phi0? (and st (fxzero? (current-expander-phi))))
+           (cache (and phi0? (symbol-table-id-cache st)))
+           (hit (and cache (hash-get cache id))))
+      (if hit
+        (if (##symbol? hit)
+          (values hit #f)
+          (values (##car hit) #t))
+        (let ((sym (generate-runtime-binding-id id)))
+          (let ((hit2 (and cache (hash-get cache id))))
+            (if hit2
+              (if (##symbol? hit2)
+                (values hit2 #f)
+                (values (##car hit2) #t))
+              (let ((bind (resolve-identifier id)))
+                (values sym (and bind (local-binding? bind) #t))))))))
+    (let ((sym (stx-e id)))
+      (values sym (and (memq sym (compile-local-env-ref)) #t)))))
 
 (def (generate-runtime-binding-id* id)
   (if (identifier? id)

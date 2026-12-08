@@ -21,13 +21,13 @@ namespace: gxc
 ;; Only immutable local bindings are immune to cross-module setters / SMP writes.
 (def (local-binding-id? id sym)
   (if (syntax-quote? id)
-    (let (bind (resolve-identifier id))
-      (and bind (local-binding? bind)))
-    (and (memq sym (current-compile-local-env)) #t)))
+    (let-values (((_ local?) (identifier-symbol+local? id)))
+      local?)
+    (and (memq sym (compile-local-env-ref)) #t)))
 
 (def (stable-binding? id)
-  (let (sym (identifier-symbol id))
-    (and (local-binding-id? id sym)
+  (let-values (((sym local?) (identifier-symbol+local? id)))
+    (and local?
          (not (hash-get (current-compile-mutators) sym)))))
 
 ;; method to collect top level type information; types for top level bindings
@@ -58,11 +58,11 @@ namespace: gxc
   (%#module           apply-module%)
   (%#begin-annotation collect-top-level-decl-begin-annotation%))
 
-;; method to extract the type of an expression
-(defcompile-method (apply-basic-expression-top-level-type)
+;; method to extract the type of an expression (class retained for compatibility;
+;; `apply-basic-expression-top-level-type` dispatches directly below).
+(defcompile-method #f
   (::basic-expression-top-level-type ::false)
   ()
-  final:
   (%#begin-annotation basic-expression-type-begin-annotation%))
 
 ;; method to collect types in the whole module
@@ -117,8 +117,11 @@ namespace: gxc
   (%#if               apply-path-type-if%)
   (%#set!             collect-type-setq%))
 
-;; methods to find the type of an expression
-(defcompile-method (apply-raw-expression-type) (::raw-expression-type ::false)
+;; methods to find the type of an expression (classes retained for compatibility;
+;; `apply-raw-expression-type`, `apply-basic-expression-type`, and
+;; `apply-extract-lambda-signature` dispatch directly without per-call
+;; `unwind-protect` / `parameterize` / pass-frame allocation).
+(defcompile-method #f (::raw-expression-type ::false)
   ()
   (%#begin            apply-last-begin%)
   (%#begin-annotation basic-expression-type-begin-annotation%)
@@ -132,9 +135,8 @@ namespace: gxc
   (%#if               basic-expression-type-if%)
   (%#quote            basic-expression-type-quote%))
 
-(defcompile-method (apply-basic-expression-type) (::basic-expression-type ::raw-expression-type ::false)
+(defcompile-method #f (::basic-expression-type ::raw-expression-type ::false)
   ()
-  final:
   (%#lambda                basic-expression-type-lambda%))
 
 ;; method to lift sub-lambdas from case/opt/kw lambda definitions
@@ -147,13 +149,113 @@ namespace: gxc
   (%#letrec*-values lift-top-lambda-letrec-values%))
 
 ;; method to extract the lambda signature from a typed gerbil annotation
-(defcompile-method (apply-extract-lambda-signature) (::extract-lambda-signature ::false) ()
-  final:
+(defcompile-method #f (::extract-lambda-signature ::false) ()
   (%#begin            apply-last-begin%)
   (%#begin-annotation extract-lambda-signature-begin-annotation%)
   (%#let-values       basic-expression-type-let-values%)
   (%#letrec-values    basic-expression-type-let-values%)
   (%#letrec*-values   basic-expression-type-let-values%))
+
+(def (apply-basic-expression-top-level-type stx)
+  (when __DEBUG-COMPILE
+    (displayln "@compile " (syntax->datum stx)))
+  (let lp ((cur stx))
+    (if (eq? (stx-car-e cur) '%#begin-annotation)
+      (ast-case cur ()
+        ((_ ann expr)
+         (ast-case #'ann ()
+           ((annotation . args)
+            (identifier? #'annotation)
+            (cond
+             ((hash-get basic-expression-type-annotations (stx-e #'annotation))
+              => (lambda (type-e) (type-e cur #'ann)))
+             (else (lp #'expr))))
+           (_ (lp #'expr)))))
+      #f)))
+
+(def (apply-extract-lambda-signature stx)
+  (when __DEBUG-COMPILE
+    (displayln "@compile " (syntax->datum stx)))
+  (let lp ((cur stx))
+    (case (stx-car-e cur)
+      ((%#begin)
+       (ast-case cur ()
+         ((_ . body) (lp (last #'body)))))
+      ((%#begin-annotation)
+       (ast-case cur (@type.signature)
+         ((_ (@type.signature signature ...) body)
+          (parse-lambda-signature cur #'(signature ...)))
+         ((_ ann body)
+          (lp #'body))))
+      ((%#let-values %#letrec-values %#letrec*-values)
+       (ast-case cur ()
+         ((_ ((hd _) ...) . body)
+          (with-compile-local-env (xform-let-locals #'(hd ...))
+            (lp (last #'body))))))
+      (else #f))))
+
+(def (basic-expression-type-eval stx raw?)
+  (case (stx-car-e stx)
+    ((%#ref)
+     (ast-case stx ()
+       ((_ id)
+        (optimizer-resolve-type (identifier-symbol #'id)))))
+    ((%#quote)
+     (basic-expression-type-quote% #f stx))
+    ((%#call)
+     (basic-expression-type-call/eval stx raw?))
+    ((%#if)
+     (ast-case stx ()
+       ((_ test K E)
+        (let ((cur-path (compile-path-type-ref)))
+          (let-values (((true-path false-path) (expression-path-types #'test)))
+            (greatest-common-type stx
+              (if (eq? true-path cur-path)
+                (basic-expression-type-eval #'K raw?)
+                (with-compile-path-type true-path
+                  (basic-expression-type-eval #'K raw?)))
+              (if (eq? false-path cur-path)
+                (basic-expression-type-eval #'E raw?)
+                (with-compile-path-type false-path
+                  (basic-expression-type-eval #'E raw?)))))))))
+    ((%#let-values %#letrec-values %#letrec*-values)
+     (ast-case stx ()
+       ((_ ((hd _) ...) . body)
+        (with-compile-local-env (xform-let-locals #'(hd ...))
+          (basic-expression-type-eval (last #'body) raw?)))))
+    ((%#begin)
+     (ast-case stx ()
+       ((_ . body)
+        (basic-expression-type-eval (last #'body) raw?))))
+    ((%#begin-annotation)
+     (ast-case stx ()
+       ((_ ann expr)
+        (ast-case #'ann ()
+          ((annotation . args)
+           (identifier? #'annotation)
+           (cond
+            ((hash-get basic-expression-type-annotations (stx-e #'annotation))
+             => (lambda (type-e) (type-e stx #'ann)))
+            (else
+             (basic-expression-type-eval #'expr raw?))))
+          (_ (basic-expression-type-eval #'expr raw?))))))
+    ((%#lambda)
+     (if raw?
+       (raw-expression-type-lambda% #f stx)
+       (basic-expression-type-lambda% #f stx)))
+    ((%#case-lambda)
+     (basic-expression-type-case-lambda% #f stx))
+    (else #f)))
+
+(def (apply-basic-expression-type stx)
+  (when __DEBUG-COMPILE
+    (displayln "@compile " (syntax->datum stx)))
+  (basic-expression-type-eval stx #f))
+
+(def (apply-raw-expression-type stx)
+  (when __DEBUG-COMPILE
+    (displayln "@compile " (syntax->datum stx)))
+  (basic-expression-type-eval stx #t))
 
 ;;; apply-collect-top-level-type-infp
 (def (collect-top-level-type-define-values% self stx)
@@ -228,7 +330,7 @@ namespace: gxc
   (ast-case stx ()
     ((_ args . body)
      (begin
-       (parameterize ((current-compile-local-env (xform-let-locals #'args)))
+       (with-compile-local-env (xform-let-locals #'args)
          (collect-type-lambda-formals-tail stx #'args)
          (apply-body-lambda% self stx))))))
 
@@ -240,7 +342,7 @@ namespace: gxc
        (for-each (lambda (clause)
                    (ast-case clause ()
                      ((hd body)
-                      (parameterize ((current-compile-local-env (xform-let-locals #'hd)))
+                      (with-compile-local-env (xform-let-locals #'hd)
                         (compile-e self #'body)))))
                  #'((hd body) ...))))))
 
@@ -274,7 +376,7 @@ namespace: gxc
      (begin
        (for-each collect-e #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
-       (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       (with-compile-local-env (xform-let-locals #'(hd ...))
          (compile-e self #'body))))))
 
 (def (collect-type-letrec-values% self stx (expression-type apply-basic-expression-type))
@@ -299,7 +401,7 @@ namespace: gxc
      ;; 1. to get the return types from recursive proc declarations
      ;; 2. to apply the inference in the bindings and body,
      ;;    given the recursive return types
-     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+     (with-compile-local-env (xform-let-locals #'(hd ...))
        ;; Single recursive descent avoids O(2^D) blowup on nested letrec;
        ;; skip mutated bindings on the second collect-e so sibling set!
        ;; widenings recorded during compile-e are never overwritten back to
@@ -343,27 +445,27 @@ namespace: gxc
                               (optimizer-resolve-class stx 't::t))))
        (when reduced-type
          (optimizer-declare-type! sym reduced-type
-                                  (memq sym (current-compile-local-env))))
+                                  (memq sym (compile-local-env-ref))))
        (compile-e self #'expr)))))
 
 (def (apply-path-type-if% self stx)
   (ast-case stx ()
     ((_ test K E)
-     (let ((cur-path (current-compile-path-type)))
+     (let ((cur-path (compile-path-type-ref)))
        (let-values (((true-path false-path) (expression-path-types #'test)))
          (compile-e self #'test)
          (if (eq? true-path cur-path)
            (compile-e self #'K)
-           (parameterize ((current-compile-path-type true-path))
+           (with-compile-path-type true-path
              (compile-e self #'K)))
          (if (eq? false-path cur-path)
            (compile-e self #'E)
-           (parameterize ((current-compile-path-type false-path))
+           (with-compile-path-type false-path
              (compile-e self #'E))))))))
 
 ;; Facts apply only to stable bindings, including when a branch creates a closure.
 (def (expression-path-types test)
-  (def path (current-compile-path-type))
+  (def path (compile-path-type-ref))
   (ast-case test (%#call %#ref)
     ((%#call (%#ref -not) expr)
      (runtime-identifier=? #'-not 'not)
@@ -418,7 +520,7 @@ namespace: gxc
      (begin
        (for-each collect-e #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
-       (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       (with-compile-local-env (xform-let-locals #'(hd ...))
          (compile-e self #'body))))))
 
 (def (refine-type-letrec-values% self stx)
@@ -435,7 +537,7 @@ namespace: gxc
 
   (ast-case stx ()
     ((_ ((hd expr) ...) body)
-     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+     (with-compile-local-env (xform-let-locals #'(hd ...))
        (for-each collect-e #'(hd ...) #'(expr ...))
        (for-each (cut compile-e self <>) #'(expr ...))
        (compile-e self #'body)))))
@@ -443,7 +545,7 @@ namespace: gxc
 (def (refine-type-lambda% self stx)
   (ast-case stx ()
     ((_ args . body)
-     (parameterize ((current-compile-local-env (xform-let-locals #'args)))
+     (with-compile-local-env (xform-let-locals #'args)
        (apply-body-lambda% self stx)))))
 
 (def (refine-type-case-lambda% self stx)
@@ -452,7 +554,7 @@ namespace: gxc
      (for-each (lambda (clause)
                  (ast-case clause ()
                    ((hd body)
-                    (parameterize ((current-compile-local-env (xform-let-locals #'hd)))
+                    (with-compile-local-env (xform-let-locals #'hd)
                       (compile-e self #'body)))))
                #'((hd body) ...)))))
 
@@ -653,23 +755,26 @@ namespace: gxc
    (begin
      (hash-put! basic-expression-type-special 'id type-e) ...)))
 
-(def (basic-expression-type-call% self stx)
+(def (basic-expression-type-call/eval stx raw?)
   (def (type-e rator rator-type args)
     (cond
      ((not rator-type) #f)
      ((!procedure? rator-type)
-      {rator-type.return-type self stx args})
+      {rator-type.return-type #f stx args})
      (else #f)))
 
   (ast-case stx (%#ref)
     ((_ (%#ref id) . args)
      (cond
       ((hash-get basic-expression-type-special (identifier-symbol #'id))
-       => (lambda (type-e) (type-e self stx)))
+       => (lambda (type-e) (type-e #f stx)))
       (else
        (type-e #'id (optimizer-resolve-type (identifier-symbol #'id)) #'args))))
     ((_ rator . args)
-     (type-e #'rator (apply-basic-expression-type #'rator) #'args))))
+     (type-e #'rator (basic-expression-type-eval #'rator raw?) #'args))))
+
+(def (basic-expression-type-call% self stx)
+  (basic-expression-type-call/eval stx #f))
 
 (defmethod {return-type !procedure}
   (lambda (self ctx stx args)
@@ -783,7 +888,7 @@ namespace: gxc
 (def (basic-expression-type-let-values% self stx)
   (ast-case stx ()
     ((_ ((hd _) ...) . _)
-     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+     (with-compile-local-env (xform-let-locals #'(hd ...))
        (apply-body-last-let-values% self stx)))))
 
 (def (basic-expression-type-special-apply ctx stx)
@@ -813,12 +918,17 @@ namespace: gxc
 (def (basic-expression-type-if% self stx)
   (ast-case stx ()
     ((_ test K E)
-     (let-values (((true-path false-path) (expression-path-types #'test)))
-       (greatest-common-type stx
-         (parameterize ((current-compile-path-type true-path))
-           (apply-basic-expression-type #'K))
-         (parameterize ((current-compile-path-type false-path))
-           (apply-basic-expression-type #'E)))))))
+     (let ((cur-path (compile-path-type-ref)))
+       (let-values (((true-path false-path) (expression-path-types #'test)))
+         (greatest-common-type stx
+           (if (eq? true-path cur-path)
+             (basic-expression-type-eval #'K #f)
+             (with-compile-path-type true-path
+               (basic-expression-type-eval #'K #f)))
+           (if (eq? false-path cur-path)
+             (basic-expression-type-eval #'E #f)
+             (with-compile-path-type false-path
+               (basic-expression-type-eval #'E #f)))))))))
 
 (def (greatest-common-type stx type-a type-b)
   (def (common-e left right)

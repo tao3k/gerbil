@@ -233,30 +233,49 @@ namespace: gxc
                (raise-compile-error "signature arity mismatch" stx argument-types)
                result))))))))
 
+(def (predicate-classify-expr object orig-expr klass)
+  (let* ((obj-type (apply-basic-expression-type object))
+         (same? (eq? object orig-expr))
+         (orig-type #f)
+         (orig-computed? same?))
+    (def (get-orig-type)
+      (unless orig-computed?
+        (set! orig-type (apply-basic-expression-type orig-expr))
+        (set! orig-computed? #t))
+      orig-type)
+    (cond
+     ((and obj-type (!type-subtype? obj-type klass)) 'instance)
+     ((and (not same?)
+           (let ((ot (get-orig-type)))
+             (and ot (!type-subtype? ot klass))))
+      'instance)
+     ((incompatible-type-from-expr-type? obj-type klass) 'incompatible)
+     ((and (not same?)
+           (incompatible-type-from-expr-type? (get-orig-type) klass))
+      'incompatible)
+     (else #f))))
+
 (defmethod {optimize-call !primitive-predicate}
   (lambda (self ctx stx args)
     (ast-case args ()
       ((expr)
        (let* ((klass (optimizer-resolve-class stx self.id))
               (object (compile-e ctx #'expr))
-              (instance? (or (expression-type? object klass)
-                             (expression-type? #'expr klass)))
-	      (incompatible? (or (incompatible-type? object klass)
-				 (incompatible-type? #'expr klass))))
+              (cls (predicate-classify-expr object #'expr klass)))
          (cond
-	  (instance?
+          ((eq? cls 'instance)
            (xform-wrap-source
             (if (expression-no-side-effects? object)
               ['%#quote #t]
               ['%#begin object '(%#quote #t)])
             stx))
-	  (incompatible?
-	   (xform-wrap-source
+          ((eq? cls 'incompatible)
+           (xform-wrap-source
             (if (expression-no-side-effects? object)
               ['%#quote #f]
               ['%#begin object '(%#quote #f)])
             stx))
-	  (else
+          (else
            ;; Reuse already-optimized `object` to avoid O(2^N) nested re-traversal.
            (ast-case stx ()
              ((_ rator _)
@@ -268,20 +287,17 @@ namespace: gxc
       ((expr)
        (let* ((klass (optimizer-resolve-class stx self.id))
               (object (compile-e ctx #'expr))
-              (instance? (or (expression-type? object klass)
-                             (expression-type? #'expr klass)))
-	      (incompatible? (or (incompatible-type? object klass)
-				 (incompatible-type? #'expr klass))))
+              (cls (predicate-classify-expr object #'expr klass)))
          (using (klass :- !class)
            (cond
-            (instance?
+            ((eq? cls 'instance)
              (xform-wrap-source
               (if (expression-no-side-effects? object)
                 ['%#quote #t]
                 ['%#begin object '(%#quote #t)])
               stx))
-	    (incompatible?
-	     (xform-wrap-source
+            ((eq? cls 'incompatible)
+             (xform-wrap-source
               (if (expression-no-side-effects? object)
                 ['%#quote #f]
                 ['%#begin object '(%#quote #f)])
@@ -345,6 +361,23 @@ namespace: gxc
   (let (expr-type (apply-basic-expression-type stx))
     (and expr-type (!type-subtype? expr-type klass))))
 
+(def (incompatible-type-from-expr-type? expr-type type)
+  (cond
+   ((or (not type)
+        (eq? (!type-id type) 't)
+        (eq? (!type-id type) 'false)
+        (not expr-type)
+        (eq? 't (!type-id expr-type))
+        (!abort? expr-type)
+        (!type-subtype? expr-type type)
+        (!nullable-type? expr-type)
+        (!nullable-type? type)
+        (!interface-instance? type)
+        (!type-subtype? type expr-type))
+    #f)
+   (else
+    (!type-disjoint? expr-type type))))
+
 (def (incompatible-type? expr type)
   (cond
    ((not type)
@@ -359,38 +392,7 @@ namespace: gxc
     #f)
 
    (else
-    (let (expr-type (apply-basic-expression-type expr))
-      (cond
-       ((not expr-type)
-        ;; no type information, let the runtime contract check it
-        #f)
-       ((eq? 't (!type-id expr-type))
-        ;; unspecific type, let the runtime contract check it
-        #f)
-
-       ((!abort? expr-type)
-	#f) ; runtime error, type is satisfied because there is no value
-
-       ((!type-subtype? expr-type type)
-	#f)				; happy!
-       ((or (!nullable-type? expr-type) (!nullable-type? type)) #f)
-
-       ;; fuzzy rules for types that might be compatible and should be checked
-       ;; at runtime -- we have incomplete type info in general, and runtime
-       ;; contract checks, so we should not fail to compile when the type
-       ;; is not definitely wrong.
-       ((!interface-instance? type)
-        ;; let the runtime contract cast it
-        #f)
-
-       ((!type-subtype? type expr-type)
-        ;; wider type than what we have; let the runtime contract check it
-        ;; most notable this catches unspecific object instances, which are
-        ;; abundant.
-        #f)
-
-       (else
-        (!type-disjoint? expr-type type)))))))
+    (incompatible-type-from-expr-type? (apply-basic-expression-type expr) type))))
 
 (def (check-expression-type! stx expr type)
   (cond
@@ -910,13 +912,13 @@ namespace: gxc
 	#'(%#if expr E K)
 	stx)))
       ((_ test K E)
-       (let ((cur-path (current-compile-path-type)))
+       (let ((cur-path (compile-path-type-ref)))
          (let-values (((true-path false-path) (expression-path-types #'test)))
            (let ((test (compile-e self #'test)))
              (def (compile-branch branch path)
                (if (eq? path cur-path)
                  (compile-e self branch)
-                 (parameterize ((current-compile-path-type path))
+                 (with-compile-path-type path
                    (compile-e self branch))))
              (ast-case test (%#quote)
                ((%#quote val)

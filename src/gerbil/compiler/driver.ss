@@ -1238,6 +1238,9 @@ namespace: gxc
   (parameterize ((current-expander-context ctx)
                  (current-expander-phi 0)
                  (current-expander-marks [])
+                 (current-compile-context-stack
+                  (or (current-compile-context-stack)
+                      (make-compile-context-stack)))
                  (current-compile-symbol-table
                   (make-symbol-table))
                  (current-compile-runtime-sections

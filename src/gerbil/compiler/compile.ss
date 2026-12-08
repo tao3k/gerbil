@@ -366,12 +366,14 @@ namespace: gxc
         generate)))))
 
 (def (add-module-binding! id syntax?)
-  (let ((eid (binding-id (resolve-identifier id)))
-        (ht (symbol-table-bindings (current-compile-symbol-table))))
+  (let* ((eid (binding-id (resolve-identifier id)))
+         (st (current-compile-symbol-table))
+         (ht (symbol-table-bindings st)))
     (unless (interned-symbol? eid)
       (hash-put! ht eid
                  (make-binding-id (generate-runtime-gensym-reference eid)
-                                  syntax?)))))
+                                  syntax?))
+      (symbol-table-invalidate-id-cache! st))))
 (def (generate-runtime-empty self stx)
   '(begin))
 

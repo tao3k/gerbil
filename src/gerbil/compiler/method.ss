@@ -67,15 +67,25 @@ namespace: gxc
 
 (def (compile-e-apply self stx method frame)
   (declare (not safe))
-  (let ((src (stx-source stx)))
+  (let ((src (if (##pair? stx) #f (stx-source stx))))
     (if src
       (let ((stk (if frame (##vector-ref frame 4) (current-compile-context-stack))))
         (if stk
-          (begin
-            (compile-context-stack-push! stk src)
-            (let ((res (method self stx)))
-              (compile-context-stack-pop! stk)
-              res))
+          (let* ((buf (##vector-ref stk 0))
+                 (top (##vector-ref stk 1)))
+            (if (##fx< top (##vector-length buf))
+              (begin
+                (##vector-set! buf top src)
+                (##vector-set! stk 1 (##fx+ top 1))
+                (let ((res (method self stx)))
+                  (##vector-set! buf top #f)
+                  (##vector-set! stk 1 top)
+                  res))
+              (begin
+                (compile-context-stack-push! stk src)
+                (let ((res (method self stx)))
+                  (compile-context-stack-pop! stk)
+                  res))))
           (parameterize ((current-compile-context
                           (cons `(@ ,src) (or (current-compile-context) []))))
             (method self stx))))
@@ -88,28 +98,30 @@ namespace: gxc
      (displayln "@compile " (syntax->datum stx)))
    (let* ((self (current-compile-method))
           (frame (current-compile-pass-frame))
-          (tag (stx-car-e stx)))
-     (cond
-      ((compile-e-dispatch self tag frame)
-       => (lambda (method) (compile-e-apply self stx method frame)))
-      (else
-       (error "missing method" self tag (syntax->datum stx))))))
+          (tag (stx-car-e stx))
+          (method (compile-e-dispatch self tag frame)))
+     (if method
+       (if (##pair? stx)
+         (method self stx)
+         (compile-e-apply self stx method frame))
+       (error "missing method" self tag (syntax->datum stx)))))
   ((self stx)
    (when __DEBUG-COMPILE
      (displayln "@compile " (syntax->datum stx)))
    (let* ((frame (current-compile-pass-frame))
-          (tag (stx-car-e stx)))
-     (cond
-      ((compile-e-dispatch self tag frame)
-       => (lambda (method) (compile-e-apply self stx method frame)))
-      (else
-       (error "missing method" self tag (syntax->datum stx)))))))
+          (tag (stx-car-e stx))
+          (method (compile-e-dispatch self tag frame)))
+     (if method
+       (if (##pair? stx)
+         (method self stx)
+         (compile-e-apply self stx method frame))
+       (error "missing method" self tag (syntax->datum stx))))))
 
 (def (stx-car-e stx)
   (declare (not safe))
-  (let* ((e (if (pair? stx) stx (stx-e stx)))
-         (hd (car e)))
-    (if (symbol? hd) hd (stx-e hd))))
+  (let* ((e (if (##pair? stx) stx (stx-e stx)))
+         (hd (##car e)))
+    (if (##symbol? hd) hd (stx-e hd))))
 
 ;;; compilation method definitions
 (defsyntax (defcompile-method stx)
@@ -153,13 +165,26 @@ namespace: gxc
                     (stk (or (current-compile-context-stack)
                              (make-compile-context-stack)))
                     (saved-top (##vector-ref stk 1))
+                    (has-state? (##fx>= (##vector-length stk) 5))
+                    (saved-le (and has-state? (##vector-ref stk 2)))
+                    (saved-pt (and has-state? (##vector-ref stk 3)))
+                    (saved-act (and has-state? (##vector-ref stk 4)))
                     (frame (##vector klass::t dtab #f ep stk)))
+               (when (and has-state? (not saved-act))
+                 (##vector-set! stk 2 (current-compile-local-env))
+                 (##vector-set! stk 3 (current-compile-path-type))
+                 (##vector-set! stk 4 #t))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
                                 (current-compile-context-stack stk))
                    (compile-e self stx))
-                 (compile-context-stack-restore! stk saved-top)))))))
+                 (begin
+                   (compile-context-stack-restore! stk saved-top)
+                   (when has-state?
+                     (##vector-set! stk 2 saved-le)
+                     (##vector-set! stk 3 saved-pt)
+                     (##vector-set! stk 4 saved-act)))))))))
 
     ((_ (compile-method arg ...) (klass super ...) slots final: (method implementation) ...)
      (with-syntax ((klass-bind-methods! (stx-identifier #'klass #'klass "-bind-methods!"))
@@ -182,13 +207,26 @@ namespace: gxc
                     (stk (or (current-compile-context-stack)
                              (make-compile-context-stack)))
                     (saved-top (##vector-ref stk 1))
+                    (has-state? (##fx>= (##vector-length stk) 5))
+                    (saved-le (and has-state? (##vector-ref stk 2)))
+                    (saved-pt (and has-state? (##vector-ref stk 3)))
+                    (saved-act (and has-state? (##vector-ref stk 4)))
                     (frame (##vector klass::t dtab #t 0 stk)))
+               (when (and has-state? (not saved-act))
+                 (##vector-set! stk 2 (current-compile-local-env))
+                 (##vector-set! stk 3 (current-compile-path-type))
+                 (##vector-set! stk 4 #t))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
                                 (current-compile-context-stack stk))
                    (compile-e self stx))
-                 (compile-context-stack-restore! stk saved-top)))))))))
+                 (begin
+                   (compile-context-stack-restore! stk saved-top)
+                   (when has-state?
+                     (##vector-set! stk 2 saved-le)
+                     (##vector-set! stk 3 saved-pt)
+                     (##vector-set! stk 4 saved-act)))))))))))
 
 ;;; some primitive method mixins
 (def (void-method self stx)
@@ -492,7 +530,7 @@ namespace: gxc
 (def (xform-lambda% self stx)
   (ast-case stx ()
     ((_ hd . body)
-     (parameterize ((current-compile-local-env (xform-let-locals #'hd)))
+     (with-compile-local-env (xform-let-locals #'hd)
        (let (body (map (cut compile-e self <>) #'body))
          (xform-wrap-source
           ['%#lambda #'hd body ...]
@@ -502,7 +540,7 @@ namespace: gxc
   (def (clause-e clause)
     (ast-case clause ()
       ((hd . body)
-       (parameterize ((current-compile-local-env (xform-let-locals #'hd)))
+       (with-compile-local-env (xform-let-locals #'hd)
          (let (body (map (cut compile-e self <>) #'body))
            [#'hd body ...])))))
 
@@ -517,7 +555,7 @@ namespace: gxc
   (ast-case stx ()
     ((form ((hd expr) ...) . body)
      (with-syntax (((expr ...) (map (cut compile-e self <>) #'(expr ...))))
-       (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+       (with-compile-local-env (xform-let-locals #'(hd ...))
          (with-syntax ((body (map (cut compile-e self <>) #'body)))
            (xform-wrap-source
             #'(form ((hd expr) ...) . body)
@@ -526,33 +564,31 @@ namespace: gxc
 (def (xform-letrec-values% self stx)
   (ast-case stx ()
     ((form ((hd expr) ...) . body)
-     (parameterize ((current-compile-local-env (xform-let-locals #'(hd ...))))
+     (with-compile-local-env (xform-let-locals #'(hd ...))
        (with-syntax (((expr ...) (map (cut compile-e self <>) #'(expr ...))))
          (with-syntax ((body (map (cut compile-e self <>) #'body)))
            (xform-wrap-source
             #'(form ((hd expr) ...) . body)
             stx)))))))
 
-(def (xform-let-locals bindings)
-  (def (flatten maybe-lst)
-    (if (identifier? maybe-lst)
-      [maybe-lst]
-      (let loop ((rest maybe-lst) (result []))
-        (ast-case rest ()
-          ((hd . rest)
-           (loop #'rest (foldl cons result (flatten #'hd))))
-          (id
-           (identifier? #'id)
-           (cons #'id result))
-          (_ result)))))
+(def (xform-let-locals-push! node locals)
+  (cond
+   ((identifier? node)
+    (cons (identifier-symbol node) locals))
+   ((pair? node)
+    (let lp ((rest node) (acc locals))
+      (cond
+       ((pair? rest)
+        (lp (##cdr rest) (xform-let-locals-push! (##car rest) acc)))
+       ((identifier? rest)
+        (cons (identifier-symbol rest) acc))
+       (else acc))))
+   ((stx-pair? node)
+    (xform-let-locals-push! (stx-e node) locals))
+   (else locals)))
 
-  (let loop ((rest (flatten bindings)) (locals (current-compile-local-env)))
-    (match rest
-      ([(? identifier? id) . rest]
-       (loop rest (cons (identifier-symbol id) locals)))
-      ((? identifier? id)
-       (cons (identifier-symbol id) locals))
-      (_ locals))))
+(def (xform-let-locals bindings)
+  (xform-let-locals-push! bindings (compile-local-env-ref)))
 
 (def (xform-operands self stx)
   (ast-case stx ()

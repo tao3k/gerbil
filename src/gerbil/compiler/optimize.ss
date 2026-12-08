@@ -372,13 +372,14 @@ namespace: gxc
 
 (def (optimizer-demand-load-sym! sym)
   (and (symbol? sym)
-       (let-values (((ns1 ns2) (ssxi-symbol-ns-prefixes sym)))
-         (and ns1
-              (let ((def-tbl (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire))))
-                (if (or (hash-get def-tbl ns1)
-                        (and ns2 (hash-get def-tbl ns2)))
-                  (optimizer-demand-load-ns! ns1 ns2)
-                  #f))))))
+       (let ((def-tbl (__atomic-slot-load +deferred-ssxi-by-ns-cell+ 0 (__memory-order-code acquire))))
+         (and (fx> (hash-length def-tbl) 0)
+              (let-values (((ns1 ns2) (ssxi-symbol-ns-prefixes sym)))
+                (and ns1
+                     (if (or (hash-get def-tbl ns1)
+                             (and ns2 (hash-get def-tbl ns2)))
+                       (optimizer-demand-load-ns! ns1 ns2)
+                       #f)))))))
 
 (__set-optimizer-demand-load-sym! optimizer-demand-load-sym!)
 
@@ -1198,7 +1199,8 @@ namespace: gxc
          (stx (apply-lift-top-lambdas stx)))
     ;; full type collection for type directed optimizations
     (apply-collect-type-info stx)
-    (apply-collect-mutable-type-info stx)
+    (when (fx> (hash-length (current-compile-mutators)) 0)
+      (apply-collect-mutable-type-info stx))
     (let (changed? (box #f))
       (parameterize ((current-compile-type-changed? changed?))
         (let fixpoint ()
