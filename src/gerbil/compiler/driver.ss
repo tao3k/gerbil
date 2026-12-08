@@ -19,6 +19,7 @@ namespace: gxc
         gsc-dynamic-cc-tier gsc-dynamic-cc-opts gsc-codegen-mode gsc-skip-phi-native?
         gsc-resolve-fast-runtime-flag gsc-skip-runtime-native?
         scm-code-has-foreign? scm-file-has-foreign-forms?
+        emit-scm-code files-byte-equal? u8vector-range-equal?
         emit-compiled-ssib!
         emit-compiled-ssxib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
@@ -202,21 +203,27 @@ namespace: gxc
          (lambda (pa)
            (call-with-input-file path-b
              (lambda (pb)
-               (let ((buf-a (make-u8vector 8192))
-                     (buf-b (make-u8vector 8192)))
+               (let ((buf-a (make-u8vector 65536))
+                     (buf-b (make-u8vector 65536)))
                  (let lp ()
-                   (let ((na (read-subu8vector buf-a 0 8192 pa))
-                         (nb (read-subu8vector buf-b 0 8192 pb)))
+                   (let ((na (read-subu8vector buf-a 0 65536 pa))
+                         (nb (read-subu8vector buf-b 0 65536 pb)))
                      (cond
                       ((not (fx= na nb)) #f)
                       ((fxzero? na) #t)
+                      ((fx= na 65536)
+                       (if (##equal? buf-a buf-b)
+                         (lp)
+                         #f))
                       (else
-                       (let cmp ((i 0))
-                         (cond
-                          ((fx= i na) (lp))
-                          ((fx= (u8vector-ref buf-a i) (u8vector-ref buf-b i))
-                           (cmp (fx1+ i)))
-                          (else #f))))))))))))))
+                       (let ()
+                         (declare (not safe))
+                         (let cmp ((i 0))
+                           (cond
+                            ((##fx>= i na) (lp))
+                            ((##fx= (##u8vector-ref buf-a i) (##u8vector-ref buf-b i))
+                             (cmp (##fx+ i 1)))
+                            (else #f)))))))))))))))
 
 ;; Atomically emit a Scheme file via temp file + rename so concurrent SMP
 ;; readers never observe a truncated or partially-written file (v2).
@@ -1582,12 +1589,24 @@ namespace: gxc
            (else (outer (fx1+ i)))))))))
 
 (def (u8vector-range-equal? a off-a b off-b len)
-  (let lp ((i 0))
+  (let ((la (u8vector-length a))
+        (lb (u8vector-length b)))
     (cond
-     ((fx= i len) #t)
-     ((fx= (u8vector-ref a (fx+ off-a i)) (u8vector-ref b (fx+ off-b i)))
-      (lp (fx1+ i)))
-     (else #f))))
+     ((and (fx= off-a 0) (fx= off-b 0) (fx= len la) (fx= len lb))
+      (##equal? a b))
+     ((or (fx< off-a 0) (fx< off-b 0) (fx< len 0)
+          (fx> (fx+ off-a len) la) (fx> (fx+ off-b len) lb))
+      #f)
+     (else
+      (let ()
+        (declare (not safe))
+        (let lp ((i 0))
+          (cond
+           ((##fx>= i len) #t)
+           ((##fx= (##u8vector-ref a (##fx+ off-a i))
+                   (##u8vector-ref b (##fx+ off-b i)))
+            (lp (##fx+ i 1)))
+           (else #f))))))))
 
 (def (u8vector-scan-ws-digits-to-rparen v start)
   (let ((len (u8vector-length v)))
@@ -2041,15 +2060,210 @@ namespace: gxc
                      (alet (obj (latest-gambit-object-file (path-strip-extension norm-input)))
                        (not (file-newer? norm-input obj)))))))))
 
-;; Emit generated Scheme code compactly via `write` when debug info is off
-;; (halving `.scm` size, emission CPU, disk I/O, and CAS hashing), preserving
-;; `pretty-print` line layout when `(current-compile-debug)` is active.
+;; ASCII lookup table classifying guaranteed Gambit-reader-safe identifier
+;; characters (excludes whitespace, control chars, non-ASCII, quotes, parens,
+;; brackets, braces, semicolon, comma, backquote, pipe, and backslash).
+(def +scm-sym-safe-ascii+
+  (let ((v (make-u8vector 128 0)))
+    (for-each
+     (lambda (ch) (u8vector-set! v (char->integer ch) 1))
+     (string->list
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!$%&*+-./:<=>?@^_~#"))
+    v))
+
+;; Conservative plain-symbol predicate matching Gambit's `##escape-symbol?` +
+;; `##escape-symkey?` rules on standard case-sensitive suffix-keyword readtables:
+;; returning `#t` guarantees the raw string reads back as the exact same interned
+;; symbol; returning `#f` delegates to Gambit `write` for exact escaping.
+(def (scm-plain-symbol-string? str)
+  (declare (not safe))
+  (let ((n (##string-length str)))
+    (and (##fx> n 0)
+         (let ((c0 (##char->integer (##string-ref str 0))))
+           (and
+            (##fx< c0 128)
+            (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c0) 1)
+            (cond
+             ;; Leading `#`: allow `##<non-#>...` (Gambit primitives like `##car`),
+             ;; delegate `#`, `##`, `###`, `#a` to `write`.
+             ((##fx= c0 35)
+              (and (##fx>= n 3)
+                   (##char=? (##string-ref str 1) #\#)
+                   (not (##char=? (##string-ref str 2) #\#))))
+             ;; Digits or `.`: may parse as number or dot; delegate to `write`.
+             ((or (and (##fx>= c0 48) (##fx<= c0 57))
+                  (##fx= c0 46))
+              #f)
+             ;; `+` or `-`: safe when single char; delegate multi-char to `write`.
+             ((or (##fx= c0 43) (##fx= c0 45))
+              (##fx= n 1))
+             ;; Leading `:` or trailing `:`: delegate keyword-like names to `write`.
+             ((##fx= c0 58) #f)
+             (else #t))
+            (or (##fx= n 1)
+                (not (##char=? (##string-ref str (##fx- n 1)) #\:)))
+            (let lp ((i 1))
+              (if (##fx>= i n)
+                #t
+                (let ((c (##char->integer (##string-ref str i))))
+                  (and (##fx< c 128)
+                       (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c) 1)
+                       (lp (##fx+ i 1)))))))))))
+
+(def (scm-plain-keyword-string? str)
+  (declare (not safe))
+  (let ((n (##string-length str)))
+    (and (##fx> n 0)
+         (let ((c0 (##char->integer (##string-ref str 0))))
+           (and (not (##fx= c0 35))
+                (let lp ((i 0))
+                  (if (##fx>= i n)
+                    #t
+                    (let ((c (##char->integer (##string-ref str i))))
+                      (and (##fx< c 128)
+                           (not (##fx= c 58))
+                           (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c) 1)
+                           (lp (##fx+ i 1)))))))))))
+
+(def (scm-plain-string? str)
+  (declare (not safe))
+  (let ((n (##string-length str)))
+    (let lp ((i 0))
+      (if (##fx>= i n)
+        #t
+        (let ((c (##char->integer (##string-ref str i))))
+          (and (##fx>= c 32)
+               (##fx<= c 126)
+               (not (##fx= c 34))
+               (not (##fx= c 92))
+               (lp (##fx+ i 1))))))))
+
+;; Fast buffered non-debug `.scm` S-expression writer.
+;; Eliminates Gambit `write`'s global `marktable` GC-hash-table traversal across
+;; acyclic generated code trees while flushing and delegating every compound
+;; `(quote <compound>)`, special/uninterned symbol, non-plain string, read-macro,
+;; exotic datum, or deeply nested expression (`depth <= 0`) directly to Gambit
+;; `write` (preserving `readtable-sharing-allowed?` cycles/sharing in quotes).
+(def (emit-scm-code/fast code port)
+  (let ((rt (output-port-readtable port)))
+    (if (not (and (not (readtable-case-conversion? rt))
+                  (eq? (readtable-keywords-allowed? rt) #t)))
+      (begin
+        (write code port)
+        (newline port))
+      (let ((buf (make-string +c-buf-cap+))
+            (pos 0))
+        (def (flush!)
+          (when (##fx> pos 0)
+            (write-substring buf 0 pos port)
+            (set! pos 0)))
+        (def (put-char! ch)
+          (declare (not safe))
+          (when (##fx>= pos +c-buf-cap+)
+            (flush!))
+          (##string-set! buf pos ch)
+          (set! pos (##fx+ pos 1)))
+        (def (put-str! s)
+          (declare (not safe))
+          (let ((slen (##string-length s)))
+            (when (##fx> slen 0)
+              (cond
+               ((##fx<= (##fx+ pos slen) +c-buf-cap+)
+                (##substring-move! s 0 slen buf pos)
+                (set! pos (##fx+ pos slen)))
+               ((##fx>= slen +c-buf-cap+)
+                (flush!)
+                (write-substring s 0 slen port))
+               (else
+                (flush!)
+                (##substring-move! s 0 slen buf 0)
+                (set! pos slen))))))
+        (def (fallback! x)
+          (flush!)
+          (write x port))
+        (def (emit! x depth)
+          (declare (not safe))
+          (cond
+           ((##symbol? x)
+            (if (##uninterned-symbol? x)
+              (fallback! x)
+              (let ((s (##symbol->string x)))
+                (if (scm-plain-symbol-string? s)
+                  (put-str! s)
+                  (fallback! x)))))
+           ((##pair? x)
+            (if (##fx<= depth 0)
+              (fallback! x)
+              (let ((hd (##car x))
+                    (tl (##cdr x)))
+                (cond
+                 ((and (##eq? hd 'quote)
+                       (##pair? tl)
+                       (##null? (##cdr tl)))
+                  (let ((v (##car tl)))
+                    (put-char! #\')
+                    (if (or (##symbol? v) (##null? v) (##fixnum? v)
+                            (##boolean? v) (##string? v) (##keyword? v))
+                      (emit! v (##fx- depth 1))
+                      (fallback! v))))
+                 ((or (##eq? hd 'quasiquote)
+                      (##eq? hd 'unquote)
+                      (##eq? hd 'unquote-splicing))
+                  (fallback! x))
+                 (else
+                  (let ((d1 (##fx- depth 1)))
+                    (put-char! #\()
+                    (emit! hd d1)
+                    (let lp ((cur tl))
+                      (cond
+                       ((##pair? cur)
+                        (put-char! #\space)
+                        (emit! (##car cur) d1)
+                        (lp (##cdr cur)))
+                       ((##null? cur)
+                        (put-char! #\)))
+                       (else
+                        (put-str! " . ")
+                        (emit! cur d1)
+                        (put-char! #\)))))))))))
+           ((##null? x)
+            (put-str! "()"))
+           ((##fixnum? x)
+            (if (and (##fx>= x 0) (##fx< x 256))
+              (put-str! (##vector-ref +ascii-byte-dec-strings+ x))
+              (put-str! (##number->string x 10))))
+           ((##boolean? x)
+            (put-str! (if x "#t" "#f")))
+           ((##string? x)
+            (if (scm-plain-string? x)
+              (begin
+                (put-char! #\")
+                (put-str! x)
+                (put-char! #\"))
+              (fallback! x)))
+           ((##keyword? x)
+            (if (##uninterned-keyword? x)
+              (fallback! x)
+              (let ((s (##keyword->string x)))
+                (if (scm-plain-keyword-string? s)
+                  (begin
+                    (put-str! s)
+                    (put-char! #\:))
+                  (fallback! x)))))
+           (else
+            (fallback! x))))
+        (emit! code 512)
+        (put-char! #\newline)
+        (flush!)))))
+
+;; Emit generated Scheme code compactly via `emit-scm-code/fast` when debug info
+;; is off (eliminating Gambit `write` marktable GC hash-table overhead while
+;; preserving `write` fidelity on all compound quotes and non-plain datums), and
+;; preserving `pretty-print` line layout when `(current-compile-debug)` is active.
 (def (emit-scm-code code)
   (if (current-compile-debug)
     (pretty-print code)
-    (begin
-      (write code)
-      (newline))))
+    (emit-scm-code/fast code (current-output-port))))
 
 (def (gsc-env-lookup name environment)
   (let ((from-env (and (list? environment) (env-list-ref environment name))))

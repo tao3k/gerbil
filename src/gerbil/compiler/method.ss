@@ -242,14 +242,14 @@ namespace: gxc
 (def (compile-e-fast/pre self stx e tag fast-ast? frame tc)
   (declare (not safe))
   (let ((slot (cond
-               ((##eq? tag '%#ref) 1)
                ((##eq? tag '%#call) 3)
-               ((##eq? tag '%#quote) 5)
+               ((##eq? tag '%#ref) 1)
                ((##eq? tag '%#begin-annotation) 7)
                ((##eq? tag '%#let-values) 9)
                ((##eq? tag '%#if) 11)
                ((##eq? tag '%#begin) 13)
                ((##eq? tag '%#lambda) 15)
+               ((##eq? tag '%#quote) 5)
                (else 0))))
     (if (##fx> slot 0)
       (let ((mode (##vector-ref tc (##fx+ slot 1))))
@@ -456,6 +456,7 @@ namespace: gxc
                     (has-state? (##fx>= (##vector-length stk) 5))
                     (has-session? (##fx>= (##vector-length stk) 11))
                     (has-idc? (##fx>= (##vector-length stk) 12))
+                    (has-cg? (##fx>= (##vector-length stk) 14))
                     (saved-le (and has-state? (##vector-ref stk 2)))
                     (saved-pt (and has-state? (##vector-ref stk 3)))
                     (saved-act (and has-state? (##vector-ref stk 4)))
@@ -466,6 +467,8 @@ namespace: gxc
                     (saved-tc (and has-session? (##vector-ref stk 9)))
                     (saved-phi (and has-session? (##vector-ref stk 10)))
                     (saved-idc (and has-idc? (##vector-ref stk 11)))
+                    (saved-bc (and has-cg? (##vector-ref stk 12)))
+                    (saved-du (and has-cg? (##vector-ref stk 13)))
                     (tc (make-compile-tag-cache dtab))
                     (ectx (current-expander-context))
                     (cid (and ectx (expander-context-id ectx)))
@@ -484,7 +487,10 @@ namespace: gxc
                    (##vector-set! stk 9 (current-compile-type-changed?))
                    (##vector-set! stk 10 phi)
                    (when has-idc?
-                     (##vector-set! stk 11 (compile-active-id-cache st phi)))))
+                     (##vector-set! stk 11 (compile-active-id-cache st phi)))
+                   (when has-cg?
+                     (##vector-set! stk 12 (and (current-compile-boolean-context) #t))
+                     (##vector-set! stk 13 (compile-decls-unsafe-list? (current-compile-decls))))))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
@@ -504,7 +510,10 @@ namespace: gxc
                      (##vector-set! stk 9 saved-tc)
                      (##vector-set! stk 10 saved-phi)
                      (when has-idc?
-                       (##vector-set! stk 11 saved-idc))))))))))
+                       (##vector-set! stk 11 saved-idc))
+                     (when has-cg?
+                       (##vector-set! stk 12 saved-bc)
+                       (##vector-set! stk 13 saved-du))))))))))
 
     ((_ (compile-method arg ...) (klass super ...) slots final: (method implementation) ...)
      (with-syntax ((klass-bind-methods! (stx-identifier #'klass #'klass "-bind-methods!"))
@@ -531,6 +540,7 @@ namespace: gxc
                     (has-state? (##fx>= (##vector-length stk) 5))
                     (has-session? (##fx>= (##vector-length stk) 11))
                     (has-idc? (##fx>= (##vector-length stk) 12))
+                    (has-cg? (##fx>= (##vector-length stk) 14))
                     (saved-le (and has-state? (##vector-ref stk 2)))
                     (saved-pt (and has-state? (##vector-ref stk 3)))
                     (saved-act (and has-state? (##vector-ref stk 4)))
@@ -541,6 +551,8 @@ namespace: gxc
                     (saved-tc (and has-session? (##vector-ref stk 9)))
                     (saved-phi (and has-session? (##vector-ref stk 10)))
                     (saved-idc (and has-idc? (##vector-ref stk 11)))
+                    (saved-bc (and has-cg? (##vector-ref stk 12)))
+                    (saved-du (and has-cg? (##vector-ref stk 13)))
                     (ectx (current-expander-context))
                     (cid (and ectx (expander-context-id ectx)))
                     (frame (##vector klass::t dtab #t 0 stk tc cid)))
@@ -558,7 +570,10 @@ namespace: gxc
                    (##vector-set! stk 9 (current-compile-type-changed?))
                    (##vector-set! stk 10 phi)
                    (when has-idc?
-                     (##vector-set! stk 11 (compile-active-id-cache st phi)))))
+                     (##vector-set! stk 11 (compile-active-id-cache st phi)))
+                   (when has-cg?
+                     (##vector-set! stk 12 (and (current-compile-boolean-context) #t))
+                     (##vector-set! stk 13 (compile-decls-unsafe-list? (current-compile-decls))))))
                (unwind-protect
                  (parameterize ((current-compile-method self)
                                 (current-compile-pass-frame frame)
@@ -578,7 +593,10 @@ namespace: gxc
                      (##vector-set! stk 9 saved-tc)
                      (##vector-set! stk 10 saved-phi)
                      (when has-idc?
-                       (##vector-set! stk 11 saved-idc))))))))))))
+                       (##vector-set! stk 11 saved-idc))
+                     (when has-cg?
+                       (##vector-set! stk 12 saved-bc)
+                       (##vector-set! stk 13 saved-du))))))))))))
 
 ;;; some primitive method mixins
 (def (void-method self stx)

@@ -120,7 +120,7 @@
     (test-case "12-slot stk caches phi=0 id-cache, unwinds across phi, and inline symtab-get* tracks mutations"
       (let ((stk (make-compile-context-stack))
             (st (make-symbol-table)))
-        (check (##vector-length stk) => 12)
+        (check (fx>= (##vector-length stk) 12) => #t)
         (check (##vector-ref stk 11) => #f)
         (##vector-set! stk 4 #t)
         (##vector-set! stk 5 st)

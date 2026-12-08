@@ -98,11 +98,12 @@ namespace: gxc
   (make-parameter #f))
 
 (def (make-compile-context-stack)
-  ;; 12-slot thread-private carrier:
+  ;; 14-slot thread-private carrier:
   ;;   0: src-buf   1: src-top   2: local-env   3: path-type   4: active?
   ;;   5: symtab    6: local-type  7: mutators  8: overlay     9: type-changed?
-  ;;  10: phi      11: cached phi=0 symbol-table id-cache (or #f)
-  (##vector (##make-vector 64 #f) 0 [] [] #f #f #f #f #f #f 0 #f))
+  ;;  10: phi      11: cached phi=0 verified gc-table id-cache (or #f)
+  ;;  12: boolean-context? (bool)  13: decls-unsafe? (bool)
+  (##vector (##make-vector 64 #f) 0 [] [] #f #f #f #f #f #f 0 #f #f #f))
 
 (def (compile-context-stack-push! stk src)
   (let* ((buf (##vector-ref stk 0))
@@ -301,10 +302,78 @@ namespace: gxc
   (declare (not safe))
   (and st
        (##fx= phi 0)
-       (if (and (##structure? st)
-                (##eq? (##type-id (##structure-type st)) 'gxc#symbol-table::t))
-         (&symbol-table-id-cache st)
-         (and (symbol-table? st) (symbol-table-id-cache st)))))
+       (let ((c (if (and (##structure? st)
+                         (##eq? (##type-id (##structure-type st)) 'gxc#symbol-table::t))
+                  (&symbol-table-id-cache st)
+                  (and (symbol-table? st) (symbol-table-id-cache st)))))
+         (and (##structure? c)
+              (##eq? (##type-id (##structure-type c)) 'gerbil#__gc-table::t)
+              c))))
+
+(def (compile-decls-unsafe-list? decls)
+  (let lp ((rest decls))
+    (if (##pair? rest)
+      (let ((decl (##car rest)))
+        (cond
+         ((and (##pair? decl)
+               (##eq? (##car decl) 'not)
+               (##pair? (##cdr decl))
+               (##eq? (##cadr decl) 'safe)
+               (##null? (##cddr decl)))
+          #t)
+         ((and (##pair? decl)
+               (##eq? (##car decl) 'safe)
+               (##null? (##cdr decl)))
+          #f)
+         (else (lp (##cdr rest)))))
+      #f)))
+
+(def (compile-boolean-context/stk stk)
+  (declare (not safe))
+  (if (and stk (##fx>= (##vector-length stk) 14) (##vector-ref stk 4))
+    (##vector-ref stk 12)
+    (and (current-compile-boolean-context) #t)))
+
+(def (compile-decls-unsafe?/stk stk)
+  (declare (not safe))
+  (if (and stk (##fx>= (##vector-length stk) 14) (##vector-ref stk 4))
+    (##vector-ref stk 13)
+    (compile-decls-unsafe-list? (current-compile-decls))))
+
+(def (set-compile-decls!/stk decls stk)
+  (current-compile-decls decls)
+  (when (and stk (##fx>= (##vector-length stk) 14) (##vector-ref stk 4))
+    (##vector-set! stk 13 (compile-decls-unsafe-list? decls))))
+
+(defrule (with-compile-boolean-context/stk stk-expr new-val body ...)
+  (let ((stk stk-expr)
+        (val (and new-val #t)))
+    (if (and stk (##fx>= (##vector-length stk) 14) (##vector-ref stk 4))
+      (let ((saved (##vector-ref stk 12)))
+        (if (##eq? saved val)
+          (begin body ...)
+          (begin
+            (##vector-set! stk 12 val)
+            (unwind-protect
+              (parameterize ((current-compile-boolean-context val))
+                body ...)
+              (##vector-set! stk 12 saved)))))
+      (parameterize ((current-compile-boolean-context val))
+        body ...))))
+
+(defrule (with-compile-decls/stk stk-expr new-decls body ...)
+  (let ((stk stk-expr)
+        (decls new-decls))
+    (if (and stk (##fx>= (##vector-length stk) 14) (##vector-ref stk 4))
+      (let ((saved (##vector-ref stk 13))
+            (unsafe? (compile-decls-unsafe-list? decls)))
+        (##vector-set! stk 13 unsafe?)
+        (unwind-protect
+          (parameterize ((current-compile-decls decls))
+            body ...)
+          (##vector-set! stk 13 saved)))
+      (parameterize ((current-compile-decls decls))
+        body ...))))
 
 (defrule (with-compile-expander-phi new-phi body ...)
   (let ((val new-phi)
@@ -374,11 +443,18 @@ namespace: gxc
 ;; Interrupts are disabled around `need-rehash` check + `##gc-hash-table-*` so
 ;; GC cannot relocate keys between check and probe, while avoiding atomic load
 ;; barriers and `HashTable` interface dispatch.
+;; Direct-slot backing gcht accessor matching `(+gc-table-slot-gcht+) == 1` in
+;; `src/gerbil/runtime/table.ss`; `cache` is verified as `gerbil#__gc-table::t`
+;; by `compile-active-id-cache` so this eliminates cross-module `&gc-table-gcht`
+;; calls while always reloading fresh post-rehash backing tables from the container.
+(defrule (id-cache-gcht cache)
+  (##unchecked-structure-ref cache 1 #f #f))
+
 ;; Split into non-looping leaf fast path + slow rehash helper.
 (def (id-cache-ref-slow cache id)
   (declare (not safe) (not interrupts-enabled))
   (let loop ()
-    (let ((gcht (&gc-table-gcht cache)))
+    (let ((gcht (id-cache-gcht cache)))
       (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
                             (macro-gc-hash-table-flag-need-rehash)))
         (let ((v (##gc-hash-table-ref gcht id)))
@@ -389,7 +465,7 @@ namespace: gxc
 
 (def (id-cache-ref cache id)
   (declare (not safe) (not interrupts-enabled))
-  (let ((gcht (&gc-table-gcht cache)))
+  (let ((gcht (id-cache-gcht cache)))
     (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
                           (macro-gc-hash-table-flag-need-rehash)))
       (let ((v (##gc-hash-table-ref gcht id)))
@@ -399,7 +475,7 @@ namespace: gxc
 (def (id-cache-set!-slow cache id val)
   (declare (not safe) (not interrupts-enabled))
   (let loop ()
-    (let ((gcht (&gc-table-gcht cache)))
+    (let ((gcht (id-cache-gcht cache)))
       (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
                             (macro-gc-hash-table-flag-need-rehash)))
         (when (##gc-hash-table-set! gcht id val)
@@ -411,7 +487,7 @@ namespace: gxc
 
 (def (id-cache-set! cache id val)
   (declare (not safe) (not interrupts-enabled))
-  (let ((gcht (&gc-table-gcht cache)))
+  (let ((gcht (id-cache-gcht cache)))
     (if (##fx= 0 (##fxand (macro-gc-hash-table-flags gcht)
                           (macro-gc-hash-table-flag-need-rehash)))
       (when (##gc-hash-table-set! gcht id val)

@@ -369,15 +369,7 @@ namespace: gxc
        (else body ...)))))
 
 (def (current-compile-decls-unsafe?)
-  (alet (decls (current-compile-decls))
-    (let lp ((rest decls))
-      (match rest
-        ([decl . decls]
-         (cond
-          ((equal? decl '(not safe)) #t)
-          ((equal? decl '(safe)) #f)
-          (else (lp decls))))
-        (else #f)))))
+  (compile-decls-unsafe?/stk (current-compile-context-stack)))
 
 (defrules with-inline-unsafe-primitives ()
   ((_ generate-inline generate)
@@ -456,7 +448,8 @@ namespace: gxc
             '(begin)
             (compile-e-fast self expr frame))
           (let ((decls (stx-map syntax->datum ann)))
-            (parameterize ((current-compile-decls (append decls (current-compile-decls))))
+            (with-compile-decls/stk (and frame (##vector-ref frame 4))
+                                    (append decls (current-compile-decls))
               ['begin ['declare decls ...]
                       (compile-e-fast self expr frame)])))))))
 
@@ -467,7 +460,8 @@ namespace: gxc
   (ast-case stx ()
     ((_ . decls)
      (let (decls (map syntax->datum #'decls))
-       (current-compile-decls (append decls (current-compile-decls)))
+       (set-compile-decls!/stk (append decls (current-compile-decls))
+                               (current-compile-context-stack))
        ['declare decls ...]))))
 
 (def +nointr-procs-key+ (gensym 'nointr-procs))
@@ -988,7 +982,7 @@ namespace: gxc
                      (['let [[id1 expr1]] ['let* bind . b]]
                       ['let* [[id1 expr1] . bind] . b])
                      (else code))))
-        (if (current-compile-boolean-context)
+        (if (compile-boolean-context/stk (and frame (##vector-ref frame 4)))
           (match code
             (['let [[id expr1]] ['if (eq? id) (eq? id) expr2]]
              (if (let symbol-in? ((expr expr2))
@@ -1115,7 +1109,7 @@ namespace: gxc
          (re (compile-ast-e* rator)))
     (if (and (##pair? re)
              (##eq? (compile-ast-head-e (##car re)) '%#ref))
-      (if (current-compile-decls-unsafe?)
+      (if (compile-decls-unsafe?/stk (and frame (##vector-ref frame 4)))
         (generate-runtime-call/frame self stx e frame)
         (let ((f (compile-e-fast self rator frame))
               (rands-list (if (or (##pair? rands) (##null? rands))
@@ -1135,8 +1129,9 @@ namespace: gxc
          (test (##car t1))
          (t2 (compile-ast-e* (##cdr t1)))
          (K (##car t2))
-         (E (##car (compile-ast-e* (##cdr t2)))))
-    (if (current-compile-boolean-context)
+         (E (##car (compile-ast-e* (##cdr t2))))
+         (stk (and frame (##vector-ref frame 4))))
+    (if (compile-boolean-context/stk stk)
       (let ((test* (compile-e-fast self test frame))
             (K* (compile-e-fast self K frame))
             (E* (compile-e-fast self E frame)))
@@ -1150,7 +1145,7 @@ namespace: gxc
             (##list 'and test* K*))
           (##list 'if test* K* E*)))
       (##list 'if
-              (parameterize ((current-compile-boolean-context #t))
+              (with-compile-boolean-context/stk stk #t
                 (compile-e-fast self test frame))
               (compile-e-fast self K frame)
               (compile-e-fast self E frame)))))

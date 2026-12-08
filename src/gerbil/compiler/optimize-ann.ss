@@ -334,7 +334,7 @@ namespace: gxc
          ((and ta tb (not (eq? ta tb)))
           (if (or (and (eq? ta '%#call) (eq? tb '%#let-values) (call-may-lower-to-let? a))
                   (and (eq? tb '%#call) (eq? ta '%#let-values) (call-may-lower-to-let? b)))
-            (parameterize ((current-compile-boolean-context bool-ctx?))
+            (with-compile-boolean-context/stk (current-compile-context-stack) bool-ctx?
               (equal? (apply-generate-runtime-repr a)
                       (apply-generate-runtime-repr b)))
             #f))
@@ -364,7 +364,7 @@ namespace: gxc
                           (generate-runtime-binding-id #'r2))
                      (list-equal? #'(arg1 ...) #'(arg2 ...))))))))
          (else
-          (parameterize ((current-compile-boolean-context bool-ctx?))
+          (with-compile-boolean-context/stk (current-compile-context-stack) bool-ctx?
             (equal? (apply-generate-runtime-repr a)
                     (apply-generate-runtime-repr b))))))))
 
