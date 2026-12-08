@@ -24,9 +24,10 @@ namespace: gxc
                  ##thread-abandoned-mutex-action!))
 (export #t)
 (extern namespace: #f
+        __table::t unused-obj
         make-gc-table &gc-table-gcht __gc-table-rehash! gc-table-clear! gc-table-length
         make-symbolic-table symbolic-table-ref symbolic-table-set! symbolic-table-delete!
-        raw-table-copy raw-table-for-each &raw-table-count &raw-table-table)
+        raw-table-copy raw-table-for-each &raw-table-count &raw-table-table &raw-table-seed)
 
 (def __DEBUG-COMPILE
   (and (string? __DEBUG)
@@ -207,13 +208,63 @@ namespace: gxc
        (else ht)))
     ht))
 
+;; Verify direct-slot offsets for `raw-table` (`__table::t` / `symbol-hash-table::t`)
+;; at module load time so `symbolic-table-ref/inline*` fails closed on layout changes.
+(let ((fields (##type-fields __table::t)))
+  (unless (and (eq? (vector-ref fields 0) 'table)
+               (eq? (vector-ref fields 3) 'count)
+               (eq? (vector-ref fields 15) 'seed))
+    (error "raw-table slot offset mismatch" fields)))
+
+;; Exported runtime unused-slot sentinel so `symbolic-table-ref/inline*` and
+;; `compile-symtab-get*` work identically in both compiled `gsc` code and
+;; interpreted `gxi` callers while hoisting the binding outside the probe loop.
+(def +compile-unused-obj+ unused-obj)
+
+;; Direct-slot power-of-2 quadratic bitmask lookup for `symbol-hash-table::t`
+;; (slots 1=table, 2=count, 6=seed verified against `__table::t` above).
+;; Matches `runtime/table.ss` `__table-ref` semantics including tombstone
+;; traversal (`macro-deleted-obj` != symbol key and != `+compile-unused-obj+`)
+;; and `count == 0` empty-table fast return without cross-module calls.
+(defrules symbolic-table-ref/inline-hash ()
+  ((_ tab-expr sym-expr hash-expr default-expr)
+   (let ((__tab tab-expr))
+     (if (##fx= (##unchecked-structure-ref __tab 2 #f #f) 0)
+       default-expr
+       (let* ((__table (##unchecked-structure-ref __tab 1 #f #f))
+              (__seed  (##unchecked-structure-ref __tab 6 #f #f))
+              (__unused +compile-unused-obj+)
+              (__k     sym-expr)
+              (__h     (##fxxor hash-expr __seed))
+              (__size  (##vector-length __table))
+              (__mask  (##fx- __size 1))
+              (__start (##fxand (##fxarithmetic-shift-left __h 1) (##fx- __size 2))))
+         (let loop ((__probe __start) (__i 1))
+           (let ((__tk (##vector-ref __table __probe)))
+             (cond
+              ((##eq? __tk __k)
+               (##vector-ref __table (##fx+ __probe 1)))
+              ((##eq? __tk __unused)
+               default-expr)
+              (else
+               (loop (##fxand (##fx+ __probe (##fxarithmetic-shift-left __i 1)) __mask)
+                     (##fx+ __i 1)))))))))))
+
+(defrules symbolic-table-ref/inline ()
+  ((_ tab-expr sym-expr default-expr)
+   (let ((__tab tab-expr)
+         (__k sym-expr))
+     (if (##fx= (##unchecked-structure-ref __tab 2 #f #f) 0)
+       default-expr
+       (if (##symbol? __k)
+         (symbolic-table-ref/inline-hash __tab __k (##symbol-hash __k) default-expr)
+         (symbolic-table-ref __tab __k default-expr))))))
+
 (def (compile-symtab-get tab sym)
   (declare (not safe))
   (if (and (##structure? tab)
            (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
-    (if (##fx= (&raw-table-count tab) 0)
-      #f
-      (symbolic-table-ref tab sym #f))
+    (symbolic-table-ref/inline tab sym #f)
     (hash-get tab sym)))
 
 (defrule (compile-symtab-get* tab-expr sym-expr)
@@ -221,9 +272,7 @@ namespace: gxc
         (sym sym-expr))
     (if (and (##structure? tab)
              (##eq? (##type-id (##structure-type tab)) 'symbol-hash-table::t))
-      (if (##fx= (&raw-table-count tab) 0)
-        #f
-        (symbolic-table-ref tab sym #f))
+      (symbolic-table-ref/inline tab sym #f)
       (hash-get tab sym))))
 
 (def (compile-symtab-put! tab sym val)

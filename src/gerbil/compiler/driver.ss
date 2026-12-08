@@ -20,6 +20,7 @@ namespace: gxc
         gsc-resolve-fast-runtime-flag gsc-skip-runtime-native?
         scm-code-has-foreign? scm-file-has-foreign-forms?
         emit-scm-code files-byte-equal? files-byte-equal-ignoring-timestamp? u8vector-range-equal?
+        runtime-native-output-fresh?
         emit-compiled-ssib!
         emit-compiled-ssxib!
         gsc-compile-dynamic-file gsc-submit-dynamic-file-jobs!
@@ -1408,9 +1409,9 @@ namespace: gxc
                  (when pkg (displayln "package:" " " pkg))
                  (displayln "namespace:" " " ns)
                  (newline)
-                 (pretty-print code)
+                 (emit-scm-code code)
                  (when rt
-                   (pretty-print
+                   (emit-scm-code
                     ['%#call ['%#ref 'load-module] ['%#quote rt]])))
                phi-changed?)))
         (emit-compiled-ssib! path changed?)
@@ -1544,7 +1545,7 @@ namespace: gxc
                (displayln "prelude: :gerbil/compiler/ssxi")
                (when pkg (displayln "package: " pkg))
                (newline)
-               (pretty-print code)))))
+               (emit-scm-code code)))))
       (emit-compiled-ssxib! path changed?))))
 
 (def (generate-meta-code ctx)
@@ -2092,11 +2093,14 @@ namespace: gxc
 
 ;; Verify that existing ~0.scm, static/<mod>.scm, compile-options signature,
 ;; and native .c/.o (or .o1) outputs are all present and fresh before allowing
-;; runtime ~0.scm Early Cutoff.
+;; runtime ~0.scm Early Cutoff. Stat-first ordering checks O(1) file existence,
+;; size equality, and native artifact freshness before running the full byte scan
+;; `(files-byte-equal? path static-path)`.
 (def (runtime-native-output-fresh? path static-path)
   (and (or (not static-path)
            (and (file-exists? static-path)
-                (files-byte-equal? path static-path)))
+                (= (file-info-size (file-info path))
+                   (file-info-size (file-info static-path)))))
        (let* ((input (path-expand path))
               (build-home (getenv "GERBIL_BUILD_PREFIX" #f))
               (pkg-libdir (current-compile-bundle-libdir))
@@ -2163,7 +2167,9 @@ namespace: gxc
                                     (not (file-newer? norm-input out-o1)))))))))
                 (and (not (eq? (current-compile-debug) #t))
                      (alet (obj (latest-gambit-object-file (path-strip-extension norm-input)))
-                       (not (file-newer? norm-input obj)))))))))
+                       (not (file-newer? norm-input obj)))))))
+       (or (not static-path)
+           (files-byte-equal? path static-path))))
 
 ;; ASCII lookup table classifying guaranteed Gambit-reader-safe identifier
 ;; characters (excludes whitespace, control chars, non-ASCII, quotes, parens,
@@ -2180,14 +2186,14 @@ namespace: gxc
 ;; `##escape-symkey?` rules on standard case-sensitive suffix-keyword readtables:
 ;; returning `#t` guarantees the raw string reads back as the exact same interned
 ;; symbol; returning `#f` delegates to Gambit `write` for exact escaping.
-(def (scm-plain-symbol-string? str)
+(def (scm-plain-symbol-string?/tbl str safe)
   (declare (not safe))
   (let ((n (##string-length str)))
     (and (##fx> n 0)
          (let ((c0 (##char->integer (##string-ref str 0))))
            (and
             (##fx< c0 128)
-            (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c0) 1)
+            (##fx= (##u8vector-ref safe c0) 1)
             (cond
              ;; Leading `#`: allow `##<non-#>...` (Gambit primitives like `##car`),
              ;; delegate `#`, `##`, `###`, `#a` to `write`.
@@ -2212,10 +2218,14 @@ namespace: gxc
                 #t
                 (let ((c (##char->integer (##string-ref str i))))
                   (and (##fx< c 128)
-                       (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c) 1)
+                       (##fx= (##u8vector-ref safe c) 1)
                        (lp (##fx+ i 1)))))))))))
 
-(def (scm-plain-keyword-string? str)
+(def (scm-plain-symbol-string? str)
+  (declare (not safe))
+  (scm-plain-symbol-string?/tbl str +scm-sym-safe-ascii+))
+
+(def (scm-plain-keyword-string?/tbl str safe)
   (declare (not safe))
   (let ((n (##string-length str)))
     (and (##fx> n 0)
@@ -2227,8 +2237,12 @@ namespace: gxc
                     (let ((c (##char->integer (##string-ref str i))))
                       (and (##fx< c 128)
                            (not (##fx= c 58))
-                           (##fx= (##u8vector-ref +scm-sym-safe-ascii+ c) 1)
+                           (##fx= (##u8vector-ref safe c) 1)
                            (lp (##fx+ i 1)))))))))))
+
+(def (scm-plain-keyword-string? str)
+  (declare (not safe))
+  (scm-plain-keyword-string?/tbl str +scm-sym-safe-ascii+))
 
 (def (scm-plain-string? str)
   (declare (not safe))
@@ -2276,15 +2290,18 @@ namespace: gxc
       (begin
         (write code port)
         (newline port))
-      (let ((buf (make-string +c-buf-cap+))
-            (pos 0))
+      (let* ((cap +c-buf-cap+)
+             (dec +ascii-byte-dec-strings+)
+             (safe +scm-sym-safe-ascii+)
+             (buf (make-string cap))
+             (pos 0))
         (def (flush!)
           (when (##fx> pos 0)
             (write-substring buf 0 pos port)
             (set! pos 0)))
         (def (put-char! ch)
           (declare (not safe))
-          (when (##fx>= pos +c-buf-cap+)
+          (when (##fx>= pos cap)
             (flush!))
           (##string-set! buf pos ch)
           (set! pos (##fx+ pos 1)))
@@ -2293,10 +2310,10 @@ namespace: gxc
           (let ((slen (##string-length s)))
             (when (##fx> slen 0)
               (cond
-               ((##fx<= (##fx+ pos slen) +c-buf-cap+)
+               ((##fx<= (##fx+ pos slen) cap)
                 (##substring-move! s 0 slen buf pos)
                 (set! pos (##fx+ pos slen)))
-               ((##fx>= slen +c-buf-cap+)
+               ((##fx>= slen cap)
                 (flush!)
                 (write-substring s 0 slen port))
                (else
@@ -2330,7 +2347,7 @@ namespace: gxc
             (if (##uninterned-symbol? x)
               (fallback! x)
               (let ((s (##symbol->string x)))
-                (if (scm-plain-symbol-string? s)
+                (if (scm-plain-symbol-string?/tbl s safe)
                   (put-str! s)
                   (fallback! x)))))
            ((##pair? x)
@@ -2373,7 +2390,7 @@ namespace: gxc
             (put-str! "()"))
            ((##fixnum? x)
             (if (and (##fx>= x 0) (##fx< x 256))
-              (put-str! (##vector-ref +ascii-byte-dec-strings+ x))
+              (put-str! (##vector-ref dec x))
               (put-str! (##number->string x 10))))
            ((##boolean? x)
             (put-str! (if x "#t" "#f")))
@@ -2405,7 +2422,7 @@ namespace: gxc
             (if (##uninterned-keyword? x)
               (fallback! x)
               (let ((s (##keyword->string x)))
-                (if (scm-plain-keyword-string? s)
+                (if (scm-plain-keyword-string?/tbl s safe)
                   (begin
                     (put-str! s)
                     (put-char! #\:))
@@ -2732,8 +2749,8 @@ namespace: gxc
                     (begin
                       (with-output-to-file [path: tmp . scheme-file-settings] emit-runtime)
                       (if (and (file-exists? path)
-                               (files-byte-equal-ignoring-timestamp? tmp path ts-sym)
-                               (runtime-native-output-fresh? path static-path))
+                               (runtime-native-output-fresh? path static-path)
+                               (files-byte-equal-ignoring-timestamp? tmp path ts-sym))
                         (begin
                           (delete-file tmp)
                           (set! done? #t)

@@ -237,10 +237,50 @@ namespace: gxc
             (method self stx))))
       (method self stx))))
 
+;; Pair-specialized Top-8 tag-cache dispatch macro for plain-pair AST nodes
+;; (`(##pair? stx)` already verified `#t`, ~84% of compound compiler nodes).
+;; Eliminates redundant pair/source/context-stack branches and checks mode `4`
+;; (4-arg frame handlers) first for optimal branch prediction.
+(defrules compile-e-dispatch-tc-pair! ()
+  ((_ self stx tag frame tc)
+   (let ((slot (cond
+                ((##eq? tag '%#call) 3)
+                ((##eq? tag '%#ref) 1)
+                ((##eq? tag '%#begin-annotation) 7)
+                ((##eq? tag '%#let-values) 9)
+                ((##eq? tag '%#if) 11)
+                ((##eq? tag '%#begin) 13)
+                ((##eq? tag '%#lambda) 15)
+                ((##eq? tag '%#quote) 5)
+                (else 0))))
+     (if (##fx> slot 0)
+       (let ((mode (##vector-ref tc (##fx+ slot 1))))
+         (cond
+          ((##fx= mode 4)
+           ((##vector-ref tc slot) self stx stx frame))
+          ((##fx= mode 0) #!void)
+          ((##fx= mode 1) stx)
+          ((##fx= mode 5)
+           ((##vector-ref tc slot) self stx))
+          ((##fx= mode 2) #f)
+          ((##fx= mode 3) #t)
+          (else
+           (error "missing method" self tag (syntax->datum stx)))))
+       ;; Non-top-8 AST tag (~3% of nodes): direct inline probe into `dtab`
+       (let ((method (symbolic-table-ref/inline (##vector-ref tc 0) tag #f)))
+         (cond
+          ((##eq? method void-method) #!void)
+          ((##eq? method identity-method) stx)
+          ((##eq? method false-method) #f)
+          ((##eq? method true-method) #t)
+          (method
+           (compile-e-invoke self stx stx method frame))
+          (else
+           (error "missing method" self tag (syntax->datum stx)))))))))
+
 ;; Inline tag-cache dispatch macro shared by `compile-e-fast`, `compile-e-fast/pre`,
-;; and hoisted `compile-e-map/frame`. Eliminates the extra cross-procedure hop on
-;; every recursive AST node while preserving the Top-8 tag ordering (`%#call` first)
-;; and `src`-stack push/pop discipline.
+;; `compile-e-each/frame`, `compile-e-map/share`, and `compile-e-map/frame` for
+;; non-pair AST nodes (preserving `&AST-source` / `stk` push/pop discipline).
 (defrules compile-e-dispatch-tc! ()
   ((_ self stx e tag fast-ast? frame tc)
    (let ((slot (cond
@@ -334,8 +374,8 @@ namespace: gxc
                (compile-e-apply self stx fn2 frame)))))
           (else
            (error "missing method" self tag (syntax->datum stx)))))
-       ;; Non-top-8 AST tag (~3% of nodes): dispatch via `dtab`
-       (let ((method (symbolic-table-ref (##vector-ref tc 0) tag #f)))
+       ;; Non-top-8 AST tag (~3% of nodes): dispatch via inline `dtab` probe
+       (let ((method (symbolic-table-ref/inline (##vector-ref tc 0) tag #f)))
          (cond
           ((##eq? method void-method) #!void)
           ((##eq? method identity-method) stx)
@@ -376,158 +416,33 @@ namespace: gxc
 ;; `self` and `stx` has already been unwrapped into `(e, tag, fast-ast?)`.
 (def (compile-e-fast/pre self stx e tag fast-ast? frame tc)
   (declare (not safe))
-  (let ((slot (cond
-               ((##eq? tag '%#call) 3)
-               ((##eq? tag '%#ref) 1)
-               ((##eq? tag '%#begin-annotation) 7)
-               ((##eq? tag '%#let-values) 9)
-               ((##eq? tag '%#if) 11)
-               ((##eq? tag '%#begin) 13)
-               ((##eq? tag '%#lambda) 15)
-               ((##eq? tag '%#quote) 5)
-               (else 0))))
-    (if (##fx> slot 0)
-      (let ((mode (##vector-ref tc (##fx+ slot 1))))
-        (cond
-         ((##fx= mode 0) #!void)
-         ((##fx= mode 1) stx)
-         ((##fx= mode 2) #f)
-         ((##fx= mode 3) #t)
-         ((##fx= mode 4)
-          (let ((fn4 (##vector-ref tc slot)))
-            (cond
-             ((##pair? stx)
-              (fn4 self stx e frame))
-             (fast-ast?
-              (let ((src (&AST-source stx)))
-                (if src
-                  (let ((stk (##vector-ref frame 4)))
-                    (if stk
-                      (let* ((buf (##vector-ref stk 0))
-                             (top (##vector-ref stk 1)))
-                        (if (##fx< top (##vector-length buf))
-                          (begin
-                            (##vector-set! buf top src)
-                            (##vector-set! stk 1 (##fx+ top 1))
-                            (let ((res (fn4 self stx e frame)))
-                              (##vector-set! buf top #f)
-                              (##vector-set! stk 1 top)
-                              res))
-                          (begin
-                            (compile-context-stack-push! stk src)
-                            (let ((res (fn4 self stx e frame)))
-                              (compile-context-stack-pop! stk)
-                              res))))
-                      (parameterize ((current-compile-context
-                                      (cons `(@ ,src) (or (current-compile-context) []))))
-                        (fn4 self stx e frame))))
-                  (fn4 self stx e frame))))
-             (else
-              (let ((src (compile-ast-source stx)))
-                (if src
-                  (let ((stk (##vector-ref frame 4)))
-                    (if stk
-                      (begin
-                        (compile-context-stack-push! stk src)
-                        (let ((res (fn4 self stx e frame)))
-                          (compile-context-stack-pop! stk)
-                          res))
-                      (parameterize ((current-compile-context
-                                      (cons `(@ ,src) (or (current-compile-context) []))))
-                        (fn4 self stx e frame))))
-                  (fn4 self stx e frame)))))))
-         ((##fx= mode 5)
-          (let ((fn2 (##vector-ref tc slot)))
-            (cond
-             ((##pair? stx)
-              (fn2 self stx))
-             (fast-ast?
-              (let ((src (&AST-source stx)))
-                (if src
-                  (let ((stk (##vector-ref frame 4)))
-                    (if stk
-                      (let* ((buf (##vector-ref stk 0))
-                             (top (##vector-ref stk 1)))
-                        (if (##fx< top (##vector-length buf))
-                          (begin
-                            (##vector-set! buf top src)
-                            (##vector-set! stk 1 (##fx+ top 1))
-                            (let ((res (fn2 self stx)))
-                              (##vector-set! buf top #f)
-                              (##vector-set! stk 1 top)
-                              res))
-                          (begin
-                            (compile-context-stack-push! stk src)
-                            (let ((res (fn2 self stx)))
-                              (compile-context-stack-pop! stk)
-                              res))))
-                      (compile-e-apply self stx fn2 frame)))
-                  (fn2 self stx))))
-             (else
-              (compile-e-apply self stx fn2 frame)))))
-         (else
-          (error "missing method" self tag (syntax->datum stx)))))
-      ;; Non-top-8 AST tag (3% of nodes): dispatch via `dtab`
-      (let ((method (symbolic-table-ref (##vector-ref tc 0) tag #f)))
-        (cond
-         ((##eq? method void-method) #!void)
-         ((##eq? method identity-method) stx)
-         ((##eq? method false-method) #f)
-         ((##eq? method true-method) #t)
-         (method
-          (cond
-           ((##pair? stx)
-            (compile-e-invoke self stx e method frame))
-           (fast-ast?
-            (let ((src (&AST-source stx)))
-              (if src
-                (let ((stk (##vector-ref frame 4)))
-                  (if stk
-                    (let* ((buf (##vector-ref stk 0))
-                           (top (##vector-ref stk 1)))
-                      (if (##fx< top (##vector-length buf))
-                        (begin
-                          (##vector-set! buf top src)
-                          (##vector-set! stk 1 (##fx+ top 1))
-                          (let ((res (compile-e-invoke self stx e method frame)))
-                            (##vector-set! buf top #f)
-                            (##vector-set! stk 1 top)
-                            res))
-                        (begin
-                          (compile-context-stack-push! stk src)
-                          (let ((res (compile-e-invoke self stx e method frame)))
-                            (compile-context-stack-pop! stk)
-                            res))))
-                    (compile-e-apply self stx method frame)))
-                (compile-e-invoke self stx e method frame))))
-           (else
-            (compile-e-apply self stx method frame))))
-         (else
-          (error "missing method" self tag (syntax->datum stx))))))))
+  (if (##pair? stx)
+    (compile-e-dispatch-tc-pair! self stx tag frame tc)
+    (compile-e-dispatch-tc! self stx e tag fast-ast? frame tc)))
 
 (def (compile-e-fast self stx frame)
   (declare (not safe))
   (when __DEBUG-COMPILE
     (displayln "@compile " (syntax->datum stx)))
-  (let* ((pair? (##pair? stx))
-         (fast-ast? (and (not pair?)
-                         (##structure? stx)
-                         (let ((tid (##type-id (##structure-type stx))))
-                           (or (##eq? tid 'gerbil#AST::t)
-                               (##eq? tid 'gx#syntax-quote::t)))))
-         (e (cond
-             (pair? stx)
-             (fast-ast? (&AST-e stx))
-             (else (stx-e stx))))
-         (tag (compile-ast-head-e (##car e))))
+  (let ((pair? (##pair? stx)))
     (if (and frame
              (##eq? (##structure-type self) (##vector-ref frame 0))
              (or (##vector-ref frame 2)
                  (##fx= (##vector-ref frame 3) (__mop-method-epoch)))
              (##fx>= (##vector-length frame) 6))
-      (compile-e-dispatch-tc! self stx e tag fast-ast? frame (##vector-ref frame 5))
+      (if pair?
+        (compile-e-dispatch-tc-pair! self stx (compile-ast-head-e (##car stx)) frame (##vector-ref frame 5))
+        (let* ((fast-ast? (and (##structure? stx)
+                               (let ((tid (##type-id (##structure-type stx))))
+                                 (or (##eq? tid 'gerbil#AST::t)
+                                     (##eq? tid 'gx#syntax-quote::t)))))
+               (e (if fast-ast? (&AST-e stx) (stx-e stx)))
+               (tag (compile-ast-head-e (##car e))))
+          (compile-e-dispatch-tc! self stx e tag fast-ast? frame (##vector-ref frame 5))))
       ;; Fallback when frame is absent, mismatched class, or open-class epoch changed
-      (let ((method (method-ref self tag)))
+      (let* ((e (if pair? stx (compile-ast-e* stx)))
+             (tag (compile-ast-head-e (##car e)))
+             (method (method-ref self tag)))
         (cond
          ((##eq? method void-method) #!void)
          ((##eq? method identity-method) stx)
@@ -919,20 +834,21 @@ namespace: gxc
         (cond
          ((##pair? rest)
           (let* ((el (##car rest))
-                 (el-pair? (##pair? el))
-                 (fast-ast? (and (not el-pair?)
-                                 (##structure? el)
-                                 (let ((tid (##type-id (##structure-type el))))
-                                   (or (##eq? tid 'gerbil#AST::t)
-                                       (##eq? tid 'gx#syntax-quote::t)))))
-                 (e (cond
-                     (el-pair? el)
-                     (fast-ast? (&AST-e el))
-                     (else (stx-e el))))
-                 (tag (compile-ast-head-e (##car e))))
-            (unless (or (and ref-void? (##eq? tag '%#ref))
-                        (and quote-void? (##eq? tag '%#quote)))
-              (compile-e-fast/pre self el e tag fast-ast? frame tc)))
+                 (el-pair? (##pair? el)))
+            (if el-pair?
+              (let ((tag (compile-ast-head-e (##car el))))
+                (unless (or (and ref-void? (##eq? tag '%#ref))
+                            (and quote-void? (##eq? tag '%#quote)))
+                  (compile-e-dispatch-tc-pair! self el tag frame tc)))
+              (let* ((fast-ast? (and (##structure? el)
+                                     (let ((tid (##type-id (##structure-type el))))
+                                       (or (##eq? tid 'gerbil#AST::t)
+                                           (##eq? tid 'gx#syntax-quote::t)))))
+                     (e (if fast-ast? (&AST-e el) (stx-e el)))
+                     (tag (compile-ast-head-e (##car e))))
+                (unless (or (and ref-void? (##eq? tag '%#ref))
+                            (and quote-void? (##eq? tag '%#quote)))
+                  (compile-e-dispatch-tc! self el e tag fast-ast? frame tc)))))
           (lp (##cdr rest)))
          ((##null? rest) (void))
          (else
@@ -966,53 +882,58 @@ namespace: gxc
          ((##pair? cur)
           (let* ((el (##car cur))
                  (el-pair? (##pair? el))
-                 (fast-ast? (and (not el-pair?)
-                                 (##structure? el)
-                                 (let ((tid (##type-id (##structure-type el))))
-                                   (or (##eq? tid 'gerbil#AST::t)
-                                       (##eq? tid 'gx#syntax-quote::t)))))
-                 (e (cond
-                     (el-pair? el)
-                     (fast-ast? (&AST-e el))
-                     (else (stx-e el))))
-                 (tag (compile-ast-head-e (##car e))))
-            (if (or (and ref-id? (##eq? tag '%#ref))
-                    (and quote-id? (##eq? tag '%#quote)))
+                 (el*
+                  (if el-pair?
+                    (let ((tag (compile-ast-head-e (##car el))))
+                      (if (or (and ref-id? (##eq? tag '%#ref))
+                              (and quote-id? (##eq? tag '%#quote)))
+                        el
+                        (compile-e-dispatch-tc-pair! self el tag frame tc)))
+                    (let* ((fast-ast? (and (##structure? el)
+                                           (let ((tid (##type-id (##structure-type el))))
+                                             (or (##eq? tid 'gerbil#AST::t)
+                                                 (##eq? tid 'gx#syntax-quote::t)))))
+                           (e (if fast-ast? (&AST-e el) (stx-e el)))
+                           (tag (compile-ast-head-e (##car e))))
+                      (if (or (and ref-id? (##eq? tag '%#ref))
+                              (and quote-id? (##eq? tag '%#quote)))
+                        el
+                        (compile-e-dispatch-tc! self el e tag fast-ast? frame tc))))))
+            (if (##eq? el* el)
               (scan (##cdr cur) (##fx+ idx 1))
-              (let ((el* (compile-e-fast/pre self el e tag fast-ast? frame tc)))
-                (if (##eq? el* el)
-                  (scan (##cdr cur) (##fx+ idx 1))
-                  (let ((rest* (let lp ((r (##cdr cur)) (acc '()))
-                                 (cond
-                                  ((##pair? r)
-                                   (let* ((rel (##car r))
-                                          (rel-pair? (##pair? rel))
-                                          (rfast? (and (not rel-pair?)
-                                                       (##structure? rel)
-                                                       (let ((rtid (##type-id (##structure-type rel))))
-                                                         (or (##eq? rtid 'gerbil#AST::t)
-                                                             (##eq? rtid 'gx#syntax-quote::t)))))
-                                          (re (cond
-                                               (rel-pair? rel)
-                                               (rfast? (&AST-e rel))
-                                               (else (stx-e rel))))
-                                          (rtag (compile-ast-head-e (##car re)))
-                                          (rel* (if (or (and ref-id? (##eq? rtag '%#ref))
-                                                        (and quote-id? (##eq? rtag '%#quote)))
-                                                  rel
-                                                  (compile-e-fast/pre self rel re rtag rfast? frame tc))))
-                                     (lp (##cdr r) (##cons rel* acc))))
-                                  ((##null? r) (reverse acc))
-                                  (else
-                                   (let ((re (compile-ast-e* r)))
-                                     (if (##pair? re)
-                                       (lp re acc)
-                                       (reverse acc))))))))
-                    (let copy ((p tail) (i 0) (racc '()))
-                      (if (##fx< i idx)
-                        (let ((pe (if (##pair? p) p (compile-ast-e* p))))
-                          (copy (##cdr pe) (##fx+ i 1) (##cons (##car pe) racc)))
-                        (values (foldl ##cons (##cons el* rest*) racc) #t)))))))))
+              (let ((rest* (let lp ((r (##cdr cur)) (acc '()))
+                             (cond
+                              ((##pair? r)
+                               (let* ((rel (##car r))
+                                      (rel*
+                                       (if (##pair? rel)
+                                         (let ((rtag (compile-ast-head-e (##car rel))))
+                                           (if (or (and ref-id? (##eq? rtag '%#ref))
+                                                   (and quote-id? (##eq? rtag '%#quote)))
+                                             rel
+                                             (compile-e-dispatch-tc-pair! self rel rtag frame tc)))
+                                         (let* ((rfast? (and (##structure? rel)
+                                                             (let ((rtid (##type-id (##structure-type rel))))
+                                                               (or (##eq? rtid 'gerbil#AST::t)
+                                                                   (##eq? rtid 'gx#syntax-quote::t)))))
+                                                (re (if rfast? (&AST-e rel) (stx-e rel)))
+                                                (rtag (compile-ast-head-e (##car re))))
+                                           (if (or (and ref-id? (##eq? rtag '%#ref))
+                                                   (and quote-id? (##eq? rtag '%#quote)))
+                                             rel
+                                             (compile-e-dispatch-tc! self rel re rtag rfast? frame tc))))))
+                                 (lp (##cdr r) (##cons rel* acc))))
+                              ((##null? r) (reverse acc))
+                              (else
+                               (let ((re (compile-ast-e* r)))
+                                 (if (##pair? re)
+                                   (lp re acc)
+                                   (reverse acc))))))))
+                (let copy ((p tail) (i 0) (racc '()))
+                  (if (##fx< i idx)
+                    (let ((pe (if (##pair? p) p (compile-ast-e* p))))
+                      (copy (##cdr pe) (##fx+ i 1) (##cons (##car pe) racc)))
+                    (values (foldl ##cons (##cons el* rest*) racc) #t)))))))
          ((##null? cur)
           (values tail #f))
          (else
@@ -1069,18 +990,17 @@ namespace: gxc
          ((##pair? r)
           (let* ((el (##car r))
                  (el-pair? (##pair? el))
-                 (fast-ast? (and (not el-pair?)
-                                 (##structure? el)
-                                 (let ((tid (##type-id (##structure-type el))))
-                                   (or (##eq? tid 'gerbil#AST::t)
-                                       (##eq? tid 'gx#syntax-quote::t)))))
-                 (e (cond
-                     (el-pair? el)
-                     (fast-ast? (&AST-e el))
-                     (else (stx-e el))))
-                 (tag (compile-ast-head-e (##car e))))
-            (lp (##cdr r)
-                (##cons (compile-e-dispatch-tc! self el e tag fast-ast? frame tc) acc))))
+                 (res
+                  (if el-pair?
+                    (compile-e-dispatch-tc-pair! self el (compile-ast-head-e (##car el)) frame tc)
+                    (let* ((fast-ast? (and (##structure? el)
+                                           (let ((tid (##type-id (##structure-type el))))
+                                             (or (##eq? tid 'gerbil#AST::t)
+                                                 (##eq? tid 'gx#syntax-quote::t)))))
+                           (e (if fast-ast? (&AST-e el) (stx-e el)))
+                           (tag (compile-ast-head-e (##car e))))
+                      (compile-e-dispatch-tc! self el e tag fast-ast? frame tc)))))
+            (lp (##cdr r) (##cons res acc))))
          ((##null? r) (reverse acc))
          (else
           (let ((e (compile-ast-e* r)))
