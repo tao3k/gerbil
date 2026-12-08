@@ -1439,21 +1439,34 @@ namespace: gxc
       (when used-fifo?
         (jobserver-release!)))))
 
+;; Acyclic host DRR coordinator hook registered by `:std/make/host-scheduler`
+;; so `compile-executor`, `:std/make` Stage-0 workers, and `jobserver-with-token`
+;; share one cross-agent fair-queued CPU+RAM coordinator (`inv_BoundedOvertakeNoConvoyStarvation`).
+(def +host-scheduler-with-slot-hook+ #f)
+(def (register-host-scheduler-hook! fn)
+  (set! +host-scheduler-with-slot-hook+ fn))
+
 (def (admission-with-slot slot-index configured-cap mem-mb thunk)
-  (let ((tok #f))
-    (let wait ()
-      (let ((t (admission-try-acquire! slot-index configured-cap mem-mb)))
-        (if t
-          (set! tok t)
-          (begin
-            (thread-sleep! 0.015)
-            (wait)))))
-    (unwind-protect
-      (thunk)
-      (when tok
-        (let ((t tok))
-          (set! tok #f)
-          (admission-release! t))))))
+  (let ((body
+         (lambda ()
+           (let ((tok #f))
+             (let wait ()
+               (let ((t (admission-try-acquire! slot-index configured-cap mem-mb)))
+                 (if t
+                   (set! tok t)
+                   (begin
+                     (thread-sleep! 0.015)
+                     (wait)))))
+             (unwind-protect
+               (thunk)
+               (when tok
+                 (let ((t tok))
+                   (set! tok #f)
+                   (admission-release! t))))))))
+    (let ((hook +host-scheduler-with-slot-hook+))
+      (if hook
+        (hook slot-index mem-mb body)
+        (body)))))
 
 (def (jobserver-with-token slot-index thunk (mem-mb 128))
   (admission-with-slot slot-index (available-build-cores) mem-mb thunk))

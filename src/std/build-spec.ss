@@ -510,6 +510,7 @@
     "make/vfs"
     "make/memo"
     "make/cas-http"
+    "make/host-scheduler"
     "make/broker"
     "make/compiler-graph"
     "make/test-engine"

@@ -34,6 +34,11 @@
         :std/sync/nursery
         :std/sync/semaphore
         :std/time/timeout
+        (only-in ./host-scheduler
+          host-scheduler-enabled?
+          host-scheduler-acquire!
+          host-scheduler-release!
+          current-host-scheduler-lease)
         (only-in ./memo
           memo-session-closed?
           memo-session-register-cleanup!
@@ -448,24 +453,42 @@
   (broker-try-release! broker lease)
   (memo-session-unregister-cleanup! lease))
 
-;; Execute `thunk` holding `credits` + `mem-mb` from `broker`.
-;; Slot `#(broker credits mem-mb tier lbox owner-thread)` is strictly owned by
+;; Execute `thunk` holding `credits` + `mem-mb` from `broker`, coordinated across
+;; sibling Coding Agents / Builders / `gxtest` processes via `:std/make/host-scheduler`.
+;; Slot `#(broker credits mem-mb tier lbox owner-thread hbox)` is strictly owned by
 ;; `(current-thread)` so child green threads spawned via `with-nursery` can never
-;; touch or overwrite their parent's suspended lease box.
+;; touch or overwrite their parent's suspended lease boxes.
+(def (broker-acquire-host-lease! (broker :- SMPResourceBroker) (mem-mb : :fixnum) tier)
+  (and (fx> (SMPResourceBroker-max-cpu broker) 1)
+       (not (current-host-scheduler-lease))
+       (host-scheduler-enabled?)
+       (let ((slot-idx (broker-active-cpu broker))
+             (cls (if (eq? tier 'test) 'test 'build))
+             (m (if (fx> mem-mb 0) mem-mb 128)))
+         (host-scheduler-acquire! slot-idx class: cls mem-mb: m))))
+
 (def (broker-with-credit (broker :- SMPResourceBroker)
                          thunk
                          credits: (credits 1)
                          mem-mb: (mem-mb 0)
                          tier: (tier 'scheme))
-  (let* ((lbox (box (broker-acquire-tracked! broker credits: credits mem-mb: mem-mb tier: tier)))
-         (slot (vector broker credits mem-mb tier lbox (current-thread))))
-    (parameterize ((current-broker-lease-slot slot))
-      (unwind-protect
-        (thunk)
-        (let ((held (unbox lbox)))
-          (when held
-            (set-box! lbox #f)
-            (broker-release-tracked! broker held)))))))
+  (let* ((hlease (broker-acquire-host-lease! broker mem-mb tier))
+         (hbox (box hlease)))
+    (unwind-protect
+      (let* ((lbox (box (broker-acquire-tracked! broker credits: credits mem-mb: mem-mb tier: tier)))
+             (slot (vector broker credits mem-mb tier lbox (current-thread) hbox)))
+        (parameterize ((current-broker-lease-slot slot)
+                       (current-host-scheduler-lease (or hlease (current-host-scheduler-lease))))
+          (unwind-protect
+            (thunk)
+            (let ((held (unbox lbox)))
+              (when held
+                (set-box! lbox #f)
+                (broker-release-tracked! broker held))))))
+      (let ((h (unbox hbox)))
+        (when h
+          (set-box! hbox #f)
+          (host-scheduler-release! h))))))
 
 ;; Returns #t iff this call actually released a held lease belonging to `(current-thread)`.
 (def (broker-suspend-current-credit! (expected-broker :- SMPResourceBroker))
@@ -474,11 +497,16 @@
              (eq? (vector-ref slot 0) expected-broker)
              (eq? (vector-ref slot 5) (current-thread)))
       (let* ((lbox (vector-ref slot 4))
+             (hbox (vector-ref slot 6))
              (held (unbox lbox)))
         (if held
           (begin
             (set-box! lbox #f)
             (broker-release-tracked! expected-broker held)
+            (let ((h (unbox hbox)))
+              (when h
+                (set-box! hbox #f)
+                (host-scheduler-release! h)))
             (atomic-fxbox-fetch-add! (SMPResourceBroker-delegation-suspends expected-broker)
                                      1 (memory-order relaxed))
             #t)
@@ -490,8 +518,14 @@
     (when (and slot
                (eq? (vector-ref slot 0) expected-broker)
                (eq? (vector-ref slot 5) (current-thread)))
-      (let ((lbox (vector-ref slot 4)))
+      (let ((lbox (vector-ref slot 4))
+            (hbox (vector-ref slot 6)))
         (unless (unbox lbox)
+          (unless (unbox hbox)
+            (let ((nh (broker-acquire-host-lease! expected-broker
+                                                  (vector-ref slot 2)
+                                                  (vector-ref slot 3))))
+              (when nh (set-box! hbox nh))))
           (let ((new-lease (broker-acquire-tracked! expected-broker
                                                     credits: (vector-ref slot 1)
                                                     mem-mb:  (vector-ref slot 2)

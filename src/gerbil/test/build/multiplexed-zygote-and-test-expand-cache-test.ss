@@ -7,6 +7,7 @@
 (import :std/test
         :std/io
         :std/io/tempfile
+        :std/make/cas
         :std/os/pid
         :std/os/process
         :std/os/zygote
@@ -170,15 +171,18 @@
                    (k1 (gxtest-expand-cache-key t-ss '() dirs)))
               (check (string? k1) => #t)
               (check (fx= (string-length k1) 64) => #t)
-              ;; Run via isolated gxtest with custom GERBIL_PATH -> populates .gxeb
+              ;; Run via isolated gxtest with custom GERBIL_PATH -> populates unified CAS expand manifest
               (let ((env-ex (list (cons "GERBIL_PATH" gpath)
                                   (cons "GERBIL_LOADPATH" lp))))
                 (let-values (((rc1 _o1) (run-gxtest-cli ["--no-cache" "--no-zygote" t-ss] env-ex)))
                   (check rc1 => 0)
                   (check (call-with-input-file val-f read) => 11))
-                (let ((gxeb (path-expand (string-append "cache/gxtest-expand/" k1 ".gxeb") gpath)))
-                  (check (file-exists? gxeb) => #t))
-                ;; Second run hits .gxeb and still runs live test
+                (let* ((cas (open-cas-store (path-expand "cas" gpath)))
+                       (man (cas-lookup-manifest cas k1))
+                       (legacy-dir (path-expand "cache/gxtest-expand" gpath)))
+                  (check (CasManifest? man) => #t)
+                  (check (file-exists? legacy-dir) => #f))
+                ;; Second run hits unified CAS expand entry and still runs live test
                 (let-values (((rc2 _o2) (run-gxtest-cli ["--no-cache" "--no-zygote" t-ss] env-ex)))
                   (check rc2 => 0)
                   (check (call-with-input-file val-f read) => 11))

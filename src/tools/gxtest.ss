@@ -20,7 +20,9 @@
         (only-in :std/io/tempfile current-temporary-directory)
         :std/list/plist
         :std/make/broker
+        :std/make/host-scheduler
         :std/make/cas
+        (only-in :std/make/cas/store ffi-cas-chmod)
         :std/make/daemon
         :std/make/vfs
         :std/os/pid
@@ -52,13 +54,33 @@
         gxtest-zygote-eligible?
         gxtest-expand-form-serializable?
         gxtest-expand-cache-key
-        gxtest-prepare-module-cached)
+        gxtest-expand-cas-store
+        gxtest-expand-cache-read
+        gxtest-expand-cache-write!
+        gxtest-prepare-module-cached
+        gxtest-alloc-sandbox-dir!
+        gxtest-cleanup-sandbox-dir!
+        gxtest-sandbox-path-safe?
+        gxtest-with-sandbox
+        gxtest-host-slot-pool-enabled?
+        gxtest-host-slot-dir
+        gxtest-host-slot-capacity
+        gxtest-host-slot-try-acquire!
+        gxtest-with-host-slot)
 
 (extern namespace: #f ##cvmr ##process-statistics ##get-max-heap
                       ##get-heartbeat-interval! ##set-heartbeat-interval!
                       ##source? ##source-code ##eval)
 
 (def current-gxtest-features (make-parameter []))
+(def current-gxtest-cas (make-parameter #f))
+(def current-gxtest-no-cas? (make-parameter #f))
+(def current-gxtest-sandbox? (make-parameter #t))
+(def current-gxtest-retries (make-parameter 0))
+(def +gxtest-sandbox-seq+ (make-atomic-fxbox 0))
+(def +gxtest-expand-cas-mx+ (make-mutex 'gxtest/expand-cas))
+(def +gxtest-expand-cas-root+ #f)
+(def +gxtest-expand-cas-store+ #f)
 
 ;; Process-local stat-validated `.ssi` dependency memo (`nssi -> (stat-sig . (imps . incs))`).
 ;; Populated once in the Zygote parent during transitive prewarm and inherited via CoW by
@@ -139,12 +161,23 @@
           help: "bypass resident workspace daemon auto-attach")
     (flag 'no-zygote "--no-zygote"
           help: "bypass resident copy-on-write fork zygote")
+    (flag 'no-sandbox "--no-sandbox"
+          help: "disable per-test isolated short-path TMPDIR sandboxes")
+    (option 'retries "--retries"
+            value: parse-retries
+            help: "retry failing test modules up to N times in fresh isolated sandboxes; tests passing on retry are reported FLAKY and never cached in CAS")
     (option 'zygote-server "--zygote-server"
             help: "internal resident copy-on-write zygote unix socket path")
     (option 'zygote-lock "--zygote-lock"
             help: "internal resident copy-on-write zygote lock path")
     (option 'zygote-idle "--zygote-idle"
             help: "internal resident zygote idle timeout in seconds")
+    (option 'host-scheduler-server "--host-scheduler-server"
+            help: "internal resident cross-agent DRR host resource coordinator socket path")
+    (option 'host-scheduler-lock "--host-scheduler-lock"
+            help: "internal resident cross-agent DRR host resource coordinator lock path")
+    (option 'host-scheduler-idle "--host-scheduler-idle"
+            help: "internal resident cross-agent DRR host resource coordinator idle timeout in seconds")
     ;; TODO this should be a multi-option for multiple feature when getopt supports it
     (option 'features "-D"
             value: features->list
@@ -272,14 +305,21 @@
 (def (gxtest-main opt)
   (setup-local-env! opt)
   (let-hash opt
-    (parameterize ((current-gxtest-features .features))
     (let* ((args (if (null? .args) ["."] .args))
            (verbosity (if .?quiet VERBOSITY-QUIET .verbosity))
            (incremental? (not .?no-cache))
+           (no-cas? (and .?no-cas #t))
+           (no-sandbox? (or (and .?no-sandbox #t)
+                            (equal? (getenv "GERBIL_TEST_NO_SANDBOX" "0") "1")))
+           (retries (or .?retries
+                        (let ((e (getenv "GERBIL_TEST_RETRIES" #f)))
+                          (and e (fx> (string-length e) 0) (parse-retries e)))
+                        0))
            (cache-dir (or .?cache-dir (default-gxtest-cache-dir)))
            (default-cores (available-build-cores))
            (has-daemon-override?
-            (or .?no-daemon .?no-cache .?no-cas .?isolate .?parallel .?cgroup
+            (or .?no-daemon .?no-cache .?no-cas .?no-sandbox (fx> retries 0)
+                .?isolate .?parallel .?cgroup
                 .?run (pair? .features) .?cache-dir .?cas-dir
                 .?remote-cas .?push-cas .?auth-token .?global-env .?worker-token))
            (smp-multi?
@@ -287,45 +327,341 @@
            (eff-cas-dir (or .?cas-dir
                             (and .?cache-dir (not .?remote-cas) (not .?push-cas)
                                  (path-expand "cas" .?cache-dir))))
-           (cas (gxtest-open-cas-store incremental? eff-cas-dir .?remote-cas (and .?push-cas #t) .?auth-token (and .?no-cas #t))))
-      (exit
-       (cond
-        (.?zygote-server
-         (run-zygote-server .zygote-server
-                            (or .?zygote-lock (string-append .zygote-server ".lock"))
-                            .features
-                            (if .?zygote-idle (or (string->number .zygote-idle) 300.0) 300.0)))
-        (.?worker-token
-         (run-worker .worker-token .?run .features verbosity))
-        ((and (not has-daemon-override?)
-              (gxtest-try-daemon-test args verbosity))
-         => identity)
-        ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token
-                                       (or smp-multi?
-                                           (and (not .?parallel)
-                                                (gxtest-gambopt-multi-proc? (getenv "GAMBOPT" #f)))))
-              (or .?parallel
-                  (fx>= default-cores 3)
-                  (fx<= (length (collect-files args)) 1))
-              (run-zygote-tests args .?run .features verbosity .?global-env
-                                (or .?parallel default-cores)
-                                incremental? cache-dir cas))
-         => identity)
-        ((or .?isolate .?parallel .?cgroup)
-         (run-isolated-tests args .?run .features verbosity .?global-env
-                             (or .?parallel 1) .?cgroup (and .?isolate #t)
-                             incremental? cache-dir cas
-                             #f #f #f #f #f (and .?parallel #t)))
-        ((fx> (length (collect-files args)) 1)
-;; Capability-Aware Hybrid Execution (all core counts 1..N):
-         ;; Pure unit tests run in-process inside isolated thread-groups sharing ONE warm expander
-         ;; (~10x lower RSS, zero Gambit VM fork storm), while global-capability / heavy tests
-         ;; (and any crashed pure test retry) run in bounded isolated OS subprocesses!
-         (run-hybrid-tests args .?run .features verbosity .?global-env
-                           default-cores incremental? cache-dir cas))
-        (else
-         (run-tests args .?run .features verbosity .?global-env
-                    incremental? cache-dir cas))))))))
+           (cas (gxtest-open-cas-store incremental? eff-cas-dir .?remote-cas (and .?push-cas #t) .?auth-token no-cas?)))
+      (when (and eff-cas-dir (not no-cas?))
+        (setenv "GERBIL_CAS_DIR" eff-cas-dir))
+      (when no-sandbox?
+        (setenv "GERBIL_TEST_NO_SANDBOX" "1"))
+      (parameterize ((current-gxtest-features .features)
+                     (current-gxtest-cas cas)
+                     (current-gxtest-no-cas? no-cas?)
+                     (current-gxtest-sandbox? (not no-sandbox?))
+                     (current-gxtest-retries retries))
+        (exit
+         (cond
+          (.?host-scheduler-server
+           (run-host-scheduler-server
+            .host-scheduler-server
+            (or .?host-scheduler-lock (string-append .host-scheduler-server ".lock"))
+            (if .?host-scheduler-idle (or (string->number .host-scheduler-idle) 60.0) 60.0)))
+          (.?zygote-server
+           (run-zygote-server .zygote-server
+                              (or .?zygote-lock (string-append .zygote-server ".lock"))
+                              .features
+                              (if .?zygote-idle (or (string->number .zygote-idle) 300.0) 300.0)))
+          (.?worker-token
+           (run-worker .worker-token .?run .features verbosity))
+          ((and (not has-daemon-override?)
+                (gxtest-try-daemon-test args verbosity))
+           => identity)
+          ((and (gxtest-zygote-eligible? .?no-zygote .?no-daemon .?cgroup .?isolate .?worker-token
+                                         (or smp-multi?
+                                             (and (not .?parallel)
+                                                  (gxtest-gambopt-multi-proc? (getenv "GAMBOPT" #f)))))
+                (or .?parallel
+                    (fx>= default-cores 3)
+                    (fx<= (length (collect-files args)) 1))
+                (run-zygote-tests args .?run .features verbosity .?global-env
+                                  (or .?parallel default-cores)
+                                  incremental? cache-dir cas))
+           => identity)
+          ((or .?isolate .?parallel .?cgroup)
+           (run-isolated-tests args .?run .features verbosity .?global-env
+                               (or .?parallel 1) .?cgroup (and .?isolate #t)
+                               incremental? cache-dir cas
+                               #f #f #f #f #f (and .?parallel #t)))
+          ((fx> (length (collect-files args)) 1)
+           ;; Capability-Aware Hybrid Execution (all core counts 1..N):
+           ;; Pure unit tests run in-process inside isolated thread-groups sharing ONE warm expander
+           ;; (~10x lower RSS, zero Gambit VM fork storm), while global-capability / heavy tests
+           ;; (and any crashed pure test retry) run in bounded isolated OS subprocesses!
+           (run-hybrid-tests args .?run .features verbosity .?global-env
+                             default-cores incremental? cache-dir cas))
+          (else
+           (run-tests args .?run .features verbosity .?global-env
+                      incremental? cache-dir cas))))))))
+
+(def (parse-retries (value : :string))
+  => :fixnum
+  (let ((n (string->number value)))
+    (if (and (fixnum? n) (fx>= n 0) (fx<= n 20))
+      n
+      (raise-bad-argument gxtest "integer 0..20 for --retries" value))))
+
+;;; ============================================================================
+;;; Per-Test Short-Path Hermetic TMPDIR Sandbox (`inv_SandboxHermeticAndClean`)
+;;; & Crash-Safe Kernel-Reclaimed flock(2) Cross-Agent Host Slot Pool
+;;; (`inv_HostSlotsExclusiveAndBounded`, `inv_CrashReclaimsAllHostSlots`,
+;;;  `inv_NoInheritedSlotFdLeak`, `inv_SelfTokenDeadlockFree`)
+;;; ============================================================================
+
+(def (gxtest-sandbox-path-safe? (path :? :string))
+  (and (string? path)
+       (fx> (string-length path) 0)
+       (fx< (string-length path) 104)))
+
+(def (gxtest-sandbox-base-dir)
+  (let ((override (getenv "GERBIL_TEST_SANDBOX_ROOT" #f)))
+    (cond
+     ((and (string? override) (fx> (string-length override) 0))
+      (create-directory* override)
+      override)
+     ((and (file-exists? "/tmp")
+           (eq? (with-catch (lambda (_) #f) (lambda () (file-type "/tmp"))) 'directory))
+      "/tmp")
+     (else
+      (let ((td (getenv "TMPDIR" #f)))
+        (if (and (string? td) (fx> (string-length td) 0)) td "/tmp"))))))
+
+(def (gxtest-alloc-sandbox-dir! (base-override :? :string := #f))
+  (let ((base (if (and (string? base-override) (fx> (string-length base-override) 0))
+                (begin (create-directory* base-override) base-override)
+                (gxtest-sandbox-base-dir)))
+        (pid16 (number->string (getpid) 16)))
+    (let lp ((tries 0))
+      (let* ((seq (atomic-fxbox-fetch-add! +gxtest-sandbox-seq+ 1 (memory-order relaxed)))
+             (dir (string-append base "/gxt-" pid16 "-" (number->string seq 16))))
+        (if (with-catch
+              (lambda (_) #f)
+              (lambda ()
+                (create-directory (list path: dir permissions: #o700))
+                #t))
+          dir
+          (if (fx< tries 16)
+            (lp (fx1+ tries))
+            (begin
+              (create-directory* dir)
+              dir)))))))
+
+(def (gxtest-cleanup-sandbox-dir! (dir :? :string))
+  (when (and (string? dir) (fx> (string-length dir) 0) (file-exists? dir))
+    (let rm-entry! ((path dir))
+      (let ((fi (with-catch (lambda (_) #f) (lambda () (file-info path #f)))))
+        (when fi
+          (if (eq? (file-info-type fi) 'directory)
+            (begin
+              (with-catch void (lambda () (ffi-cas-chmod path #o700)))
+              (let ((children (with-catch (lambda (_) [])
+                                (lambda ()
+                                  (directory-files (list path: path ignore-hidden: 'dot-and-dot-dot))))))
+                (for-each (lambda (name) (rm-entry! (string-append path "/" name))) children))
+              (with-catch
+                (lambda (_)
+                  (with-catch void (lambda () (ffi-cas-chmod path #o700)))
+                  (with-catch void (lambda () (delete-directory path))))
+                (lambda () (delete-directory path))))
+            (with-catch
+              (lambda (_)
+                (with-catch void (lambda () (ffi-cas-chmod path #o600)))
+                (with-catch void (lambda () (delete-file path))))
+              (lambda () (delete-file path)))))))))
+
+(def (gxtest-env-with-sandbox (env : :list) (sbox : :string))
+  (let ((filtered
+         (filter (lambda (kv)
+                   (not (or (string-prefix? "TMPDIR=" kv)
+                            (string-prefix? "TEMP=" kv)
+                            (string-prefix? "TMP=" kv)
+                            (string-prefix? "GERBIL_TEST_SANDBOX=" kv))))
+                 env)))
+    (cons* (string-append "TMPDIR=" sbox)
+           (string-append "TEMP=" sbox)
+           (string-append "TMP=" sbox)
+           "GERBIL_TEST_SANDBOX=1"
+           filtered)))
+
+(def (gxtest-with-sandbox thunk)
+  (if (or (not (current-gxtest-sandbox?))
+          (equal? (getenv "GERBIL_TEST_SANDBOX" #f) "1"))
+    (thunk)
+    (let ((sbox (gxtest-alloc-sandbox-dir!))
+          (saved-tmpdir (getenv "TMPDIR" #f))
+          (saved-temp (getenv "TEMP" #f))
+          (saved-tmp (getenv "TMP" #f))
+          (saved-flag (getenv "GERBIL_TEST_SANDBOX" #f))
+          (saved-ctd (current-temporary-directory)))
+      (unwind-protect
+        (begin
+          (setenv "TMPDIR" sbox)
+          (setenv "TEMP" sbox)
+          (setenv "TMP" sbox)
+          (setenv "GERBIL_TEST_SANDBOX" "1")
+          (current-temporary-directory sbox)
+          (thunk))
+        (begin
+          (current-temporary-directory saved-ctd)
+          (if saved-tmpdir (setenv "TMPDIR" saved-tmpdir) (setenv "TMPDIR"))
+          (if saved-temp (setenv "TEMP" saved-temp) (setenv "TEMP"))
+          (if saved-tmp (setenv "TMP" saved-tmp) (setenv "TMP"))
+          (if saved-flag (setenv "GERBIL_TEST_SANDBOX" saved-flag) (setenv "GERBIL_TEST_SANDBOX"))
+          (gxtest-cleanup-sandbox-dir! sbox))))))
+
+(def (gxtest-host-slot-pool-enabled?)
+  (and (zygote-supported?)
+       (not (equal? (getenv "GERBIL_SHARED_JOBSERVER" "1") "0"))))
+
+(def (gxtest-host-slot-capacity)
+  (let* ((env-s (getenv "GERBIL_HOST_CORES" #f))
+         (env-n (and (string? env-s) (string->number env-s))))
+    (if (and (fixnum? env-n) (fx> env-n 0))
+      env-n
+      (max 1 (available-build-cores)))))
+
+(def (gxtest-host-slot-dir)
+  (let ((override (getenv "GERBIL_HOST_SLOT_DIR" #f)))
+    (if (and (string? override) (fx> (string-length override) 0))
+      (begin
+        (create-directory* override)
+        override)
+      (let* ((uid (zygote-getuid))
+             (cand (string-append "/tmp/gjs-" (number->string uid) "-v1"))
+             (ok?
+              (with-catch
+                (lambda (_) #f)
+                (lambda ()
+                  (unless (file-exists? cand)
+                    (create-directory (list path: cand permissions: #o700)))
+                  (let ((fi (file-info cand #f)))
+                    (and (eq? (file-info-type fi) 'directory)
+                         (eqv? (file-info-owner fi) uid)))))))
+        (if ok?
+          cand
+          (let ((fallback (path-expand "run/gjs-v1" (gerbil-path))))
+            (create-directory* fallback)
+            fallback))))))
+
+(def (gxtest-host-slot-try-acquire! (slot-dir : :string) (cap : :fixnum) (start-idx : :fixnum := 0))
+  (let ((c (max 1 cap)))
+    (let lp ((i 0))
+      (if (fx>= i c)
+        #f
+        (let* ((k (fxmodulo (fx+ start-idx i) c))
+               (p (string-append slot-dir "/s" (number->string k)))
+               (fd (zygote-lock-open p)))
+          (if (fx>= fd 0)
+            fd
+            (lp (fx1+ i))))))))
+
+(def (gxtest-with-host-slot (slot-id : :fixnum) thunk)
+  (if (not (gxtest-host-slot-pool-enabled?))
+    (thunk)
+    ;; Fast path (Phase 2): Event-driven AF_UNIX DRR + memory-weighted host resource
+    ;; coordinator (shared with `gxpkg build` / `gxc` / `:std/make/broker`).
+    ;; Respects explicit `GERBIL_HOST_SLOT_DIR` flock-only override; fails open seamlessly
+    ;; to the kernel-reclaimed `flock(2)` host slot pool if coordinator is unreachable!
+    (let* ((explicit-flock? (and (getenv "GERBIL_HOST_SLOT_DIR" #f)
+                                 (not (getenv "GERBIL_HOST_SCHED_SOCK" #f))))
+           (drr-lease (and (not explicit-flock?)
+                           (not (current-host-scheduler-lease))
+                           (host-scheduler-enabled?)
+                           (host-scheduler-acquire! slot-id class: 'test mem-mb: 96))))
+      (if drr-lease
+        (parameterize ((current-host-scheduler-lease drr-lease))
+          (unwind-protect
+            (thunk)
+            (host-scheduler-release! drr-lease)))
+        (let ((cap (gxtest-host-slot-capacity)))
+          (if (fx<= cap 1)
+            (thunk)
+            (let ((sdir (gxtest-host-slot-dir))
+                  (start (fxmodulo (fx+ (getpid) slot-id) cap))
+                  (fd -1))
+              (if (fx= slot-id 0)
+                ;; (`inv_SelfTokenDeadlockFree`): Worker 0 tries one non-blocking flock(2)
+                ;; acquire for cross-agent capacity accounting; if all slots are saturated
+                ;; (K > H agents), worker 0 proceeds immediately via its implicit self-token.
+                (let ((got (gxtest-host-slot-try-acquire! sdir cap start)))
+                  (when got (set! fd got)))
+                ;; (`inv_HostSlotsExclusiveAndBounded`): Extra workers (slot-id >= 1) MUST
+                ;; hold an exclusive O_CLOEXEC kernel-reclaimed flock(2) slot.
+                (let wait ((backoff 0.01))
+                  (let ((got (gxtest-host-slot-try-acquire! sdir cap start)))
+                    (if got
+                      (set! fd got)
+                      (begin
+                        (thread-sleep! (+ backoff (* 0.005 (random-real))))
+                        (wait (min 0.025 (* backoff 1.3))))))))
+              (unwind-protect
+                (thunk)
+                (when (fx>= fd 0)
+                  (let ((f fd))
+                    (set! fd -1)
+                    (zygote-fd-close f)))))))))))
+
+;; (`inv_FlakyPassNeverPublishesCasOrCache`):
+;; Retry failing test modules up to `retries` times in fresh sandboxed isolated subprocesses
+;; with incremental caching and CAS verdict publishing strictly disabled.
+;; Returns (values flaky-alist remaining-failures).
+(def (gxtest-retry-failures! (failures : :list) (retries : :fixnum)
+                             (filter :? :string) (features : :list)
+                             (verbosity : :fixnum) (global? : :boolean)
+                             (cores : :fixnum) (cgroup :? :string))
+  (if (or (fx<= retries 0) (null? failures))
+    (values [] failures)
+    (let* ((program (path-expand "~~bin/gxtest"))
+           (base-opts
+            [program "--no-cache" "--no-zygote" "--no-daemon" "--retries" "0"
+             "-v" (number->string verbosity)
+             (if (current-gxtest-no-cas?) ["--no-cas"] []) ...
+             (if (not (current-gxtest-sandbox?)) ["--no-sandbox"] []) ...
+             (if global? ["-g"] []) ...
+             (if filter ["-r" filter] []) ...
+             (if (pair? features)
+               ["-D" (string-join (map symbol->string features) ",")]
+               []) ...])
+           (base-env (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                          (get-environment-variables)))
+           (flaky [])
+           (remaining failures))
+      (let attempt-lp ((k 1))
+        (when (and (fx<= k retries) (pair? remaining))
+          (let ((still []))
+            (for-each
+              (lambda (fail-pair)
+                (let* ((file (car fail-pair))
+                       (sbox (and (current-gxtest-sandbox?) (gxtest-alloc-sandbox-dir!)))
+                       (cenv (if sbox (gxtest-env-with-sandbox base-env sbox) base-env))
+                       (ok? #f)
+                       (detail (cdr fail-pair)))
+                  (unwind-protect
+                    (try
+                     (using (child (start-process! program [base-opts ... "--" file]
+                                     environment: cenv
+                                     gxexec: #t cgroup: cgroup
+                                     stdin-redirection: #f stderr-to-stdout: #t) : Process)
+                       (unwind-protect!
+                         (begin
+                           ;; Drain stdout so child never blocks on a full pipe
+                           (with-buffered-reader (reader (child.stdout))
+                             (let drain ()
+                               (let ((b (reader.read-u8)))
+                                 (unless (eof-object? b) (drain)))))
+                           (using (result (child.wait) : ProcessExit)
+                             (cond
+                              ((and (not result.signal) (eqv? result.code 0))
+                               (set! ok? #t))
+                              (result.signal
+                               (set! detail (string-append "signal " (number->string result.signal))))
+                              (else
+                               (set! detail (string-append "exit status " (number->string result.code)))))))
+                         (child.close)))
+                     (catch (e)
+                       (set! detail (exception->string e))))
+                    (when sbox (gxtest-cleanup-sandbox-dir! sbox)))
+                  (if ok?
+                    (set! flaky (cons (cons file k) flaky))
+                    (set! still (cons (cons file detail) still)))))
+              (reverse remaining))
+            (set! remaining (reverse still))
+            (attempt-lp (fx1+ k)))))
+      (when (pair? flaky)
+        (displayln "FLAKY MODULES (" (length flaky) ") [not cached in CAS]:")
+        (for-each
+          (lambda (item)
+            (displayln "  " (car item) ": passed on retry " (cdr item) "/" retries))
+          (reverse flaky))
+        (force-output))
+      (values (reverse flaky) remaining))))
 
 (def (parse-verbosity (value : :string))
   => :fixnum
@@ -1519,7 +1855,10 @@
   ;; (`inv_GxtestIsolatedSubprocessNeverEntersZygote`) so `--no-zygote`, `--isolate`,
   ;; `--cgroup`, hybrid fallback, and Zygote quarantine children never re-enter Zygote.
   (def options
-    [program "--no-cache" "--no-zygote" "--no-daemon" "-v" (number->string verbosity)
+    [program "--no-cache" "--no-zygote" "--no-daemon" "--retries" "0"
+     "-v" (number->string verbosity)
+     (if (current-gxtest-no-cas?) ["--no-cas"] []) ...
+     (if (not (current-gxtest-sandbox?)) ["--no-sandbox"] []) ...
      (if global? ["-g"] []) ...
      (if filter ["-r" filter] []) ...
      (if (pair? features)
@@ -1580,28 +1919,33 @@
                         (write-u8 byte line)
                         (loop))))))))
             (def (run-single-isolated! dispatcher (file : :string))
-              (let ((t0 (time->seconds (current-time))))
-                (try
-                 (using (child (start-process! program [options ... "--" file]
-                                 environment: worker-env
-                                 gxexec: #t cgroup: cgroup
-                                 stdin-redirection: #f stderr-to-stdout: #t) : Process)
-                   (unwind-protect!
-                     (begin
-                       (relay-output dispatcher child file)
-                       (using (result (child.wait) : ProcessExit)
-                         (when (and incremental? cache-ctx)
-                           (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
-                         (cond
-                          (result.signal
-                           (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
-                          ((not (eqv? result.code 0))
-                           (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
-                          (else
-                           (call-dispatcher dispatcher ['passed file])))))
-                     (child.close)))
-                 (catch (e)
-                   (call-dispatcher dispatcher ['failed file (exception->string e)])))))
+              (let ((t0 (time->seconds (current-time)))
+                    (sbox (and (current-gxtest-sandbox?) (gxtest-alloc-sandbox-dir!))))
+                (unwind-protect
+                  (try
+                   (let ((child-env (if sbox (gxtest-env-with-sandbox worker-env sbox) worker-env)))
+                     (using (child (start-process! program [options ... "--" file]
+                                     environment: child-env
+                                     gxexec: #t cgroup: cgroup
+                                     stdin-redirection: #f stderr-to-stdout: #t) : Process)
+                       (unwind-protect!
+                         (begin
+                           (relay-output dispatcher child file)
+                           (using (result (child.wait) : ProcessExit)
+                             (when (and incremental? cache-ctx)
+                               (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
+                             (cond
+                              (result.signal
+                               (call-dispatcher dispatcher ['failed file (string-append "signal " (number->string result.signal))]))
+                              ((not (eqv? result.code 0))
+                               (call-dispatcher dispatcher ['failed file (string-append "exit status " (number->string result.code))]))
+                              (else
+                               (call-dispatcher dispatcher ['passed file])))))
+                         (child.close))))
+                   (catch (e)
+                     (call-dispatcher dispatcher ['failed file (exception->string e)])))
+                  (when sbox
+                    (gxtest-cleanup-sandbox-dir! sbox)))))
             (def (spawn-worker dispatcher (slot-id : :fixnum))
               (let* ((tok (call-dispatcher dispatcher ['next-token slot-id]))
                      (child (: (start-process! program [options ... "--worker-token" tok]
@@ -1676,10 +2020,12 @@
                   (let loop ()
                     (let (file (call-dispatcher dispatcher 'next-job))
                       (when file
-;; Slot 0 uses implicit self-token; slots >= 1 acquire 1 FIFO
-                        ;; token per test and release immediately on exit so critical-path tails burst!
-                        (jobserver-with-token slot-id
+                        ;; Slot 0 uses implicit self-token; slots >= 1 acquire a kernel-reclaimed
+                        ;; cross-agent flock(2) host slot + intra-agent FIFO token per test.
+                        (gxtest-with-host-slot slot-id
                           (lambda ()
+                            (jobserver-with-token slot-id
+                              (lambda ()
 ;; (`inv_GlobalCapAndFfiNeverSharePersistentWorker`):
                             ;; Process-irreversible C-FFI, global teardown, signal, actor & server
                             ;; tests ALWAYS run in a fresh isolated OS subprocess, never sharing a
@@ -1744,6 +2090,7 @@
                                        (if reused?
                                          (run-single-isolated! dispatcher file)
                                          (call-dispatcher dispatcher ['failed file (exception->string e)]))))))))))
+                            ))
                         (loop))))
                   (when w
                     (close-gxtest-worker! w #t)
@@ -1752,9 +2099,11 @@
               (let loop ()
                 (let (file (call-dispatcher dispatcher 'next-job))
                   (when file
-                    (jobserver-with-token slot-id
+                    (gxtest-with-host-slot slot-id
                       (lambda ()
-                        (run-single-isolated! dispatcher file)))
+                        (jobserver-with-token slot-id
+                          (lambda ()
+                            (run-single-isolated! dispatcher file)))))
                     (loop)))))
             (def (dispatcher-loop)
               (let ((pending files)
@@ -1842,14 +2191,19 @@
     (force-output))
   (if (null? failures)
     0
-    (begin
-      (displayln "FAILED MODULES (" (length failures) "):")
-      (for-each
-        (lambda (failure)
-          (displayln "  " (car failure) ": " (cdr failure)))
-        (reverse! failures))
-      (force-output)
-      42)))
+    (let-values (((_flaky remaining)
+                  (gxtest-retry-failures! failures (current-gxtest-retries)
+                                          filter features verbosity global? cores cgroup)))
+      (if (null? remaining)
+        0
+        (begin
+          (displayln "FAILED MODULES (" (length remaining) "):")
+          (for-each
+            (lambda (failure)
+              (displayln "  " (car failure) ": " (cdr failure)))
+            (reverse! remaining))
+          (force-output)
+          42)))))
 
 ;; (`inv_SchemeFrontendWithinPCores`, `inv_GlobalCapTestNeverRunsInProcess`,
 ;;           `inv_PureTestCrashQuarantinedAndRetried`):
@@ -1975,6 +2329,7 @@
                         (lambda (file)
                           (let ((tg (make-thread-group 'gxtest-pure))
                                 (out-port (open-output-string))
+                                (sbox (and (current-gxtest-sandbox?) (gxtest-alloc-sandbox-dir!)))
                                 (t0 (time->seconds (current-time)))
                                 (ok? #f))
                             (unwind-protect
@@ -1985,7 +2340,9 @@
                                              (lambda (_) #f)
                                              (lambda ()
                                                (parameterize ((current-output-port out-port)
-                                                              (current-error-port out-port))
+                                                              (current-error-port out-port)
+                                                              (current-temporary-directory
+                                                               (or sbox (current-temporary-directory))))
                                                  (let* ((mod (prepare-module file allow #f))
                                                         (harness (TestHarness (object->string [file])
                                                                               (TestConfig verbosity: verbosity capture-output?: #f)
@@ -1994,7 +2351,9 @@
                                                    (and (test-result-ok? result) #t))))))
                                           'gxtest-pure-job tg))))
                                 (set! ok? (with-catch (lambda (_) #f) (lambda () (thread-join! th)))))
-                              (with-catch void (lambda () (kill-thread-group! tg))))
+                              (begin
+                                (with-catch void (lambda () (kill-thread-group! tg)))
+                                (when sbox (gxtest-cleanup-sandbox-dir! sbox))))
                             (when (and incremental? cache-ctx)
                               (cache-digest-db-record-dur! (vector-ref cache-ctx 12) file (elapsed-ms-since t0)))
                             (vector file ok? (get-output-string out-port)))))
@@ -2127,11 +2486,19 @@
                    (saved-lp (load-path))
                    (saved-ctx (current-expander-context))
                    (saved-env (snapshot-env))
+                   (saved-ctd (current-temporary-directory))
+                   (sbox (and (current-gxtest-sandbox?) (gxtest-alloc-sandbox-dir!)))
                    (tg (make-thread-group 'gxtest-job))
                    (lingering-th? #f)
                    (code 42))
                (unwind-protect
                  (try
+                  (when sbox
+                    (setenv "TMPDIR" sbox)
+                    (setenv "TEMP" sbox)
+                    (setenv "TMP" sbox)
+                    (setenv "GERBIL_TEST_SANDBOX" "1")
+                    (current-temporary-directory sbox))
                   (let (job-thread
                         (thread-start!
                          (make-thread
@@ -2157,7 +2524,10 @@
                    (with-catch void (lambda () (current-directory saved-dir)))
                    (with-catch void (lambda () (set-load-path! saved-lp)))
                    (with-catch void (lambda () (current-expander-context saved-ctx)))
+                   (with-catch void (lambda () (current-temporary-directory saved-ctd)))
                    (with-catch void (lambda () (restore-env! saved-env)))
+                   (when sbox
+                     (gxtest-cleanup-sandbox-dir! sbox))
                    (with-catch void (lambda () (force-output orig-out)))
                    (with-catch void (lambda () (force-output orig-err)))))
 ;; (`inv_ContaminatedOrBloatedTestWorkerNeverReused`):
@@ -2237,33 +2607,48 @@
                      (let (rx (pregexp filter))
                        (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
                      (lambda (sym) #t))))
-        (if (not incremental?)
-          (let* ((harness (prepare-harness files allow verbosity))
-                 (result  (test-run! harness)))
-            (display-test-result result)
-            (if (test-result-ok? result) 0 42))
-          (let ((all-ok? #t)
+        (if (and (not incremental?) (fx<= (current-gxtest-retries) 0))
+          (gxtest-with-sandbox
+            (lambda ()
+              (let* ((harness (prepare-harness files allow verbosity))
+                     (result  (test-run! harness)))
+                (display-test-result result)
+                (if (test-result-ok? result) 0 42))))
+          (let ((failures [])
                 (ran-count 0))
             (for (file files)
-              (let* ((mod (prepare-module file allow))
-                     (harness (TestHarness (object->string [file])
-                                           (TestConfig verbosity: verbosity capture-output?: #f)
-                                           [mod]))
-                     (result (test-run! harness)))
+              (let ((ok?
+                     (gxtest-with-sandbox
+                       (lambda ()
+                         (let* ((mod (prepare-module file allow))
+                                (harness (TestHarness (object->string [file])
+                                                      (TestConfig verbosity: verbosity capture-output?: #f)
+                                                      [mod]))
+                                (result (test-run! harness)))
+                           (if (test-result-ok? result)
+                             (begin
+                               (displayln 'OK)
+                               (force-output)
+                               #t)
+                             (begin
+                               (notice-error `(HARNESS (,file)) result)
+                               #f)))))))
                 (set! ran-count (fx1+ ran-count))
-                (if (test-result-ok? result)
-                  (let ((key (hash-get file-keys file)))
-                    (cache-receipt-write! cache-dir key file cache-ctx)
-                    (gxtest-cas-publish-pass! cas key file)
-                    (displayln 'OK)
-                    (force-output))
-                  (begin
-                    (set! all-ok? #f)
-                    (notice-error `(HARNESS (,file)) result)))))
-            (when (fx> cached-count 0)
+                (if ok?
+                  (when incremental?
+                    (let ((key (hash-get file-keys file)))
+                      (cache-receipt-write! cache-dir key file cache-ctx)
+                      (gxtest-cas-publish-pass! cas key file)))
+                  (set! failures (cons (cons file "exit status 42") failures)))))
+            (when (and incremental? (fx> cached-count 0))
               (displayln "gxtest cached: " cached-count " cached, " ran-count " executed")
               (force-output))
-            (if all-ok? 0 42)))))))
+            (if (null? failures)
+              0
+              (let-values (((_flaky remaining)
+                            (gxtest-retry-failures! failures (current-gxtest-retries)
+                                                    filter features verbosity global? 1 #f)))
+                (if (null? remaining) 0 42)))))))))
 
 (def (collect-files args)
   (reverse!
@@ -2557,7 +2942,7 @@
                                    (else
                                     (set! ok? #f)))))
                               imps)))))))))
-            (feed-str! "gxtest-expand-v1")
+            (feed-str! "gxtest-expand-v2")
             (feed-str! (gerbil-version-string))
             (feed-str! (system-type-string))
             (for-each (lambda (f) (feed-str! (symbol->string f)))
@@ -2567,53 +2952,72 @@
             (visit-source! nfile)
             (and ok? (hex-encode (digest-final! d)))))))))
 
-(def (gxtest-expand-cache-read (cdir : :string) (key : :string))
-  (let ((path (path-expand (string-append key ".gxeb") cdir)))
-    (and (file-exists? path)
-         (with-catch
-           (lambda (_) #f)
-           (lambda ()
-             (let* ((bv (call-with-input-file path
-                          (lambda (port)
-                            (let ((acc (open-output-u8vector))
-                                  (buf (make-u8vector 16384)))
-                              (let lp ()
-                                (let ((n (read-subu8vector buf 0 16384 port)))
-                                  (if (fx> n 0)
-                                    (begin (write-subu8vector buf 0 n acc) (lp))
-                                    (get-output-u8vector acc))))))))
-                    (obj (u8vector->object bv)))
-               (and (vector? obj)
-                    (fx= (vector-length obj) 6)
-                    (eq? (vector-ref obj 0) 'gxtest-expand-v1)
-                    (equal? (vector-ref obj 1) key)
-                    obj)))))))
+;; (`inv_CasExpandSafety`):
+;; Resolve unified `:std/make/cas` store for content-addressed `gxtest-expand-v2`
+;; payloads (sharing compression, inline small blobs, atomic rename-file #t,
+;; lease-protected LRU GC, and cross-agent `GERBIL_CAS_DIR` / `--remote-cas`).
+(def (gxtest-expand-cas-store)
+  (and (not (equal? (getenv "GERBIL_GXTEST_EXPAND_CACHE" "1") "0"))
+       (not (current-gxtest-no-cas?))
+       (not (cas-disabled-by-env?))
+       (let ((param-cas (current-gxtest-cas)))
+         (if (CasStore? param-cas)
+           param-cas
+           (let ((root (gxtest-shared-cas-dir #f)))
+             (and (string? root)
+                  (fx> (string-length root) 0)
+                  (with-lock +gxtest-expand-cas-mx+
+                    (lambda ()
+                      (if (and +gxtest-expand-cas-store+
+                               (equal? +gxtest-expand-cas-root+ root))
+                        +gxtest-expand-cas-store+
+                        (let ((s (with-catch (lambda (_) #f)
+                                   (lambda () (open-cas-store root)))))
+                          (when s
+                            (set! +gxtest-expand-cas-root+ root)
+                            (set! +gxtest-expand-cas-store+ s))
+                          s))))))))))
 
-(def (gxtest-expand-cache-write! (cdir : :string) (key : :string) entry)
-  (with-catch
-    void
-    (lambda ()
-      (create-directory* cdir)
-      (let* ((bv (object->u8vector entry))
-             (dst (path-expand (string-append key ".gxeb") cdir))
-             (tmp (string-append dst ".tmp." (number->string (getpid)) "."
-                                 (number->string (atomic-fxbox-fetch-add! +gxtest-zygote-out-seq+ 1 (memory-order relaxed)))))
-             (moved? #f))
-        (unwind-protect
-          (begin
-            (call-with-output-file [path: tmp create: 'maybe truncate: #t]
-              (lambda (port)
-                (write-u8vector bv port)))
-            (rename-file tmp dst #t)
-            (set! moved? #t))
-          (when (and (not moved?) (file-exists? tmp))
-            (with-catch void (lambda () (delete-file tmp)))))))))
+(def (gxtest-expand-cache-read cas (key : :string))
+  (and (CasStore? cas)
+       (string? key)
+       (with-catch
+         (lambda (_) #f)
+         (lambda ()
+           (cas-with-lease cas
+             (lambda (lease)
+               (let ((man (cas-lookup-manifest cas key lease: lease)))
+                 (and man
+                      (let ((entry (find (lambda (e) (equal? (vector-ref e 0) "expand.gxeb"))
+                                         (CasManifest-outputs man))))
+                        (and entry
+                             (let* ((bv (cas-entry-bytes cas entry verify?: #t))
+                                    (obj (u8vector->object bv)))
+                               (and (vector? obj)
+                                    (fx= (vector-length obj) 6)
+                                    (eq? (vector-ref obj 0) 'gxtest-expand-v2)
+                                    (equal? (vector-ref obj 1) key)
+                                    obj))))))))))))
+
+(def (gxtest-expand-cache-write! cas (key : :string) entry)
+  (when (and (CasStore? cas) (string? key))
+    (with-catch
+      void
+      (lambda ()
+        (cas-with-lease cas
+          (lambda (lease)
+            (let ((bv (object->u8vector entry)))
+              (cas-publish-manifest! cas key
+                                     (list (cons "expand.gxeb" bv))
+                                     meta: '((kind . gxtest-expand-v2))
+                                     lease: lease
+                                     write-through?: #f))))))))
 
 (def (gxtest-prepare-module-cached (file : :string) (accept? : :procedure) (reload? : :boolean := #f))
   => TestModule
-  (let* ((cdir (gxtest-expand-cache-dir))
-         (key (and cdir (gxtest-expand-cache-key file)))
-         (hit (and key (gxtest-expand-cache-read cdir key))))
+  (let* ((cas (gxtest-expand-cas-store))
+         (key (and cas (gxtest-expand-cache-key file)))
+         (hit (and key (gxtest-expand-cache-read cas key))))
     (if hit
       (try
        (let ((body (vector-ref hit 2))
@@ -2638,18 +3042,18 @@
        (catch (e)
          ;; Fail closed: fall back to full uncached expansion on any cache load anomaly
          (prepare-module/uncached file accept? reload? #f #f)))
-      (prepare-module/uncached file accept? reload? cdir key))))
+      (prepare-module/uncached file accept? reload? cas key))))
 
 (def (prepare-module/uncached (file : :string) (accept? : :procedure) (reload? : :boolean)
-                              cdir key)
+                              cas key)
   => TestModule
   (try
    (let* ((ctx     (import-module file reload? #f))
           (code    (and (module-context? ctx) (module-context-code ctx)))
           (_       (eval-module ctx))
           (exports (module-context-export ctx)))
-     ;; Populate content-addressed test-expansion cache BEFORE releasing AST
-     (when (and cdir key code (module-context? ctx))
+     ;; Populate unified CAS test-expansion cache BEFORE releasing AST
+     (when (and cas key code (module-context? ctx))
        (with-catch
          void
          (lambda ()
@@ -2677,8 +3081,8 @@
                                  (set! suite-alist (cons (cons ns bsym) suite-alist))))))))))
                    exports)
                  (gxtest-expand-cache-write!
-                  cdir key
-                  (vector 'gxtest-expand-v1 key rewritten init-sym finish-sym (reverse! suite-alist)))))))))
+                  cas key
+                  (vector 'gxtest-expand-v2 key rewritten init-sym finish-sym (reverse! suite-alist)))))))))
      ;; Release the expanded AST once the test module has been evaluated so
      ;; multi-module harnesses and persistent workers do not retain tens of
      ;; megabytes of expander syntax/local-context tables across GC cycles.
@@ -3079,6 +3483,19 @@
           (setenv k v)))
       desired)))
 
+(def (gxtest-zygote-release-owner-resources! info)
+  ;; Release host flock(2) slot FD and clean up per-job hermetic sandbox directory
+  ;; (`inv_CrashReclaimsAllHostSlots`, `inv_SandboxHermeticAndClean`).
+  (when (vector? info)
+    (let ((sbox (vector-ref info 2))
+          (sfd  (vector-ref info 3)))
+      (when (and (fixnum? sfd) (fx>= sfd 0))
+        (vector-set! info 3 -1)
+        (with-catch void (lambda () (zygote-fd-close sfd))))
+      (when (string? sbox)
+        (vector-set! info 2 #f)
+        (gxtest-cleanup-sandbox-dir! sbox)))))
+
 (def (gxtest-zygote-reap-all! running)
   (when (fx> (hash-length running) 0)
     (hash-for-each (lambda (pid _info) (zygote-kill-pid! pid 15)) running)
@@ -3088,7 +3505,10 @@
           (let ((res (zygote-waitpid-any)))
             (cond
              (res
-              (hash-remove! running (vector-ref res 0))
+              (let* ((cpid (vector-ref res 0))
+                     (info (hash-get running cpid)))
+                (hash-remove! running cpid)
+                (gxtest-zygote-release-owner-resources! info))
               (lp))
              ((< (time->seconds (current-time)) deadline)
               (thread-sleep! 0.005)
@@ -3099,8 +3519,14 @@
                 (when (fx> (hash-length running) 0)
                   (let ((r2 (zygote-waitpid-any)))
                     (if r2
-                      (begin (hash-remove! running (vector-ref r2 0)) (kill-lp))
-                      (begin (thread-sleep! 0.005) (kill-lp))))))))))))))
+                      (let* ((cpid (vector-ref r2 0))
+                             (info (hash-get running cpid)))
+                        (hash-remove! running cpid)
+                        (gxtest-zygote-release-owner-resources! info)
+                        (kill-lp))
+                      (begin (thread-sleep! 0.005) (kill-lp))))))))))))
+    ;; Defense-in-depth cleanup for any remaining entries
+    (hash-for-each (lambda (_pid info) (gxtest-zygote-release-owner-resources! info)) running)))
 
 (defstruct zygote-client
   (fd read-buf state cwd verbosity filter par-cap env-alist pending running-pids kill-deadline)
@@ -3111,9 +3537,11 @@
                                (env-alist : :list) (max-par : :fixnum)
                                (sock-path : :string)
                                (lock-fd : :fixnum) (listen-fd : :fixnum) (client-fd : :fixnum)
-                               (extra-close-fds : :list := []))
-  ;; (`inv_ChildClosesAllServerAndSiblingFds`):
-  ;; Reset SIGCHLD self-pipe and close ALL sibling client FDs before touching I/O.
+                               (extra-close-fds : :list := [])
+                               (sandbox-dir :? :string := #f))
+  ;; (`inv_ChildClosesAllServerAndSiblingFds`, `inv_NoInheritedSlotFdLeak`):
+  ;; Reset SIGCHLD self-pipe and close ALL sibling client FDs and ALL parent host flock(2)
+  ;; slot FDs immediately after fork() before touching I/O.
   (zygote-sigchld-reset-child!)
   (for-each (lambda (fd) (when (and (fixnum? fd) (fx>= fd 3)) (zygote-fd-close fd)))
             extra-close-fds)
@@ -3135,9 +3563,16 @@
              42)
            (lambda ()
              (gxtest-zygote-apply-env! env-alist max-par)
-             ;; Refresh cached `:std/io/tempfile` parameter from the client's live `TMPDIR`
-             ;; so a warm Zygote never writes into an earlier client's deleted temp directory.
-             (current-temporary-directory (getenv "TMPDIR" "/tmp"))
+             (if (and (string? sandbox-dir) (fx> (string-length sandbox-dir) 0))
+               (begin
+                 (setenv "TMPDIR" sandbox-dir)
+                 (setenv "TEMP" sandbox-dir)
+                 (setenv "TMP" sandbox-dir)
+                 (setenv "GERBIL_TEST_SANDBOX" "1")
+                 (current-temporary-directory sandbox-dir))
+               ;; Refresh cached `:std/io/tempfile` parameter from the client's live `TMPDIR`
+               ;; so a warm Zygote never writes into an earlier client's deleted temp directory.
+               (current-temporary-directory (getenv "TMPDIR" "/tmp")))
              ;; Prevent re-entrant self-deadlock if a test spawns a nested `gxtest`
              ;; targeting the exact same parent Zygote socket while this batch is active.
              (setenv "GERBIL_ZYGOTE_ACTIVE_SOCK" sock-path)
@@ -3244,8 +3679,9 @@
                   (let ((owner (hash-get pid->owner cpid)))
                     (when owner
                       (hash-remove! pid->owner cpid)
-                      (let* ((c (car owner))
-                             (jid (cdr owner))
+                      (gxtest-zygote-release-owner-resources! owner)
+                      (let* ((c (vector-ref owner 0))
+                             (jid (vector-ref owner 1))
                              (rpids (zygote-client-running-pids c)))
                         (hash-remove! rpids cpid)
                         (when (eq? (zygote-client-state c) 'running)
@@ -3363,6 +3799,9 @@
                                (set! (zygote-client-state c) 'running)))))))
                       (_
                        (close-client-clean! c)))))
+                (def (env-alist-ref alist key default)
+                  (let ((p (assoc key alist)))
+                    (if (and p (string? (cdr p))) (cdr p) default)))
                 (def (fork-ready-jobs!)
                   (unless (or tainted? (not (zygote-single-threaded?)))
                     (let* ((running-clients
@@ -3389,43 +3828,93 @@
                                          (pair? (zygote-client-pending c))
                                          (fx< (hash-length (zygote-client-running-pids c))
                                               (zygote-client-par-cap c)))
-                                  (let* ((job (car (zygote-client-pending c)))
-                                         (jid (car job))
-                                         (file (cadr job))
-                                         (out-path (caddr job))
-                                         (cfd (zygote-client-fd c))
-                                         (extra-fds
-                                          (filter (lambda (fd) (not (fx= fd cfd)))
-                                                  (hash-keys clients)))
-                                         (pid (zygote-fork-safe)))
-                                    (cond
-                                     ((fx= pid 0)
-                                      (gxtest-zygote-run-child!
-                                       file out-path
-                                       (zygote-client-cwd c)
-                                       (zygote-client-verbosity c)
-                                       (zygote-client-filter c)
-                                       (zygote-client-env-alist c)
-                                       (zygote-client-par-cap c)
-                                       sock-path
-                                       (if listener-released? -1 lock-fd)
-                                       (if listener-released? -1 listen-fd)
-                                       cfd
-                                       extra-fds))
-                                     ((fx> pid 0)
-                                      (set! (zygote-client-pending c) (cdr (zygote-client-pending c)))
-                                      (hash-put! (zygote-client-running-pids c) pid jid)
-                                      (hash-put! pid->owner pid (cons c jid))
-                                      (spawn-lp 0))
-                                     ((fx= pid -2)
-                                      (set! tainted? #t)
-                                      (set! recycle? #t)
-                                      (release-listener!)
-                                      (zygote-fd-write-all cfd "(unsafe)\n")
-                                      (disconnect-client-hup! c))
-                                     (else
-                                      (zygote-fd-write-all cfd "(error fork-failed)\n")
-                                      (disconnect-client-hup! c))))
+                                  (let* ((cenv (zygote-client-env-alist c))
+                                         (first-for-client?
+                                          (fxzero? (hash-length (zygote-client-running-pids c))))
+                                         (hpool-on?
+                                          (and (zygote-supported?)
+                                               (not (equal? (env-alist-ref cenv "GERBIL_SHARED_JOBSERVER" "1") "0"))))
+                                         (hcap
+                                          (let* ((s (env-alist-ref cenv "GERBIL_HOST_CORES" #f))
+                                                 (n (and s (string->number s))))
+                                            (if (and (fixnum? n) (fx> n 0)) n (gxtest-host-slot-capacity))))
+                                         (hdir
+                                          (and hpool-on? (fx> hcap 1)
+                                               (let ((ov (env-alist-ref cenv "GERBIL_HOST_SLOT_DIR" #f)))
+                                                 (if (and ov (fx> (string-length ov) 0))
+                                                   (begin (create-directory* ov) ov)
+                                                   (gxtest-host-slot-dir)))))
+                                         (slot-fd
+                                          (if (and hdir (fx> hcap 1))
+                                            (or (gxtest-host-slot-try-acquire!
+                                                 hdir hcap (fxmodulo (fx+ (getpid) rr-cursor) hcap))
+                                                -1)
+                                            -1)))
+                                    (if (and hdir (fx> hcap 1) (fx< slot-fd 0) (not first-for-client?))
+                                      ;; Host flock(2) slots saturated: extra worker waits without blocking
+                                      ;; sibling clients (`inv_HostSlotsExclusiveAndBounded`).
+                                      (spawn-lp (fx1+ stalled))
+                                      (let* ((job (car (zygote-client-pending c)))
+                                             (jid (car job))
+                                             (file (cadr job))
+                                             (out-path (caddr job))
+                                             (cfd (zygote-client-fd c))
+                                             (sandbox?
+                                              (not (equal? (env-alist-ref cenv "GERBIL_TEST_NO_SANDBOX" "0") "1")))
+                                             (sbox (and sandbox?
+                                                        (gxtest-alloc-sandbox-dir!
+                                                         (env-alist-ref cenv "GERBIL_TEST_SANDBOX_ROOT" #f))))
+                                             ;; (`inv_NoInheritedSlotFdLeak`): pass ALL sibling client FDs AND
+                                             ;; ALL active host flock(2) slot FDs (including this job's slot-fd)
+                                             ;; so the forked child closes them immediately after fork()!
+                                             (active-slot-fds
+                                              (let ((acc (if (fx>= slot-fd 0) [slot-fd] [])))
+                                                (hash-for-each
+                                                  (lambda (_p info)
+                                                    (when (vector? info)
+                                                      (let ((fd (vector-ref info 3)))
+                                                        (when (and (fixnum? fd) (fx>= fd 0))
+                                                          (set! acc (cons fd acc))))))
+                                                  pid->owner)
+                                                acc))
+                                             (extra-fds
+                                              (append active-slot-fds
+                                                      (filter (lambda (fd) (not (fx= fd cfd)))
+                                                              (hash-keys clients))))
+                                             (pid (zygote-fork-safe)))
+                                        (cond
+                                         ((fx= pid 0)
+                                          (gxtest-zygote-run-child!
+                                           file out-path
+                                           (zygote-client-cwd c)
+                                           (zygote-client-verbosity c)
+                                           (zygote-client-filter c)
+                                           cenv
+                                           (zygote-client-par-cap c)
+                                           sock-path
+                                           (if listener-released? -1 lock-fd)
+                                           (if listener-released? -1 listen-fd)
+                                           cfd
+                                           extra-fds
+                                           sbox))
+                                         ((fx> pid 0)
+                                          (set! (zygote-client-pending c) (cdr (zygote-client-pending c)))
+                                          (hash-put! (zygote-client-running-pids c) pid jid)
+                                          (hash-put! pid->owner pid (vector c jid sbox slot-fd))
+                                          (spawn-lp 0))
+                                         ((fx= pid -2)
+                                          (when (fx>= slot-fd 0) (zygote-fd-close slot-fd))
+                                          (when sbox (gxtest-cleanup-sandbox-dir! sbox))
+                                          (set! tainted? #t)
+                                          (set! recycle? #t)
+                                          (release-listener!)
+                                          (zygote-fd-write-all cfd "(unsafe)\n")
+                                          (disconnect-client-hup! c))
+                                         (else
+                                          (when (fx>= slot-fd 0) (zygote-fd-close slot-fd))
+                                          (when sbox (gxtest-cleanup-sandbox-dir! sbox))
+                                          (zygote-fd-write-all cfd "(error fork-failed)\n")
+                                          (disconnect-client-hup! c))))))
                                   (spawn-lp (fx1+ stalled)))))))))))
                 (with-catch
                   (lambda (_) (cleanup-and-exit! 1))
@@ -3478,7 +3967,12 @@
                             (let* ((cfd-list (hash-keys clients))
                                    (cvec (list->vector cfd-list))
                                    (lfd (if (or listener-released? recycle? tainted?) -1 listen-fd))
-                                   (timeout-ms (if (pair? killing-clients) 25 200))
+                                   (has-pending?
+                                    (ormap (lambda (c)
+                                             (and (eq? (zygote-client-state c) 'running)
+                                                  (pair? (zygote-client-pending c))))
+                                           (hash-values clients)))
+                                   (timeout-ms (if (or (pair? killing-clients) has-pending?) 25 200))
                                    (masks (zygote-poll-many lfd sigchld-rfd cvec timeout-ms)))
                               (when (vector? masks)
                                 ;; 1. Accept ALL queued incoming clients non-blockingly
@@ -3777,14 +4271,22 @@
                           (cond
                            ((and (null? failures) (fx= q-code 0)) 0)
                            ((pair? failures)
-                            (when multi?
-                              (displayln "FAILED MODULES (" (length failures) "):")
-                              (for-each
-                                (lambda (failure)
-                                  (displayln "  " (car failure) ": " (cdr failure)))
-                                (reverse! failures))
-                              (force-output))
-                            42)
+                            (let-values (((_flaky remaining)
+                                          (gxtest-retry-failures! failures (current-gxtest-retries)
+                                                                  filter features verbosity global? par-cap #f)))
+                              (if (and (null? remaining) (fx= q-code 0))
+                                0
+                                (if (pair? remaining)
+                                  (begin
+                                    (when multi?
+                                      (displayln "FAILED MODULES (" (length remaining) "):")
+                                      (for-each
+                                        (lambda (failure)
+                                          (displayln "  " (car failure) ": " (cdr failure)))
+                                        (reverse! remaining))
+                                      (force-output))
+                                    42)
+                                  q-code))))
                            (else q-code))))
                        (else #f)))))))
                          (cleanup-out-files!))))))
