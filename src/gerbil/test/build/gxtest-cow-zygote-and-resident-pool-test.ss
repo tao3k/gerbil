@@ -18,13 +18,26 @@
   (call-with-output-file path
     (lambda (p) (display content p))))
 
+(def (gambopt-with-p1)
+  (let ((cur (getenv "GAMBOPT" #f)))
+    (if (and (string? cur) (> (string-length cur) 0))
+      (string-append cur ",p1")
+      "p1")))
+
 (def (run-gxtest-cli args env-extras)
   (let* ((prog (path-expand "~~bin/gxtest"))
          (base-env (get-environment-variables))
-         (override-keys (map car env-extras))
+         ;; Isolate nested gxtest from outer saturated host-scheduler / jobserver
+         ;; unless explicitly overridden by env-extras.
+         (defaults (list (cons "GERBIL_HOST_SCHEDULER" "0")
+                         (cons "GERBIL_SHARED_JOBSERVER" "0")))
+         (effective-extras
+          (append env-extras
+                  (filter (lambda (kv) (not (assoc (car kv) env-extras))) defaults)))
+         (override-keys (cons "GERBIL_JOBSERVER" (map car effective-extras)))
          (filtered (filter (lambda (kv) (not (member (car kv) override-keys))) base-env))
          (full-env (map (lambda (kv) (string-append (car kv) "=" (cdr kv)))
-                        (append env-extras filtered))))
+                        (append effective-extras filtered))))
     (using (child (start-process! prog (cons prog args)
                     environment: full-env
                     gxexec: #t
@@ -120,7 +133,7 @@
                    (val-file (path-expand "val.txt" dir))
                    (lp (string-append libdir ":" (or (getenv "GERBIL_LOADPATH" #f) "")))
                    (env-ex (list (cons "GERBIL_LOADPATH" lp)
-                                 (cons "GAMBOPT" "p1")))
+                                 (cons "GAMBOPT" (gambopt-with-p1))))
                    (gxc-bin (path-expand "~~bin/gxc")))
               (create-directory* libdir)
               (create-directory* srcdir)
