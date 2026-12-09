@@ -938,27 +938,53 @@ namespace: gxc
            (with-catch void (lambda () (process-status p)))
            (with-catch void (lambda () (close-port p)))))))))
 
+;; Runtime OS predicates so `src/bootstrap` stays platform-independent across
+;; Linux, Darwin, BSD, and Windows regardless of the host that runs bootstrap.sh.
+(def __compiler-os-string
+  (delay-atomic
+   (let* ((st (system-type))
+          (os (and (pair? st) (pair? (cdr st)) (pair? (cddr st)) (caddr st))))
+     (if (symbol? os) (symbol->string os) ""))))
+
+(def (compiler-os-darwin?)
+  (string-prefix? "darwin" (force __compiler-os-string)))
+
+(def (compiler-os-linux?)
+  (string-prefix? "linux" (force __compiler-os-string)))
+
+(def (compiler-os-visualc?)
+  (let ((s (force __compiler-os-string)))
+    (or (string-prefix? "visualc" s)
+        (string-prefix? "mingw" s)
+        (string-prefix? "msvc" s)
+        (string-prefix? "msys" s)
+        (string-prefix? "win" s))))
+
+(def (compiler-os-freebsd-or-netbsd?)
+  (let ((s (force __compiler-os-string)))
+    (or (string-prefix? "freebsd" s)
+        (string-prefix? "netbsd" s))))
+
 (def __available-perf-cores-promise
   (delay-atomic
     (let ((hw (max 1 (##core-count))))
-      (cond-expand
-        (darwin
-         (let ((n (read-sysctl-int "hw.perflevel0.physicalcpu")))
-           (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw)))
-        (else hw)))))
+      (if (compiler-os-darwin?)
+        (let ((n (read-sysctl-int "hw.perflevel0.physicalcpu")))
+          (if (and (fixnum? n) (fx> n 0) (fx<= n hw)) n hw))
+        hw))))
 
 (def (available-perf-cores)
   (force __available-perf-cores-promise))
 
 (def __available-host-mem-mb-promise
   (delay-atomic
-    (cond-expand
-      (darwin
+    (cond
+      ((compiler-os-darwin?)
        (let ((bytes (read-sysctl-int "hw.memsize")))
          (if (and (integer? bytes) (> bytes 0))
            (max 256 (quotient bytes (* 1024 1024)))
            4096)))
-      (linux
+      ((compiler-os-linux?)
        (if (file-exists? "/proc/meminfo")
          (with-catch
           (lambda (e)
@@ -1172,8 +1198,8 @@ namespace: gxc
        (else (skip-end (fx1- j)))))))
 
 (def (read-host-loadavg-1m)
-  (cond-expand
-    (linux
+  (cond
+    ((compiler-os-linux?)
      (if (file-exists? "/proc/loadavg")
        (with-catch
         (lambda (e) (if (jobserver-os-err? e) 0.0 (raise e)))
@@ -1184,7 +1210,7 @@ namespace: gxc
                      (v (and (string? ln) (parse-first-flonum ln))))
                 (if (real? v) (exact->inexact v) 0.0))))))
        0.0))
-    (darwin
+    ((compiler-os-darwin?)
      (with-catch
       (lambda (e) (if (jobserver-os-err? e) 0.0 (raise e)))
       (lambda ()
@@ -1204,8 +1230,8 @@ namespace: gxc
 
 (def (read-host-avail-mem-mb total-mb)
   (let ((fallback (fxmax 256 (fxquotient total-mb 2))))
-    (cond-expand
-      (linux
+    (cond
+      ((compiler-os-linux?)
        (if (file-exists? "/proc/meminfo")
          (with-catch
           (lambda (e) (if (jobserver-os-err? e) fallback (raise e)))
@@ -1223,7 +1249,7 @@ namespace: gxc
                           fallback)))
                      (else (loop)))))))))
          fallback))
-      (darwin
+      ((compiler-os-darwin?)
        (with-catch
         (lambda (e) (if (jobserver-os-err? e) fallback (raise e)))
         (lambda ()

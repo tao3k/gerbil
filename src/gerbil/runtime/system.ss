@@ -78,8 +78,8 @@ namespace: #f
 (def __git-executable
   (delay-atomic
    (let ((path-env (getenv "PATH" #f))
-         (sep (cond-expand (visualc #\;) (else #\:)))
-         (exe (cond-expand (visualc "git.exe") (else "git"))))
+         (sep (if (os-visualc?) #\; #\:))
+         (exe (if (os-visualc?) "git.exe" "git")))
      (and (string? path-env)
           (let loop ((dirs (string-split path-env sep)))
             (if (null? dirs)
@@ -94,9 +94,9 @@ namespace: #f
                             (and (file-exists? cand)
                                  (let ((fi (file-info cand #t)))
                                    (and (eq? (file-info-type fi) 'regular)
-                                        (cond-expand
-                                          (visualc #t)
-                                          (else (not (zero? (fxand (file-info-mode fi) #o111))))))))))
+                                        (if (os-visualc?)
+                                          #t
+                                          (not (zero? (fxand (file-info-mode fi) #o111)))))))))
                       cand
                       (loop (cdr dirs))))
                   (loop (cdr dirs))))))))))
@@ -176,14 +176,25 @@ namespace: #f
 (def (gerbil-runtime-smp?)
   (force __smp?))
 
+(def __system-os-string
+  (delay-atomic
+   (let* ((st (system-type))
+          (os (and (pair? st) (pair? (cdr st)) (pair? (cddr st)) (caddr st))))
+     (if (symbol? os) (symbol->string os) ""))))
+
 (def (os-darwin?)
-  (cond-expand (darwin #t) (else #f)))
+  (string-prefix? "darwin" (force __system-os-string)))
 
 (def (os-linux?)
-  (cond-expand (linux #t) (else #f)))
+  (string-prefix? "linux" (force __system-os-string)))
 
 (def (os-visualc?)
-  (cond-expand (visualc #t) (else #f)))
+  (let ((s (force __system-os-string)))
+    (or (string-prefix? "visualc" s)
+        (string-prefix? "mingw" s)
+        (string-prefix? "msvc" s)
+        (string-prefix? "msys" s)
+        (string-prefix? "win" s))))
 
 (def __DEBUG
   (getenv "GERBIL_DEBUG" #f))

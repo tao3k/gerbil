@@ -170,12 +170,26 @@
       (mutex-lock! mu)
       (apply displayln args)
       (mutex-unlock! mu))
+    (define (gambit-smp-configured?)
+      (let ((cfg (configure-command-string))
+            (needle "--enable-smp"))
+        (let ((n (string-length cfg))
+              (m (string-length needle)))
+          (let loop ((i 0))
+            (cond
+             ((> (+ i m) n) #f)
+             ((string=? (substring cfg i (+ i m)) needle) #t)
+             (else (loop (+ i 1))))))))
     (define (run-worker)
-      (let* ((smp? (and (procedure? ##current-vm-processor-count)
-                        (> (##current-vm-processor-count) 1)))
+      (let* ((smp? (or (gambit-smp-configured?)
+                       (and (procedure? ##current-vm-processor-count)
+                            (> (##current-vm-processor-count) 1))))
              (gsc-args (append (if smp? (list "-:p1") '())
-                               (list "-i"
-                                     "-e" "(include \"~~lib/_gambit#.scm\")"
+                               (list "-i")
+                               (if smp?
+                                 (list "-e" "(define-cond-expand-feature|enable-smp|)")
+                                 '())
+                               (list "-e" "(include \"~~lib/_gambit#.scm\")"
                                      "-e" stage0-worker-loop-expr)))
              (proc (open-process
                     (list path: (gambit-gsc)

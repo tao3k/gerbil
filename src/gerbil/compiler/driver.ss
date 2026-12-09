@@ -282,13 +282,11 @@ namespace: gxc
 
 (def (gerbil-rpath gerbil-libdir)
   (string-append
-   (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
+   (if (compiler-os-darwin?) "-Wl,-rpath," "-Wl,-rpath=")
    gerbil-libdir))
 
 (def compiler-obj-suffix
-  (cond-expand
-    (visualc ".obj")
-    (else ".o")))
+  (if (compiler-os-visualc?) ".obj" ".o"))
 
 ; generates an `include` form for use in a source code, gsc's -e option etc.
 ; It takes care of windows paths where we need to escape the path.
@@ -525,7 +523,7 @@ namespace: gxc
            (libgerbil-ld-opts (get-libgerbil-ld-opts gerbil-libdir))
            (install-libdir   (path-expand "lib" (or (getenv "GERBIL_PREFIX" #f) gerbil-home)))
            (libgerbil_-c     (path-expand "libgerbil_.c" gerbil-libdir))
-           (libgerbil-shlib  (path-expand (cond-expand (darwin "libgerbil.dylib") (else "libgerbil.so"))
+           (libgerbil-shlib  (path-expand (if (compiler-os-darwin?) "libgerbil.dylib" "libgerbil.so")
                                           gerbil-libdir))
            (shared-libgerbil?
             (and (gerbil-enable-shared?)
@@ -569,7 +567,7 @@ namespace: gxc
            (rpaths
             (if (gerbil-enable-shared?)
               (remove-duplicates
-               [(gerbil-rpath (cond-expand (darwin "@loader_path/../lib") (else "$ORIGIN/../lib")))
+               [(gerbil-rpath (if (compiler-os-darwin?) "@loader_path/../lib" "$ORIGIN/../lib"))
                 (gerbil-rpath install-libdir)
                 (gerbil-rpath gerbil-libdir)])
               []))
@@ -737,25 +735,24 @@ namespace: gxc
                ;; directly inside the final executable link when no link/exe CAS hooks,
                ;; `-static` flags, or `GERBIL_GCC` driver overrides are active.
                (fused-link-cc
-                (cond-expand
-                  (visualc #f)
-                  (else
-                   (and (not link-lookup)
-                        (not link-commit)
-                        (not exe-link-lookup)
-                        (not exe-link-commit)
-                        (not (member "-static" output-ld-opts))
-                        (let* ((cfg (or exe-cc-cfg (gambuild-obj-config (gerbil-gsc) #f)))
-                               (driver-override (getenv "GERBIL_GCC" #f))
-                               (driver-ok? (and cfg
-                                                (or (not driver-override)
-                                                    (equal? (gerbil-gcc) (car cfg)))))
-                               (link-cc-opts (exe-link-table-cc-opts exe-cc-opts))
-                               (extra (and driver-ok?
-                                           (flatten-gsc-cc-options
-                                            [link-cc-opts ... gsc-static-opts ...]))))
-                          (and driver-ok? extra
-                               (cons (car cfg) (append (cadr cfg) extra)))))))))
+                (if (compiler-os-visualc?)
+                  #f
+                  (and (not link-lookup)
+                       (not link-commit)
+                       (not exe-link-lookup)
+                       (not exe-link-commit)
+                       (not (member "-static" output-ld-opts))
+                       (let* ((cfg (or exe-cc-cfg (gambuild-obj-config (gerbil-gsc) #f)))
+                              (driver-override (getenv "GERBIL_GCC" #f))
+                              (driver-ok? (and cfg
+                                               (or (not driver-override)
+                                                   (equal? (gerbil-gcc) (car cfg)))))
+                              (link-cc-opts (exe-link-table-cc-opts exe-cc-opts))
+                              (extra (and driver-ok?
+                                          (flatten-gsc-cc-options
+                                           [link-cc-opts ... gsc-static-opts ...]))))
+                         (and driver-ok? extra
+                              (cons (car cfg) (append (cadr cfg) extra))))))))
           (def (generate-c entry)
             (match entry
               ([scm c _ ref _]
@@ -1044,9 +1041,9 @@ namespace: gxc
            (rpath
             (gerbil-rpath gerbil-libdir))
            (default-ld-options
-             (cond-expand
-               ((or freebsd netbsd) ["-lutil" "-lm"])
-               (else ["-ldl" "-lm"]))))
+             (if (compiler-os-freebsd-or-netbsd?)
+               ["-lutil" "-lm"]
+               ["-ldl" "-lm"])))
       (ensure-directory* (path-directory output-bin))
       (with-output-to-scheme-file output-scm
         (cut generate-stub [runtime ... deps ... bin-scm]))
@@ -1789,9 +1786,9 @@ namespace: gxc
 ;; Append `-O0` strictly for Gambit's auto-generated link-table
 ;; (`<bin>__exe_.c`) on POSIX compilers, overriding `-O2` while preserving all ABI flags.
 (def (exe-link-table-cc-opts cc-opts)
-  (cond-expand
-    (visualc cc-opts)
-    (else (append cc-opts ["-cc-options" "-O0"]))))
+  (if (compiler-os-visualc?)
+    cc-opts
+    (append cc-opts ["-cc-options" "-O0"])))
 
 ;; Extract ABI-affecting C compiler flags from a normalized cc-sig
 ;; so cross-package external precompiled `.bundle-obj/*.o` reuse rejects ABI mismatches
@@ -2705,10 +2702,7 @@ namespace: gxc
                 ;; Fall back from single-host to procedure hosts above 8192 labels to
                 ;; bound GCC memory on large generated macro-support and runtime units.
                 (when (and (eq? (current-compilation-target) 'C)
-                           (cond-expand
-                            (linux #t)
-                            (darwin #t)
-                            (else #f)))
+                           (or (compiler-os-linux?) (compiler-os-darwin?)))
                   (pretty-print '(##meta-info cc-options "-D___SINGLE_HOST_LIMIT=8192")))
                 (emit-scm-code code))
               #f
@@ -2736,9 +2730,9 @@ namespace: gxc
                             (standard-bindings)
                             (extended-bindings)))))
                      (when (and (eq? (current-compilation-target) 'C)
-                                (cond-expand
-                                 (linux (and static-path (not (gerbil-toolchain-static-path? static-path))))
-                                 (else #f)))
+                                (compiler-os-linux?)
+                                static-path
+                                (not (gerbil-toolchain-static-path? static-path)))
                        (pretty-print '(##meta-info cc-options "-D___SINGLE_HOST_LIMIT=8192")))
                      (emit-scm-code code))))
               (if ts-sym
@@ -2839,13 +2833,12 @@ namespace: gxc
 ;; fail-closed fast `-O0` C backend while preserving explicit user `-O*` flags
 ;; and production `optimize: #t` defaults.
 (def (gsc-apply-unopt-cc-options ordered optimize?)
-  (cond-expand
-    (visualc ordered)
-    (else
-     (if (and (not optimize?)
-              (not (gsc-last-opt-flag (or (flatten-gsc-cc-options ordered) []))))
-       ["-cc-options" "-O0" ordered ...]
-       ordered))))
+  (if (compiler-os-visualc?)
+    ordered
+    (if (and (not optimize?)
+             (not (gsc-last-opt-flag (or (flatten-gsc-cc-options ordered) []))))
+      ["-cc-options" "-O0" ordered ...]
+      ordered)))
 
 (def (gsc-cc-options (phi? #f) static: (static? #f))
   (if phi?
@@ -3168,9 +3161,8 @@ namespace: gxc
       (gsc-find-executable-in-path "clang" environment))
      ((or (not (string? ev))
           (fx= (string-length ev) 0))
-      (cond-expand
-        (darwin (gsc-find-executable-in-path "clang" environment))
-        (else #f)))
+      (and (compiler-os-darwin?)
+           (gsc-find-executable-in-path "clang" environment)))
      ((string-contains-sub? ev "/")
       (and (file-exists? ev) ev))
      (else
@@ -3319,37 +3311,36 @@ namespace: gxc
          (with-catch void (lambda () (close-port proc))))))))
 
 (def (gambuild-obj-config program environment)
-  (cond-expand
-    (visualc #f)
-    (else
-     (let* ((prog-dir (path-directory (path-expand program)))
-            (gambuild (path-expand "gambuild-C" prog-dir))
-            (corcxx (if environment
-                      (env-list-ref environment "CORCXXFLAGS_GAMBUILD")
-                      (getenv "CORCXXFLAGS_GAMBUILD" #f)))
-            (cache-key (cons gambuild corcxx)))
-       (with-driver-mutex
-        (cond
-         ((hash-key? +gambuild-obj-config-cache+ cache-key)
-          (hash-ref +gambuild-obj-config-cache+ cache-key))
-         (else
-          (let* ((prefix-dir (path-directory (path-strip-trailing-directory-separator prog-dir)))
-                 (incdir (path-expand "include" prefix-dir))
-                 (cfg
-                  (and (file-exists? gambuild)
-                       (file-exists? (path-expand "gambit.h" incdir))
-                       (let* ((cc-raw (query-gambuild-var gambuild "C_COMPILER" environment))
-                              (cc-parts (split-simple-flags cc-raw))
-                              (opt-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OPT" environment)))
-                              (obj-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OBJ" environment)))
-                              (def-parts (split-simple-flags (query-gambuild-var gambuild "DEFS_OBJ" environment))))
-                         (and cc-parts (= (length cc-parts) 1)
-                              opt-parts obj-parts def-parts
-                              [(car cc-parts)
-                               (append opt-parts obj-parts def-parts
-                                       [(string-append "-I" incdir)])])))))
-            (hash-put! +gambuild-obj-config-cache+ cache-key cfg)
-            cfg))))))))
+  (if (compiler-os-visualc?)
+    #f
+    (let* ((prog-dir (path-directory (path-expand program)))
+           (gambuild (path-expand "gambuild-C" prog-dir))
+           (corcxx (if environment
+                     (env-list-ref environment "CORCXXFLAGS_GAMBUILD")
+                     (getenv "CORCXXFLAGS_GAMBUILD" #f)))
+           (cache-key (cons gambuild corcxx)))
+      (with-driver-mutex
+       (cond
+        ((hash-key? +gambuild-obj-config-cache+ cache-key)
+         (hash-ref +gambuild-obj-config-cache+ cache-key))
+        (else
+         (let* ((prefix-dir (path-directory (path-strip-trailing-directory-separator prog-dir)))
+                (incdir (path-expand "include" prefix-dir))
+                (cfg
+                 (and (file-exists? gambuild)
+                      (file-exists? (path-expand "gambit.h" incdir))
+                      (let* ((cc-raw (query-gambuild-var gambuild "C_COMPILER" environment))
+                             (cc-parts (split-simple-flags cc-raw))
+                             (opt-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OPT" environment)))
+                             (obj-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OBJ" environment)))
+                             (def-parts (split-simple-flags (query-gambuild-var gambuild "DEFS_OBJ" environment))))
+                        (and cc-parts (= (length cc-parts) 1)
+                             opt-parts obj-parts def-parts
+                             [(car cc-parts)
+                              (append opt-parts obj-parts def-parts
+                                      [(string-append "-I" incdir)])])))))
+           (hash-put! +gambuild-obj-config-cache+ cache-key cfg)
+           cfg)))))))
 
 ;; Scan only the #ifdef ___LINKER_INFO header block at the top of a gsc-generated
 ;; .c file for gambuild meta-info directives. Returns a list of plain flags, or
@@ -4552,47 +4543,46 @@ namespace: gxc
               environment: environment))))
 
 (def (gambuild-dyn-config program environment)
-  (cond-expand
-    (visualc #f)
-    (else
-     (let* ((prog-dir (path-directory (path-expand program)))
-            (gambuild (path-expand "gambuild-C" prog-dir))
-            (corcxx (if environment
-                      (env-list-ref environment "CORCXXFLAGS_GAMBUILD")
-                      (getenv "CORCXXFLAGS_GAMBUILD" #f)))
-            (ldflags (if environment
-                       (env-list-ref environment "LDFLAGS_GAMBUILD")
-                       (getenv "LDFLAGS_GAMBUILD" #f)))
-            (cache-key (list gambuild corcxx ldflags)))
-       (with-driver-mutex
-        (cond
-         ((hash-key? +gambuild-dyn-config-cache+ cache-key)
-          (hash-ref +gambuild-dyn-config-cache+ cache-key))
-         (else
-          (let* ((prefix-dir (path-directory (path-strip-trailing-directory-separator prog-dir)))
-                 (incdir (path-expand "include" prefix-dir))
-                 (build-dyn (and (file-exists? gambuild)
-                                 (file-exists? (path-expand "gambit.h" incdir))
-                                 (query-gambuild-var gambuild "BUILD_DYN" environment)))
-                 (standard-dyn?
-                  (and (string? build-dyn)
-                       (string-contains-sub? build-dyn "BUILD_DYN_OUTPUT_FILENAME_PARAM")
-                       (not (string-contains-sub? build-dyn "GAMBITDIR_LIB"))
-                       (not (string-contains-sub? build-dyn "${LIBS}"))))
-                 (cfg
-                  (and standard-dyn?
-                       (let* ((cc-raw (query-gambuild-var gambuild "C_COMPILER" environment))
-                              (cc-parts (split-simple-flags cc-raw))
-                              (opt-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OPT" environment)))
-                              (dyn-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_DYN" environment)))
-                              (def-parts (split-simple-flags (query-gambuild-var gambuild "DEFS_DYN" environment))))
-                         (and cc-parts (= (length cc-parts) 1)
-                              opt-parts dyn-parts def-parts
-                              [(car cc-parts)
-                               (append opt-parts dyn-parts def-parts
-                                       [(string-append "-I" incdir)])])))))
-            (hash-put! +gambuild-dyn-config-cache+ cache-key cfg)
-            cfg))))))))
+  (if (compiler-os-visualc?)
+    #f
+    (let* ((prog-dir (path-directory (path-expand program)))
+           (gambuild (path-expand "gambuild-C" prog-dir))
+           (corcxx (if environment
+                     (env-list-ref environment "CORCXXFLAGS_GAMBUILD")
+                     (getenv "CORCXXFLAGS_GAMBUILD" #f)))
+           (ldflags (if environment
+                      (env-list-ref environment "LDFLAGS_GAMBUILD")
+                      (getenv "LDFLAGS_GAMBUILD" #f)))
+           (cache-key (list gambuild corcxx ldflags)))
+      (with-driver-mutex
+       (cond
+        ((hash-key? +gambuild-dyn-config-cache+ cache-key)
+         (hash-ref +gambuild-dyn-config-cache+ cache-key))
+        (else
+         (let* ((prefix-dir (path-directory (path-strip-trailing-directory-separator prog-dir)))
+                (incdir (path-expand "include" prefix-dir))
+                (build-dyn (and (file-exists? gambuild)
+                                (file-exists? (path-expand "gambit.h" incdir))
+                                (query-gambuild-var gambuild "BUILD_DYN" environment)))
+                (standard-dyn?
+                 (and (string? build-dyn)
+                      (string-contains-sub? build-dyn "BUILD_DYN_OUTPUT_FILENAME_PARAM")
+                      (not (string-contains-sub? build-dyn "GAMBITDIR_LIB"))
+                      (not (string-contains-sub? build-dyn "${LIBS}"))))
+                (cfg
+                 (and standard-dyn?
+                      (let* ((cc-raw (query-gambuild-var gambuild "C_COMPILER" environment))
+                             (cc-parts (split-simple-flags cc-raw))
+                             (opt-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_OPT" environment)))
+                             (dyn-parts (split-simple-flags (query-gambuild-var gambuild "FLAGS_DYN" environment)))
+                             (def-parts (split-simple-flags (query-gambuild-var gambuild "DEFS_DYN" environment))))
+                        (and cc-parts (= (length cc-parts) 1)
+                             opt-parts dyn-parts def-parts
+                             [(car cc-parts)
+                              (append opt-parts dyn-parts def-parts
+                                      [(string-append "-I" incdir)])])))))
+           (hash-put! +gambuild-dyn-config-cache+ cache-key cfg)
+           cfg)))))))
 
 ;; Scan #ifdef ___LINKER_INFO header for plain cc-options, ld-options-prelude,
 ;; and ld-options. Returns (cc-flags ld-pre-flags ld-flags) or #f to fall back
@@ -4995,13 +4985,12 @@ namespace: gxc
       'fast))))
 
 (def (gsc-dynamic-cc-opts phi? (environment #f) (cc-opts []) (shared-static? #f))
-  (cond-expand
-    (visualc "-D___DYNAMIC")
-    (else
-     (case (gsc-dynamic-cc-tier phi? environment cc-opts shared-static?)
-       ((fast) "-D___DYNAMIC -fPIC -O0")
-       ((balanced) "-D___DYNAMIC -fPIC -Og")
-       (else "-D___DYNAMIC -fPIC")))))
+  (if (compiler-os-visualc?)
+    "-D___DYNAMIC"
+    (case (gsc-dynamic-cc-tier phi? environment cc-opts shared-static?)
+      ((fast) "-D___DYNAMIC -fPIC -O0")
+      ((balanced) "-D___DYNAMIC -fPIC -Og")
+      (else "-D___DYNAMIC -fPIC"))))
 
 ;; (`inv_DynStageNamespaceAndOptIsolation`):
 ;; Namespaced dynamic-stage CAS signature isolating `.bundle-obj/*.{c,o}`
@@ -5113,10 +5102,10 @@ namespace: gxc
                                 ["-cc-options" dyn-cc-opts]
                                 environment)
             (invoke (gerbil-gcc)
-                    [(cond-expand (darwin ["-bundle"]) (else ["-shared"])) ...
+                    [(if (compiler-os-darwin?) ["-bundle"] ["-shared"]) ...
                      (if (gerbil-enable-shared?)
                        [(gerbil-rpath rpath-dir) "-L" gambit-libdir]
-                       (cond-expand (darwin ["-undefined" "dynamic_lookup"]) (else []))) ...
+                       (if (compiler-os-darwin?) ["-undefined" "dynamic_lookup"] [])) ...
                      "-o" out-o1
                      out-o stub-o
                      ld-opts ...]
