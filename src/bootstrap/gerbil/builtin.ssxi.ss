@@ -14,12 +14,12 @@ package: gerbil
  (system: immediate::t (t::t))
  (system: char::t (immediate::t))
  (system: boolean::t (immediate::t))
- (system: atom::t (immediate::t))
+ (system: special::t (immediate::t))
+ (system: atom::t (special::t))
  (system: void::t (atom::t))
  (system: eof::t (atom::t))
  (system: true::t (boolean::t atom::t))
  (system: false::t (boolean::t atom::t))
- (system: special::t (atom::t))
  (system: number::t (t::t))
  (system: real::t (number::t))
  (system: integer::t (real::t))
@@ -594,7 +594,8 @@ package: gerbil
  ;; char-set-any
  ;; char-set-complement
  ;; char-set-complement!
- ;; char-set-contains?
+ ;; Keep Gambit's checked entry point: character sets have no system class yet.
+ (char-set-contains? (t::t char::t) boolean::t effect: (pure))
  ;; char-set-copy
  ;; char-set-count
  ;; char-set-cursor
@@ -658,8 +659,8 @@ package: gerbil
  (create-fifo (t::t) void::t effect: (io))
  (create-link (string::t string::t) void::t effect: (io) unchecked:)
  (create-symbolic-link (string::t string::t) void::t effect: (io) unchecked:)
- (create-temporary-directory [(() void::t effect: (io))
-                              ((t::t) void::t effect: (io))])
+ (create-temporary-directory [(() string::t effect: (io))
+                              ((t::t) string::t effect: (io))])
  (current-directory [(() string::t effect: (io))
                      ((string::t) void::t effect: (io))])
  (current-exception-handler [(() procedure::t)
@@ -917,8 +918,8 @@ package: gerbil
  ;;gc-report-set!
  ;;generate-proper-tail-calls
 
- (gensym [(() symbol::t effect: (alloc) unchecked:)
-          ((symbol::t) symbol::t effect: (alloc) unchecked:)])
+ ;; gensym is defined in :gerbil/runtime/util with a wait-free atomic SMP counter;
+ ;; never lower to Gambit's non-atomic ##gensym.
  (get-output-u8vector (port::t) u8vector::t effect: (io))
  (get-output-vector (port::t) vector::t effect: (io))
  (getenv [((string::t) string::t effect: (pure) unchecked:)
@@ -1915,8 +1916,8 @@ package: gerbil
  (write-file-u8vector (t::t u8vector::t) void::t effect: (io))
  (write-substring [((string::t fixnum::t fixnum::t) void::t effect: (io))
                    ((string::t fixnum::t fixnum::t port::t) void::t effect: (io))])
- (write-subu8vector [((u8vector::t fixnum::t fixnum::t) void::t effect: (io))
-                     ((u8vector::t fixnum::t fixnum::t port::t) void::t effect: (io))])
+ (write-subu8vector [((u8vector::t fixnum::t fixnum::t) fixnum::t effect: (io))
+                     ((u8vector::t fixnum::t fixnum::t port::t) fixnum::t effect: (io))])
 
  ;;wrong-number-of-arguments-exception-arguments
  ;;wrong-number-of-arguments-exception-procedure

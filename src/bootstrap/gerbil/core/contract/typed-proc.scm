@@ -1,0 +1,2 @@
+(declare (block) (standard-bindings) (extended-bindings))
+(begin (begin (load-module "gerbil/core/module-sugar") (load-module "gerbil/core/runtime") (load-module "gerbil/core/sugar") (load-module "gerbil/core/mop") (load-module "gerbil/core/match") (load-module "gerbil/core/more-sugar") (load-module "gerbil/core/contract/types") (load-module "gerbil/core/contract/using") (load-module "gerbil/core/contract/class-meta") (load-module "gerbil/core/contract/interface") (load-module "gerbil/core/contract/typed-proc~TypedProc")) (begin))
