@@ -16,13 +16,13 @@
 ;; Uncomment below to test custom runtime/util.ss
 ;;(include "../../gerbil/runtime/util.ss")
 
-(module <tsi>
+(module tsi
   (export #t)
   (import (only-in :std/text/parser/char-set char-ascii-lowercase?))
   (def (test-suffix? sym)
     (char-ascii-lowercase? (string-ref (symbol->string sym) 0))))
 
-(import <tsi> (phi: +1 <tsi>))
+(import tsi (phi: +1 tsi))
 
 ;;; Test vectors
 (defsyntax (defhierarchy stx)

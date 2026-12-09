@@ -1428,6 +1428,12 @@ package: gerbil/core
 
     ;; :gerbil/runtime/util
     raise-contract-violation-error
+    __raise-contract-violation
+    __raise-missing-keyword-argument
+    __raise-match-error
+    __make-class-slot-checked-mutator
+    __make-struct-checked-constructor
+    gensym
     displayln
     display*
     file-newer?
@@ -1505,7 +1511,7 @@ package: gerbil/core
 
     ;; :gerbil/runtime/table
     symbolic?
-    symblic-hash
+    symbolic-hash
     eq-hash
     eqv-hash
     procedure-hash
@@ -1542,6 +1548,9 @@ package: gerbil/core
     gerbil-home
     gerbil-path
     gerbil-runtime-smp?
+    os-darwin?
+    os-linux?
+    os-visualc?
     __DEBUG
 
     ;; :gerbil/runtime/c3
@@ -1569,6 +1578,8 @@ package: gerbil/core
     class-type-properties-put!
     class-type-constructor
     class-type-methods
+    class-type-specializer
+    class-type-interface
     &class-type-id
     &class-type-name
     &class-type-super
@@ -1579,6 +1590,9 @@ package: gerbil/core
     &class-type-slot-table
     &class-type-properties
     &class-type-constructor
+    &class-type-methods
+    &class-type-specializer
+    &class-type-interface
     type-field-list
     class-type-slot-list
     class-type-field-count
@@ -1731,13 +1745,14 @@ package: gerbil/core
     dssl-optional?
     dssl-rest?
     dssl-key?
+    stflonum?
+    haflonum?
     sequence?
     hvector?
     weak?
     object-port?
     character-port?
     byte-port?
-    character-port?
     device-port?
     vector-port?
     string-port?
@@ -1748,7 +1763,7 @@ package: gerbil/core
     directory-port?
     event-queue-port?
     readenv?
-    writenv?
+    writeenv?
     vm?
 
     ;; :gerbil/runtime/error
@@ -1775,6 +1790,7 @@ package: gerbil/core
     make-interface-descriptor
     interface-descriptor?
     interface-descriptor-type
+    &interface-descriptor-type
     interface-descriptor-methods
     cast try-cast satisfies?
     interface-cast-error?
@@ -1869,6 +1885,9 @@ package: gerbil/core
     load-path
     add-load-path!
     set-load-path!
+    __path-normalize-fast
+    __gerbil-path-normalize
+    __clear-norm-path-cache!
     load-module
     reload-module!
     list-modules

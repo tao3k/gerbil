@@ -24,4 +24,14 @@
        (timeout->abs-timeout
         #f 'none
         value: (lambda (_) (error "unexpected timeout conversion")))
-       => 'none))))
+       => 'none))
+
+    (test-case "M22: timeout->deadline and timeout->abs-timeout handle #f, CoarseTime, and PreciseTime"
+      (check (timeout->deadline #f) => !NoTimeout)
+      (check (timeout->deadline !NoTimeout) => !NoTimeout)
+      (let ((ct (current-time-coarse))
+            (pt (current-time-precise)))
+        (check (flonum? (timeout->abs-timeout ct)) => #t)
+        (check (flonum? (timeout->abs-timeout pt)) => #t)
+        (check (IOTimeout? (timeout->deadline ct)) => #t)
+        (check (IOTimeout? (timeout->deadline pt)) => #t)))))

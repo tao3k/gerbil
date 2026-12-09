@@ -2,48 +2,5 @@ prelude: :gerbil/core
 package: gerbil/runtime
 namespace: #f
 
-(%#begin (%#import
-          :gerbil/runtime/gambit
-          :gerbil/runtime/util
-          :gerbil/runtime/table)
-         (%#export #t)
-         (%#begin (%#begin-syntax
-                   (%#call (%#ref load-module)
-                           (%#quote "gerbil/runtime/control~1")))
-                  (%#define-syntax @make-promise |[:0:]#@make-promise|))
-         (%#define-runtime __make-promise __make-promise)
-         (%#define-runtime make-promise make-promise macro: @make-promise)
-         (%#define-syntax @make-atomic-promise |[:0:]#@make-atomic-promise|)
-         (%#define-runtime __make-atomic-promise __make-atomic-promise)
-         (%#define-runtime
-          make-atomic-promise
-          make-atomic-promise
-          macro:
-          @make-atomic-promise)
-         (%#begin (%#define-runtime
-                   call-with-parameters__0
-                   call-with-parameters__0)
-                  (%#define-runtime
-                   call-with-parameters__1
-                   call-with-parameters__1)
-                  (%#define-runtime
-                   call-with-parameters__2
-                   call-with-parameters__2)
-                  (%#define-runtime call-with-parameters call-with-parameters))
-         (%#define-syntax @with-unwind-protect |[:0:]#@with-unwind-protect|)
-         (%#define-runtime __with-unwind-protect __with-unwind-protect)
-         (%#define-runtime
-          with-unwind-protect
-          with-unwind-protect
-          macro:
-          @with-unwind-protect)
-         (%#define-syntax @with-unwind-protect! |[:0:]#@with-unwind-protect!|)
-         (%#define-runtime __with-unwind-protect! __with-unwind-protect!)
-         (%#define-runtime
-          with-unwind-protect!
-          with-unwind-protect!
-          macro:
-          @with-unwind-protect!)
-         (%#define-runtime keyword-dispatch keyword-dispatch)
-         (%#define-runtime keyword-rest keyword-rest))
+(%#begin (%#import :gerbil/runtime/gambit :gerbil/runtime/util :gerbil/runtime/table) (%#export #t) (%#define-runtime __atomic-promise-pending __atomic-promise-pending) (%#define-runtime __continuation-barrier-hook-cell __continuation-barrier-hook-cell) (%#begin (%#begin-syntax (%#call (%#ref load-module) (%#quote "gerbil/runtime/control~1"))) (%#define-syntax @__set-continuation-barrier-hook! |[:0:]#@__set-continuation-barrier-hook!|)) (%#define-runtime ____set-continuation-barrier-hook! ____set-continuation-barrier-hook!) (%#define-runtime __set-continuation-barrier-hook! __set-continuation-barrier-hook! macro: @__set-continuation-barrier-hook!) (%#define-syntax @__call-with-runtime-barrier |[:0:]#@__call-with-runtime-barrier|) (%#define-runtime ____call-with-runtime-barrier ____call-with-runtime-barrier) (%#define-runtime __call-with-runtime-barrier __call-with-runtime-barrier macro: @__call-with-runtime-barrier) (%#define-syntax @make-promise |[:0:]#@make-promise|) (%#define-runtime __make-promise __make-promise) (%#define-runtime make-promise make-promise macro: @make-promise) (%#define-syntax @make-atomic-promise |[:0:]#@make-atomic-promise|) (%#define-runtime __make-atomic-promise __make-atomic-promise) (%#define-runtime make-atomic-promise make-atomic-promise macro: @make-atomic-promise) (%#begin (%#define-runtime call-with-parameters__0 call-with-parameters__0) (%#define-runtime call-with-parameters__1 call-with-parameters__1) (%#define-runtime call-with-parameters__2 call-with-parameters__2) (%#define-runtime call-with-parameters call-with-parameters)) (%#define-syntax @with-unwind-protect |[:0:]#@with-unwind-protect|) (%#define-runtime __with-unwind-protect __with-unwind-protect) (%#define-runtime with-unwind-protect with-unwind-protect macro: @with-unwind-protect) (%#define-syntax @with-unwind-protect! |[:0:]#@with-unwind-protect!|) (%#define-runtime __with-unwind-protect! __with-unwind-protect!) (%#define-runtime with-unwind-protect! with-unwind-protect! macro: @with-unwind-protect!) (%#define-runtime +empty-keyword-table+ +empty-keyword-table+) (%#define-runtime __keyword-member? __keyword-member?) (%#define-runtime keyword-dispatch keyword-dispatch) (%#define-runtime keyword-rest keyword-rest))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/control~0"))

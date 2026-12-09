@@ -235,4 +235,9 @@
       (check (append-map (lambda (x) [x (* 10 x)]) [1 2 3]) => [1 10 2 20 3 30])
       (check (append-map (lambda (x) []) [1 2]) => [])
       (check (append-map list []) => []))
+    (test-case "M26: length<=n? returns #f for +nan.0"
+      (check (length<=n? '(1) +nan.0) => #f)
+      (check (length<=n? '() +nan.0) => #f)
+      (check (length<=n? '(1) +inf.0) => #t)
+      (check (length<=n? '(1) -inf.0) => #f))
     ))

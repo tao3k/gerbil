@@ -1,36 +1,5 @@
+;;; @ssxi-own-only
 prelude: :gerbil/compiler/ssxi
 package: gerbil/expander
 
-(begin
-  (declare-class
-   gx#AST::t
-   (@class gerbil#AST::t
-           ()
-           (object::t t::t)
-           (e source)
-           (e source)
-           #f
-           #t
-           #f
-           #f
-           #f
-           #f))
-  (declare-type
-   gx#AST::t
-   (optimizer-resolve-class '(typedecl gx#AST::t) 'class::t))
-  (declare-type gx#AST? (@predicate gx#AST::t))
-  (declare-type gx#make-AST (@constructor gx#AST::t))
-  (declare-type gx#AST-e (@accessor gx#AST::t e #t))
-  (declare-type gx#AST-source (@accessor gx#AST::t source #t))
-  (declare-type gx#AST-e-set! (@mutator gx#AST::t e #t))
-  (declare-type gx#AST-source-set! (@mutator gx#AST::t source #t))
-  (declare-type gx#&AST-e (@accessor gx#AST::t e #f))
-  (declare-type gx#&AST-source (@accessor gx#AST::t source #f))
-  (declare-type gx#&AST-e-set! (@mutator gx#AST::t e #f))
-  (declare-type gx#&AST-source-set! (@mutator gx#AST::t source #f))
-  (declare-type
-   gx#__DEBUG-EXPANDER
-   (optimizer-resolve-class '(typedecl gx#__DEBUG-EXPANDER) 'boolean::t))
-  (declare-type
-   gx#__DEBUG-VERBOSE
-   (optimizer-resolve-class '(typedecl gx#__DEBUG-VERBOSE) 'boolean::t)))
+(begin (declare-class gx#AST::t (@class gerbil#AST::t () (object::t t::t) (e source) (e source) #f #t #f #f #f #f)) (declare-type gx#AST::t (optimizer-resolve-class '(typedecl gx#AST::t) 'class::t)) (declare-type gx#AST? (@predicate gx#AST::t)) (declare-type gx#make-AST (@constructor gx#AST::t)) (declare-type gx#AST-e (@accessor gx#AST::t e #t)) (declare-type gx#AST-source (@accessor gx#AST::t source #t)) (declare-type gx#AST-e-set! (@mutator gx#AST::t e #t)) (declare-type gx#AST-source-set! (@mutator gx#AST::t source #t)) (declare-type gx#&AST-e (@accessor gx#AST::t e #f)) (declare-type gx#&AST-source (@accessor gx#AST::t source #f)) (declare-type gx#&AST-e-set! (@mutator gx#AST::t e #f)) (declare-type gx#&AST-source-set! (@mutator gx#AST::t source #f)) (declare-type gx#__DEBUG-EXPANDER (optimizer-resolve-class '(typedecl gx#__DEBUG-EXPANDER) 'boolean::t)) (declare-type gx#__DEBUG-VERBOSE (optimizer-resolve-class '(typedecl gx#__DEBUG-VERBOSE) 'boolean::t)) (declare-type gx#current-expander-module-gensym (optimizer-resolve-class '(typedecl gx#current-expander-module-gensym) 'procedure::t)) (declare-type gx#core-module-tag-hash (@lambda 1 #f signature: (return: t::t effect: #f arguments: #f unchecked: #f origin: gerbil/expander/common))) (declare-type gx#core-module-next-gensym-suffix! (@lambda 1 #f signature: (return: (nullable string::t) effect: #f arguments: #f unchecked: #f origin: gerbil/expander/common))) (declare-type gx#core-module-gensym (@lambda 1 #f signature: (return: symbol::t effect: #f arguments: #f unchecked: #f origin: gerbil/expander/common))))

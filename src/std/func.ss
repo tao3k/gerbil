@@ -225,22 +225,50 @@
 ;;
 ;; Example:
 ;;  (string-count "ab_ab" (pred-sequence [#\a #\b])) => 2
-(def (pred-sequence list (limit #f))
-  (declare (not safe) (fixnum))
-  (unless (fixnum? limit) (set! limit -1))
-  (def seq list)
-  (def (check v)
-    (def is-match
-      (and (or (equal? (car seq) v) (begin (set! seq list) #f)) ; reset
-           (set! seq (cdr seq))
-           (null? seq)))
-      (when is-match
-        (set! seq list) ; reset
-        (when (> limit 0) (set! limit (1- limit))))
-      is-match)
-  (if (pair? list)
-    (lambda (v) (if (zero? limit) #f (check v)))
-    (lambda (_) #f)))
+(def (pred-sequence seq (limit #f))
+  (unless (list? seq)
+    (raise-bad-argument pred-sequence "list" seq))
+  (let ((rem (cond ((not limit) -1)
+                   ((fixnum? limit) (if (fx> limit 0) limit 0))
+                   (else -1))))
+    (if (or (null? seq) (fx= rem 0))
+      (lambda (_) #f)
+      (let* ((pat (list->vector seq))
+             (len (vector-length pat))
+             (lps (make-vector len 0)))
+        ;; Build KMP longest-proper-prefix-suffix table
+        (let lp ((i 1) (j 0))
+          (when (fx< i len)
+            (cond
+             ((equal? (vector-ref pat i) (vector-ref pat j))
+              (let (j+1 (fx+ j 1))
+                (vector-set! lps i j+1)
+                (lp (fx+ i 1) j+1)))
+             ((fx> j 0)
+              (lp i (vector-ref lps (fx- j 1))))
+             (else
+              (lp (fx+ i 1) 0)))))
+        (let ((state 0))
+          (lambda (v)
+            (if (fx= rem 0)
+              #f
+              (let step ((k state))
+                (cond
+                 ((equal? (vector-ref pat k) v)
+                  (let (next (fx+ k 1))
+                    (if (fx= next len)
+                      (begin
+                        (set! state 0)
+                        (when (fx> rem 0) (set! rem (fx- rem 1)))
+                        #t)
+                      (begin
+                        (set! state next)
+                        #f))))
+                 ((fx> k 0)
+                  (step (vector-ref lps (fx- k 1))))
+                 (else
+                  (set! state 0)
+                  #f))))))))))
 
 ;; pred-and returns true when every pred invocation returned a truethy value.
 (def (pred-and pred)

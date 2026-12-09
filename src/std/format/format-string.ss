@@ -69,10 +69,18 @@
       (let loop ((rest digits) (mul 1) (r 0))
         (match rest
           ([d . rest]
-           (let* ((int (fx- (char->integer d) #x30))
-                  (add (* mul int)))
-             (loop rest (* mul 10) (+ add r))))
-          (else r))))
+           (let ((int (fx- (char->integer d) #x30)))
+             (cond
+              ((fx= int 0)
+               (loop rest (if (fx<= mul 1000000) (fx* mul 10) mul) r))
+              ((fx> mul 1000000)
+               1000001)
+              (else
+               (let ((nxt (fx+ r (fx* mul int))))
+                 (if (fx> nxt 1000000)
+                   1000001
+                   (loop rest (fx* mul 10) nxt)))))))
+          (else (:- r :fixnum)))))
 
     (def (loop-width next i rest result flags)
       (let loop-inner ((i i) (digits [next]))
@@ -168,13 +176,15 @@
                                                                                          (lambda (b3)
                                                                                            (with-next-ascii-int i encoding
                                                                                                                 (lambda (b4)
-                                                                                                                  (let (char
-                                                                                                                        (integer->char
-                                                                                                                         (fxior (fxshift b1 12)
-                                                                                                                                (fxshift b2  8)
-                                                                                                                                (fxshift b3  4)
-                                                                                                                                b4)))
-                                                                                                                    (loop-char char i rest result)))))))))))))))
+                                                                                                                  (let ((cp (fxior (fxshift b1 12)
+                                                                                                                                   (fxshift b2  8)
+                                                                                                                                   (fxshift b3  4)
+                                                                                                                                   b4)))
+                                                                                                                    (when (and (fx>= cp #xD800) (fx<= cp #xDFFF))
+                                                                                                                      (folder.error! "invalid unicode surrogate codepoint" cp))
+                                                                                                                    (loop-char (integer->char cp) i rest result)))))))))))
+                     (else
+                      (folder.error! "expected '+' after \\U" next))))))
 
     (def (loop i rest result)
       (cond

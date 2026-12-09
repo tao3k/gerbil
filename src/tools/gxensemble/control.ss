@@ -216,13 +216,18 @@
                   ;; compress the executable first
                   (call-with-temporary-file-name "exe"
                     (lambda (tmp)
-                      (copy-file file tmp)
-                      (invoke "gzip" [tmp])
-                      (ensemble-supervisor-upload-executable!
-                       supervisor: supervisor
-                       path: (string-append tmp ".gz")
-                       deployment-path: path
-                       actor-server: srv))))
+                      (let (gz-path (string-append tmp ".gz"))
+                        (unwind-protect
+                          (begin
+                            (copy-file file tmp)
+                            (invoke "gzip" [tmp])
+                            (ensemble-supervisor-upload-executable!
+                             supervisor: supervisor
+                             path: gz-path
+                             deployment-path: path
+                             actor-server: srv))
+                          (when (file-exists? gz-path)
+                            (with-catch void (lambda () (delete-file gz-path)))))))))
                  (env?
                   (ensemble-supervisor-upload-environment!
                    supervisor: supervisor

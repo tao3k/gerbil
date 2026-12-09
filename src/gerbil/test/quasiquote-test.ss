@@ -8,6 +8,7 @@
 (import
   (only-in :gerbil/core/expander syntax->datum core-expand1)
   (only-in :std/test test-suite test-case check check-exception)
+  (only-in :std/source this-source-file)
   (only-in :std/values first-value))
 
 ;;;;;;;;;;;;;;;; BEGIN quasiquote implementation
@@ -102,7 +103,7 @@
 
 (def quasiquote-test
   (test-suite "test gerbil quasiquote"
-    (gx#current-expander-context (gx#import-module "gerbil/test/quasiquote-test.ss" #f #t))
+    (gx#current-expander-context (gx#import-module (this-source-file) #f #t))
     (test-case "foo"
       (check (eval '(list 1 2 3)) => '(1 2 3))
       (when using-qq?
@@ -137,6 +138,7 @@
      ("`(,@c . ,d)" `(,@c . ,d) (qq-append c d) (22 33 44 55) "`(,@c unquote d)")
      ("`(a ,b ,@c . ,d)" `(a ,b ,@c . ,d) (qq-list* 'a b (qq-append c d)) (a 11 22 33 44 55) "`(a ,b ,@c unquote d)")
      ("`#(a ,b)" `#(a ,b) (vector (qq-quote a) b) #(a 11))
+     ("`#(,@c)" `#(,@c) (list->vector c) #(22 33))
      ("`(foobar a b ,c ,'(e f g) d ,@'(e f g) (h i j) ,@c)"
       `(foobar a b ,c ,'(e f g) d ,@'(e f g) (h i j) ,@c)
       (qq-list* 'foobar 'a 'b c '(e f g) 'd (qq-append '(e f g) (qq-list* '(h i j) c)))

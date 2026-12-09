@@ -3,6 +3,7 @@
 ;;; source/sink buffered io
 (import :std/error
         :std/interface
+        :std/sync/atomic
         ../interface
         ./types
         ./buffer
@@ -16,36 +17,56 @@
 
 (defrule (__source-read! input-buffer output start end need)
   (using (src input-buffer :- source-input-buffer)
-    (src.reader.read output start end need)))
+    (let ((r (struct-atomic-ref source-input-buffer src reader acquire)))
+      (unless r
+        (raise-io-closed source-read "buffer closed"))
+      (using (r r :- Reader)
+        (r.read output start end need)))))
 
 (defrule (__source-fill! input-buffer buf rhi need)
   (using (src input-buffer :- source-input-buffer)
-    (let (read (src.reader.read buf rhi (u8vector-length buf) need))
-      (set! src.rhi (fx+ rhi read))
-      read)))
+    (let ((r (struct-atomic-ref source-input-buffer src reader acquire)))
+      (unless r
+        (raise-io-closed source-read "buffer closed"))
+      (using (r r :- Reader)
+        (let (read (r.read buf rhi (u8vector-length buf) need))
+          (set! src.rhi (fx+ rhi read))
+          read)))))
 
 (defrule (__source-close! input-buffer)
   (using (src input-buffer :- source-input-buffer)
-    (src.reader.close)
-    (set! src.reader #f)))
+    (let ((r (%bio-take-field! source-input-buffer src reader)))
+      (when r
+        (using (r r :- Reader)
+          (r.close))))))
 
 (defrule (__sink-write! output-buffer input start end)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.write input start end)))
+    (let ((w (struct-atomic-ref sink-output-buffer snk writer acquire)))
+      (unless w
+        (raise-io-closed sink-write "buffer closed"))
+      (using (w w :- Writer)
+        (w.write input start end)))))
 
 (defrule (__sink-drain! output-buffer buf whi)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.write buf 0 whi)
-    (__bio-output-consume! snk)))
+    (let ((w (struct-atomic-ref sink-output-buffer snk writer acquire)))
+      (unless w
+        (raise-io-closed sink-write "buffer closed"))
+      (using (w w :- Writer)
+        (w.write buf 0 whi)
+        (__bio-output-consume! snk)))))
 
 (defrule (__sink-close! output-buffer)
   (using (snk output-buffer :- sink-output-buffer)
-    (snk.writer.close)
-    (set! snk.writer #f)))
+    (let ((w (%bio-take-field! sink-output-buffer snk writer)))
+      (when w
+        (using (w w :- Writer)
+          (w.close))))))
 
 (def (source-read (src    : source-input-buffer)
                   (output : :u8vector)
-                  (start  :~ (in-range? 0 (u8vector-length output))
+                  (start  :~ (in-range-inclusive? 0 (u8vector-length output))
                           :- :fixnum)
                   (end    :~ (in-range-inclusive? start (u8vector-length output))
                           :- :fixnum)
@@ -53,7 +74,9 @@
                           :- :fixnum))
   => :fixnum
   (__check-buffer-open! source-read src)
-  (__source-read-bytes src output start end need))
+  (if (and (fx= start end) (fx= need 0))
+    0
+    (__source-read-bytes src output start end need)))
 
 (def (__source-read-bytes (src    :- source-input-buffer)
                           (output :- :u8vector)
@@ -88,12 +111,12 @@
   => :void
   (unless src.closed?
     (when (fx< src.rlo src.rhi)
-      (raise-io-error source-detach! "cannot detach source; buffer contains residual data") (fx- src.rlo src.rhi))
-    (set! src.closed? #t)
-    (when src.cached?
-      (buffer-cache.put! src.buf))
-    (set! src.buf #f)
-    (set! src.reader #f)))
+      (raise-io-error source-detach! "cannot detach source; buffer contains residual data" (fx- src.rhi src.rlo)))
+    (when (%bio-try-claim-close! source-input-buffer src)
+      (let ((buf (%bio-take-field! source-input-buffer src buf)))
+        (%bio-take-field! source-input-buffer src reader)
+        (when (and buf src.cached?)
+          (buffer-cache.put! buf))))))
 
 (def (sink-write (snk   : sink-output-buffer)
                  (input : :u8vector)
@@ -134,14 +157,16 @@
 
 (def (sink-detach! (snk : sink-output-buffer))
   => :void
-  (unless snk.closed?
-    (unwind-protect
-     (__sink-flush snk)
-     (set! snk.closed? #t)
-     (when snk.cached?
-       (buffer-cache.put! snk.buf))
-     (set! snk.buf #f)
-     (set! snk.writer #f))))
+  (when (%bio-try-claim-close! sink-output-buffer snk)
+    (let ((buf (%bio-take-field! sink-output-buffer snk buf))
+          (whi snk.whi))
+      (unwind-protect
+        (when (and buf (fx> whi 0))
+          (__sink-drain! snk buf whi))
+        (begin
+          (%bio-take-field! sink-output-buffer snk writer)
+          (when (and buf snk.cached?)
+            (buffer-cache.put! buf)))))))
 
 (implement
   (Closer

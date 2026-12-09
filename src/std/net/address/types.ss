@@ -63,6 +63,7 @@
    (port :- :fixnum)
    (resolved :- :list))
   transparent: #t
+  equal: (host port)
   acyclic: #t
   constructor: :init!
   final: #t)

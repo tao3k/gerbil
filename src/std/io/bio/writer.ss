@@ -15,43 +15,55 @@
   (,(compilation-target? C)
    (import :std/ffi)
    (C-ffi-macrology)
+   (C-include "<string.h>")
 
-   (def-C (__float32-bytes! (buf   :- :u8vector)
-                            (float :- :flonum))
+   (def-C (__u8vector-set-f32! (buf   :- :u8vector)
+                               (off   :- :fixnum)
+                               (float :- :flonum))
      => :void
-     "*(float*)___arg1 = (float)___arg2")
+     "___SCMOBJ ___temp; ___WORD _o = ___INT(___ARG2); if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(float) <= (size_t)___U8VECTORSIZE(___ARG1)) { float f = (float)___arg3; memcpy(___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, &f, sizeof(float)); }")
 
-   (def-C (__float64-bytes! (buf   :- :u8vector)
-                            (float :- :flonum))
+   (def-C (__u8vector-set-f64! (buf   :- :u8vector)
+                               (off   :- :fixnum)
+                               (float :- :flonum))
      => :void
-     "*(double*)___arg1 = ___arg2"))
+     "___SCMOBJ ___temp; ___WORD _o = ___INT(___ARG2); if (___U8VECTORP(___ARG1) && _o >= 0 && (size_t)_o + sizeof(double) <= (size_t)___U8VECTORSIZE(___ARG1)) { double d = ___arg3; memcpy(___U8VECTOR_AS(__uint8_t*, ___ARG1) + _o, &d, sizeof(double)); }")
+
+   (def (__float32-bytes! (buf :- :u8vector) (float :- :flonum))
+     => :void
+     (__u8vector-set-f32! buf 0 float))
+
+   (def (__float64-bytes! (buf :- :u8vector) (float :- :flonum))
+     => :void
+     (__u8vector-set-f64! buf 0 float)))
   (else
    (syntax-error "unsupported target")))
 
 
+;; Reload bio.buf after drain because memory output buffers grow by replacing it.
 (def (bio-write-uint (bio : basic-output-buffer) (uint : :integer) (len : :fixnum))
   => :fixnum
-  (let* ((buf bio.buf)
-         (buflen (u8vector-length buf)))
-    (let again ()
-      => :fixnum
-      (let* ((whi bio.whi)
-             (whi+len (fx+ whi len)))
-        (cond
-         ((fx< whi+len buflen)
-          (let loop ((whi whi :- :fixnum)
-                     (shift (fx- (fxarithmetic-shift-left len 3) 8) :- :fixnum))
-            => :fixnum
-            (if (fx< whi whi+len)
-              (let (u8 (bitwise-and (arithmetic-shift uint (fx- shift)) #xff))
-                (u8vector-set! buf whi u8)
-                (loop (fx+ whi 1) (fx- shift 8)))
-              (begin
-                (__bio-output-advance! bio whi+len)
-                len))))
-         (else
-          (__bio-output-buffer-drain! bio buf whi)
-          (again)))))))
+  (let again ()
+    => :fixnum
+    (let* ((buf bio.buf)
+           (buflen (u8vector-length buf))
+           (whi bio.whi)
+           (whi+len (fx+ whi len)))
+      (cond
+       ((fx<= whi+len buflen)
+        (let loop ((whi whi :- :fixnum)
+                   (shift (fx- (fxarithmetic-shift-left len 3) 8) :- :fixnum))
+          => :fixnum
+          (if (fx< whi whi+len)
+            (let (u8 (bitwise-and (arithmetic-shift uint (fx- shift)) #xff))
+              (u8vector-set! buf whi u8)
+              (loop (fx+ whi 1) (fx- shift 8)))
+            (begin
+              (__bio-output-advance! bio whi+len)
+              len))))
+       (else
+        (bio-output-reserve! bio len)
+        (again))))))
 
 (def (bio-write-uint-generic (writer : BufferedWriter) (uint : :integer) (len : :fixnum))
   => :fixnum
@@ -64,14 +76,16 @@
         (loop (fx+ i 1) (fx- shift 8)))
       len)))
 
-(defwriter-ext (write-uint writer (uint : :integer) (len : :fixnum))
-  (if (is-output-buffer-instance? writer)
-    (using (bio (&interface-instance-object writer) :- basic-output-buffer)
-      (__check-buffer-open! write-uint bio)
-      (if (fx<= len (u8vector-length bio.buf))
-        (__bio-write-uint bio uint len)
-        (__bio-write-uint-generic writer uint len)))
-    (__bio-write-uint-generic writer uint len)))
+(defwriter-ext (write-uint writer (uint : :integer) (len :~ nonnegative-fixnum? :- :fixnum))
+  (if (fx= len 0)
+    0
+    (if (is-output-buffer-instance? writer)
+      (using (bio (&interface-instance-object writer) :- basic-output-buffer)
+        (__check-buffer-open! write-uint bio)
+        (if (fx<= len (u8vector-length bio.buf))
+          (__bio-write-uint bio uint len)
+          (__bio-write-uint-generic writer uint len)))
+      (__bio-write-uint-generic writer uint len))))
 
 (def (complement-output (int : :integer) (len : :fixnum))
   => :integer
@@ -80,7 +94,7 @@
       (+ (expt-cache.get bits) int))
     int))
 
-(defwriter-ext (write-sint writer (int : :integer) (len : :fixnum))
+(defwriter-ext (write-sint writer (int : :integer) (len :~ positive-fixnum? :- :fixnum))
   (writer.write-uint (complement-output int len) len))
 
 (defwriter-ext (write-s8 writer (int : :fixnum))
@@ -98,24 +112,70 @@
 (defwriter-ext (write-s64 writer (int  : :integer))
   (writer.write-sint int 8))
 
-(defwriter-ext (write-f32 writer (float  : :flonum))
-  (let (buf (buffer-cache.get 4))
-    (__float32-bytes! buf float)
-    (begin0 (writer.write buf)
-      (buffer-cache.put! buf))))
+(def (bio-write-f32 (bio : basic-output-buffer) (float : :flonum))
+  => :fixnum
+  (let* ((buf bio.buf)
+         (whi bio.whi)
+         (whi+4 (fx+ whi 4)))
+    (if (fx<= whi+4 (u8vector-length buf))
+      (begin
+        (__u8vector-set-f32! buf whi float)
+        (__bio-output-advance! bio whi+4)
+        4)
+      (let* ((buf (bio-output-reserve! bio 4))
+             (whi bio.whi))
+        (__u8vector-set-f32! buf whi float)
+        (__bio-output-advance! bio (fx+ whi 4))
+        4))))
 
-(defwriter-ext (write-f64 writer (float  : :flonum))
-  (let (buf (buffer-cache.get 8))
-    (__float64-bytes! buf float)
-    (begin0 (writer.write buf)
-      (buffer-cache.put! buf))))
+(def (bio-write-f64 (bio : basic-output-buffer) (float : :flonum))
+  => :fixnum
+  (let* ((buf bio.buf)
+         (whi bio.whi)
+         (whi+8 (fx+ whi 8)))
+    (if (fx<= whi+8 (u8vector-length buf))
+      (begin
+        (__u8vector-set-f64! buf whi float)
+        (__bio-output-advance! bio whi+8)
+        8)
+      (let* ((buf (bio-output-reserve! bio 8))
+             (whi bio.whi))
+        (__u8vector-set-f64! buf whi float)
+        (__bio-output-advance! bio (fx+ whi 8))
+        8))))
+
+(defwriter-ext (write-f32 writer (float : :flonum))
+  (if (is-output-buffer-instance? writer)
+    (using (bio (&interface-instance-object writer) :- basic-output-buffer)
+      (__check-buffer-open! write-f32 bio)
+      (if (fx<= 4 (u8vector-length bio.buf))
+        (__bio-write-f32 bio float)
+        (let ((buf (make-u8vector 4)))
+          (__u8vector-set-f32! buf 0 float)
+          (writer.write buf 0 4))))
+    (let ((buf (make-u8vector 4)))
+      (__u8vector-set-f32! buf 0 float)
+      (writer.write buf 0 4))))
+
+(defwriter-ext (write-f64 writer (float : :flonum))
+  (if (is-output-buffer-instance? writer)
+    (using (bio (&interface-instance-object writer) :- basic-output-buffer)
+      (__check-buffer-open! write-f64 bio)
+      (if (fx<= 8 (u8vector-length bio.buf))
+        (__bio-write-f64 bio float)
+        (let ((buf (make-u8vector 8)))
+          (__u8vector-set-f64! buf 0 float)
+          (writer.write buf 0 8))))
+    (let ((buf (make-u8vector 8)))
+      (__u8vector-set-f64! buf 0 float)
+      (writer.write buf 0 8))))
 
 (def (bio-write-varuint (bio : basic-output-buffer) (uint : :integer) (max-bits : :fixnum))
   => :fixnum
-  (let* ((buf bio.buf)
-         (buflen (u8vector-length buf)))
-    (let loop ((whi bio.whi :- :fixnum) (uint uint :- :integer) (wrote 0 :- :fixnum))
-      => :fixnum
+  (let loop ((whi bio.whi :- :fixnum) (uint uint :- :integer) (wrote 0 :- :fixnum))
+    => :fixnum
+    (let* ((buf bio.buf)
+           (buflen (u8vector-length buf)))
       (cond
        ((fx< whi buflen)
         (if (> uint #x7f)
@@ -143,18 +203,20 @@
         (writer.write-u8 uint)
         (fx+ wrote 1)))))
 
-(defwriter-ext (write-varuint writer (uint : :integer) (max-bits 64 : :fixnum))
+(defwriter-ext (write-varuint writer (uint :~ nonnegative-integer? :- :integer)
+                              (max-bits 64 :~ positive-fixnum? :- :fixnum))
   (when (fx> (integer-length uint) max-bits)
     (raise-io-error write-varuint "varuint max bits exceeded"))
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-varuint bio)
-      (if (fx<= (fx/ max-bits 8) (u8vector-length bio.buf))
+      (if (and (fx> (u8vector-length bio.buf) 0)
+               (fx<= (fx/ max-bits 8) (u8vector-length bio.buf)))
         (__bio-write-varuint bio uint max-bits)
         (__bio-write-varuint-generic writer uint max-bits)))
     (__bio-write-varuint-generic writer uint max-bits)))
 
-(defwriter-ext (write-varint writer (int : :integer) (max-bits 64 : :fixnum))
+(defwriter-ext (write-varint writer (int : :integer) (max-bits 64 :~ positive-fixnum? :- :fixnum))
   (let* ((signed (< int 0))
          (uint
           (if signed
@@ -172,7 +234,7 @@
   => :fixnum
   (let (c (char->integer char))
     (let again ((whi bio.whi))
-      ;; A memory drain replaces the buffer while preserving the write position.
+      ;; bio-output-reserve! drains and grows if needed (handles memory & string-port partial UTF-8).
       (let* ((buf bio.buf)
              (buflen (u8vector-length buf)))
         (cond
@@ -184,7 +246,7 @@
                 (__bio-output-advance! bio whi)
                 1))
             (begin
-              (__bio-output-buffer-drain! bio buf whi)
+              (bio-output-reserve! bio 1)
               (again bio.whi))))
          ((fx<= c #x7ff)
           (let (whi+1 (fx+ whi 1))
@@ -197,8 +259,8 @@
                   (__bio-output-advance! bio whi)
                   2))
               (begin
-              (__bio-output-buffer-drain! bio buf whi)
-              (again bio.whi)))))
+                (bio-output-reserve! bio 2)
+                (again bio.whi)))))
          ((fx<= c #xffff)
           (let ((whi+1 (fx+ whi 1))
                 (whi+2 (fx+ whi 2)))
@@ -213,8 +275,8 @@
                   (__bio-output-advance! bio whi)
                   3))
               (begin
-              (__bio-output-buffer-drain! bio buf whi)
-              (again bio.whi)))))
+                (bio-output-reserve! bio 3)
+                (again bio.whi)))))
          (else                          ; max char is #x10ffff
           (let ((whi+1 (fx+ whi 1))
                 (whi+2 (fx+ whi 2))
@@ -232,8 +294,8 @@
                   (__bio-output-advance! bio whi)
                   4))
               (begin
-              (__bio-output-buffer-drain! bio buf whi)
-              (again bio.whi))))))))))
+                (bio-output-reserve! bio 4)
+                (again bio.whi))))))))))
 
 (def (bio-write-char-utf8-generic (writer : BufferedWriter) (char : :char))
   => :fixnum
@@ -268,7 +330,7 @@
 
 (defwriter-ext (write-char-utf8 writer (char : :char))
   (if (is-output-buffer-instance? writer)
-    (using (bio (&interface-instance-object writer) :- basic-input-buffer)
+    (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-char-utf8 bio)
       (if (fx<= 4 (u8vector-length bio.buf))
         (__bio-write-char-utf8 bio char)
@@ -283,12 +345,76 @@
         (loop (fx+ i 1) (fx+ result wrote)))
       result)))
 
-(def (bio-write-string-utf8 (bio   : basic-input-buffer)
+;; Hoist buf, buflen, and whi across runs; advance bio.whi once per run or drain
+;; boundary while preserving exact UTF-8 encoding and returned byte count.
+(def (bio-write-string-utf8 (bio   : basic-output-buffer)
                             (str   : :string)
                             (start : :fixnum)
                             (end   : :fixnum))
   => :fixnum
-  (__bio-output-write-string bio str start end __bio-write-char-utf8))
+  (let outer ((i start :- :fixnum) (result 0 :- :fixnum))
+    => :fixnum
+    (if (fx< i end)
+      (let* ((buf bio.buf)
+             (buflen (u8vector-length buf))
+             (whi bio.whi))
+        (let inner ((i i :- :fixnum) (whi whi :- :fixnum) (result result :- :fixnum))
+          => :fixnum
+          (if (fx< i end)
+            (let ((c (char->integer (string-ref str i))))
+              (cond
+               ((fx<= c #x7f)
+                (if (fx< whi buflen)
+                  (begin
+                    (u8vector-set! buf whi c)
+                    (inner (fx+ i 1) (fx+ whi 1) (fx+ result 1)))
+                  (begin
+                    (__bio-output-advance! bio whi)
+                    (bio-output-reserve! bio 1)
+                    (outer i result))))
+               ((fx<= c #x7ff)
+                (let ((whi+1 (fx+ whi 1)))
+                  (if (fx< whi+1 buflen)
+                    (begin
+                      (u8vector-set! buf whi (fxior #xc0 (fxarithmetic-shift-right c 6)))
+                      (u8vector-set! buf whi+1 (fxior #x80 (fxand c #x3f)))
+                      (inner (fx+ i 1) (fx+ whi+1 1) (fx+ result 2)))
+                    (begin
+                      (__bio-output-advance! bio whi)
+                      (bio-output-reserve! bio 2)
+                      (outer i result)))))
+               ((fx<= c #xffff)
+                (let ((whi+1 (fx+ whi 1))
+                      (whi+2 (fx+ whi 2)))
+                  (if (fx< whi+2 buflen)
+                    (begin
+                      (u8vector-set! buf whi (fxior #xe0 (fxarithmetic-shift-right c 12)))
+                      (u8vector-set! buf whi+1 (fxior #x80 (fxand (fxarithmetic-shift-right c 6) #x3f)))
+                      (u8vector-set! buf whi+2 (fxior #x80 (fxand c #x3f)))
+                      (inner (fx+ i 1) (fx+ whi+2 1) (fx+ result 3)))
+                    (begin
+                      (__bio-output-advance! bio whi)
+                      (bio-output-reserve! bio 3)
+                      (outer i result)))))
+               (else
+                (let ((whi+1 (fx+ whi 1))
+                      (whi+2 (fx+ whi 2))
+                      (whi+3 (fx+ whi 3)))
+                  (if (fx< whi+3 buflen)
+                    (begin
+                      (u8vector-set! buf whi (fxior #xf0 (fxarithmetic-shift-right c 18)))
+                      (u8vector-set! buf whi+1 (fxior #x80 (fxand (fxarithmetic-shift-right c 12) #x3f)))
+                      (u8vector-set! buf whi+2 (fxior #x80 (fxand (fxarithmetic-shift-right c 6) #x3f)))
+                      (u8vector-set! buf whi+3 (fxior #x80 (fxand c #x3f)))
+                      (inner (fx+ i 1) (fx+ whi+3 1) (fx+ result 4)))
+                    (begin
+                      (__bio-output-advance! bio whi)
+                      (bio-output-reserve! bio 4)
+                      (outer i result)))))))
+            (begin
+              (__bio-output-advance! bio whi)
+              result))))
+      result)))
 
 (def (bio-write-string-utf8-generic (writer : BufferedWriter)
                                     (str    : :string)
@@ -308,7 +434,9 @@
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-string-utf8 bio)
-      (__bio-write-string-utf8 bio str start end))
+      (if (fx<= 4 (u8vector-length bio.buf))
+        (__bio-write-string-utf8 bio str start end)
+        (__bio-write-string-utf8-generic writer str start end)))
     (__bio-write-string-utf8-generic writer str start end)))
 
 (defrule (__bio-output-write-line output str separator __write-string __write-char)
@@ -337,5 +465,7 @@
   (if (is-output-buffer-instance? writer)
     (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-line-utf8 bio)
-      (__bio-write-line-utf8 bio str separator))
+      (if (fx<= 4 (u8vector-length bio.buf))
+        (__bio-write-line-utf8 bio str separator)
+        (__bio-write-line-utf8-generic writer str separator)))
     (__bio-write-line-utf8-generic writer str separator)))

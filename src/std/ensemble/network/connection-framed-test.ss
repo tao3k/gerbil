@@ -29,7 +29,7 @@
    ;; observation hooks; all sockets, dispatch, service and release remain real.
    (defsyntax (framed-test-fault-module stx)
      (syntax-case stx ()
-       ((_ name connection-path stream-path)
+       ((_ name (connection-path ...) stream-path)
         (let ((names '(connection-parent-start! connection-parent-check-live!
                                                 connection-parent-reader-thread connection-parent-dispatch!
                                                 connection-scheduler-find connection-stream-reset!
@@ -66,7 +66,8 @@
                            (pair? (cadr form)) (memq (caadr form) names))
                       (loop (cons (instrument form) result)))
                      (else (loop result))))))))
-          (let (forms (append (load-forms #'connection-path) (load-forms #'stream-path)))
+          (let (forms (append (apply append (map load-forms (syntax->list #'(connection-path ...))))
+                              (load-forms #'stream-path)))
             (unless (and (= (length forms) (length names)) (= spawns 2) (= writers 1)
                          (= closes 6) (= native-closes 1))
               (error "Framed test source boundaries changed" spawns writers closes native-closes))
@@ -77,6 +78,7 @@
                          :std/iter
                          :std/number/misc
                          :std/struct/queue
+                         :std/sync/mutex-guard
                          :std/time/time
                          :std/ensemble/network/config
                          :std/ensemble/network/wire
@@ -84,6 +86,7 @@
                                   renewal-frame?)
                          :std/ensemble/network/stream
                          :std/ensemble/network/thread
+                         :std/ensemble/network/connection/types
                          (except-in :std/ensemble/network/connection
                                     connection-parent-start!
                                     connection-parent-release!
@@ -118,7 +121,9 @@
                    ((current-native-close-hook) socket))
                  ,@forms)))))))
 
-   (framed-test-fault-module framed-fault "connection.ss" "stream.ss")
+   (framed-test-fault-module framed-fault
+                             ("connection/scheduler.ss" "connection/parent.ss" "connection/transport.ss")
+                             "stream.ss")
    (import (prefix-in framed-fault fault#))
 
    ;; Deliberately violates Writer's full-slice contract with three-byte returns

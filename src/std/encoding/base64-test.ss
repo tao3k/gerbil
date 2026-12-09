@@ -3,6 +3,7 @@
 ;;; :std/encoding/base64 unit test
 (import :std/test
         :std/error
+        :std/sync/barrier
         ./base64
         ./hex)
 (export base64-test)
@@ -232,4 +233,64 @@
 
     (test-case "all 256 byte values survive round-trip"
       (let (all-bytes (list->u8vector (iota 256)))
-        (check (base64-decode (base64-encode all-bytes)) => all-bytes)))))
+        (check (base64-decode (base64-encode all-bytes)) => all-bytes)))
+
+    (test-case "slice bounds contracts, multi-width wrapping, and SMP codec storm"
+      (let ((bv (string->utf8 "foobar")))
+        (for-each
+          (lambda (bounds)
+            (check-exception (subu8vector->base64-string bv (car bounds) (cadr bounds)) ContractViolation?)
+            (check-exception (base64-substring->u8vector "Zm9vYmFy" (car bounds) (cadr bounds)) ContractViolation?))
+          '((-1 4) (0 -1) (4 2) (0 99) (99 99))))
+      ;; Exhaustive length x width x padding x urlsafe round-trip
+      (let ((all-bytes (list->u8vector (iota 100))))
+        (for-each
+          (lambda (w)
+            (for-each
+              (lambda (pad?)
+                (for-each
+                  (lambda (url?)
+                    (for-each
+                      (lambda (n)
+                        (let* ((sub (subu8vector all-bytes 0 n))
+                               (enc (base64-encode sub width: w padding: pad? urlsafe: url?))
+                               (dec (base64-decode enc no-padding: (not pad?) urlsafe: url?)))
+                          (check dec => sub)))
+                      '(0 1 2 3 4 5 6 7 15 16 17 48 63 64 99 100)))
+                  '(#f #t)))
+              '(#f #t)))
+          '(0 1 2 3 4 5 7 16 32 76)))
+      ;; 2x-core SMP stress on encode/decode/validate
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (nworkers (fx* 2 cores))
+             (payload (list->u8vector (iota 256)))
+             (expected (base64-encode payload))
+             (bar (make-barrier (fx+ nworkers 1)))
+             (workers
+              (let mk ((i 0) (acc '()))
+                (if (fx< i nworkers)
+                  (mk (fx+ i 1)
+                      (cons (spawn
+                             (lambda ()
+                               (barrier-post! bar)
+                               (barrier-wait! bar)
+                               (let lp ((k 0))
+                                 (when (fx< k 200)
+                                   (let ((e (base64-encode payload)))
+                                     (unless (string=? e expected)
+                                       (error "base64-encode mismatch"))
+                                     (unless (fx= (base64-decoded-length e) 256)
+                                       (error "base64-decoded-length mismatch"))
+                                     (unless (equal? (base64-decode e) payload)
+                                       (error "base64-decode mismatch")))
+                                   (lp (fx+ k 1))))
+                               'ok))
+                            acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 10.0) => 'ok)) workers)))))

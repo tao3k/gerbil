@@ -94,7 +94,7 @@
         (begin
           (tal-drain! r)
           (body r))
-        (let (spill (open-output-u8vector))
+        (let (spill (open-output-u8vector '(char-encoding: UTF-8)))
           (using (r (make-TALRender (make-render-buffer) spill 0) :- TALRender)
             (try
              (parameterize ((current-tal-output-port spill)
@@ -102,7 +102,9 @@
                (body r))
              (finally
               (tal-drain! r)
-              (write-subu8vector r.out.buf 0 r.out.whi port)))))))
+              (if (byte-port? port)
+                (write-subu8vector r.out.buf 0 r.out.whi port)
+                (write-string (memory-output-string r.out) port))))))))
     (void)))
 
 ;;; user expressions
@@ -252,10 +254,15 @@
           (if (u8vector? thing)
             (tal-emit-bytes! r thing)
             (emit-html-string! r.out (value-string thing) verbatim-escapes)))
-        (cond
-         ((u8vector? thing) (write-u8vector thing port))
-         ((string? thing) (write-u8vector (string->utf8 thing) port))
-         (else (display thing port)))))
+        (if (byte-port? port)
+          (cond
+           ((u8vector? thing) (write-u8vector thing port))
+           ((string? thing) (write-u8vector (string->utf8 thing) port))
+           (else (write-u8vector (string->utf8 (value-string thing)) port)))
+          (cond
+           ((u8vector? thing) (write-string (utf8->string thing) port))
+           ((string? thing) (write-string thing port))
+           (else (display thing port))))))
     ""))
 
 ;;; errors

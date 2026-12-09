@@ -2,7 +2,7 @@
 ;;; © feeley
 ;;; © mikael more
 ;;; © vyzo
-;;; base64 encoding; the codec was written by Marc Feeley.
+;;; base64 encoding; RFC 4648 table-driven single-allocation codec.
 (import :std/error)
 (export (rename: base64-string->u8vector base64-decode)
         (rename: u8vector->base64-string base64-encode)
@@ -10,56 +10,25 @@
         base64-substring->u8vector
         subu8vector->base64-string)
 
-;;
-;; U8vector <-> Base64-encoded string coding module
-;;
-;; Copyright (C) 2005-2007 by Marc Feeley, All Rights Reserved.
-;; Copyright (C) 2012 Mikael More
-;; Copyright (C) 2016,2026 vyzo
-;;
-;; ## Base64 coding support notes
-;; * Support for urlsafe coding
-;;   In this mode, #\- instead of #\+ and #\_ is used instead of #\/. For this coding to work,
-;;   the padding should be turned off during encoding (so there's no #\=:s in the output).
-;;   Also known as the "Base64 with URL and Filename Safe Alphabet" aka base64url of RFC 4648.
-;;
-;; * Support for presence and absence of end padding
-;;   Supports both the older encoding with padding, and the unpadded form that's slightly smaller, that
-;;   is gaining popularity in decoders currently, currently implemented in decoders such as that of
-;;   Ecmascript 5 and the apache-commons Java library. We imitate this functionality, while offering
-;;   the option of not outputting padding on encoding, as well as requiring padding on decoding.
-;;
-;; ## Exports
-;; (base64-string->u8vector str #!key (nopadding-ok? #t) (urlsafe? #f)) => u8vector
-;;
-;; (base64-substring->u8vector str start end #!key (nopadding-ok? #t) (urlsafe? #f)) => u8vector
-;;
-;; (u8vector->base64-string u8vect #!key (width 0) (padding? #t) (urlsafe? #f)) => string
-;;
-;; (subu8vector->base64-string u8vect start end #!key (width 0) (padding? #t) (urlsafe? #f)) => string
-;;
-;; ## History
-;; 2012-11-29: Added support for not producing padding in /sub/u8vector->base64-string ,
-;;             and for not requirind padding in base64-string->/sub/u8vector .
-;;
-;;             Basically the requirement for padding on base64encoded was motivated by the
-;;             scarce nature of computing resources in the 1980:s. Today there's a move
-;;             toward not requiring the padding, as reflected for instance in Ecmascript 5's
-;;             spec to produce the badding on encode but not to require it on decode.
-;;             For some more references see:
-;;             Description of JS5 btoa() at https://en.wikipedia.org/wiki/Base64#HTML
-;;             http://stackoverflow.com/questions/4080988/why-does-base64-encoding-requires-padding-if-the-input-length-is-not-divisible-b
-;;             http://stackoverflow.com/questions/4322507/why-padding-is-used-in-base64-encoding
-;;             http://stackoverflow.com/questions/4492426/remove-trailing-when-base64-encoding
-;;             https://code.google.com/p/go/issues/detail?id=4237
-;; 2012-12-04: Added support for "Base64 with URL and Filename Safe Alphabet" aka base64url of RFC 4648.
-;;             If there'd be any need for it, the decoder can be made to accept both urlsafe and ordinary
-;;             coding instead of either.
-;; 2016-01-28: [vyzo] namespaced for gerbil, comment cosmetics for emacs indendation whims.
-;; 2026-05-05: [vyzo] ported and modernized for gerbil v0.19
-;;
-
 (declare (fixnum))
+
+(def +base64-std-alphabet+
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+
+(def +base64-url-alphabet+
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
+(def (make-base64-decode-table (alphabet : :string))
+  => :u8vector
+  (let ((tbl (make-u8vector 128 #xff)))
+    (let loop ((i 0))
+      (when (fx< i 64)
+        (##u8vector-set! tbl (##char->integer (##string-ref alphabet i)) i)
+        (loop (fx+ i 1))))
+    tbl))
+
+(def +base64-std-decode+ (make-base64-decode-table +base64-std-alphabet+))
+(def +base64-url-decode+ (make-base64-decode-table +base64-url-alphabet+))
 
 ;; Strict canonical validation of str[start,end), without allocating decoded data.
 ;; Completed groups contribute three bytes; the partial group is counted at EOF.
@@ -72,146 +41,34 @@
   (unless (and (fx<= 0 start) (fx<= start end) (fx<= end (string-length str)))
     (raise-bad-argument base64-decoded-length "0 <= start <= end <= string length"
                         start end (string-length str)))
-  (let loop ((i start) (rest 0) (last 0) (bytes 0))
-    (if (fx= i end)
-      (case rest
-        ((0) bytes)
-        ((2) (and (not padding?) (fxzero? (fxand last 15)) (fx+ bytes 1)))
-        ((3) (and (not padding?) (fxzero? (fxand last 3)) (fx+ bytes 2)))
-        (else #f))
-      (let (c (string-ref str i))
-        (if (char=? c #\=)
-          (and padding?
-               (case rest
-                 ((2) (and (fx= (fx- end i) 2)
-                           (char=? (string-ref str (fx+ i 1)) #\=)
-                           (fxzero? (fxand last 15))
-                           (fx+ bytes 1)))
-                 ((3) (and (fx= (fx- end i) 1)
-                           (fxzero? (fxand last 3))
-                           (fx+ bytes 2)))
-                 (else #f)))
-          (let (sextet
-                (cond
-                 ((char<=? #\A c #\Z) (fx- (char->integer c) 65))
-                 ((char<=? #\a c #\z) (fx+ 26 (fx- (char->integer c) 97)))
-                 ((char<=? #\0 c #\9) (fx+ 52 (fx- (char->integer c) 48)))
-                 ((char=? c (if urlsafe? #\- #\+)) 62)
-                 ((char=? c (if urlsafe? #\_ #\/)) 63)
-                 (else #f)))
-            (and sextet
-                 ;; i+1 <= end; bytes+3 never exceeds consumed input length.
-                 (if (fx= rest 3)
-                   (loop (fx+ i 1) 0 sextet (fx+ bytes 3))
-                   (loop (fx+ i 1) (fx+ rest 1) sextet bytes)))))))))
-
-;; Representation of fifos.
-
-(defrule (macro-make-fifo)
-  (let ((fifo (cons '() '())))
-    (macro-fifo-tail-set! fifo fifo)
-    fifo))
-
-(defrule (macro-fifo-next fifo)
-  (##cdr fifo))
-(defrule (macro-fifo-next-set! fifo x)
-  (##set-cdr! fifo x))
-(defrule (macro-fifo-tail fifo)
-  (##car fifo))
-(defrule (macro-fifo-tail-set! fifo x)
-  (##set-car! fifo x))
-(defrule (macro-fifo-elem fifo)
-  (##car fifo))
-(defrule (macro-fifo-elem-set! fifo x)
-  (##set-car! fifo x))
-
-(defrule (macro-fifo->list fifo)
-  (macro-fifo-next fifo))
-
-(defrule (macro-fifo-remove-all! fifo)
-  (let ((fifo fifo))
-
-     (declare (not interrupts-enabled))
-
-     (let ((head (macro-fifo-next fifo)))
-       (macro-fifo-tail-set! fifo fifo)
-       (macro-fifo-next-set! fifo '())
-       head)))
-
-(defrule (macro-fifo-remove-head! fifo)
-  (let ((fifo fifo))
-
-     (declare (not interrupts-enabled))
-
-     (let ((head (macro-fifo-next fifo)))
-       (if (pair? head)
-         (let ((next (macro-fifo-next head)))
-           (if (null? next)
-             (macro-fifo-tail-set! fifo fifo))
-           (macro-fifo-next-set! fifo next)
-           (macro-fifo-next-set! head '())))
-       head)))
-
-(defrule (macro-fifo-insert-at-tail! fifo elem)
-  (let ((fifo fifo) (elem elem))
-     (let ((x (cons elem '())))
-
-       (declare (not interrupts-enabled))
-
-       (let ((tail (macro-fifo-tail fifo)))
-         (macro-fifo-next-set! tail x)
-         (macro-fifo-tail-set! fifo x)
-         (void)))))
-
-(defrule (macro-fifo-insert-at-head! fifo elem)
-  (let ((fifo fifo) (elem elem))
-     (let ((x (cons elem '())))
-
-       (declare (not interrupts-enabled))
-
-       ;; To obtain an atomic update of the fifo we must force a
-       ;; garbage-collection to occur right away if needed by the
-       ;; cons so that any finalization that might mutate this fifo
-       ;; will be done before updating the fifo.
-
-       (##check-heap-limit)
-
-       (let ((head (macro-fifo-next fifo)))
-         (if (null? head)
-           (macro-fifo-tail-set! fifo x))
-         (macro-fifo-next-set! fifo x)
-         (macro-fifo-next-set! x head)
-         (void)))))
-
-(defrule (macro-fifo-advance-to-tail! fifo)
-  (let ((fifo fifo))
-     ;; It is assumed that the fifo contains at least one element
-     ;; (i.e. the fifo's tail does not change).
-     (let ((new-head (macro-fifo-tail fifo)))
-       (macro-fifo-next-set! fifo new-head)
-       (macro-fifo-elem new-head))))
-
-(defrule (macro-fifo-advance! fifo)
-  (let ((fifo fifo))
-     ;; It is assumed that the fifo contains at least two elements
-     ;; (i.e. the fifo's tail does not change).
-     (let* ((head (macro-fifo-next fifo))
-            (new-head (macro-fifo-next head)))
-       (macro-fifo-next-set! fifo new-head)
-       (macro-fifo-elem new-head))))
-
-(defrule (fifo->u8vector fifo start end)
-  (##fifo->u8vector fifo start end))
-
-(defrule (u8vector-shrink! u8vect len)
-  (##u8vector-shrink! u8vect len))
-
-(defrule (fifo->string fifo start end)
-  (##fifo->string fifo start end))
-
-(defrule (string-shrink! str len)
-  (##string-shrink! str len))
-
+  (let ((tbl (if urlsafe? +base64-url-decode+ +base64-std-decode+)))
+    (let loop ((i start) (rest 0) (last 0) (bytes 0))
+      (if (fx= i end)
+        (case rest
+          ((0) bytes)
+          ((2) (and (not padding?) (fxzero? (fxand last 15)) (fx+ bytes 1)))
+          ((3) (and (not padding?) (fxzero? (fxand last 3)) (fx+ bytes 2)))
+          (else #f))
+        (let (c (##string-ref str i))
+          (if (eq? c #\=)
+            (and padding?
+                 (case rest
+                   ((2) (and (fx= (fx- end i) 2)
+                             (eq? (##string-ref str (fx+ i 1)) #\=)
+                             (fxzero? (fxand last 15))
+                             (fx+ bytes 1)))
+                   ((3) (and (fx= (fx- end i) 1)
+                             (fxzero? (fxand last 3))
+                             (fx+ bytes 2)))
+                   (else #f)))
+            (let ((code (##char->integer c)))
+              (and (fx< code 128)
+                   (let ((sextet (##u8vector-ref tbl code)))
+                     (and (fx< sextet 64)
+                          ;; i+1 <= end; bytes+3 never exceeds consumed input length.
+                          (if (fx= rest 3)
+                            (loop (fx+ i 1) 0 sextet (fx+ bytes 3))
+                            (loop (fx+ i 1) (fx+ rest 1) sextet bytes))))))))))))
 
 (def (base64-string->u8vector (str   : :string)
                               no-padding: (nopadding-ok? #f)
@@ -227,133 +84,123 @@
                                  no-padding: (nopadding-ok? #f)
                                  urlsafe:    (urlsafe? #f))
   => :u8vector
+  (unless (and (fx<= 0 start) (fx<= start end) (fx<= end (string-length str)))
+    (raise-bad-argument base64-substring->u8vector "0 <= start <= end <= string length"
+                        start end (string-length str)))
+  (let ((len (fx- end start)))
+    (if (fx= len 0)
+      (make-u8vector 0)
+      (let* ((padding-required? (not nopadding-ok?))
+             (tbl (if urlsafe? +base64-url-decode+ +base64-std-decode+))
+             (cap (fx+ (fx* (fxarithmetic-shift-right len 2) 3)
+                       (fxarithmetic-shift-right (fx* (fxand len 3) 3) 2)))
+             (out (make-u8vector cap)))
+        (defrule (err str-location code-location)
+          (error "base64 decoding error" str-location code-location))
 
-    (define padding-required? (not nopadding-ok?))
+        (defrule (done j)
+          (if (fx= j cap)
+            out
+            (begin
+              (##u8vector-shrink! out j)
+              out)))
 
-    (define index-62-char (if urlsafe? #\- #\+))
-    (define index-63-char (if urlsafe? #\_ #\/))
+        (defrule (decode-char c)
+          (let ((code (##char->integer c)))
+            (if (fx< code 128)
+              (##u8vector-ref tbl code)
+              #xff)))
 
-    (defrule (err str-location code-location)
-      (error "base64 decoding error" str-location code-location))
+        (def (loop0 i j)
+          (if (fx<= (fx+ i 4) end)
+            ;; Unrolled 4-char ASCII fast path
+            (let* ((c0 (##char->integer (##string-ref str i)))
+                   (c1 (##char->integer (##string-ref str (fx+ i 1))))
+                   (c2 (##char->integer (##string-ref str (fx+ i 2))))
+                   (c3 (##char->integer (##string-ref str (fx+ i 3)))))
+              (if (fx< (fxior c0 c1 c2 c3) 128)
+                (let ((x0 (##u8vector-ref tbl c0))
+                      (x1 (##u8vector-ref tbl c1))
+                      (x2 (##u8vector-ref tbl c2))
+                      (x3 (##u8vector-ref tbl c3)))
+                  (if (fx< (fxior x0 x1 x2 x3) 64)
+                    (begin
+                      (##u8vector-set! out j
+                                       (fxior (fxarithmetic-shift-left x0 2)
+                                              (fxarithmetic-shift-right x1 4)))
+                      (##u8vector-set! out (fx+ j 1)
+                                       (fxand #xff (fxior (fxarithmetic-shift-left x1 4)
+                                                          (fxarithmetic-shift-right x2 2))))
+                      (##u8vector-set! out (fx+ j 2)
+                                       (fxand #xff (fxior (fxarithmetic-shift-left x2 6) x3)))
+                      (loop0 (fx+ i 4) (fx+ j 3)))
+                    (loop0-slow i j)))
+                (loop0-slow i j)))
+            (loop0-slow i j)))
 
-    (define chunk-len 64) ; must be a power of 2
-
-    (define state
-      (vector 0
-              (macro-make-fifo)))
-
-    (define (wr-u8 x)
-      (let ((ptr (vector-ref state 0)))
-        (vector-set! state 0 (+ ptr 1))
-        (let ((fifo (vector-ref state 1))
-              (i (bitwise-and ptr (- chunk-len 1))))
-          (u8vector-set!
-           (if (= i 0)
-               (let ((chunk (make-u8vector chunk-len)))
-                 (macro-fifo-insert-at-tail! fifo chunk)
-                 chunk)
-               (macro-fifo-elem (macro-fifo-tail fifo)))
-           i
-           x))))
-
-    (define (get-output-u8vector)
-      (let ((ptr (vector-ref state 0))
-            (fifo (vector-ref state 1)))
-        (if (and (< 0 ptr) (<= ptr chunk-len))
-            (let ((u8vect (macro-fifo-elem (macro-fifo-tail fifo))))
-              (u8vector-shrink! u8vect ptr)
-              u8vect)
-            (fifo->u8vector fifo 0 ptr))))
-
-    (define decode
-      (lambda (c)
-        (cond ((and (char>=? c #\A) (char<=? c #\Z))
-               (- (char->integer c) (char->integer #\A)))
-              ((and (char>=? c #\a) (char<=? c #\z))
-               (+ 26 (- (char->integer c) (char->integer #\a))))
-              ((and (char>=? c #\0) (char<=? c #\9))
-               (+ 52 (- (char->integer c) (char->integer #\0))))
-              ((char=? c (if urlsafe? #\- #\+))
-               62)
-              ((char=? c (if urlsafe? #\_ #\/))
-               63)
-              (else
-               #f))))
-
-    (define done
-      (lambda ()
-        (get-output-u8vector)))
-
-    (define add1
-      (lambda (x0 x1)
-        (add (+ (arithmetic-shift x0 2)
-                (arithmetic-shift x1 -4)))))
-
-    (define add2
-      (lambda (x0 x1 x2)
-        (add1 x0 x1)
-        (add (bitwise-and #xff
-                          (+ (arithmetic-shift x1 4)
-                             (arithmetic-shift x2 -2))))))
-
-    (define add3
-      (lambda (x0 x1 x2 x3)
-        (add2 x0 x1 x2)
-        (add (bitwise-and #xff
-                          (+ (arithmetic-shift x2 6)
-                             x3)))))
-
-    (define add
-      (lambda (x)
-        (wr-u8 x)))
-
-    (let loop0 ((i start))
-      (if (>= i end)
-          (done)
-          (let* ((c0 (string-ref str i))
-                 (x0 (decode c0)))
-            (if x0
-                (let loop1 ((i (+ i 1)))
-                  (if (>= i end)
-                      (err i '@a)
-                      (let* ((c1 (string-ref str i))
-                             (x1 (decode c1)))
-                        (if x1
-                            (let loop2 ((i (+ i 1)))
-                              (if (and padding-required? (>= i end))
-                                  (err i '@b)
-                                  (let* ((c2 (if (and nopadding-ok? (>= i end))
+        (def (loop0-slow i j)
+          (if (fx>= i end)
+            (done j)
+            (let* ((c0 (##string-ref str i))
+                   (x0 (decode-char c0)))
+              (if (fx< x0 64)
+                (let loop1 ((i (fx+ i 1)))
+                  (if (fx>= i end)
+                    (err i '@a)
+                    (let* ((c1 (##string-ref str i))
+                           (x1 (decode-char c1)))
+                      (if (fx< x1 64)
+                        (let loop2 ((i (fx+ i 1)))
+                          (if (and padding-required? (fx>= i end))
+                            (err i '@b)
+                            (let* ((c2 (if (and nopadding-ok? (fx>= i end))
+                                         #\=
+                                         (##string-ref str i)))
+                                   (x2 (decode-char c2)))
+                              (if (fx< x2 64)
+                                (let loop3 ((i (fx+ i 1)))
+                                  (if (and padding-required? (fx>= i end))
+                                    (err i '@c)
+                                    (let* ((c3 (if (and nopadding-ok? (fx>= i end))
                                                  #\=
-                                                 (string-ref str i)))
-                                         (x2 (decode c2)))
-                                    (if x2
-                                        (let loop3 ((i (+ i 1)))
-                                          (if (and padding-required? (>= i end))
-                                              (err i '@c)
-                                              (let* ((c3 (if (and nopadding-ok? (>= i end))
-                                                             #\=
-                                                             (string-ref str i)))
-                                                     (x3 (decode c3)))
-                                                (if x3
-                                                    (begin
-                                                      (add3 x0 x1 x2 x3)
-                                                      (loop0 (+ i 1)))
-                                                    (if (char=? c3 #\=)
-                                                        (begin
-                                                          (add2 x0 x1 x2)
-                                                          (done))
-                                                        (loop3 (+ i 1)))))))
-                                        (if (char=? c2 #\=)
-                                            (begin
-                                              (add1 x0 x1)
-                                              (done))
-                                            (loop2 (+ i 1)))))))
-                            (if (char=? c1 #\=)
-                                (err i '@e)
-                                (loop1 (+ i 1)))))))
-                (if (char=? c0 #\=)
-                    (err i '@f)
-                    (loop0 (+ i 1))))))))
+                                                 (##string-ref str i)))
+                                           (x3 (decode-char c3)))
+                                      (if (fx< x3 64)
+                                        (begin
+                                          (##u8vector-set! out j
+                                                           (fxior (fxarithmetic-shift-left x0 2)
+                                                                  (fxarithmetic-shift-right x1 4)))
+                                          (##u8vector-set! out (fx+ j 1)
+                                                           (fxand #xff (fxior (fxarithmetic-shift-left x1 4)
+                                                                              (fxarithmetic-shift-right x2 2))))
+                                          (##u8vector-set! out (fx+ j 2)
+                                                           (fxand #xff (fxior (fxarithmetic-shift-left x2 6) x3)))
+                                          (loop0 (fx+ i 1) (fx+ j 3)))
+                                        (if (eq? c3 #\=)
+                                          (begin
+                                            (##u8vector-set! out j
+                                                             (fxior (fxarithmetic-shift-left x0 2)
+                                                                    (fxarithmetic-shift-right x1 4)))
+                                            (##u8vector-set! out (fx+ j 1)
+                                                             (fxand #xff (fxior (fxarithmetic-shift-left x1 4)
+                                                                                (fxarithmetic-shift-right x2 2))))
+                                            (done (fx+ j 2)))
+                                          (loop3 (fx+ i 1)))))))
+                                (if (eq? c2 #\=)
+                                  (begin
+                                    (##u8vector-set! out j
+                                                     (fxior (fxarithmetic-shift-left x0 2)
+                                                            (fxarithmetic-shift-right x1 4)))
+                                    (done (fx+ j 1)))
+                                  (loop2 (fx+ i 1)))))))
+                        (if (eq? c1 #\=)
+                          (err i '@e)
+                          (loop1 (fx+ i 1)))))))
+                (if (eq? c0 #\=)
+                  (err i '@f)
+                  (loop0-slow (fx+ i 1) j))))))
+
+        (loop0 start 0)))))
 
 (def (u8vector->base64-string (u8vect : :u8vector)
                               width:   (width 0)
@@ -372,117 +219,132 @@
                                  padding: (padding? #t)
                                  urlsafe: (urlsafe? #f))
   => :string
+  (unless (and (fx<= 0 start) (fx<= start end) (fx<= end (u8vector-length u8vect)))
+    (raise-bad-argument subu8vector->base64-string "0 <= start <= end <= u8vector length"
+                        start end (u8vector-length u8vect)))
+  (unless (fixnum? width)
+    (raise-bad-argument subu8vector->base64-string "fixnum width" width))
+  (let ((n (fx- end start)))
+    (if (fx= n 0)
+      ""
+      (let* ((alpha (if urlsafe? +base64-url-alphabet+ +base64-std-alphabet+))
+             (full  (fxquotient n 3))
+             (rem   (fxremainder n 3))
+             (chars (fx+ (fx* full 4)
+                         (cond
+                          ((fx= rem 0) 0)
+                          (padding? 4)
+                          (else (fx+ rem 1)))))
+             (limit (fx- end 2)))
+        (if (fx<= width 0)
+          ;; Unwrapped fast path: single exact-length string allocation
+          (let ((out (make-string chars)))
+            (let loop ((i start) (j 0))
+              (if (fx< i limit)
+                (let ((b0 (##u8vector-ref u8vect i))
+                      (b1 (##u8vector-ref u8vect (fx+ i 1)))
+                      (b2 (##u8vector-ref u8vect (fx+ i 2))))
+                  (##string-set! out j
+                                 (##string-ref alpha (fxarithmetic-shift-right b0 2)))
+                  (##string-set! out (fx+ j 1)
+                                 (##string-ref alpha
+                                               (fxand #x3f
+                                                      (fxior (fxarithmetic-shift-left b0 4)
+                                                             (fxarithmetic-shift-right b1 4)))))
+                  (##string-set! out (fx+ j 2)
+                                 (##string-ref alpha
+                                               (fxand #x3f
+                                                      (fxior (fxarithmetic-shift-left b1 2)
+                                                             (fxarithmetic-shift-right b2 6)))))
+                  (##string-set! out (fx+ j 3)
+                                 (##string-ref alpha (fxand #x3f b2)))
+                  (loop (fx+ i 3) (fx+ j 4)))
+                (begin
+                  (cond
+                   ((fx= rem 2)
+                    (let ((b0 (##u8vector-ref u8vect i))
+                          (b1 (##u8vector-ref u8vect (fx+ i 1))))
+                      (##string-set! out j
+                                     (##string-ref alpha (fxarithmetic-shift-right b0 2)))
+                      (##string-set! out (fx+ j 1)
+                                     (##string-ref alpha
+                                                   (fxand #x3f
+                                                          (fxior (fxarithmetic-shift-left b0 4)
+                                                                 (fxarithmetic-shift-right b1 4)))))
+                      (##string-set! out (fx+ j 2)
+                                     (##string-ref alpha
+                                                   (fxand #x3f (fxarithmetic-shift-left b1 2))))
+                      (when padding?
+                        (##string-set! out (fx+ j 3) #\=))))
+                   ((fx= rem 1)
+                    (let ((b0 (##u8vector-ref u8vect i)))
+                      (##string-set! out j
+                                     (##string-ref alpha (fxarithmetic-shift-right b0 2)))
+                      (##string-set! out (fx+ j 1)
+                                     (##string-ref alpha
+                                                   (fxand #x3f (fxarithmetic-shift-left b0 4))))
+                      (when padding?
+                        (##string-set! out (fx+ j 2) #\=)
+                        (##string-set! out (fx+ j 3) #\=)))))
+                  out))))
+          ;; Wrapped path (width > 0): exact-length string including newlines
+          (let* ((newlines (fxquotient (fx- chars 1) width))
+                 (out (make-string (fx+ chars newlines))))
+            (def (emit! j col ch)
+              (if (fx= col 0)
+                (begin
+                  (##string-set! out j #\newline)
+                  (##string-set! out (fx+ j 1) ch)
+                  (values (fx+ j 2) (fx- width 1)))
+                (begin
+                  (##string-set! out j ch)
+                  (values (fx+ j 1) (fx- col 1)))))
 
-    (define index-62-char (if urlsafe? #\- #\+))
-    (define index-63-char (if urlsafe? #\_ #\/))
-
-    (define chunk-len 64) ; must be a power of 2
-
-    (define state
-      (vector 0
-              (macro-make-fifo)))
-
-    (define (wr-char c)
-      (let ((ptr (vector-ref state 0)))
-        (vector-set! state 0 (+ ptr 1))
-        (let ((fifo (vector-ref state 1))
-              (i (bitwise-and ptr (- chunk-len 1))))
-          (string-set!
-           (if (= i 0)
-               (let ((chunk (make-string chunk-len)))
-                 (macro-fifo-insert-at-tail! fifo chunk)
-                 chunk)
-               (macro-fifo-elem (macro-fifo-tail fifo)))
-           i
-           c))))
-
-    (define (get-output-string)
-      (let ((ptr (vector-ref state 0))
-            (fifo (vector-ref state 1)))
-        (if (and (< 0 ptr) (<= ptr chunk-len))
-            (let ((str (macro-fifo-elem (macro-fifo-tail fifo))))
-              (string-shrink! str ptr)
-              str)
-            (fifo->string fifo 0 ptr))))
-
-    (define add
-      (lambda (c)
-        (wr-char c)))
-
-    (define out
-      (lambda (x n)
-        (let* ((add-char (cond ((<= x 25)
-                                (integer->char (+ x (char->integer #\A))))
-                               ((<= x 51)
-                                (integer->char (+ (- x 26) (char->integer #\a))))
-                               ((<= x 61)
-                                (integer->char (+ (- x 52) (char->integer #\0))))
-                               ((= x 62)
-                                index-62-char)
-                               ((= x 63)
-                                index-63-char)
-                               (else
-                                (and padding? #\=))))
-               (new-n
-                (if (or add-char padding?) ; If we have a character to add, or if we don't have a character to add but we do have padding
-                                           ; enabled, then count n down one. Otherwise, just return n unmodified.
-                    (cond ((= -1 n)
-                           n)
-                          ((= 0 n)
-                           (add #\newline)
-                           (- width 1))
-                          (else
-                           (- n 1)))
-                    n)))
-          (if add-char (add add-char))
-          new-n)))
-
-    (let loop ((i start)
-               (n (if (> width 0) width -1)))
-      (if (<= (+ i 3) end)
-          (let ((b0 (u8vector-ref u8vect i))
-                (b1 (u8vector-ref u8vect (+ i 1)))
-                (b2 (u8vector-ref u8vect (+ i 2))))
-            (let ((x0
-                   (arithmetic-shift b0 -2))
-                  (x1
-                   (bitwise-and #x3f
-                                (+ (arithmetic-shift b0 4)
-                                   (arithmetic-shift b1 -4))))
-                  (x2
-                   (bitwise-and #x3f
-                                (+ (arithmetic-shift b1 2)
-                                   (arithmetic-shift b2 -6))))
-                  (x3
-                   (bitwise-and #x3f b2)))
-              (loop (+ i 3)
-                    (out x3 (out x2 (out x1 (out x0 n)))))))
-          (let ((rest (- end i)))
-            (cond ((= rest 2)
-                   (let ((b0 (u8vector-ref u8vect i))
-                         (b1 (u8vector-ref u8vect (+ i 1))))
-                     (let ((x0
-                            (arithmetic-shift b0 -2))
-                           (x1
-                            (bitwise-and #x3f
-                                         (+ (arithmetic-shift b0 4)
-                                            (arithmetic-shift b1 -4))))
-                           (x2
-                            (bitwise-and #x3f
-                                         (arithmetic-shift b1 2)))
-                           (x3
-                            64))
-                       (out x3 (out x2 (out x1 (out x0 n)))))))
-                  ((= rest 1)
-                   (let ((b0 (u8vector-ref u8vect i)))
-                     (let ((x0
-                            (arithmetic-shift b0 -2))
-                           (x1
-                            (bitwise-and #x3f
-                                         (arithmetic-shift b0 4)))
-                           (x2
-                            64)
-                           (x3
-                            64))
-                       (out x3 (out x2 (out x1 (out x0 n))))))))
-            (get-output-string)))))
+            (let loop ((i start) (j 0) (col width))
+              (if (fx< i limit)
+                (let* ((b0 (##u8vector-ref u8vect i))
+                       (b1 (##u8vector-ref u8vect (fx+ i 1)))
+                       (b2 (##u8vector-ref u8vect (fx+ i 2)))
+                       ((values j col)
+                        (emit! j col (##string-ref alpha (fxarithmetic-shift-right b0 2))))
+                       ((values j col)
+                        (emit! j col (##string-ref alpha
+                                                   (fxand #x3f
+                                                          (fxior (fxarithmetic-shift-left b0 4)
+                                                                 (fxarithmetic-shift-right b1 4))))))
+                       ((values j col)
+                        (emit! j col (##string-ref alpha
+                                                   (fxand #x3f
+                                                          (fxior (fxarithmetic-shift-left b1 2)
+                                                                 (fxarithmetic-shift-right b2 6))))))
+                       ((values j col)
+                        (emit! j col (##string-ref alpha (fxand #x3f b2)))))
+                  (loop (fx+ i 3) j col))
+                (begin
+                  (cond
+                   ((fx= rem 2)
+                    (let* ((b0 (##u8vector-ref u8vect i))
+                           (b1 (##u8vector-ref u8vect (fx+ i 1)))
+                           ((values j col)
+                            (emit! j col (##string-ref alpha (fxarithmetic-shift-right b0 2))))
+                           ((values j col)
+                            (emit! j col (##string-ref alpha
+                                                       (fxand #x3f
+                                                              (fxior (fxarithmetic-shift-left b0 4)
+                                                                     (fxarithmetic-shift-right b1 4))))))
+                           ((values j col)
+                            (emit! j col (##string-ref alpha
+                                                       (fxand #x3f (fxarithmetic-shift-left b1 2))))))
+                      (when padding?
+                        (emit! j col #\=))))
+                   ((fx= rem 1)
+                    (let* ((b0 (##u8vector-ref u8vect i))
+                           ((values j col)
+                            (emit! j col (##string-ref alpha (fxarithmetic-shift-right b0 2))))
+                           ((values j col)
+                            (emit! j col (##string-ref alpha
+                                                       (fxand #x3f (fxarithmetic-shift-left b0 4))))))
+                      (when padding?
+                        (let-values (((j col) (emit! j col #\=)))
+                          (emit! j col #\=))))))
+                  out)))))))))

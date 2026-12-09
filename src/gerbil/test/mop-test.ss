@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; MOP tests
-(import :std/test)
+(import :std/test
+        (only-in :gerbil/runtime/mop class-slot-ref class-slot-set!))
 (export mop-dispatch-test)
 
 (defclass A ())
@@ -111,4 +112,20 @@
       (check (equal? (CC 0 1) (CC 0 1)) => #f)
       (check (equal? (CC 0 2) (CC 1 2)) => #f)
       (check (equal? (CC 0 2) (CC 0 3)) => #f)
-      (check (equal? (CC 0 2) (CC 1 3)) => #f))))
+      (check (equal? (CC 0 2) (CC 1 3)) => #f))
+    (test-case "M24: struct-subclass accessor, slot guards, nul char class-of, metaclass bind-method!"
+      (defstruct SBase (x))
+      (defclass (CSub SBase) (y))
+      (let* ((acc (make-class-slot-accessor CSub::t 'x))
+             (inst (CSub x: 42 y: 99)))
+        (check (acc inst) => 42))
+      (check-exception (class-slot-ref CSub::t 123 'x) true)
+      (check-exception (class-slot-set! CSub::t 123 'x 1) true)
+      (check-exception (class-slot-ref CSub::t (CSub x: 1 y: 2) 'no-such-slot) true)
+      (check-exception (class-slot-set! CSub::t (CSub x: 1 y: 2) 'no-such-slot 1) true)
+      (check (eq? (class-of #\nul) char::t) => #t)
+      ;; bind-method! must accept binding after negative method-ref lookup memoization
+      (defclass MBind ())
+      (check (method-ref (MBind) 'm24-late) => #f)
+      (bind-method! MBind::t 'm24-late (lambda (self) 'bound-ok))
+      (check (call-method (MBind) 'm24-late) => 'bound-ok))))

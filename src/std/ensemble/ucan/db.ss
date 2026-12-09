@@ -20,6 +20,7 @@
         ucan-db-list-tokens
         ucan-db-add-root!
         ucan-db-remove-root!
+        ucan-db-root?
         ucan-db-roots
         ucan-db-add-input-anchor!
         ucan-db-remove-input-anchor!
@@ -33,6 +34,7 @@
 (def ucan-db-default-cleanup-interval 3600)
 (def ucan-db-sql-version "PRAGMA user_version")
 (def ucan-db-sql-init-version "PRAGMA user_version = 1")
+(def ucan-db-sql-table-count "SELECT COUNT(*) FROM sqlite_master")
 (def ucan-db-sql-load-roots "SELECT did FROM ucan_roots")
 (def ucan-db-sql-load-tokens "SELECT kind, token FROM ucan_tokens")
 (def ucan-db-sql-add-root "INSERT INTO ucan_roots (did) VALUES (?)")
@@ -108,50 +110,55 @@
   (unless (> cleanup-interval 0)
     (raise-contract-violation open-ucan-db "cleanup interval must be positive"
       cleanup-interval: cleanup-interval))
-  (let (exists? (and (not (string=? path ":memory:")) (file-exists? path)))
-    (using (db (new-db (sqlite-open path)) :- DB)
-      (try
-       (if exists?
-         (let (version (car (db.query ucan-db-sql-version [])))
-           (unless (eqv? version ucan-db-schema-version)
-             (raise-contract-violation open-ucan-db "unsupported capability database version"
-               version: version expected: ucan-db-schema-version)))
-         (begin
-           (db.begin!)
-           (try
-             (exec-schema! db ucan-db-schema)
-            (db.exec! ucan-db-sql-init-version [])
-            (db.commit!)
-            (catch (e)
-              (db.abort!)
-              (raise e)))))
-       (let (statements (StatementCache db))
-         (try
-           (using (self (ucan-db db statements (make-hash-table)
-                                 (list->vector (map (lambda (_) (make-hash-table)) ucan-db-kinds))
-                                 (make-mutex 'ucan-db) #f #f)
-                        :- ucan-db)
-            (ucan-db-clear-expired! self)
-            (for-each
-             (lambda ((did :- :string)) (hash-put! self.root-cache did #t))
-             (ucan-db-query self ucan-db-sql-load-roots []))
-            (for-each
-             (lambda ((row :- :vector))
-               (let ((kind (vector-ref row 0)) (bytes (vector-ref row 1)))
-                 (unless (memv kind ucan-db-kinds)
-                   (raise-contract-violation open-ucan-db "invalid token category" kind))
-                 (hash-put! (##vector-ref self.token-caches kind) bytes (unmarshal-token bytes))))
-             (ucan-db-query self ucan-db-sql-load-tokens []))
-            (set! self.cleanup
-              (spawn/name 'ucan-db-cleanup
-                (lambda () (ucan-db-cleanup-thread self cleanup-interval))))
-            self)
-          (catch (e)
-            (statement-cache-close statements)
-            (raise e))))
+  (using (db (new-db (sqlite-open path)) :- DB)
+    (try
+     ;; Serialize schema initialization atomically via BEGIN IMMEDIATE so
+     ;; concurrent openers cannot hit a file-exists?/sqlite-open TOCTOU race.
+     (db.exec! "BEGIN IMMEDIATE" [])
+     (try
+       (let ((version (car (db.query ucan-db-sql-version [])))
+             (tables (car (db.query ucan-db-sql-table-count []))))
+         (cond
+          ((eqv? version ucan-db-schema-version)
+           (db.exec! "COMMIT" []))
+          ((and (eqv? version 0) (eqv? tables 0))
+           (exec-schema! db ucan-db-schema)
+           (db.exec! ucan-db-sql-init-version [])
+           (db.exec! "COMMIT" []))
+          (else
+           (raise-contract-violation open-ucan-db "unsupported capability database version"
+             version: version expected: ucan-db-schema-version))))
        (catch (e)
-         (db.close)
-         (raise e))))))
+         (try (db.exec! "ROLLBACK" [])
+              (catch (SQLError? _) (void)))
+         (raise e)))
+     (let (statements (StatementCache db))
+       (try
+         (using (self (ucan-db db statements (make-hash-table)
+                               (list->vector (map (lambda (_) (make-hash-table)) ucan-db-kinds))
+                               (make-mutex 'ucan-db) #f #f)
+                      :- ucan-db)
+          (ucan-db-clear-expired! self)
+          (for-each
+           (lambda ((did :- :string)) (hash-put! self.root-cache did #t))
+           (ucan-db-query self ucan-db-sql-load-roots []))
+          (for-each
+           (lambda ((row :- :vector))
+             (let ((kind (vector-ref row 0)) (bytes (vector-ref row 1)))
+               (unless (memv kind ucan-db-kinds)
+                 (raise-contract-violation open-ucan-db "invalid token category" kind))
+               (hash-put! (##vector-ref self.token-caches kind) bytes (unmarshal-token bytes))))
+           (ucan-db-query self ucan-db-sql-load-tokens []))
+          (set! self.cleanup
+            (spawn/name 'ucan-db-cleanup
+              (lambda () (ucan-db-cleanup-thread self cleanup-interval))))
+          self)
+        (catch (e)
+          (statement-cache-close statements)
+          (raise e))))
+     (catch (e)
+       (db.close)
+       (raise e)))))
 
 ;; Wake the cleanup worker, close statements before their connection, and release
 ;; caches. Join outside the mutex so a worker waiting for it can observe closure.
@@ -179,10 +186,13 @@
     (ucan-db-exec! self ucan-db-sql-clear-expired [now])
     (for (kind ucan-db-kinds)
       (using (cache (##vector-ref self.token-caches kind) :- HashTable)
-        (cache.for-each
-         (lambda (bytes token)
-           (using (token :- Token)
-             (when (<= token.expire now) (cache.delete! bytes)))))))))
+        (let ((expired []))
+          (cache.for-each
+           (lambda (bytes token)
+             (using (token :- Token)
+               (when (<= token.expire now)
+                 (set! expired (cons bytes expired))))))
+          (for-each (lambda (bytes) (cache.delete! bytes)) expired))))))
 
 ;; Wait for either the next cleanup interval or an explicit close notification.
 ;; Report transient cleanup failures and retry next interval rather than losing
@@ -275,6 +285,13 @@
     (when (hash-key? self.root-cache did)
       (ucan-db-exec! self ucan-db-sql-remove-root [did])
       (hash-remove! self.root-cache did))))
+
+;; O(1) root membership test against canonical DID cache without sorting/copying.
+(def (ucan-db-root? (self : ucan-db)
+                    (canonical-did : :string))
+  => :boolean
+  (with-ucan-db ucan-db-root? self
+    (hash-key? self.root-cache canonical-did)))
 
 ;; Return a sorted list of root strings without reading SQLite. Strings are borrowed.
 (def (ucan-db-roots (self : ucan-db))

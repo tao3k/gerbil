@@ -12,26 +12,46 @@
 (export #t)
 
 (defclass UnmarshalEnv
-  ((ctx              :- ReadContext)
-   (max-integer-bits :- :fixnum)
-   (max-elements     :- :fixnum))
+  ((ctx                :- ReadContext)
+   (max-integer-bits   :- :fixnum)
+   (max-elements       :- :fixnum)
+   (max-depth          :- :fixnum)
+   (depth              :- :fixnum)
+   (remaining-elements :- :fixnum))
   final: #t)
 
-(def (unmarshal-environment max-integer-bits: (max-integer-bits : :fixnum := 65536)
-                            max-element:      (max-elements     : :fixnum := 65536)
-                            allow-class:      (allow-class?     : :procedure := (lambda (x) #t))
-                            allow-procedure:  (allow-procedure? : :procedure := (lambda (x) #f))
-                            intern-symbol:    (intern-symbol    : :procedure := weak-string->symbol)
-                            intern-keyword:   (intern-keyword   : :procedure := weak-string->keyword)
-                            dag:              (dag?             : :boolean := #f))
-  (UnmarshalEnv
-   ctx: (ReadContext allow-class:     allow-class?
-                     allow-procedure: allow-procedure?
-                     intern-symbol:   intern-symbol
-                     intern-keyword:  intern-keyword
-                     dag:             dag?)
-   max-integer-bits: max-integer-bits
-   max-elements:     max-elements))
+(def +initial-container-cap+ 64)
+(def +read-chunk-bytes+ 4096)
+
+(def (unmarshal-charge-elements! (env :- UnmarshalEnv) (n :- :fixnum))
+  (when (or (fx< n 0) (fx> n env.remaining-elements))
+    (runtime-contract-violation! "unmarshal cumulative element budget exceeded"
+                                 (<= n env.remaining-elements)
+                                 n))
+  (set! env.remaining-elements (fx- env.remaining-elements n)))
+
+(def (unmarshal-environment max-integer-bits:   (max-integer-bits   : :fixnum := 65536)
+                            max-element:        (max-elements       : :fixnum := 65536)
+                            max-total-elements: (max-total-elements :? :fixnum := #f)
+                            max-depth:          (max-depth          : :fixnum := 1024)
+                            allow-class:        (allow-class?       : :procedure := (lambda (x) #t))
+                            allow-procedure:    (allow-procedure?   : :procedure := (lambda (x) #f))
+                            intern-symbol:      (intern-symbol      : :procedure := weak-string->symbol)
+                            intern-keyword:     (intern-keyword     : :procedure := weak-string->keyword)
+                            dag:                (dag?               : :boolean := #f))
+  (let ((budget (or max-total-elements
+                    (fxmax max-elements 16777216))))
+    (UnmarshalEnv
+     ctx: (ReadContext allow-class:     allow-class?
+                       allow-procedure: allow-procedure?
+                       intern-symbol:   intern-symbol
+                       intern-keyword:  intern-keyword
+                       dag:             dag?)
+     max-integer-bits:   max-integer-bits
+     max-elements:       max-elements
+     max-depth:          max-depth
+     depth:              0
+     remaining-elements: budget)))
 
 (def (unmarshal (bytes : :u8vector) (env (unmarshal-environment) : UnmarshalEnv))
   (using (reader (open-buffered-reader bytes #f) : BufferedReader)
@@ -45,15 +65,20 @@
 (def (parse (reader : BufferedReader)
             (env    : UnmarshalEnv)
             (anchor : Anchor))
-  (let (next (reader.read-u8))
-    (cond
-     ((eof-object? next)
-      (raise-premature-end-of-input parse))
-     ((vector-ref __tag-parsers next)
-      => (lambda ((parsef :- :procedure))
-           (parsef reader env anchor)))
-     (else
-      (raise-parse-error parse "unparsable tag" tag: next)))))
+  (when (fx>= env.depth env.max-depth)
+    (runtime-contract-violation! parse (< env.depth env.max-depth) env.depth))
+  (set! env.depth (fx+ env.depth 1))
+  (unwind-protect
+    (let (next (reader.read-u8))
+      (cond
+       ((eof-object? next)
+        (raise-premature-end-of-input parse))
+       ((vector-ref __tag-parsers next)
+        => (lambda ((parsef :- :procedure))
+             (parsef reader env anchor)))
+       (else
+        (raise-parse-error parse "unparsable tag" tag: next))))
+    (set! env.depth (fx- env.depth 1))))
 
 (def (parse/resolve (reader : BufferedReader)
                     (env    : UnmarshalEnv)
@@ -103,30 +128,33 @@
 (def (parse-hash-table (reader : BufferedReader)
                        (env    : UnmarshalEnv)
                        (anchor : Anchor))
-  (let* ((klass (: (parse reader env (anchor.temporary)) class))
+  (let* ((klass (: (parse/resolve reader env (anchor.temporary)) class))
          (size (: (reader.read-varuint) :fixnum)))
-    (when (fx> size env.max-elements)
+    (when (or (fx< size 0) (fx> size env.max-elements))
       (runtime-contract-violation! "hash table too large"
                                    (<= size env.max-elements)
                                    size))
-    (using (kons (anchor.cons! klass size) : ObjectBuilder)
+    ;; Cap upfront allocation so nested truncated headers cannot amplify heap usage.
+    (using (kons (anchor.cons! klass (fxmin size +initial-container-cap+)) : ObjectBuilder)
       (let loop ((i 0 :- :fixnum))
         (if (fx< i size)
-          (let* ((key   (parse/resolve reader env (anchor.temporary)))
-                 (value (parse reader env (anchor.temporary))))
-            (kons.push! value key env.ctx)
-            (loop (fx+ i 1)))
+          (begin
+            (unmarshal-charge-elements! env 1)
+            (let* ((key   (parse/resolve reader env (anchor.temporary)))
+                   (value (parse reader env (anchor.temporary))))
+              (kons.push! value key env.ctx)
+              (loop (fx+ i 1))))
           (kons.finish!))))))
 
 (def (parse-uint (reader : BufferedReader)
                  (env    : UnmarshalEnv)
                  (anchor : Anchor))
-  (anchor.set! (reader.read-varuint)))
+  (anchor.set! (reader.read-varuint env.max-integer-bits)))
 
 (def (parse-sint (reader : BufferedReader)
                  (env    : UnmarshalEnv)
                  (anchor : Anchor))
-  (anchor.set! (reader.read-varint)))
+  (anchor.set! (reader.read-varint env.max-integer-bits)))
 
 (def (parse-float32 (reader : BufferedReader)
                     (env    : UnmarshalEnv)
@@ -141,7 +169,10 @@
 (def (parse-char (reader : BufferedReader)
                  (env    : UnmarshalEnv)
                  (anchor : Anchor))
-  (anchor.set! (reader.read-char-utf8)))
+  (let ((c (reader.read-char-utf8)))
+    (when (eof-object? c)
+      (raise-premature-end-of-input parse-char))
+    (anchor.set! c)))
 
 (defrule (defatom-parsers (parsef atom) ...)
   (begin (defparse-atom parsef atom) ...))
@@ -158,37 +189,57 @@
                     (anchor : Anchor))
          (anchor.set! atom)))))
 
-(defsyntax-case defparse-vector ()
-  ((_ parsef make setf)
-   (with-identifiers ((reader '$reader)
-                      (reader.read-varuint
-                       #'reader #'reader ".read-varuint")
-                      (env    '$env)
-                      (env.max-elements
-                       #'env #'env ".max-elements")
-                      (anchor '$anchor)
-                      (anchor.set!
-                       #'anchor #'anchor ".set!")
-                      (anchor.temporary
-                       #'anchor #'anchor ".temporary"))
-     #'(def (parsef (reader : BufferedReader)
-                    (env    : UnmarshalEnv)
-                    (anchor : Anchor))
-         (let (size (: (reader.read-varuint) :fixnum))
-           (when (fx> size env.max-elements)
-             (runtime-contract-violation! "hunk too large"
-                                          (<= size env.max-elements)
-                                          size))
-           (let (vec (make size))
-             (let loop ((i 0 :- :fixnum))
-               (if (fx< i size)
-                 (let (next (parse reader env (anchor.temporary)))
-                   (setf vec i next)
-                   (loop (fx+ i 1)))
-                 (anchor.set! vec)))))))))
+(def (read-exact-u8vector-chunked (reader : BufferedReader) (size : :fixnum))
+  => :u8vector
+  (cond
+   ((fx= size 0) (##make-u8vector 0))
+   ((fx<= size +read-chunk-bytes+)
+    (let ((buf (##make-u8vector size)))
+      (reader.read buf 0 size size)
+      buf))
+   (else
+    ;; Read in bounded chunks before assembling so a truncated header claiming
+    ;; max-elements cannot force an upfront full allocation.
+    (let loop ((rem size) (chunks '()))
+      (if (fx> rem 0)
+        (let* ((take (fxmin rem +read-chunk-bytes+))
+               (chunk (##make-u8vector take)))
+          (reader.read chunk 0 take take)
+          (loop (fx- rem take) (cons chunk chunks)))
+        (let ((out (##make-u8vector size)))
+          (let copy ((cs (reverse chunks)) (off 0))
+            (when (pair? cs)
+              (let* ((c (##car cs))
+                     (n (##u8vector-length c)))
+                (##subu8vector-move! c 0 n out off)
+                (copy (##cdr cs) (fx+ off n)))))
+          out))))))
+
+(def (parse-vector-elements (reader : BufferedReader)
+                            (env    : UnmarshalEnv)
+                            (anchor : Anchor)
+                            (size   : :fixnum))
+  (let ((init-cap (fxmin size +initial-container-cap+)))
+    (let loop ((vec (##make-vector init-cap))
+               (cap init-cap)
+               (i 0))
+      (if (fx< i size)
+        (begin
+          (unmarshal-charge-elements! env 1)
+          (let ((next (parse reader env (anchor.temporary))))
+            (if (fx< i cap)
+              (begin
+                (##vector-set! vec i next)
+                (loop vec cap (fx+ i 1)))
+              (let* ((ncap (fxmin size (fxmax (fx+ i 1) (fx* cap 2))))
+                     (nvec (##make-vector ncap)))
+                (##subvector-move! vec 0 i nvec 0)
+                (##vector-set! nvec i next)
+                (loop nvec ncap (fx+ i 1))))))
+        vec))))
 
 (defsyntax-case defparse-hvector ()
-  ((_ parsef make setf method)
+  ((_ parsef make ref setf method)
    (with-identifiers ((reader '$reader)
                       (reader.read-varuint
                        #'reader #'reader ".read-varuint")
@@ -204,25 +255,43 @@
                     (env    : UnmarshalEnv)
                     (anchor : Anchor))
          (let (size (: (reader.read-varuint) :fixnum))
-           (when (fx> size env.max-elements)
+           (when (or (fx< size 0) (fx> size env.max-elements))
              (runtime-contract-violation! "hunk too large"
                                           (<= size env.max-elements)
                                           size))
-           (let (vec (make size))
-             (let loop ((i 0 :- :fixnum))
+           (let ((init-cap (fxmin size +initial-container-cap+)))
+             (let loop ((vec (make init-cap))
+                        (cap init-cap)
+                        (i 0))
                (if (fx< i size)
-                 (let (next (reader.method))
-                   (setf vec i next)
-                   (loop (fx+ i 1)))
+                 (begin
+                   (unmarshal-charge-elements! env 1)
+                   (let ((next (reader.method)))
+                     (if (fx< i cap)
+                       (begin
+                         (setf vec i next)
+                         (loop vec cap (fx+ i 1)))
+                       (let* ((ncap (fxmin size (fxmax (fx+ i 1) (fx* cap 2))))
+                              (nvec (make ncap)))
+                         (let cp ((j 0 :- :fixnum))
+                           (when (fx< j i)
+                             (setf nvec j (ref vec j))
+                             (cp (fx+ j 1))))
+                         (setf nvec i next)
+                         (loop nvec ncap (fx+ i 1))))))
                  (anchor.set! vec)))))))))
+
+(def (read-exact-utf8-string (reader : BufferedReader) (size : :fixnum))
+  => :string
+  (if (fx= size 0)
+    ""
+    (utf8->string (read-exact-u8vector-chunked reader size))))
 
 (defsyntax-case defparse-string ()
   ((_ parsef wrap)
    (with-identifiers ((reader '$reader)
                       (reader.read-varuint
                        #'reader #'reader ".read-varuint")
-                      (reader.read-string-utf8
-                       #'reader #'reader ".read-string-utf8")
                       (env    '$env)
                       (env.max-elements
                        #'env #'env ".max-elements")
@@ -233,37 +302,68 @@
                     (env    : UnmarshalEnv)
                     (anchor : Anchor))
          (let (size (: (reader.read-varuint) :fixnum))
-           (when (fx> size env.max-elements)
+           (when (or (fx< size 0) (fx> size env.max-elements))
              (runtime-contract-violation! "hunk too large"
                                           (<= size env.max-elements)
                                           size))
-           (let (str (make-string size))
-             (when (fx> size 0)
-               (reader.read-string-utf8 str 0 size))
-            (anchor.set! (wrap str env))))))))
+           (unmarshal-charge-elements! env size)
+           (let (str (read-exact-utf8-string reader size))
+             (anchor.set! (wrap str env))))))))
 
-(defparse-vector parse-vector ##make-vector ##vector-set!)
-(defparse-vector parse-values ##make-values ##values-set!)
+(def (parse-vector (reader : BufferedReader)
+                   (env    : UnmarshalEnv)
+                   (anchor : Anchor))
+  (let (size (: (reader.read-varuint) :fixnum))
+    (when (or (fx< size 0) (fx> size env.max-elements))
+      (runtime-contract-violation! "hunk too large"
+                                   (<= size env.max-elements)
+                                   size))
+    (anchor.set! (parse-vector-elements reader env anchor size))))
 
-(defparse-hvector parse-s8vector ##make-s8vector ##s8vector-set!
+(def (parse-values (reader : BufferedReader)
+                   (env    : UnmarshalEnv)
+                   (anchor : Anchor))
+  (let (size (: (reader.read-varuint) :fixnum))
+    (when (or (fx< size 0) (fx> size env.max-elements))
+      (runtime-contract-violation! "hunk too large"
+                                   (<= size env.max-elements)
+                                   size))
+    (let* ((tmp (parse-vector-elements reader env anchor size))
+           (vals (##make-values size)))
+      (let cp ((i 0 :- :fixnum))
+        (when (fx< i size)
+          (##values-set! vals i (##vector-ref tmp i))
+          (cp (fx+ i 1))))
+      (anchor.set! vals))))
+
+(def (parse-u8vector (reader : BufferedReader)
+                     (env    : UnmarshalEnv)
+                     (anchor : Anchor))
+  (let (size (: (reader.read-varuint) :fixnum))
+    (when (or (fx< size 0) (fx> size env.max-elements))
+      (runtime-contract-violation! "hunk too large"
+                                   (<= size env.max-elements)
+                                   size))
+    (unmarshal-charge-elements! env size)
+    (anchor.set! (read-exact-u8vector-chunked reader size))))
+
+(defparse-hvector parse-s8vector ##make-s8vector ##s8vector-ref ##s8vector-set!
   read-s8)
-(defparse-hvector parse-u8vector ##make-u8vector ##u8vector-set!
-  read-u8)
-(defparse-hvector parse-s16vector ##make-s16vector ##s16vector-set!
+(defparse-hvector parse-s16vector ##make-s16vector ##s16vector-ref ##s16vector-set!
   read-s16)
-(defparse-hvector parse-u16vector ##make-u16vector ##u16vector-set!
+(defparse-hvector parse-u16vector ##make-u16vector ##u16vector-ref ##u16vector-set!
   read-u16)
-(defparse-hvector parse-s32vector ##make-s32vector ##s32vector-set!
+(defparse-hvector parse-s32vector ##make-s32vector ##s32vector-ref ##s32vector-set!
   read-s32)
-(defparse-hvector parse-u32vector ##make-u32vector ##u32vector-set!
+(defparse-hvector parse-u32vector ##make-u32vector ##u32vector-ref ##u32vector-set!
   read-u32)
-(defparse-hvector parse-f32vector ##make-f32vector ##f32vector-set!
+(defparse-hvector parse-f32vector ##make-f32vector ##f32vector-ref ##f32vector-set!
   read-f32)
-(defparse-hvector parse-s64vector ##make-s64vector ##s64vector-set!
+(defparse-hvector parse-s64vector ##make-s64vector ##s64vector-ref ##s64vector-set!
   read-s64)
-(defparse-hvector parse-u64vector ##make-u64vector ##u64vector-set!
+(defparse-hvector parse-u64vector ##make-u64vector ##u64vector-ref ##u64vector-set!
   read-u64)
-(defparse-hvector parse-f64vector ##make-f64vector ##f64vector-set!
+(defparse-hvector parse-f64vector ##make-f64vector ##f64vector-ref ##f64vector-set!
   read-f64)
 
 (defparse-string parse-string (lambda (str env) str))
@@ -285,22 +385,23 @@
 (def (parse-ratnum (reader : BufferedReader)
                    (env    : UnmarshalEnv)
                    (anchor : Anchor))
-  (let* ((numerator   (: (parse reader env (anchor.temporary))
-                       :integer))
-         (denominator (: (parse reader env (anchor.temporary))
+  (let* ((numerator   (: (parse/resolve reader env (anchor.temporary))
                          :integer))
-         (ratnum      (/ numerator denominator)))
-    (anchor.set! ratnum)))
+         (denominator (: (parse/resolve reader env (anchor.temporary))
+                         :integer)))
+    (when (zero? denominator)
+      (raise-parse-error parse-ratnum "zero denominator" numerator denominator))
+    (anchor.set! (/ numerator denominator))))
 
 (def (parse-cpxnum (reader : BufferedReader)
                    (env    : UnmarshalEnv)
                    (anchor : Anchor))
-  (let* ((real   (: (parse reader env (anchor.temporary))
-                    :number))
-         (imag (: (parse reader env (anchor.temporary))
-                  :number))
+  (let* ((real (: (parse/resolve reader env (anchor.temporary))
+                  :real))
+         (imag (: (parse/resolve reader env (anchor.temporary))
+                  :real))
          (cpxnum (make-rectangular real imag)))
-  (anchor.set! cpxnum)))
+    (anchor.set! cpxnum)))
 
 (def (parse-list (reader : BufferedReader)
                  (env    : UnmarshalEnv)
@@ -316,7 +417,7 @@
      (else
       (let* ((first (parse reader env (anchor.temporary)))
              (head  [first]))
-        (let loop ((prev head))
+        (let loop ((prev head) (count 1))
           (let (next (reader.peek-u8))
             (cond
              ((eq? next list-end-tag)
@@ -324,14 +425,21 @@
               (anchor.set! head))
              ((eq? next list-tail-tag)
               (reader.read-u8)
-              (let (tail (parse reader env (anchor.temporary)))
+              (let ((tail (parse reader env (anchor.temporary)))
+                    (end-tag (reader.read-u8)))
+                (unless (eq? end-tag list-end-tag)
+                  (raise-parse-error parse-list "expected list end after tail" end-tag))
                 (set! (cdr prev) tail)
                 (anchor.set! head)))
              (else
+              (when (fx>= count env.max-elements)
+                (runtime-contract-violation! "list too large"
+                                             (<= count env.max-elements)
+                                             count))
               (let* ((obj (parse reader env (anchor.temporary)))
                      (tail [obj]))
                 (set! (cdr prev) tail)
-                (loop tail)))))))))))
+                (loop tail (fx+ count 1))))))))))))
 
 (extern namespace: #f
   macro-unused-obj

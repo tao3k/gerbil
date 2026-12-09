@@ -44,6 +44,7 @@
       (gxc#optimizer-info-init!)
       (gxc#optimizer-load-builtin-ssxi (current-expander-context))
       (parameterize ((gxc#current-compile-local-type (make-hash-table-eq))
+                     (gxc#current-compile-local-env '(root))
                      (gxc#current-compile-mutators (make-hash-table-eq))
                      (gxc#current-compile-path-type []))
         (def klass (gxc#make-!class 'nullable-root [] '(field) #f #t #f #f #f))
@@ -66,11 +67,22 @@
         (check (syntax->datum (gxc#apply-optimize-call guarded))
                => '(%#if (%#ref root)
                          (%#struct-ref (%#ref nullable-root::t) (%#quote 1) (%#ref root))
+                         (%#quote #f)))
+        ;; Non-local binding (absent from current-compile-local-env) must NOT be narrowed (T1-C6).
+        (gxc#optimizer-declare-type! 'global-root (gxc#nullable-type klass) #f)
+        (check (syntax->datum
+                (gxc#apply-optimize-call
+                 '(%#if (%#ref global-root)
+                        (%#call (%#ref get-field) (%#ref global-root))
+                        (%#quote #f))))
+               => '(%#if (%#ref global-root)
+                         (%#struct-ref (%#ref nullable-root::t) (%#quote 1) (%#ref global-root))
                          (%#quote #f)))))
     (test-case "known predicates fold and unknown predicates refine"
       (gxc#optimizer-info-init!)
       (gxc#optimizer-load-builtin-ssxi (current-expander-context))
       (parameterize ((gxc#current-compile-local-type (make-hash-table-eq))
+                     (gxc#current-compile-local-env '(value unknown))
                      (gxc#current-compile-mutators (make-hash-table-eq))
                      (gxc#current-compile-path-type []))
         (def integer (gxc#optimizer-resolve-class 'test 'fixnum::t))

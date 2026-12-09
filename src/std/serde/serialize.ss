@@ -1,11 +1,13 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; serialization macro
-(import	:std/io/interface
+(import :std/error
+        :std/interface
+        :std/io/interface
         :std/io/bio/api
-	./interface
+        ./interface
         ./scan
-	./scanner)
+        ./scanner)
 (export #t)
 
 (defrules do-write ()
@@ -248,22 +250,14 @@
                         (writer.serialize
 			 #'writer #'writer ".serialize"))
        #'(let ()
-           (def (do-serialize obj wr)
-             (do-write (wr wr)
+           (def (do-serialize obj)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (writer.serialize obj ctx)
                wr))
 
-           (def (do-serialize-anchor obj id wr)
-             (do-write (wr wr)
-	       (ctx.methods.write-delimiter writer ctx)
-               (ctx.methods.write-anchor-begin writer id ctx)
-               (writer.serialize obj ctx)
-	       (ctx.methods.write-anchor-end writer ctx)
-               wr))
-
-           (def (do-serialize-reference id wr)
-             (do-write (wr wr)
+           (def (do-serialize-reference id)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (ctx.methods.write-reference writer id ctx)
                wr))
@@ -277,9 +271,7 @@
 
       (defrule (do-loop obj)
         (with ([hd . tl] obj)
-          (do-write (wr wr)
-            (do-serialize hd wr)
-            (loop tl wr))))
+          (loop tl (fx+ wr (do-serialize hd)))))
 
       (defrule (do-tail wr continue)
         (do-write (wr wr)
@@ -295,24 +287,28 @@
                     (lambda (obj) => :fixnum
                        (do-loop obj))
                     (lambda (obj id) => :fixnum
+                       ;; obj is already marked written by do-serialize!; emit inline
+                       ;; so we never produce a self-referential #id=#id# anchor.
                        (do-tail wr
-                         (do-serialize-anchor obj id wr)))
+                         (do-write (d 0)
+                           (ctx.methods.write-delimiter writer ctx)
+                           (ctx.methods.write-anchor-begin writer id ctx)
+                           (ctx.methods.write-list-begin writer ctx)
+                           (writer.serialize (car obj) ctx)
+                           (loop (cdr obj) 0)
+                           (ctx.methods.write-anchor-end writer ctx)
+                           d)))
                     (lambda (id) => :fixnum
                        (do-tail wr
-                         (do-serialize-reference id wr)))))
+                         (do-serialize-reference id)))))
        ((null? rest)
         (do-write (wr wr)
 	  (ctx.methods.write-list-end writer ctx)
           wr))
        (else
+        ;; writer.serialize handles plain/anchor/reference via @serialize!.
         (do-tail wr
-          (do-serialize! rest ctx.scan
-                      (lambda (obj) => :fixnum
-                         (do-serialize obj wr))
-                      (lambda (obj id) => :fixnum
-                         (do-serialize-anchor obj id wr))
-                      (lambda (id) => :fixnum
-                         (do-serialize-reference id wr)))))))
+          (do-serialize rest)))))
 
     (if (pair? lst)
       (do-serialize! lst ctx.scan
@@ -355,7 +351,7 @@
          (ctx.methods.write-begin writer v ctx)
          (let* ((len   (:- (v-length v) :fixnum))
                 (len-1 (fx- len 1)))
-           (let loop ((i 0 :- :fixnum) (wr wr :- :fixnum)) => :fixnum
+           (let loop ((i 0 :- :fixnum) (wr 0 :- :fixnum)) => :fixnum
                 (cond
                  ((fx< i len-1)
                   (do-write (wr wr)
@@ -363,8 +359,8 @@
                     (ctx.methods.write-delimiter writer ctx)
                     (loop (fx+ i 1) wr)))
                  ((fx< i len)
-		  (writer.serialize (v-ref v i) ctx))
-                 (else 0))))
+                  (fx+ wr (writer.serialize (v-ref v i) ctx)))
+                 (else wr))))
 	 (ctx.methods.write-end writer ctx)
          wr))))
 
@@ -394,28 +390,38 @@
 		       #'ctx #'ctx ".methods.write-hvector-end")
 		      (ctx.methods.write-delimiter
 		       #'ctx #'ctx ".methods.write-delimiter"))
-     #'(do-write (wr 0)
-         (ctx.methods.write-begin writer v ctx)
-         (let* ((len   (:- (v-length v) :fixnum))
-                (len-1 (fx- len 1)))
-           (let loop ((i 0 :- :fixnum) (wr wr :- :fixnum)) => :fixnum
-                (cond
-                 ((fx< i len-1)
-                  (do-write (wr wr)
-                    (ctx.methods.write-method writer (v-ref v i) ctx)
-                    (ctx.methods.write-delimiter writer ctx)
-                    (loop (fx+ i 1) wr)))
-                 ((fx< i len)
-		  (ctx.methods.write-method writer (v-ref v i) ctx))
-                 (else 0))))
-	 (ctx.methods.write-end writer ctx)
-         wr))))
+     #'(let ((wr (ctx.methods.write-begin writer v ctx))
+             (ended? #f))
+         (:- (unwind-protect
+               (begin
+                 (let* ((len   (:- (v-length v) :fixnum))
+                        (len-1 (fx- len 1)))
+                   (set! wr
+                     (fx+ wr
+                          (let loop ((i 0 :- :fixnum) (acc 0 :- :fixnum)) => :fixnum
+                               (cond
+                                ((fx< i len-1)
+                                 (do-write (acc acc)
+                                   (ctx.methods.write-method writer (v-ref v i) ctx)
+                                   (ctx.methods.write-delimiter writer ctx)
+                                   (loop (fx+ i 1) acc)))
+                                ((fx< i len)
+                                 (fx+ acc (ctx.methods.write-method writer (v-ref v i) ctx)))
+                                (else acc))))))
+                 (set! ended? #t)
+                 (fx+ wr (ctx.methods.write-end writer ctx)))
+               (unless ended?
+                 (ignore-errors (ctx.methods.write-end writer ctx))))
+             :fixnum)))))
 
 (defobject-writer :u8vector (write-u8vector writer v ctx)
-  (do-write-hvector writer v ctx
-                   ##u8vector-length
-                   ##u8vector-ref
-                   write-integer))
+  (let ((bulk (try-BulkWriteTraits (&interface-instance-object ctx.methods))))
+    (if bulk
+      (BulkWriteTraits-write-u8vector bulk writer v ctx)
+      (do-write-hvector writer v ctx
+                        ##u8vector-length
+                        ##u8vector-ref
+                        write-integer))))
 
 (defobject-writer :u16vector (write-u16vector writer v ctx)
   (do-write-hvector writer v ctx

@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; buffered output
 (import :std/error
+        :std/sync/atomic
         ../interface/base
         ../interface/bio
         ./types
@@ -72,7 +73,7 @@
            (__drain! bio buf whi)
            (__retry bio u8))))))
   ((_ output-buffer u8)
-   (__bio-write-u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
+   (__bio-write-u8 output-buffer u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
 
 (defrules __bio-flush-output ()
   ((_ output-buffer __drain!)
@@ -88,17 +89,20 @@
 (defrules __bio-close-output ()
   ((_ output-buffer __close __drain!)
    (using (bio output-buffer :- basic-output-buffer)
-     (let (exn #f)
-       (unless bio.closed?
-         (set! bio.closed? #t)
-         (with-catch (lambda (e) (set! exn e)) (cut __drain! bio bio.buf bio.whi))
-         (when bio.cached?
-           (buffer-cache.put! bio.buf))
-         (set! bio.buf #f)
-         (__close bio)
+     (when (%bio-try-claim-close! basic-buffer bio)
+       (let ((exn #f)
+             (buf (%bio-take-field! basic-buffer bio buf))
+             (whi bio.whi))
+         (unwind-protect
+           (unwind-protect
+             (when (and buf (fx> whi 0))
+               (with-catch (lambda (e) (set! exn e)) (cut __drain! bio buf whi)))
+             (when (and buf bio.cached?)
+               (buffer-cache.put! buf)))
+           (__close bio))
          (when exn (raise exn))))))
   ((_ output-buffer)
-   (__bio-close-output __bio-output-buffer-close __bio-output-buffer-drain!)))
+   (__bio-close-output output-buffer __bio-output-buffer-close __bio-output-buffer-drain!)))
 
 ;; Ensures room for n bytes at whi and returns the u8vector that holds
 ;; [whi, whi + n), the buffer's buf; the caller writes the bytes there and
@@ -129,10 +133,25 @@
         (let (size (max (+ whi n) (* 2 (u8vector-length buf))))
           (unless (fixnum? size)
             (raise-bad-argument bio-output-reserve! "buffer size" n))
-          (let (new-buf (make-u8vector size))
+          (let ((new-buf (make-u8vector size)))
             (subu8vector-move! buf 0 whi new-buf 0)
-            (when bio.cached?
-              (buffer-cache.put! buf))
-            (set! bio.buf new-buf)
-            (set! bio.cached? #f))))))
-  bio.buf)
+            ;; Atomically publish new-buf and clear cached? so concurrent close
+            ;; can never double-return the replaced buffer to buffer-cache (Model 61).
+            (let ((put-old?
+                   (let ()
+                     (declare (not interrupts-enabled))
+                     (let ((was-cached? bio.cached?))
+                       (if (eq? (struct-atomic-cas! basic-buffer bio buf buf new-buf sequentially-consistent) buf)
+                         (begin
+                           (set! bio.cached? #f)
+                           was-cached?)
+                         #f)))))
+              (cond
+               (put-old?
+                (buffer-cache.put! buf))
+               ((not (eq? (struct-atomic-ref basic-buffer bio buf acquire) new-buf))
+                (raise-io-closed bio-output-reserve! "buffer closed")))))))))
+  (let ((cur (struct-atomic-ref basic-buffer bio buf acquire)))
+    (unless cur
+      (raise-io-closed bio-output-reserve! "buffer closed"))
+    cur))

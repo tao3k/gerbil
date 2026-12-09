@@ -2,7 +2,8 @@
 ;;; (C) Gerbil contributors
 ;;; OS signal handler interface
 
-(import :std/error
+(import :gerbil/runtime/thread
+        :std/error
         :std/ffi
         :std/log
         :std/time/timeout
@@ -58,10 +59,12 @@
          (do-syscall (ffi-make-signal-pipe pipe))
          (let* ((read-fd (ffi-signal-pipe-read-fd pipe))
                 (write-fd (ffi-signal-pipe-write-fd pipe))
-                (device #f))
+                (device #f)
+                (read-fd-taken? #f))
            (try
-            (let (raw (__open-raw-device 'signal-handler read-fd DIRECTION-IN))
-              (set! device (OSDevice raw read-fd DIRECTION-IN)))
+            (set! read-fd-taken? #t)
+            (set! device (__make-os-device-from-fd 'signal-handler read-fd DIRECTION-IN
+                                                   (lambda (raw fd dir) (OSDevice raw fd dir))))
             (ffi-set-signal-write-fd! write-fd)
             (struct-instance-init!
              self
@@ -75,12 +78,15 @@
             ;; descriptors, but not other native threads; child wakeups can reach
             ;; the parent's pipe without a child dispatcher. Define child-state
             ;; reinitialization for both green-thread and multi-processor runtimes.
-            (spawn/name 'signal-handler signal-handler-wait self)
+            (spawn-thread (cut with-exception-stack-trace (cut signal-handler-wait self))
+                          'signal-handler (system-thread-group))
             (catch (e)
               (ffi-set-signal-write-fd! -1)
-              (if device
-                (with-catch void (cut device-close (:- device OSDevice)))
-                (with-catch void (cut __close-fd read-fd)))
+              (cond
+               (device
+                (with-catch void (cut device-close (:- device OSDevice))))
+               ((not read-fd-taken?)
+                (with-catch void (cut __close-fd read-fd))))
               (with-catch void (cut __close-fd write-fd))
               (raise e)))))))
 
@@ -174,7 +180,7 @@ extern int pipe2(int pipefd[2], int flags);
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2,
                "signal handling requires lock-free unsigned int atomics");
 
-static volatile sig_atomic_t ffi_signal_write_fd = -1;
+static _Atomic int ffi_signal_write_fd = -1;
 static _Atomic unsigned int ffi_signal_pending[UCHAR_MAX + 1];
 static _Atomic unsigned int ffi_signal_wake_outstanding;
 static int ffi_signal_cursor = 1;
@@ -229,7 +235,7 @@ static void ffi_signal_dispatch(int signo)
 {
   int saved_errno = errno;
   unsigned char message = 0;
-  int fd = (int)ffi_signal_write_fd;
+  int fd = atomic_load_explicit(&ffi_signal_write_fd, memory_order_acquire);
   ffi_signal_mark_pending(signo);
   /* Keep at most one queued or in-flight wake byte. */
   if (fd >= 0 &&
@@ -239,6 +245,10 @@ static void ffi_signal_dispatch(int signo)
     do {
       result = write(fd, &message, sizeof(message));
     } while (result < 0 && errno == EINTR);
+    if (result <= 0 && (result == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))) {
+      atomic_store_explicit(
+        &ffi_signal_wake_outstanding, 0, memory_order_seq_cst);
+    }
   }
   errno = saved_errno;
 }
@@ -299,7 +309,7 @@ END-C
 
    (def-C (ffi-set-signal-write-fd! (fd :- :fixnum))
      => :void
-     "(ffi_signal_write_fd = ___arg1)")
+     "atomic_store_explicit(&ffi_signal_write_fd, ___arg1, memory_order_release)")
 
    (def-C (ffi-begin-pending-signal-scan!)
      => :void
@@ -340,8 +350,14 @@ END-C
               (default-handlers (make-vector SIGMAX no-signal-handler))
               (kq (kqueue))
               (mx (make-mutex 'signal-handler)))
-         (struct-instance-init! self handlers default-handlers kq mx)
-         (spawn/name 'signal-handler signal-handler-wait self))))
+         (with-catch
+          (lambda (e)
+            (ignore-errors (kqueue-close kq))
+            (raise e))
+          (lambda ()
+            (struct-instance-init! self handlers default-handlers kq mx)
+            (spawn-thread (cut with-exception-stack-trace (cut signal-handler-wait self))
+                          'signal-handler (system-thread-group)))))))
 
    (def (signal-handler-wait (sh : signal-handler))
      => :void
@@ -357,22 +373,17 @@ END-C
                 (when (fx< i n)
                   (if (fxzero? (fxand (kevent-flags events i) EV_ERROR))
                     (when (fx= (kevent-filter events i) EVFILT_SIGNAL)
-                      (let (event-handler
-                            (do-with-lock mx
-                              (vector-ref
-                               handlers
-                               (:- (kevent-ident events i) :fixnum))))
-                        ;; TODO: consider exposing the occurrence count in
-                        ;; kevent-data. This API currently delivers a notification,
-                        ;; not one callback per occurrence; handlers must drain
-                        ;; underlying state (e.g. all exited children for SIGCHLD).
-                        (when event-handler
-                          (signal-handler-dispatch
-                           (:- event-handler :procedure)))))
-                    (raise-os-error signal-handler-wait
-                                    EIO
-                                    (kevent-data events i)
-                                    signal-handler-wait))
+                      (let ((signo (kevent-ident events i)))
+                        (when (and (fixnum? signo) (fx> signo 0) (fx< signo SIGMAX))
+                          (let (event-handler
+                                (do-with-lock mx
+                                  (vector-ref handlers (:- signo :fixnum))))
+                            (when event-handler
+                              (signal-handler-dispatch
+                               (:- event-handler :procedure)))))))
+                    (log.error "kqueue EV_ERROR on signal event"
+                               errno: (kevent-data events i)
+                               ident: (kevent-ident events i)))
                   (event-loop (fx1+ i))))))
           (wait-loop)))
       (catch (e)

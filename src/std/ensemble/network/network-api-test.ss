@@ -8,8 +8,10 @@
            :std/error
            :std/interface
            :std/io
+           (only-in :std/os/sockaddr sockaddr_un-path-max)
            :std/crypto/pkey
            :std/net/address
+           :std/os/sockaddr
            :std/sync/threads
            :std/time/time
            :std/time/timeout
@@ -41,26 +43,46 @@
    ;; these test-module hooks and interpreted implement bindings differ.
    (defsyntax (api-owner-fault-module stx)
      (syntax-case stx ()
-       ((_ name path)
+       ((_ name (path ...))
         (let ((hooks '((network-setup-connected! . connected)
                        (network-setup-identified! . identified)
                        (network-setup-cleanup! . cleaned)
                        (network-session-finished! . finished)
                        (network-setup-complete! . confirmed)))
+              (seen-imports [])
               (hook-count 0) (activations 0) (open-locks 0) (construction-locks 0)
               (waits 0) (policies 0))
-          (def (absolute-import form)
+          (def (rewrite-import-sym sym)
+            (let (text (symbol->string sym))
+              (cond
+               ((and (>= (string-length text) 6) (equal? (substring text 0 6) "../../"))
+                (string->symbol (string-append ":std/ensemble/" (substring text 6 (string-length text)))))
+               ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
+                (string->symbol (string-append ":std/ensemble/network/" (substring text 3 (string-length text)))))
+               ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
+                #f)
+               (else sym))))
+          (def (rewrite-import-entry entry)
             (cond
-             ((pair? form) (map absolute-import form))
-             ((symbol? form)
-              (let (text (symbol->string form))
-                (cond
-                 ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
-                  (string->symbol (string-append ":std/ensemble/" (substring text 3 (string-length text)))))
-                 ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
-                  (string->symbol (string-append ":std/ensemble/network/" (substring text 2 (string-length text)))))
-                 (else form))))
-             (else form)))
+             ((symbol? entry) (rewrite-import-sym entry))
+             ((pair? entry)
+              (let (head (car entry))
+                (if (and (memq head '(only-in except-in rename-in prefix-in))
+                         (pair? (cdr entry)) (symbol? (cadr entry)))
+                  (let (mod (rewrite-import-sym (cadr entry)))
+                    (and mod (cons head (cons mod (cddr entry)))))
+                  entry)))
+             (else entry)))
+          (def (absolute-import form)
+            (let loop ((rest (cdr form)) (acc []))
+              (if (null? rest)
+                (if (null? acc) '(begin) (cons 'import (reverse acc)))
+                (let (entry (rewrite-import-entry (car rest)))
+                  (if (and entry (not (member entry seen-imports)))
+                    (begin
+                      (set! seen-imports (cons entry seen-imports))
+                      (loop (cdr rest) (cons entry acc)))
+                    (loop (cdr rest) acc))))))
           (def (activate-hook form)
             (cond
              ((equal? form '(network-wait! self (seconds->time wait-deadline)))
@@ -105,23 +127,29 @@
                (let (hook (and (pair? (cadr form)) (assq (caadr form) hooks)))
                  (if hook
                    (let* ((stage (cdr hook))
+                          (ret-type (if (eq? stage 'finished) ':boolean ':void))
                           (body (activate-hook (cddddr form)))
                           (call `((current-network-hook) ',stage setup
                                   ,(if (memq stage '(cleaned finished)) #f 'candidate))))
-                     (unless (and (eq? (caddr form) '=>) (eq? (cadddr form) ':void))
+                     (unless (and (eq? (caddr form) '=>) (eq? (cadddr form) ret-type))
                        (error "Owner hook signature changed" (car hook)))
                      (set! hook-count (+ hook-count 1))
-                     `(def ,(cadr form) => :void
-                        ,@(if (eq? stage 'confirmed) (cons call body) (append body [call '(void)]))))
+                     `(def ,(cadr form) => ,ret-type
+                        ,@(cond
+                           ((eq? stage 'confirmed) (cons call body))
+                           ((eq? stage 'finished)
+                            `((let (result (begin ,@body)) ,call result)))
+                           (else (append body [call '(void)])))))
                    (activate-hook form))))
               (else form)))
-          (let (forms
-                (call-with-input-file (gx#core-resolve-path #'path (stx-source stx))
-                  (lambda (port)
-                    (let loop ((result []))
-                      (let (form (read port))
-                        (if (eof-object? form) (reverse result)
-                            (loop (cons (instrument form) result))))))))
+          (def (load-file p)
+            (call-with-input-file (gx#core-resolve-path p (stx-source stx))
+              (lambda (port)
+                (let loop ((result []))
+                  (let (form (read port))
+                    (if (eof-object? form) (reverse result)
+                        (loop (cons (instrument form) result))))))))
+          (let (forms (apply append (map load-file (syntax->list #'(path ...)))))
             (unless (and (= hook-count (length hooks)) (= activations 1)
                          (= open-locks 1) (= construction-locks 1) (= waits 1) (= policies 2))
               (error "Owner source hook boundaries changed"
@@ -135,7 +163,9 @@
                  (def current-network-policy-hook (make-parameter (lambda (conn seed) (void))))
                  ,@forms)))))))
 
-   (api-owner-fault-module api-owner-fault "network.ss")
+   (api-owner-fault-module api-owner-fault
+     ("network/owner.ss" "network/types.ss" "network/setup.ss"
+      "network/accept.ss" "network/supervisor.ss"))
    (import (prefix-in api-owner-fault fault#))
 
    ;; Only the application monitor is a fixture. Networks, Connections, Streams,
@@ -334,7 +364,16 @@
                (unwind-protect
                  (using (ctx-b (open-capability-context ":memory:" store) :- CapabilityContext)
                    (unwind-protect
-                     (let (dir (make-temporary-file-name "network-api-"))
+                     (let (dir (parameterize ((current-temporary-directory
+                                               (let ((tmp (current-temporary-directory)))
+                                                 ;; Keep AF_UNIX socket paths within OS sizeof(sun_path)
+                                                 ;; when TMPDIR is a deep path (e.g. macOS /var/folders/...).
+                                                 (if (and (eq? mode 'unix)
+                                                          (fx> (fx+ (string-length tmp) 72) (sockaddr_un-path-max))
+                                                          (file-exists? "/tmp"))
+                                                   "/tmp"
+                                                   tmp))))
+                                 (make-temporary-file-name "network-api-")))
                        (unwind-protect
                          (begin
                            (create-directory dir)

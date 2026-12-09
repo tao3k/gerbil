@@ -7,13 +7,13 @@
 (export (import: :gerbil/core)
         (for-syntax read-module-body))
 
-(module <extern>
+(module Extern
   (extern namespace: #f
     __make-readtable
     __readtable-bracket-keyword-set!)
   (export #t))
 
-(import (for-syntax <extern>))
+(import (for-syntax Extern))
 
 (begin-syntax
   (def *readtable*

@@ -76,7 +76,9 @@
   ;; Used by the format call paths (format.ss, api.ss), not stored in FormatOpt.
   (def __integer-conversions
     [[#\b #\b  2 #f]   ; binary
+     [#\B #\b  2 #t]   ; binary uppercase
      [#\o #\o  8 #f]   ; octal
+     [#\O #\o  8 #t]   ; octal uppercase
      [#\d #f  10 #f]   ; decimal
      [#\x #\x 16 #f]   ; hex lowercase
      [#\X #\x 16 #t]])) ; hex uppercase
@@ -101,7 +103,7 @@
                                #'(option ...)))
                          (contract-string
                           (string-append "format." (symbol->string (stx-e #'slot))))
-                         (slot-key (symbol->keyword (stx-e #'elot))))
+                         (slot-key (symbol->keyword (stx-e #'slot))))
                       #'(cond
                          clause ...
                          (else
@@ -170,7 +172,7 @@
 
 (defsyntax-case @derive-format-env ()
   ((_ ctx (slot value setf!) ...)
-   (and (identifier? #'env)
+   (and (identifier? #'ctx)
         (andmap identifier? #'(slot ...)))
    (with-identifiers ((fenv 'fenv)
 		      (fenv.opt #'fenv #'fenv ".opt")

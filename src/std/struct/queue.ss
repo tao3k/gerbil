@@ -19,7 +19,7 @@
         in-queue)
 
 (defstruct Queue ((front  :- :list)
-                  (back   :- :pair)
+                  (back   :? :pair)
                   (length :- :fixnum))
   constructor: :init!
   final: #t)
@@ -27,6 +27,7 @@
 (defmethod {:init! Queue}
   (lambda (self)
     (set! self.front [])
+    (set! self.back #f)
     (set! self.length 0)))
 
 (def (queue-empty? (q : Queue))
@@ -39,51 +40,55 @@
 
 (def (enqueue! (q : Queue) v)
   => :void
-  (if (null? q.front)
-    (let (front [v])
-      (set! q.front front)
-      (set! q.back front)
-      (set! q.length 1))
-    (let (new-back [v])
-      (set! (cdr (:- q.back :pair)) new-back)
-      (set! q.back new-back)
-      (set! q.length (fx1+ q.length)))))
+  (let ((cell [v]))
+    (if (null? q.front)
+      (begin
+        (set! q.front cell)
+        (set! q.back cell)
+        (set! q.length 1))
+      (begin
+        (set! (cdr (:- q.back :pair)) cell)
+        (set! q.back cell)
+        (set! q.length (fx1+ q.length))))))
 
 (def (enqueue-front! (q : Queue) v)
   => :void
-  (if (queue-empty? q)
-    (enqueue! q v)
-    (let (new-front (cons v q.front))
-      (set! q.front new-front)
-      (set! q.length (fx1+ q.length)))))
+  (let ((front q.front))
+    (if (null? front)
+      (let ((cell [v]))
+        (set! q.front cell)
+        (set! q.back cell)
+        (set! q.length 1))
+      (begin
+        (set! q.front (cons v front))
+        (set! q.length (fx1+ q.length))))))
 
 (def (dequeue! (q : Queue) (default absent-value))
   => :t
-  (cond
-   ((eq? q.front q.back)
-    (let (v (car q.front))
-      (set! q.front [])
-      (set! q.back #f)
-      (set! q.length 0)
-      v))
-   ((pair? q.front)
-    (let ((v (car (:- q.front :pair)))
-          (new-front (cdr (:- q.front :pair))))
-      (set! q.front new-front)
-      (set! q.length (fx1- q.length))
-      v))
-   ((eq? default absent-value)
-    (raise-context-error dequeue! "cannot dequeue; empty queue" q))
-   (else default)))
+  (let ((front q.front))
+    (if (pair? front)
+      (let ((v (##car front))
+            (next (##cdr front)))
+        (set! q.front next)
+        (if (null? next)
+          (begin
+            (set! q.back #f)
+            (set! q.length 0))
+          (set! q.length (fx1- q.length)))
+        v)
+      (if (eq? default absent-value)
+        (raise-context-error dequeue! "cannot dequeue; empty queue" q)
+        default))))
 
 (def (queue-peek (q : Queue) (default absent-obj))
   => :t
-  (cond
-   ((pair? q.front)
-    (car (:- q.front :pair)))
-   ((eq? default absent-obj)
-    (raise-context-error queue-peek "cannot peek; empty queue" q))
-   (else default)))
+  (let ((front q.front))
+    (cond
+     ((pair? front)
+      (##car front))
+     ((eq? default absent-obj)
+      (raise-context-error queue-peek "cannot peek; empty queue" q))
+     (else default))))
 
 (def (queue->list (q : Queue))
   => :list
@@ -95,9 +100,7 @@
 (implement Iterator QueueIterator
   (next!
    (lambda (self)
-     (if (queue-empty? self.q)
-       #!eof
-       (dequeue! self.q)))))
+     (dequeue! self.q #!eof))))
 
 ;; Traverse the existing links without copying or consuming the queue.
 ;; This is not a snapshot; callers must not mutate the queue during iteration.

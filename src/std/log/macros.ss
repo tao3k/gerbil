@@ -41,13 +41,21 @@
            (deflogr log.verbose   VERBOSE  name log.level log.log)
            (deflogf log.verbosef  VERBOSE  name log.level log.log))))))
 
-(defrule (deflogr id level source get-level log-it)
-  (defrule (id msg arg (... ...))
-    (when (fx<= level (get-level))
-      (log-it
-       (Record (current-time-coarse)
-               level 'source msg
-               (wacollect arg (... ...)))))))
+(defrules deflogr ()
+  ((_ id level source get-level log-it)
+   (defrules id ()
+     ((_ msg)
+      (when (fx<= level (get-level))
+        (log-it
+         (Record (current-time-coarse)
+                 level 'source msg
+                 (wanull)))))
+     ((_ msg arg (... ...))
+      (when (fx<= level (get-level))
+        (log-it
+         (Record (current-time-coarse)
+                 level 'source msg
+                 (wacollect arg (... ...)))))))))
 
 (defrule (deflogf id level source get-level log-it)
   (defrule (id fmt arg (... ...))

@@ -3,6 +3,7 @@
 ;;; interface unit-test
 (import :std/test
         :std/interface
+        (only-in :gerbil/runtime/interface CastError?)
         (only-in :gerbil/runtime/error contract-violation-error?))
 (export interface-test)
 
@@ -196,4 +197,16 @@
       (check (C-a (C yb) 1) => 4)
       (check (C-b (C yb) 1) => 0)
       (check (C-c (C yb) 1) => 2)
-      (check (A-a (A yc) 1) => 4))))
+      (check (A-a (A yc) 1) => 4))
+
+    (test-case "M23: @call-interface-method, typed fallback, and class-interface-prototype negative cache"
+      (def x (make-X 5))
+      (check (@call-interface-method A a x 3) => 8)
+      (defcall-interface-method/fallback A a (call-a-fb obj arg) (lambda (o a) -1) : :fixnum)
+      (check (call-a-fb x 4) => 9)
+      (check (call-a-fb 99 4) => -1)
+      ;; Populate negative #!void cache via try-A on a non-conforming struct, then verify
+      ;; class-interface-prototype raises CastError rather than returning #!void.
+      (defstruct NoA (v))
+      (check (try-A (make-NoA 1)) => #f)
+      (check-exception (class-interface-prototype NoA::t (@interface-descriptor A) A::t) CastError?))))

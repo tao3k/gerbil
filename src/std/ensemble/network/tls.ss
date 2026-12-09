@@ -6,6 +6,7 @@
         :std/crypto/libcrypto
         :std/crypto/pkey
         :std/encoding/base32
+        :std/encoding/base64
         :std/ffi
         ../ucan/did)
 (export #t)
@@ -27,17 +28,16 @@
 
 ;; Encode the complete Ed25519 multicodec/key payload as lowercase, unpadded
 ;; Base32. Its 55-character label plus .internal fits the 64-byte X509 CN limit.
-;; Do not include a multibase prefix. Decode first so equivalent DID spellings
-;; produce the same DNS-safe name, and release the temporary public key.
+;; Do not include a multibase prefix. Normalize first so equivalent DID spellings
+;; produce the same DNS-safe name without allocating a temporary OpenSSL EVP_PKEY.
 (def (did->hostname (did : :string))
   => :string
-  (let (pubk (did->public-key did))
-    (unwind-protect!
-      (string-append
-       (base32-encode (u8vector-append DID-KEY-ED25519-code (public-key->bytes pubk))
-                      padding: #f lowercase: #t)
-       ".internal")
-      (foreign-release! (PubKey-key pubk)))))
+  (let* ((canonical (normalize-did did))
+         (payload (base64-substring->u8vector canonical 9 55
+                                              no-padding: #t urlsafe: #t)))
+    (string-append
+     (base32-encode payload padding: #f lowercase: #t)
+     ".internal")))
 
 ;; Extract the claimed common name and canonical DID derived from the certificate
 ;; key, not from its name. The caller must compare the DID with the expected peer:

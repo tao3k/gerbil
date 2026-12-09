@@ -6,7 +6,8 @@
         :std/misc/ports
         :std/misc/process
         :std/source
-        :std/text/pregexp)
+        :std/text/pregexp
+        (only-in :gerbil/tools/gxtest order-parallel-files test-file-heavy?))
 (export gxtest-test)
 
 (def tool-source (path-expand "gxtest.ss" (this-source-directory)))
@@ -22,11 +23,29 @@
 (def (run-cli (directory : :string) (args : :list)
               (collect : :procedure := read-all-as-string))
   (def status #f)
+  (def effective-args
+    (if (or (member "--cache-dir" args)
+            (member "--no-cache" args)
+            (member "-h" args)
+            (member "--help" args))
+      args
+      (cons "--no-cache" args)))
+  (def env
+    (cons* "GERBIL_HOST_SCHEDULER=0"
+           "GERBIL_SHARED_JOBSERVER=0"
+           (filter-map
+            (lambda (entry)
+              (let ((k (car entry)))
+                (and (not (member k '("GERBIL_HOST_SCHEDULER"
+                                      "GERBIL_SHARED_JOBSERVER"
+                                      "GERBIL_JOBSERVER")))
+                     (string-append k "=" (cdr entry)))))
+            (get-environment-variables))))
   (def output
     (invoke (path-expand "~~bin/gxi")
             ["-e" (object->string `(import ,tool-source))
-             "-e" (object->string `(main ,@args))]
-            directory: directory coprocess: collect
+             "-e" (object->string `(main ,@effective-args))]
+            directory: directory environment: env coprocess: collect
             stdout-redirection: #t stderr-redirection: #t
             check-status: (lambda (value _) (set! status value))))
   (values status output))
@@ -291,4 +310,621 @@
             (lambda (value)
               (let-values (((status _) (run-cli directory ["--parallel" value])))
                 (check (zero? status) => #f)))
-            '("0" "-1" "1.5" "nope")))))))
+            '("0" "-1" "1.5" "nope")))))
+
+    (test-case "installed gxtest and gerbil test load expander and build support"
+      (call-with-temporary-directory "gxtest-installed-"
+        (lambda (directory)
+          (write-fixture directory "support-test.ss"
+            '((import :std/test :std/make)
+              (export support-test)
+              (def support-test
+                (test-suite "support"
+                  (test-case "make proc available"
+                    (check (procedure? make) => #t))))))
+          (let ((gxtest (path-expand "~~bin/gxtest"))
+                (gerbil (path-expand "~~bin/gerbil"))
+                (override (path-expand "override" directory)))
+            (create-directory* (path-expand "std" override))
+            (when (file-exists? gxtest)
+              (let (status #f)
+                (invoke gxtest ["-q" "support-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0)))
+            (when (file-exists? gerbil)
+              (let (status #f)
+                (invoke gerbil ["test" "-q" "support-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0))
+              ;; A load-path entry containing std/ must fall back cleanly instead of
+              ;; bypassing load-path overrides via a precompiled AOT tool.
+              (let* ((status #f)
+                     (existing (getenv "GERBIL_LOADPATH" #f))
+                     (loadpath (if (and existing (not (string-empty? existing)))
+                                 (string-append override ":" existing)
+                                 override))
+                     (env (cons (string-append "GERBIL_LOADPATH=" loadpath)
+                                (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                                     (filter (lambda (e) (not (string=? (car e) "GERBIL_LOADPATH")))
+                                             (get-environment-variables))))))
+                (invoke gerbil ["test" "-q" "support-test.ss"]
+                        directory: directory
+                        environment: env
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0)))
+            (let ((bundle (path-expand "~~lib/libgerbil-std.o1"))
+                  (gxi (path-expand "~~bin/gxi")))
+              (when (and (file-exists? bundle) (file-exists? gxi))
+                (let* ((status #f)
+                       (output
+                        (invoke gxi
+                                ["-e" "(import :std/encoding/json :std/db/sqlite)"
+                                 "-e" "(displayln (list __shared-bundle-state (json->string (hash (ok #t)))))"]
+                                directory: directory
+                                coprocess: read-all-as-string
+                                stdout-redirection: #t stderr-redirection: #t
+                                check-status: (lambda (value _) (set! status value)))))
+                  (check status => 0)
+                  (check (and (pregexp-match "ready \\{\"ok\":true\\}" output) #t) => #t)
+                  ;; Verify all std/* phases load directly from libgerbil-std.o1
+                  ;; without needing redundant standalone .o1 images on disk, and
+                  ;; share static/std__*.o with libgerbil without double-registration.
+                  (check (file-exists? (path-expand "~~lib/std/make/build/engine~0.o1")) => #f)
+                  (check (file-exists? (path-expand "~~lib/std/make.o1")) => #f)
+                  (check (file-exists? (path-expand "~~lib/static/std__make__build__engine.o")) => #t)
+                  (let* ((prev-mod (##lookup-registered-module 'std__make__build__engine))
+                         (_ (load-module "std/make/build/engine~0"))
+                         (after-mod (##lookup-registered-module 'std__make__build__engine)))
+                    (check (not (not after-mod)) => #t)
+                    (when prev-mod
+                      (check (eq? prev-mod after-mod) => #t))))
+                ;; Verify third-party packages built with std/make emit and load
+                ;; their own libgerbil-bundle.o1 alongside libgerbil-std.o1.
+                (let* ((pkg-src (path-expand "pkg-src" directory))
+                       (pkg-lib (path-expand "pkg-lib" directory))
+                       (pkg-bin (path-expand "pkg-bin" directory))
+                       (status #f))
+                  (create-directory* pkg-src)
+                  (call-with-output-file (path-expand "gerbil.pkg" pkg-src)
+                    (lambda (p) (write '(package: bundle-pkg) p) (newline p)))
+                  (write-fixture pkg-src "a.ss"
+                    '((export pkg-a)
+                      (def (pkg-a) 21)))
+                  (write-fixture pkg-src "b.ss"
+                    '((import ./a)
+                      (export pkg-b)
+                      (def (pkg-b) (* 2 (pkg-a)))))
+                  (let (build-out
+                        (invoke gxi
+                                ["-e"
+                                 (string-append
+                                  "(import :std/make)"
+                                  "(make '(\"a\" \"b\")"
+                                  " srcdir: " (object->string pkg-src)
+                                  " libdir: " (object->string pkg-lib)
+                                  " bindir: " (object->string pkg-bin)
+                                  " parallelize: 4"
+                                  " force: #t)")]
+                                directory: pkg-src
+                                coprocess: read-all-as-string
+                                stdout-redirection: #t stderr-redirection: #t
+                                check-status: (lambda (value _) (set! status value))))
+                    (check status => 0)
+                    (unless (file-exists? (path-expand "libgerbil-bundle.o1" pkg-lib))
+                      (display build-out))
+                    (check (file-exists? (path-expand "libgerbil-bundle.o1" pkg-lib)) => #t)
+                    ;; Bundle-only package compilation skips standalone .o1 images
+                    ;; and pure loader .o objects.
+                    (check (file-exists? (path-expand "bundle-pkg/a.o1" pkg-lib)) => #f)
+                    (check (file-exists? (path-expand "bundle-pkg/a~0.o1" pkg-lib)) => #f)
+                    (check (file-exists? (path-expand "bundle-pkg/b.o1" pkg-lib)) => #f)
+                    (check (file-exists? (path-expand ".bundle-obj/bundle-pkg/a.o" pkg-lib)) => #f)
+                    (check (file-exists? (path-expand ".bundle-obj/bundle-pkg/b.o" pkg-lib)) => #f))
+                  (let* ((existing (getenv "GERBIL_LOADPATH" #f))
+                         (loadpath (if (and existing (not (string-empty? existing)))
+                                     (string-append pkg-lib ":" existing)
+                                     pkg-lib))
+                         (env (cons (string-append "GERBIL_LOADPATH=" loadpath)
+                                    (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                                         (filter (lambda (e) (not (string=? (car e) "GERBIL_LOADPATH")))
+                                                 (get-environment-variables)))))
+                         (out
+                          (invoke gxi
+                                  ["-e" "(import :bundle-pkg/b :std/encoding/json)"
+                                   "-e" "(displayln (list (pkg-b) __shared-bundle-state (hash-length __shared-bundles) (json->string (hash (v (pkg-b))))))"]
+                                  directory: directory
+                                  environment: env
+                                  coprocess: read-all-as-string
+                                  stdout-redirection: #t stderr-redirection: #t
+                                  check-status: (lambda (value _) (set! status value)))))
+                    (check status => 0)
+                    (check (and (pregexp-match "\\(42 ready [2-9] \\{\"v\":42\\}\\)" out) #t) => #t)
+                    ;; Concurrent multi-thread load-module stress test across
+                    ;; libgerbil-bundle.o1 and libgerbil-std.o1 simultaneously.
+                    (let (conc-out
+                          (invoke gxi
+                                  ["-e"
+                                   "(let ((ts (map (lambda (i) (spawn (lambda () (load-module \"bundle-pkg/b\") (load-module \"std/encoding/json\") (load-module \"std/db/sqlite\") i))) (iota 8)))) (for-each thread-join! ts) (displayln (list 'concurrent-ok (length ts) __shared-bundle-state)))"]
+                                  directory: directory
+                                  environment: env
+                                  coprocess: read-all-as-string
+                                  stdout-redirection: #t stderr-redirection: #t
+                                  check-status: (lambda (value _) (set! status value))))
+                      (check status => 0)
+                      (check (and (pregexp-match "\\(concurrent-ok 8 ready\\)" conc-out) #t) => #t))
+                    ;; Disk override precedence: recompiling a.ss twice to .o1/.o2
+                    ;; without rebuilding libgerbil-bundle.o1 must serve the new
+                    ;; disk image (200) instead of stale bundled code (42).
+                    (write-fixture pkg-src "a.ss"
+                      '((export pkg-a)
+                        (def (pkg-a) 50)))
+                    (let (gxc (path-expand "~~bin/gxc"))
+                      (invoke gxc ["-d" pkg-lib (path-expand "a.ss" pkg-src)]
+                              directory: pkg-src
+                              environment: env
+                              coprocess: read-all-as-string
+                              stdout-redirection: #t stderr-redirection: #t
+                              check-status: (lambda (value _) (set! status value)))
+                      (check status => 0)
+                      (write-fixture pkg-src "a.ss"
+                        '((export pkg-a)
+                          (def (pkg-a) 100)))
+                      (invoke gxc ["-d" pkg-lib (path-expand "a.ss" pkg-src)]
+                              directory: pkg-src
+                              environment: env
+                              coprocess: read-all-as-string
+                              stdout-redirection: #t stderr-redirection: #t
+                              check-status: (lambda (value _) (set! status value)))
+                      (check status => 0))
+                    (check (file-exists? (path-expand "bundle-pkg/a~0.o2" pkg-lib)) => #t)
+                    (let (override-out
+                          (invoke gxi
+                                  ["-e" "(import :bundle-pkg/b)"
+                                   "-e" "(displayln (list 'override (pkg-b)))"]
+                                  directory: directory
+                                  environment: env
+                                  coprocess: read-all-as-string
+                                  stdout-redirection: #t stderr-redirection: #t
+                                  check-status: (lambda (value _) (set! status value))))
+                      (check status => 0)
+                      (check (and (pregexp-match "\\(override 200\\)" override-out) #t) => #t))
+                    ;; Subsequent std/make rebuild must clean ALL stale .o1/.o2
+                    ;; disk overrides and serve the updated value (600) from the
+                    ;; relinked libgerbil-bundle.o1.
+                    (write-fixture pkg-src "a.ss"
+                      '((export pkg-a)
+                        (def (pkg-a) 300)))
+                    (invoke gxi
+                            ["-e"
+                             (string-append
+                              "(import :std/make)"
+                              "(make '(\"a\" \"b\")"
+                              " srcdir: " (object->string pkg-src)
+                              " libdir: " (object->string pkg-lib)
+                              " bindir: " (object->string pkg-bin)
+                              " parallelize: 4"
+                              " force: #t)")]
+                            directory: pkg-src
+                            coprocess: read-all-as-string
+                            stdout-redirection: #t stderr-redirection: #t
+                            check-status: (lambda (value _) (set! status value)))
+                    (check status => 0)
+                    (check (file-exists? (path-expand "bundle-pkg/a~0.o1" pkg-lib)) => #f)
+                    (check (file-exists? (path-expand "bundle-pkg/a~0.o2" pkg-lib)) => #f)
+                    (let (restored-out
+                          (invoke gxi
+                                  ["-e" "(import :bundle-pkg/b)"
+                                   "-e" "(displayln (list 'restored (pkg-b)))"]
+                                  directory: directory
+                                  environment: env
+                                  coprocess: read-all-as-string
+                                  stdout-redirection: #t stderr-redirection: #t
+                                  check-status: (lambda (value _) (set! status value))))
+                      (check status => 0)
+                      (check (and (pregexp-match "\\(restored 600\\)" restored-out) #t) => #t))))))))))
+
+    (test-case "parallel worker pool reuses workers while --isolate --parallel forces fresh processes"
+      (call-with-temporary-directory "gxtest-pool-reuse-"
+        (lambda (directory)
+          (for-each
+            (lambda (name)
+              (passing-fixture directory (string-append name "-test.ss")))
+            '("p1" "p2" "p3" "p4"))
+          ;; Pooled --parallel 2 must reuse <= 2 worker PIDs across 4 modules
+          ;; while still restoring env vars (passing-fixture checks env is unset).
+          (let-values (((status output) (run-cli directory ["--parallel" "2" "-v" "0" "."])))
+            (check status => 0)
+            (let (pids (filter (cut string-suffix? ".pid" <>) (directory-files directory)))
+              (check (<= (length pids) 2) => #t)
+              (check (>= (length pids) 1) => #t)))
+          ;; Explicit --isolate --parallel 2 must launch 4 fresh PIDs.
+          (for-each
+            (lambda (f)
+              (when (string-suffix? ".pid" f)
+                (delete-file (path-expand f directory))))
+            (directory-files directory))
+          (let-values (((status _) (run-cli directory ["--isolate" "--parallel" "2" "-v" "0" "."])))
+            (check status => 0)
+            (check (length (filter (cut string-suffix? ".pid" <>)
+                                   (directory-files directory))) => 4)))))
+
+    (test-case "reused worker pollution triggers silent isolated retry with zero false error noise"
+      (call-with-temporary-directory "gxtest-pool-retry-"
+        (lambda (directory)
+          ;; Make poison-test larger so LPT schedules it first on worker slot 1;
+          ;; sensitive-test fails if __gxtest_poison_marker is bound in the Gambit
+          ;; global table, proving the coordinator discards polluted failure output
+          ;; and retries cleanly in an isolated process.
+          (write-fixture directory "a-poison-test.ss"
+            `((import :std/test)
+              (export poison-test)
+              (def pad ,(make-string 4096 #\p))
+              (def poison-test
+                (test-suite "poison"
+                  (test-case "pollute global state"
+                    (eval '(define __gxtest_poison_marker 'leaked))
+                    (check (string-length pad) => 4096))))))
+          (write-fixture directory "b-sensitive-test.ss"
+            '((import :std/test)
+              (export sensitive-test)
+              (def sensitive-test
+                (test-suite "sensitive"
+                  (test-case "must not see leaked global"
+                    (let (leaked? (with-catch (lambda (_) #f)
+                                    (lambda () (eval '__gxtest_poison_marker) #t)))
+                      (when leaked?
+                        (displayln "POLLUTED_NOISE_MUST_NOT_APPEAR"))
+                      (check leaked? => #f)))))))
+          (write-fixture directory "c-sensitive2-test.ss"
+            '((import :std/test)
+              (export sensitive2-test)
+              (def sensitive2-test
+                (test-suite "sensitive2"
+                  (test-case "must not see leaked global 2"
+                    (let (leaked? (with-catch (lambda (_) #f)
+                                    (lambda () (eval '__gxtest_poison_marker) #t)))
+                      (when leaked?
+                        (displayln "POLLUTED_NOISE_MUST_NOT_APPEAR"))
+                      (check leaked? => #f)))))))
+          (let-values (((status output) (run-cli directory ["--parallel" "2" "-v" "0" "."])))
+            (check status => 0)
+            (check (pregexp-match "POLLUTED_NOISE_MUST_NOT_APPEAR" output) => #f)
+            (check (pregexp-match "ERROR MODULE" output) => #f)))))
+
+    (test-case "worker framing resists spoofed markers and preserves trailing fragments"
+      (call-with-temporary-directory "gxtest-pool-frame-"
+        (lambda (directory)
+          (write-fixture directory "spoof1-test.ss"
+            '((import :std/test)
+              (export spoof1-test)
+              (def spoof1-test
+                (test-suite "spoof1"
+                  (test-case "fake marker and tail"
+                    (displayln "GXTEST-DONE:fake:1:42")
+                    (display "frag-one")
+                    (force-output)
+                    (check 1 => 1))))))
+          (write-fixture directory "spoof2-test.ss"
+            '((import :std/test)
+              (export spoof2-test)
+              (def spoof2-test
+                (test-suite "spoof2"
+                  (test-case "partial utf8 and tail"
+                    (displayln "GXTEST-DONE:0-0-0:1:42")
+                    (display "frag-two")
+                    (force-output)
+                    (check 2 => 2))))))
+          (let-values (((status output) (run-cli directory ["--parallel" "2" "-v" "0" "."])))
+            (check status => 0)
+            (check (and (pregexp-match "\\[\\./spoof1-test\\.ss\\] GXTEST-DONE:fake:1:42" output) #t) => #t)
+            (check (and (pregexp-match "\\[\\./spoof1-test\\.ss\\] frag-one" output) #t) => #t)
+            (check (and (pregexp-match "\\[\\./spoof2-test\\.ss\\] frag-two" output) #t) => #t)))))
+
+    (test-case "persistent worker terminates leaked background threads between modules"
+      (call-with-temporary-directory "gxtest-pool-threads-"
+        (lambda (directory)
+          (write-fixture directory "a-leak-test.ss"
+            `((import :std/test)
+              (export leak-test)
+              (def pad ,(make-string 4096 #\t))
+              (def leak-test
+                (test-suite "leak"
+                  (test-case "spawn leaked background thread"
+                    (spawn (lambda ()
+                             (thread-sleep! 0.15)
+                             (displayln "LEAKED_THREAD_MUST_NOT_APPEAR")
+                             (force-output)))
+                    (check (string-length pad) => 4096))))))
+          (write-fixture directory "b-wait-test.ss"
+            '((import :std/test)
+              (export wait-test)
+              (def wait-test
+                (test-suite "wait"
+                  (test-case "sleep past leaked thread timer"
+                    (thread-sleep! 0.3)
+                    (check 1 => 1))))))
+          (write-fixture directory "c-wait2-test.ss"
+            '((import :std/test)
+              (export wait2-test)
+              (def wait2-test
+                (test-suite "wait2"
+                  (test-case "sleep past leaked thread timer 2"
+                    (thread-sleep! 0.3)
+                    (check 2 => 2))))))
+          (let-values (((status output) (run-cli directory ["--parallel" "2" "-v" "0" "."])))
+            (check status => 0)
+            (check (pregexp-match "LEAKED_THREAD_MUST_NOT_APPEAR" output) => #f)))))
+
+    (test-case "order-parallel-files structurally classifies and interleaves heavy and normal tests"
+      (call-with-temporary-directory "gxtest-order-"
+        (lambda (directory)
+          (let ((h-big   (path-expand "h-big-test.ss" directory))
+                (h-small (path-expand "h-small-test.ss" directory))
+                (n-big   (path-expand "n-big-test.ss" directory))
+                (n-small (path-expand "n-small-test.ss" directory)))
+            (write-fixture directory "h-big-test.ss"
+              `((import :std/test :gerbil/compiler)
+                (def pad ,(make-string 2000 #\a))))
+            (write-fixture directory "h-small-test.ss"
+              '((import :std/test)
+                (def (run) (open-process [path: "true"]))))
+            (write-fixture directory "n-big-test.ss"
+              `((import :std/test)
+                (def pad ,(make-string 4000 #\b))))
+            (write-fixture directory "n-small-test.ss"
+              '((import :std/test) (def x 1)))
+            (check (test-file-heavy? h-big) => #t)
+            (check (test-file-heavy? h-small) => #t)
+            (check (test-file-heavy? n-big) => #f)
+            (check (test-file-heavy? n-small) => #f)
+            (check (order-parallel-files [n-small h-small n-big h-big])
+                   => [h-big n-big h-small n-small])))))
+
+    (test-case "gxtest releases expanded module-context-code after evaluating test modules"
+      (call-with-temporary-directory "gxtest-ast-release-"
+        (lambda (directory)
+          (write-fixture directory "ast-release-test.ss"
+            '((import :gerbil/expander :std/source :std/test)
+              (export ast-release-test)
+              (def self-path (this-source-file))
+              (def ast-release-test
+                (test-suite "ast-release"
+                  (test-case "module-context-code is cleared before tests run"
+                    (let (ctx (import-module self-path #f #f))
+                      (check (module-context? ctx) => #t)
+                      (check (module-context-code ctx) => #f)))))))
+          (let-values (((status output) (run-cli directory ["-v" "5" "ast-release-test.ss"])))
+            (check status => 0)
+            (check (and (pregexp-match "CASE-OK module-context-code is cleared before tests run" output) #t) => #t)))))
+
+    (test-case "compiled gxtest --parallel and --isolate return exit 42 on failing module and isolate worker stdin"
+      (call-with-temporary-directory "gxtest-parallel-iso-"
+        (lambda (directory)
+          (write-fixture directory "fail-test.ss"
+            '((import :std/test)
+              (export fail-test)
+              (def fail-test
+                (test-suite "fail"
+                  (test-case "boom"
+                    (check 1 => 2))))))
+          (passing-fixture directory "ok-test.ss")
+          (write-fixture directory "stdin-a-test.ss"
+            '((import :std/test)
+              (export stdin-a-test)
+              (def stdin-a-test
+                (test-suite "stdin-a"
+                  (test-case "reads eof from isolated stdin"
+                    (check (read (current-input-port)) => #!eof))))))
+          (write-fixture directory "stdin-b-test.ss"
+            '((import :std/test)
+              (export stdin-b-test)
+              (def stdin-b-test
+                (test-suite "stdin-b"
+                  (test-case "still passes on reused worker"
+                    (check (read (current-input-port)) => #!eof))))))
+          (write-fixture directory "stdin-c-test.ss"
+            '((import :std/test)
+              (export stdin-c-test)
+              (def stdin-c-test
+                (test-suite "stdin-c"
+                  (test-case "forces worker reuse after stdin read"
+                    (check (read (current-input-port)) => #!eof))))))
+          (let ((gxtest (path-expand "~~bin/gxtest")))
+            (when (file-exists? gxtest)
+              (let ((st-par #f)
+                    (st-iso #f)
+                    (st-in #f))
+                (invoke gxtest ["--parallel" "2" "-v" "0" "fail-test.ss" "stdin-a-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-par value)))
+                (check (fxand st-par #xff) => 0)
+                (check (fxarithmetic-shift-right st-par 8) => 42)
+                ;; Use ok-test.ss under --isolate: isolated children inherit fd 0
+                ;; (which is the outer gxtest worker's open protocol pipe here).
+                (invoke gxtest ["--parallel" "2" "--isolate" "-v" "0" "fail-test.ss" "ok-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-iso value)))
+                (check (fxand st-iso #xff) => 0)
+                (check (fxarithmetic-shift-right st-iso 8) => 42)
+                (invoke gxtest ["--parallel" "2" "-v" "0" "stdin-a-test.ss" "stdin-b-test.ss" "stdin-c-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! st-in value)))
+                (check st-in => 0)))))))
+
+    (test-case "default incremental cache hits on warm run, respects --no-cache, invalidates on body-only dep/fixture edits, and never caches failures"
+      (call-with-temporary-directory "gxtest-incr-"
+        (lambda (directory)
+          (let ((cache-dir (path-expand "cache" directory))
+                (fix-dir (path-expand "b-test" directory)))
+            (create-directory fix-dir)
+            (call-with-output-file (path-expand "data.txt" fix-dir)
+              (lambda (p) (display "v1" p)))
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 10)))
+            (write-fixture directory "lib-b.ss"
+              '((export val-b)
+                (def (val-b) 20)))
+            (write-fixture directory "a-test.ss"
+              '((import :std/test "./lib-a")
+                (export a-test)
+                (def a-test
+                  (test-suite "a"
+                    (test-case "check a"
+                      (check (val-a) => 10))))))
+            (write-fixture directory "b-test.ss"
+              `((import :std/test "./lib-b")
+                (export b-test)
+                (def b-test
+                  (test-suite "b"
+                    (test-case "check b and fixture"
+                      (check (val-b) => 20)
+                      (let (s (call-with-input-file ,(path-expand "data.txt" fix-dir)
+                                (lambda (p) (read-line p #f))))
+                        (check s => "v1")))))))
+            (write-fixture directory "fail-test.ss"
+              '((import :std/test)
+                (export fail-test)
+                (def fail-test
+                  (test-suite "fail"
+                    (test-case "always fails"
+                      (check 1 => 2))))))
+            ;; 1. Cold default run (no --incremental or --parallel needed): 0 cached, 2 executed
+            (let-values (((st1 out1)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st1 => 0)
+              (check (pregexp-match "gxtest cached:" out1) => #f))
+            ;; 2. Warm default run: 2 cached, 0 executed
+            (let-values (((st2 out2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st2 => 0)
+              (check (and (pregexp-match "gxtest cached: 2 cached, 0 executed" out2) #t) => #t))
+            ;; 2b. Explicit --no-cache forces re-execution even when warm cache exists
+            (let-values (((st2b out2b)
+                          (run-cli directory ["--no-cache" "--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st2b => 0)
+              (check (pregexp-match "gxtest cached:" out2b) => #f))
+            ;; 3. Body-only edit to lib-a.ss: a-test.ss MUST re-run (and fail since val-a=99 != 10),
+            ;;    while unrelated b-test.ss MUST hit cache (1 cached, 1 executed)!
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 99)))
+            (let-values (((st3 out3)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check (not (zero? st3)) => #t)
+              (check (and (pregexp-match "gxtest cached: 1 cached, 1 executed" out3) #t) => #t))
+            ;; Restore lib-a.ss back to 10 -> hits previous valid cache!
+            (write-fixture directory "lib-a.ss"
+              '((export val-a)
+                (def (val-a) 10)))
+            (let-values (((st4 out4)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check st4 => 0)
+              (check (and (pregexp-match "gxtest cached: 2 cached, 0 executed" out4) #t) => #t))
+            ;; 4. Support fixture edit under b-test/data.txt: b-test.ss MUST re-run and fail,
+            ;;    while unrelated a-test.ss MUST stay cached (1 cached, 1 executed)!
+            (call-with-output-file (path-expand "data.txt" fix-dir)
+              (lambda (p) (display "v2" p)))
+            (let-values (((st5 out5)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "a-test.ss" "b-test.ss"])))
+              (check (not (zero? st5)) => #t)
+              (check (and (pregexp-match "gxtest cached: 1 cached, 1 executed" out5) #t) => #t))
+            ;; 5. Failing test is NEVER cached across repeated runs!
+            (let-values (((stf1 outf1)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "fail-test.ss"])))
+              (check (not (zero? stf1)) => #t)
+              (check (pregexp-match "gxtest cached:" outf1) => #f))
+            (let-values (((stf2 outf2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "fail-test.ss"])))
+              (check (not (zero? stf2)) => #t)
+              (check (pregexp-match "gxtest cached:" outf2) => #f))
+            ;; 6. Different -r filter or -D feature MUST NOT false-hit cache!
+            (let-values (((st6 out6)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "-r" "a-test" "a-test.ss"])))
+              (check st6 => 0)
+              (check (pregexp-match "gxtest cached:" out6) => #f))
+            (let-values (((st7 out7)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "-D" "extra" "a-test.ss"])))
+              (check st7 => 0)
+              (check (pregexp-match "gxtest cached:" out7) => #f))))))
+
+    (test-case "persistent Dune stat digest-db accelerates warm hits and enforces 1s mtime race-window guard"
+      (call-with-temporary-directory "gxtest-digest-db-"
+        (lambda (directory)
+          (let ((cache-dir (path-expand "cache" directory))
+                (fix-dir (path-expand "race-test" directory)))
+            (create-directory fix-dir)
+            (call-with-output-file (path-expand "val.txt" fix-dir)
+              (lambda (p) (display "v1" p)))
+            (write-fixture directory "race-test.ss"
+              `((import :std/test)
+                (export race-test)
+                (def race-test
+                  (test-suite "race"
+                    (test-case "reads fixture"
+                      (let (s (call-with-input-file ,(path-expand "val.txt" fix-dir)
+                                (lambda (p) (read-line p #f))))
+                        (check s => "v1")))))))
+            ;; 1. Immediate run while val.txt is < 1s old (inside Dune race window):
+            ;;    must pass, and MUST NOT persist unstable recent entries that could
+            ;;    cause a false hit on a rapid same-second same-size overwrite.
+            (let-values (((st1 _)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check st1 => 0))
+            ;; Immediately overwrite with same-size "v2" (within race window):
+            ;; MUST detect content change and fail instead of false-hitting cache!
+            (call-with-output-file [path: (path-expand "val.txt" fix-dir)
+                                    create: 'maybe truncate: #t]
+              (lambda (p) (display "v2" p)))
+            (let-values (((st2 out2)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check (not (zero? st2)) => #t)
+              (check (pregexp-match "gxtest cached:" out2) => #f))
+            ;; 2. Restore "v1", wait > 1.1s so files leave the Dune race window,
+            ;;    then verify digest-db.v1 is persisted atomically and warm run hits cache.
+            (call-with-output-file [path: (path-expand "val.txt" fix-dir)
+                                    create: 'maybe truncate: #t]
+              (lambda (p) (display "v1" p)))
+            (thread-sleep! 1.15)
+            (let-values (((st3 _)
+                          (run-cli directory ["--cache-dir" cache-dir
+                                              "-q" "race-test.ss"])))
+              (check st3 => 0))
+            (let ((db-path (path-expand "digest-db.v1" cache-dir)))
+              (check (file-exists? db-path) => #t)
+              (let ((db-data (call-with-input-file db-path read)))
+                (check (and (pair? db-data) (eq? (car db-data) 'gxtest-digest-db-v1)) => #t))
+              ;; Warm hit using persisted digest-db.v1 (and zero DB rewrite on clean warm run)
+              (let ((db-mtime0 (time->seconds (file-info-last-modification-time (file-info db-path)))))
+                (let-values (((st4 out4)
+                              (run-cli directory ["--cache-dir" cache-dir
+                                                  "-q" "race-test.ss"])))
+                  (check st4 => 0)
+                  (check (and (pregexp-match "gxtest cached: 1 cached, 0 executed" out4) #t) => #t)
+                  (check (time->seconds (file-info-last-modification-time (file-info db-path))) => db-mtime0))))))))))

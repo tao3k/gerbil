@@ -3,6 +3,7 @@
 (import
   :std/error
   :std/format
+  :std/io
   :std/string/misc
   :std/test
   :std/text/pregexp
@@ -34,4 +35,11 @@
         (begin (check (->envvar s) => e) ...))
       (checks ("foo" "FOO")
               ("bar baz" "BAR_BAZ"))
-      (check (->envvar '("bar " "+!@#$") #(#\@ #\! "#") "baz") => "BAR_BAZ"))))
+      (check (->envvar '("bar " "+!@#$") #(#\@ #\! "#") "baz") => "BAR_BAZ"))
+    (test-case "M22: empty shell token escaping"
+      (check (needs-shell-escape? "") => #t)
+      (check (escape-shell-token "") => "\"\""))
+    (test-case "M24: write-double-quoted-shell-string-content accumulates total bytes"
+      (let ((w (open-buffered-writer #f)))
+        (check (write-double-quoted-shell-string-content w "a$b\"c") => 7)
+        (check (get-memory-output-string-utf8 w) => "a\\$b\\\"c")))))

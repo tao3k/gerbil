@@ -176,8 +176,11 @@
                           (expect (SMTP-domain smtp) (StreamSocket-domain sock))
                           (expect (SMTP-address smtp) (StreamSocket-address sock))
                           (expect (SMTP-peer-address smtp) addr)
+                          (SMTP-setsockopt smtp IPPROTO_TCP.TCP_NODELAY 0)
+                          (expect (SMTP-getsockopt smtp IPPROTO_TCP.TCP_NODELAY) 0)
                           (SMTP-setsockopt smtp IPPROTO_TCP.TCP_NODELAY 1)
-                          (expect (SMTP-getsockopt smtp IPPROTO_TCP.TCP_NODELAY) 1)
+                          ;; Darwin returns the enabled flag as a nonzero bitmask.
+                          (expect (zero? (SMTP-getsockopt smtp IPPROTO_TCP.TCP_NODELAY)) #f)
                           (SMTP-set-input-timeout! smtp (IOTimeout 3))
                           (SMTP-set-output-timeout! smtp (IOTimeout 3)))
                         (expect (SMTP-EHLO smtp "again.local") ["250-local" "250 OK"])
@@ -418,4 +421,23 @@
                   (SMTP-QUIT smtp)
                   (await)
                   (finally (ignore-errors (SMTP-close smtp))))))))
-          '(#t maybe))))))
+          '(#t maybe))))
+
+    (test-case "M23: SMTP NUL rejection and socket-first close with residual unread bytes"
+      (with-peer
+       (lambda (r w sock)
+         (hello r w)
+         ;; Send unsolicited trailing bytes before peer closes so client closes with residual data.
+         (reply w "250 residual\r\n"))
+       (lambda (addr await)
+         (with-client addr
+           (lambda (smtp)
+             (expect-error
+              (lambda () (SMTP-send-command smtp (string->utf8 "NOOP \x0;bad\r\n")))
+              contract-violation-error?)
+             (expect-error
+              (lambda () (send-mail smtp "<sender>" "<one>"
+                                    (list (cons "X-Null" "val\x0;ue")) "body"))
+              contract-violation-error?)
+             (SMTP-close smtp))
+           #f))))))

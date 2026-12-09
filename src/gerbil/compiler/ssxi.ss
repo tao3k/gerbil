@@ -11,7 +11,17 @@ namespace: gxc
         "base" "optimize-base")
 (export #t ast-rules ast-case
         syntax with-syntax with-syntax*
-        (import: "../core" "../core/expander" "../expander" "optimize-base"))
+        (rename: ssxi-gensym gensym)
+        (except-out
+         (import: "../core" "../core/expander" "../expander" "optimize-base")
+         gensym))
+
+;; Deterministic per-module gensym for .ssxi.ss declare-inline rules under SMP
+;; compilation: routes through current-compile-local-counter instead
+;; of Gambit's process-global gensym counter.
+(def (ssxi-gensym (prefix 'g))
+  (string->uninterned-symbol
+   (symbol->string (generate-compiler-temporary prefix))))
 
 (defrules declare-type ()
   ((_ symbol type-expr)
@@ -34,7 +44,7 @@ namespace: gxc
         (identifier? #'symbol))
    (optimizer-declare-method! 'type-t 'method 'symbol rebind?))
   ((recur type-t method symbol)
-   (recur type-t method symbol rebind?)))
+   (recur type-t method symbol #f)))
 
 (defrules declare-method* ()
   ((_ (type-t method symbol) ...)
@@ -110,7 +120,7 @@ namespace: gxc
   ((_ proc rules)
    (let (type (optimizer-lookup-type 'proc))
      (if (!lambda? type)
-       (set! (!lambda-inline type) rules)
+       (optimizer-declare-type! 'proc (clone-!lambda-with-inline type rules))
        (displayln "*** WARNING unknown procedure " 'proc "; ignoring inline rule")))))
 
 (defrules declare-primitive-predicates ()
@@ -178,7 +188,7 @@ namespace: gxc
       ((args return effect: effect unchecked:)
        (make-signature #'args #'return #'effect (make-symbol "##" (stx-e proc))))
       ((args return effect: effect unchecked: unchecked-proc)
-       (make-signature #'args #'return #f (stx-e #'unchecked-proc)))
+       (make-signature #'args #'return #'effect (stx-e #'unchecked-proc)))
       ((args return unchecked:)
        (make-signature #'args #'return #f (make-symbol "##" (stx-e proc))))
       ((args return unchecked: unchecked-proc)
@@ -232,41 +242,54 @@ namespace: gxc
                            (make-!primitive-case-lambda
                             [(make-!primitive-lambda 'arity #f signature: sig) ...])))
                       (decl-unchecked
-                       (let ((values unchecked-proc unchecked-clauses)
-                             (let loop ((rest signatures)
-                                        (unchecked-proc #f)
-                                        (unchecked-clauses []))
-                               (match rest
-                                 ([hd . rest]
-                                  (syntax-case hd (quote)
-                                    ((arity
-                                      (_ arguments: (quote args)
-                                         return: (quote return)
-                                         effect: (quote effect)
-                                         unchecked: (quote unchecked)
-                                         origin: (quote origin)))
-                                     (let ((clause #'(make-!primitive-lambda 'arity #f signature: (make-!signature return: 'return origin: 'origin)))
-                                           (unchecked (stx-e #'unchecked)))
-                                       (loop rest
-                                             (or unchecked unchecked-proc)
-                                             (cons clause unchecked-clauses))))))
-                                 (else
-                                  (values unchecked-proc (reverse! unchecked-clauses))))))
-                         (if unchecked-proc
-                           (with-syntax ((proc unchecked-proc)
-                                         ((clause ...) unchecked-clauses))
+                       (let ((groups (make-hash-table-eq))
+                             (order [])
+                             (all-uclauses []))
+                         (for-each
+                          (lambda (hd)
+                            (syntax-case hd (quote)
+                              ((arity
+                                (_ arguments: (quote args)
+                                   return: (quote return)
+                                   effect: (quote effect)
+                                   unchecked: (quote unchecked)
+                                   origin: (quote origin)))
+                               (let ((u (stx-e #'unchecked))
+                                     (clause #'(make-!primitive-lambda 'arity #f signature: (make-!signature return: 'return origin: 'origin))))
+                                 (set! all-uclauses (cons clause all-uclauses))
+                                 (when u
+                                   (unless (hash-get groups u)
+                                     (set! order (cons u order)))
+                                   (hash-put! groups u (cons clause (hash-ref groups u []))))))))
+                          signatures)
+                         (cond
+                          ((null? order)
+                           '(begin))
+                          ((null? (cdr order))
+                           ;; Single unchecked target inherits all primitive arities (e.g. apply/##apply).
+                           (with-syntax ((proc (car order))
+                                         ((clause ...) (reverse! all-uclauses)))
                              #'(declare-type proc
-                                 (make-!primitive-case-lambda [clause ...])))
-                           '(begin)))))
+                                 (make-!primitive-case-lambda [clause ...]))))
+                          (else
+                           (with-syntax
+                               (((udecl ...)
+                                 (map (lambda (u)
+                                        (with-syntax ((proc u)
+                                                      ((clause ...) (reverse! (hash-ref groups u))))
+                                          #'(declare-type proc
+                                              (make-!primitive-case-lambda [clause ...]))))
+                                      (reverse! order))))
+                             #'(begin udecl ...)))))))
          #'(begin decl decl-unchecked))))))
 
 (defrules declare-builtin-class ()
   ((_ system: id super)
    (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super [] #f #f #f #t #f)))
   ((_ struct: id super slots)
-   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #f #f #f #f)))
+   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #t #f #f #f)))
   ((_ class: id super slots)
-   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #t #f #f #f))))
+   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #f #f #f #f))))
 
 (defrules declare-builtin-classes ()
   ((_ decl ...)

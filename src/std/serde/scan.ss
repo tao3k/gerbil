@@ -9,6 +9,7 @@
   ((written       :- HashTable)
    (scanned       :- HashTable)
    (cycles        :- HashTable)
+   (active        :- HashTable)
    (next          :- :fixnum)
    (allow-cycles? :- :boolean)
    (compress?     :- :boolean)
@@ -24,6 +25,7 @@
     (set! self.written (make-hash-table-eq))
     (set! self.scanned (make-hash-table-eq))
     (set! self.cycles (make-hash-table-eq))
+    (set! self.active (make-hash-table-eq))
     (set! self.next 0)
     (set! self.allow-cycles? allow-cycles?)
     (set! self.compress? compress?)
@@ -33,6 +35,7 @@
   (ctx.written.clear!)
   (ctx.scanned.clear!)
   (ctx.cycles.clear!)
+  (ctx.active.clear!)
   (set! ctx.next 0))
 
 (def (scan-object! obj (ctx : ScanContext) (path [] : :list)) => :fixnum
@@ -49,14 +52,16 @@
                     (count (cdr e) :- :fixnum))
               (set! (cdr e) (fx1+ count))
               (unless (ctx.cycles.ref obj #f)
-                (when (memq obj path)
+                (when (or (ctx.active.ref obj #f)
+                          (and (pair? path) (memq obj path)))
                   (if ctx.allow-cycles?
                     (ctx.cycles.set! obj id)
                     (raise-contract-violation scan-object! "acyclic object" (class-of obj)))))
               id)
             (using (id e :- :fixnum)
               (unless (ctx.cycles.ref obj #f)
-                (when (memq obj path)
+                (when (or (ctx.active.ref obj #f)
+                          (and (pair? path) (memq obj path)))
                   ;; it's a cycle
                   (if ctx.allow-cycles?
                     (ctx.cycles.set! obj id)
@@ -66,7 +71,14 @@
     (let (id ctx.next)
       (set! ctx.next (fx1+ id))
       (ctx.scanned.set! obj (if ctx.compress? (cons id 1) id))
-      (apply-object-scanner obj ctx (cons obj path))
+      (ctx.active.set! obj #t)
+      (with-catch
+       (lambda (e)
+         (ctx.active.delete! obj)
+         (raise e))
+       (lambda ()
+         (apply-object-scanner obj ctx path)
+         (ctx.active.delete! obj)))
       id))))
 
 (def (apply-object-scanner obj (ctx : ScanContext) (path : :list)) => :void

@@ -92,6 +92,44 @@
       (else
        (raise-syntax-error #f "unknown interface method" stx #'Interface method))))))
 
+(def (__raise-missing-interface-prototype descriptor receiver method-name)
+  (abort!
+   (raise-cast-error 'apply-prototype-method "cannot create interface prototype"
+                     interface: descriptor
+                     object: receiver
+                     method: method-name)))
+
+;; Shared outlined method resolvers so defcall-interface-method and
+;; @call-interface-method do not replicate the 6-branch @cast expansion and
+;; raise-cast-error payload at every call site.
+(def (__resolve-interface-method descriptor obj method-offset method-name)
+  (@cast descriptor obj create-prototype
+         (lambda (desc prototype receiver)
+           (if prototype
+             (let ()
+               (declare (not safe))
+               (values (##unchecked-structure-ref prototype method-offset #f method-name)
+                       receiver))
+             (__raise-missing-interface-prototype desc receiver method-name)))
+         (lambda (iface-obj)
+           (declare (not safe))
+           (values (##unchecked-structure-ref iface-obj method-offset #f method-name)
+                   (&interface-instance-object iface-obj)))))
+
+(def (__try-resolve-interface-method descriptor obj method-offset method-name)
+  (@cast descriptor obj try-create-prototype
+         (lambda (_desc prototype receiver)
+           (if prototype
+             (let ()
+               (declare (not safe))
+               (values (##unchecked-structure-ref prototype method-offset #f method-name)
+                       receiver))
+             (values #f receiver)))
+         (lambda (iface-obj)
+           (declare (not safe))
+           (values (##unchecked-structure-ref iface-obj method-offset #f method-name)
+                   (&interface-instance-object iface-obj)))))
+
 (defrule (@apply-prototype-method method-name method-offset arg ...)
   (lambda (descriptor prototype receiver)
     (if prototype
@@ -103,11 +141,7 @@
                method-offset
                #f 'method-name))
           (method receiver arg ...)))
-      (abort!
-       (raise-cast-error 'apply-prototype-method "cannot create interface prototype"
-                         interface: descriptor
-                         object: receiver
-                         method: 'method-name)))))
+      (__raise-missing-interface-prototype descriptor receiver 'method-name))))
 
 (defrule (@apply-prototype-method/fallback method-name method-offset fallback arg ...)
   (lambda (descriptor prototype receiver)
@@ -133,73 +167,87 @@
              #f 'method-name)))
       (method receiver arg ...))))
 
+(defrule (%dispatch-interface-method descriptor obj method-name method-offset arg ...)
+  (let (($desc descriptor)
+        ($obj  obj))
+    (if (and (##structure? $obj)
+             (##eq? (##type-id (##structure-type $obj))
+                    (##type-id (&interface-descriptor-type $desc))))
+      (let ()
+        (declare (not safe))
+        (let (($receiver (&interface-instance-object $obj))
+              ($method   (##unchecked-structure-ref $obj method-offset #f 'method-name)))
+          ($method $receiver arg ...)))
+      (let-values ((($method $receiver)
+                    (__resolve-interface-method $desc $obj method-offset 'method-name)))
+        ($method $receiver arg ...)))))
+
+(defrule (%dispatch-interface-method/fallback descriptor obj method-name method-offset fallback arg ...)
+  (let (($desc descriptor)
+        ($obj  obj))
+    (if (and (##structure? $obj)
+             (##eq? (##type-id (##structure-type $obj))
+                    (##type-id (&interface-descriptor-type $desc))))
+      (let ()
+        (declare (not safe))
+        (let (($receiver (&interface-instance-object $obj))
+              ($method   (##unchecked-structure-ref $obj method-offset #f 'method-name)))
+          ($method $receiver arg ...)))
+      (let-values ((($method $receiver)
+                    (__try-resolve-interface-method $desc $obj method-offset 'method-name)))
+        (if $method
+          ($method $receiver arg ...)
+          (fallback $receiver arg ...))))))
+
 ;; TODO extract interface method signature and check/set argument contracts
-(defrule (@call-interface-method Interface method-name obj arg ...)
-  (with-prototype (@interface-descriptor Interface)
-    obj
-    (@apply-prototype-method
-     method
-     (@interface-method-offset Interface method)
-     arg ...)
-    (@apply-prototype-method/object
-     method
-     (@interface-method-offset Interface method)
-     arg ...)))
+(defrule (@call-interface-method Interface method obj arg ...)
+  (%dispatch-interface-method
+   (@interface-descriptor Interface)
+   obj
+   method
+   (@interface-method-offset Interface method)
+   arg ...))
 
 ;; TODO extract interface method signature and check/set argument contracts
 (defrules defcall-interface-method ()
   ((_ Interface method (proc obj arg ...))
    (def (proc obj arg ...)
-     (@cast (@interface-descriptor Interface)
-            obj create-prototype
-            (@apply-prototype-method
-             method
-             (@interface-method-offset Interface method)
-             arg ...)
-            (@apply-prototype-method/object
-             method
-             (@interface-method-offset Interface method)
-             arg ...))))
+     (%dispatch-interface-method
+      (@interface-descriptor Interface)
+      obj
+      method
+      (@interface-method-offset Interface method)
+      arg ...)))
   ((_ Interface method (proc obj arg ...) ~ Type)
    (def (proc obj arg ...) => Type
-     (~ (@cast (@interface-descriptor Interface)
-               obj create-prototype
-               (@apply-prototype-method
-                method
-                (@interface-method-offset Interface method)
-                arg ...)
-               (@apply-prototype-method/object
-                method
-                (@interface-method-offset Interface method)
-                arg ...))
+     (~ (%dispatch-interface-method
+         (@interface-descriptor Interface)
+         obj
+         method
+         (@interface-method-offset Interface method)
+         arg ...)
         Type))))
 
 ;; TODO extract interface method signature and check/set argument contracts
 (defrules defcall-interface-method/fallback ()
   ((_ Interface method (proc obj arg ...) fallback)
    (def (proc obj arg ...)
-     (@cast (@interface-descriptor Interface)
-            obj try-create-prototype
-            (@apply-prototype-method/fallback
-             method
-             (@interface-method-offset Interface method)
-             fallback arg ...)
-            (@apply-prototype-method/object
-             method
-             (@interface-method-offset Interface method)
-             arg ...))))
-  ((_ Interface method-name (proc obj arg ...) fallback ~ Type)
+     (%dispatch-interface-method/fallback
+      (@interface-descriptor Interface)
+      obj
+      method
+      (@interface-method-offset Interface method)
+      fallback
+      arg ...)))
+  ((_ Interface method (proc obj arg ...) fallback ~ Type)
    (def (proc obj arg ...) => Type
-     (~ (@cast (@interface-descriptor Interface)
-               obj try-create-prototype
-               (@apply-prototype-method/fallback
-                method
-                (@interface-method-offset Interface method)
-                fallback arg ...)
-               (@apply-prototype-method/object
-                method
-                (@interface-method-offset Interface method)
-                arg ...))
+     (~ (%dispatch-interface-method/fallback
+         (@interface-descriptor Interface)
+         obj
+         method
+         (@interface-method-offset Interface method)
+         fallback
+         arg ...)
         Type))))
 
 ;; A "class interface" is a meta interface that applies on the class,
@@ -210,8 +258,8 @@
 (def (class-interface-prototype (klass          : class)
 				(descriptor     : interface-descriptor)
 				(instance-class : class))
-  (let (tab (class-type-interface-table klass))
-    (cond
-     ((__prototype-table-get tab descriptor))
-     (else
-      (create-prototype descriptor instance-class klass)))))
+  (let* ((tab (class-type-interface-table klass))
+         (proto (__prototype-table-get tab descriptor)))
+    (if (and proto (not (void? proto)))
+      proto
+      (create-prototype descriptor instance-class klass))))

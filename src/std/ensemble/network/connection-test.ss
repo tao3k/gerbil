@@ -59,7 +59,7 @@
                   (remove? item))))
             ,@forms))))))
 
-(scheduler-test-reset-module reset-fault "connection.ss")
+(scheduler-test-reset-module reset-fault "connection/scheduler.ss")
 (import (prefix-in reset-fault fault#))
 
 (def (scheduler-test-io (window : :integer := 8)

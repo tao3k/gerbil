@@ -7,21 +7,26 @@
 
 (export read-xml)
 
+(declare (inlining-limit 150))
+
 ;; ns is an assoc or a hash table of mapping uri (string) -> namespace (string)
 ;;  same interface as parse-xml so that implementations can be swapped
 (def (read-xml source namespaces: (ns []))
   (let* ((ns (if (hash-table? ns)
                (hash->list ns)
                ns))
-         (ns (map (match <> ([uri . id] (cons (string->symbol id) uri)))
-                  ns)))
+         (ns (if (null? ns)
+               []
+               (map (match <> ([uri . id] (cons (string->symbol id) uri)))
+                    ns))))
     (cond
      ((input-port? source)
       (ssax:xml->sxml source ns))
      ((string? source)
       (call-with-input-string source (cut ssax:xml->sxml <> ns)))
      ((u8vector? source)
-      (call-with-input-u8vector source (cut ssax:xml->sxml <> ns)))
+      (call-with-input-u8vector [init: source char-encoding: 'UTF-8]
+                                (cut ssax:xml->sxml <> ns)))
      (else
       (error "Bad input source; expected port, string, or u8vector" source)))))
 

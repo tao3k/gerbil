@@ -98,5 +98,24 @@
        "a" (lambda (port)
              (check (char-port-eof? port) => #f)
              (check (read-char port) => #\a)
-             (check (char-port-eof? port) => #t))))))
+             (check (char-port-eof? port) => #t))))
+
+    (test-case "M23: read-password safe on non-tty ports and TERM=dumb EOF"
+      (let ((saved-term (getenv "TERM" #f)))
+        (unwind-protect
+          (begin
+            (setenv "TERM" "xterm")
+            (let ((out (open-output-string)))
+              (check (read-password (open-input-string "ab\bc\n") out prompt: "P: ") => "ac")
+              (check (get-output-string out) => "P: **\b \b*\n"))
+            (let ((out (open-output-string)))
+              (check (read-password (open-input-string "") out prompt: #f) => ""))
+            (setenv "TERM" "dumb")
+            (let ((out (open-output-string)))
+              (check (read-password (open-input-string "secret\n") out prompt: #f) => "secret"))
+            (let ((out (open-output-string)))
+              (check (read-password (open-input-string "") out prompt: #f) => "")))
+          (if saved-term
+            (setenv "TERM" saved-term)
+            (setenv "TERM")))))))
 

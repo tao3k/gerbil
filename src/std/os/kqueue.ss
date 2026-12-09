@@ -3,7 +3,8 @@
 ;;; OS kqueue interface [bsd]
 
 (require bsd)
-(import :std/ffi
+(import :std/error
+        :std/ffi
         ./device
         ./error
         ./fcntl
@@ -49,15 +50,56 @@
 (C-ffi-macrology)
 (C-include "<sys/types.h>"
            "<stdint.h>"
+           "<limits.h>"
+           "<stdlib.h>"
+           "<string.h>"
            "<sys/event.h>"
            "<sys/time.h>"
            "<errno.h>")
 
-(C-declare "typedef struct kevent ffi_kevent;")
+(C-declare #<<END-C
+typedef struct {
+  size_t cap;
+  struct kevent events[];
+} ffi_kevent;
+
+static ffi_kevent *ffi_alloc_kevents(int count)
+{
+  if (count <= 0) return NULL;
+  size_t n = (size_t)count;
+  if (n > (SIZE_MAX - sizeof(ffi_kevent)) / sizeof(struct kevent)) return NULL;
+  ffi_kevent *arr = (ffi_kevent *)calloc(1, sizeof(ffi_kevent) + n * sizeof(struct kevent));
+  if (arr) arr->cap = n;
+  return arr;
+}
+
+static int ffi_kevent_call(int kqfd,
+                           ffi_kevent *changes, int nchanges,
+                           ffi_kevent *events, int nevents,
+                           ___SCMOBJ timeout_obj)
+{
+  ___SCMOBJ ___temp;
+  if (nchanges < 0 || nevents < 0) return -EINVAL;
+  if (nchanges > 0 && (!changes || (size_t)nchanges > changes->cap)) return -EINVAL;
+  if (nevents > 0 && (!events || (size_t)nevents > events->cap)) return -EINVAL;
+  if (!___U8VECTORP(timeout_obj) || (size_t)___U8VECTORSIZE(timeout_obj) < sizeof(struct timespec)) {
+    return -EINVAL;
+  }
+  struct timespec ts;
+  memcpy(&ts, ___U8VECTOR_AS(const void *, timeout_obj), sizeof(struct timespec));
+  return (int)___TRAP_ERRNO(
+    kevent(kqfd,
+           nchanges > 0 ? changes->events : NULL, nchanges,
+           nevents > 0 ? events->events : NULL, nevents,
+           &ts));
+}
+END-C
+)
 
 (def-C-type/pointer kevent "ffi_kevent" release: "ffi_free")
 (def-C-type uintptr_t unsigned-long)
-(def-C-type void* (pointer "void"))
+;; kevent.udata is an opaque pointer and accepts any foreign pointer tag.
+(def-C-type void* (pointer "void" #f))
 
 (def-C-syscall (ffi-kqueue)
   "kqueue()")
@@ -69,66 +111,68 @@
                           (nevents  : int)
                           (timeout  : scheme-object))
   => int
-  "___return (___TRAP_ERRNO(kevent(___arg1, ___arg2, ___arg3, ___arg4, ___arg5,
-                                ___U8VECTOR_AS(struct timespec*,___ARG6))));")
+  "___return (ffi_kevent_call(___arg1, ___arg2, ___arg3, ___arg4, ___arg5, ___arg6));")
 
 (def-C-lambda ffi-make-kevents (int) kevent*
-  "___return ((struct kevent*)calloc(___arg1, sizeof(struct kevent)));")
+  "___return (ffi_alloc_kevents(___arg1));")
+
+(def-C-lambda ffi-kevents-capacity (kevent*) int64
+  "___return (___arg1 ? (int64_t)___arg1->cap : 0);")
 
 (def-C-lambda ffi-kevent-ident (kevent* int) uintptr_t
-  "___return ((uintptr_t)___arg1[___arg2].ident);")
+  "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? (uintptr_t)___arg1->events[___arg2].ident : 0);")
 (def-C-lambda ffi-set-kevent-ident! (kevent* int uintptr_t) void
-  "___arg1[___arg2].ident = (uintptr_t)___arg3; ___return;")
+  "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].ident = (uintptr_t)___arg3; ___return;")
 (cond-expand
   (netbsd
    (def-C-lambda ffi-kevent-filter (kevent* int) unsigned-int
-     "___return (___arg1[___arg2].filter);")
+     "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].filter : 0);")
    (def-C-lambda ffi-set-kevent-filter! (kevent* int unsigned-int) void
-     "___arg1[___arg2].filter = ___arg3; ___return;")
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].filter = ___arg3; ___return;")
    (def-C-lambda ffi-kevent-flags (kevent* int) unsigned-int
-     "___return (___arg1[___arg2].flags);")
+     "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].flags : 0);")
    (def-C-lambda ffi-set-kevent-flags! (kevent* int unsigned-int) void
-     "___arg1[___arg2].flags = ___arg3; ___return;"))
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].flags = ___arg3; ___return;"))
   (else
    (def-C-lambda ffi-kevent-filter (kevent* int) short
-     "___return (___arg1[___arg2].filter);")
+     "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].filter : 0);")
    (def-C-lambda ffi-set-kevent-filter! (kevent* int short) void
-     "___arg1[___arg2].filter = ___arg3; ___return;")
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].filter = ___arg3; ___return;")
    (def-C-lambda ffi-kevent-flags (kevent* int) unsigned-short
-     "___return (___arg1[___arg2].flags);")
+     "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].flags : 0);")
    (def-C-lambda ffi-set-kevent-flags! (kevent* int unsigned-short) void
-     "___arg1[___arg2].flags = ___arg3; ___return;")))
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].flags = ___arg3; ___return;")))
 (def-C-lambda ffi-kevent-fflags (kevent* int) unsigned-int
-  "___return (___arg1[___arg2].fflags);")
+  "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].fflags : 0);")
 (def-C-lambda ffi-set-kevent-fflags! (kevent* int unsigned-int) void
-  "___arg1[___arg2].fflags = ___arg3; ___return;")
+  "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].fflags = ___arg3; ___return;")
 (def-C-lambda ffi-kevent-data (kevent* int) int64
-  "___return (___arg1[___arg2].data);")
+  "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].data : 0);")
 (def-C-lambda ffi-set-kevent-data! (kevent* int int64) void
-  "___arg1[___arg2].data = ___arg3; ___return;")
+  "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].data = ___arg3; ___return;")
 (def-C-lambda ffi-kevent-udata (kevent* int) void*
-  "___return (___arg1[___arg2].udata);")
+  "___return ((___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ? ___arg1->events[___arg2].udata : NULL);")
 (def-C-lambda ffi-set-kevent-udata! (kevent* int void*) void
-  "___arg1[___arg2].udata = ___arg3; ___return;")
+  "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) ___arg1->events[___arg2].udata = ___arg3; ___return;")
 
 (cond-expand
   (netbsd
    (def-C-lambda ffi-ev-set
      (kevent* int uintptr_t unsigned-int unsigned-int unsigned-int int64 void*) void
-     "EV_SET(&___arg1[___arg2], (uintptr_t)___arg3, ___arg4, ___arg5, ___arg6, ___arg7, ___arg8); ___return;"))
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) EV_SET(&___arg1->events[___arg2], (uintptr_t)___arg3, ___arg4, ___arg5, ___arg6, ___arg7, ___arg8); ___return;"))
   (else
    (def-C-lambda ffi-ev-set
      (kevent* int uintptr_t short unsigned-short unsigned-int int64 void*) void
-     "EV_SET(&___arg1[___arg2], (uintptr_t)___arg3, ___arg4, ___arg5, ___arg6, ___arg7, ___arg8); ___return;")))
+     "if (___arg1 && ___arg2 >= 0 && (size_t)___arg2 < ___arg1->cap) EV_SET(&___arg1->events[___arg2], (uintptr_t)___arg3, ___arg4, ___arg5, ___arg6, ___arg7, ___arg8); ___return;")))
 
 (def (kqueue)
   => KQueueDevice
-  (let* ((fd (do-syscall (ffi-kqueue)))
-         (_ (with-error (__close-fd fd)
-              (fcntl-setfd! fd FD_CLOEXEC)))
-         (raw (with-error (__close-fd fd)
-                (__open-raw-device 'kqueue fd DIRECTION-IN))))
-    (KQueueDevice raw fd DIRECTION-IN)))
+  (let ((fd (do-syscall (ffi-kqueue))))
+    (with-error (__close-fd fd)
+      (fcntl-setfd! fd FD_CLOEXEC))
+    (:- (__make-os-device-from-fd 'kqueue fd DIRECTION-IN
+                                  (lambda (raw fd dir) (KQueueDevice raw fd dir)))
+        KQueueDevice)))
 
 (def (kqueue-close (kq :~ KQueueDevice? :- OSDevice))
   => :void
@@ -144,6 +188,12 @@
   => :foreign
   (check-pointer make-kevents (ffi-make-kevents size)))
 
+(def (%check-kevent-index! where (events : :foreign) (index : :fixnum))
+  => :void
+  (let ((cap (ffi-kevents-capacity events)))
+    (unless (and (fx>= index 0) (< index cap))
+      (raise-bad-argument where "kevent index in range" index cap))))
+
 (def (kevent-set! (events       :~ kevent? :- :foreign)
                   (index        :  :fixnum)
                   ident:        (ident        : :integer)
@@ -153,6 +203,7 @@
                   data:         (data         : :integer := 0)
                   user-data:    (user-data    :? :foreign := #f))
   => :void
+  (%check-kevent-index! kevent-set! events index)
   (ffi-ev-set events index ident filter flags filter-flags data user-data))
 
 (def (kevent (kq          :~ KQueueDevice? :- OSDevice)
@@ -161,10 +212,21 @@
              (events      :? :foreign)
              (nevents     :  :fixnum))
   => :fixnum
-  (do-check-device-open kevent kq
-    (do-syscall
-     (ffi-kevent kq.fd changes nchanges events nevents
-                 (raw-c-struct-body timespec-zero)))))
+  (when (or (fx< nchanges 0)
+            (and (fx> nchanges 0)
+                 (or (not (and changes (kevent? changes)))
+                     (> nchanges (ffi-kevents-capacity changes)))))
+    (raise-bad-argument kevent "valid changes kevent array and count" changes nchanges))
+  (when (or (fx< nevents 0)
+            (and (fx> nevents 0)
+                 (or (not (and events (kevent? events)))
+                     (> nevents (ffi-kevents-capacity events)))))
+    (raise-bad-argument kevent "valid events kevent array and count" events nevents))
+  (:- (do-check-device-open kevent kq
+        (do-syscall
+         (ffi-kevent kq.fd changes nchanges events nevents
+                     (raw-c-struct-body timespec-zero))))
+      :fixnum))
 
 (def (kqueue-poll (kq :~ KQueueDevice? :- OSDevice)
                   (events :~ kevent? :- :foreign)
@@ -237,52 +299,64 @@
 
 (def (kevent-ident (events :~ kevent? :- :foreign) (index : :fixnum))
   => :integer
+  (%check-kevent-index! kevent-ident events index)
   (:- (ffi-kevent-ident events index) :integer))
 (def (kevent-filter (events :~ kevent? :- :foreign) (index : :fixnum))
   => :fixnum
+  (%check-kevent-index! kevent-filter events index)
   (:- (ffi-kevent-filter events index) :fixnum))
 (def (kevent-flags (events :~ kevent? :- :foreign) (index : :fixnum))
   => :fixnum
+  (%check-kevent-index! kevent-flags events index)
   (:- (ffi-kevent-flags events index) :fixnum))
 (def (kevent-fflags (events :~ kevent? :- :foreign) (index : :fixnum))
   => :fixnum
+  (%check-kevent-index! kevent-fflags events index)
   (:- (ffi-kevent-fflags events index) :fixnum))
 (def (kevent-data (events :~ kevent? :- :foreign) (index : :fixnum))
   => :integer
+  (%check-kevent-index! kevent-data events index)
   (:- (ffi-kevent-data events index) :integer))
 (def (kevent-udata (events :~ kevent? :- :foreign) (index : :fixnum))
   => (Maybe :foreign)
+  (%check-kevent-index! kevent-udata events index)
   (ffi-kevent-udata events index))
 
 (def (set-kevent-ident! (events :~ kevent? :- :foreign)
                         (index : :fixnum)
                         (value : :integer))
   => :void
+  (%check-kevent-index! set-kevent-ident! events index)
   (ffi-set-kevent-ident! events index value))
 (def (set-kevent-filter! (events :~ kevent? :- :foreign)
                          (index : :fixnum)
                          (value : :fixnum))
   => :void
+  (%check-kevent-index! set-kevent-filter! events index)
   (ffi-set-kevent-filter! events index value))
 (def (set-kevent-flags! (events :~ kevent? :- :foreign)
                         (index : :fixnum)
                         (value : :fixnum))
   => :void
+  (%check-kevent-index! set-kevent-flags! events index)
   (ffi-set-kevent-flags! events index value))
 (def (set-kevent-fflags! (events :~ kevent? :- :foreign)
                          (index : :fixnum)
                          (value : :fixnum))
   => :void
+  (%check-kevent-index! set-kevent-fflags! events index)
   (ffi-set-kevent-fflags! events index value))
 (def (set-kevent-data! (events :~ kevent? :- :foreign)
                        (index : :fixnum)
                        (value : :integer))
   => :void
+  (%check-kevent-index! set-kevent-data! events index)
   (ffi-set-kevent-data! events index value))
 (def (set-kevent-udata! (events :~ kevent? :- :foreign)
                         (index : :fixnum)
                         (value :? :foreign))
   => :void
+  (%check-kevent-index! set-kevent-udata! events index)
   (ffi-set-kevent-udata! events index value))
 
 (def-C-const*

@@ -6,6 +6,9 @@
         ../interface/bio)
 (export #t)
 
+(defcall-interface-method Closer close
+  (__bio-closer-close obj))
+
 (defcall-interface-method Reader read
   (__bio-input-buffer-read obj output start end need))
 

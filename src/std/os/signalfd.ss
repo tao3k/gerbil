@@ -3,7 +3,8 @@
 ;;; Linux signalfd for signal handling
 
 (require linux)
-(import :std/ffi
+(import :std/error
+        :std/ffi
         :std/time/timeout
         ./error
         ./device
@@ -33,6 +34,7 @@
 
 (C-ffi-macrology)
 (C-include "<signal.h>"
+           "<string.h>"
            "<sys/signalfd.h>"
            "<errno.h>")
 
@@ -44,15 +46,15 @@
                             (mask  : sigset_t*)
                             (flags : int))
   => int
-  "___return (___TRAP_ERRNO(signalfd(___arg1, ___arg2, ___arg3)));")
+  "if (!___arg2) ___return (-EINVAL); ___return (___TRAP_ERRNO(signalfd(___arg1, ___arg2, ___arg3)));")
 
 (def (signalfd (sigset :~ sigset_t? :- :foreign))
   => SignalFD
-  (let* ((fd (do-syscall
-              (ffi-signalfd -1 sigset (fxior SFD_NONBLOCK SFD_CLOEXEC))))
-         (raw (with-error (__close-fd fd)
-                (__open-raw-device 'signalfd fd DIRECTION-IN))))
-    (SignalFD raw fd DIRECTION-IN)))
+  (let ((fd (do-syscall
+             (ffi-signalfd -1 sigset (fxior SFD_NONBLOCK SFD_CLOEXEC)))))
+    (:- (__make-os-device-from-fd 'signalfd fd DIRECTION-IN
+                                  (lambda (raw fd dir) (SignalFD raw fd dir)))
+        SignalFD)))
 
 (def (signalfd? (obj : :t))
   => :boolean
@@ -67,13 +69,19 @@
 (def (signalfd-read (sfd :~ SignalFD? :- OSDevice)
                     (info : signalfd_siginfo := (make-signalfd-siginfo)))
   => signalfd_siginfo
-  (let loop ()
-    (let (read (device-read sfd info.body 0 (u8vector-length info.body)))
-      (if (fxnegative? read)
-        (begin
+  (let ((need (u8vector-length info.body)))
+    (let loop ()
+      (let (read (device-read sfd info.body 0 need))
+        (cond
+         ((fxnegative? read)
           (device-wait-input! sfd !NoTimeout)
           (loop))
-        info))))
+         ((fx= read 0)
+          (raise-io-closed signalfd-read "signalfd closed"))
+         ((not (fx= read need))
+          (raise-io-error signalfd-read "short read on signalfd" read need))
+         (else
+          info))))))
 
 (def (make-signalfd-siginfo)
   => signalfd_siginfo
@@ -130,10 +138,10 @@
   (:- (ffi-signalfd-siginfo-addr info.body) :integer))
 
 (def-C-lambda ffi-signalfd-siginfo-ptr (scheme-object) unsigned-int64
-  "___return (((struct signalfd_siginfo*)U8_DATA(___arg1))->ssi_ptr);")
+  "___SCMOBJ ___temp; struct signalfd_siginfo _si; if (!___U8VECTORP(___arg1) || (size_t)U8_LEN(___arg1) < sizeof(_si)) ___return (0); memcpy(&_si, U8_DATA(___arg1), sizeof(_si)); ___return (_si.ssi_ptr);")
 (def-C-lambda ffi-signalfd-siginfo-utime (scheme-object) unsigned-int64
-  "___return (((struct signalfd_siginfo*)U8_DATA(___arg1))->ssi_utime);")
+  "___SCMOBJ ___temp; struct signalfd_siginfo _si; if (!___U8VECTORP(___arg1) || (size_t)U8_LEN(___arg1) < sizeof(_si)) ___return (0); memcpy(&_si, U8_DATA(___arg1), sizeof(_si)); ___return (_si.ssi_utime);")
 (def-C-lambda ffi-signalfd-siginfo-stime (scheme-object) unsigned-int64
-  "___return (((struct signalfd_siginfo*)U8_DATA(___arg1))->ssi_stime);")
+  "___SCMOBJ ___temp; struct signalfd_siginfo _si; if (!___U8VECTORP(___arg1) || (size_t)U8_LEN(___arg1) < sizeof(_si)) ___return (0); memcpy(&_si, U8_DATA(___arg1), sizeof(_si)); ___return (_si.ssi_stime);")
 (def-C-lambda ffi-signalfd-siginfo-addr (scheme-object) unsigned-int64
-  "___return (((struct signalfd_siginfo*)U8_DATA(___arg1))->ssi_addr);")
+  "___SCMOBJ ___temp; struct signalfd_siginfo _si; if (!___U8VECTORP(___arg1) || (size_t)U8_LEN(___arg1) < sizeof(_si)) ___return (0); memcpy(&_si, U8_DATA(___arg1), sizeof(_si)); ___return (_si.ssi_addr);")

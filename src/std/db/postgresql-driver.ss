@@ -103,8 +103,8 @@
 (defcall-actor (postgresql-current-notice-handler (driver : LocalActor))
   (->> driver (!current-notice-handler #f) proto:/std/db/postgres))
 
-(def (postgresql-current-notice-handler-set! (driver : LocalActor) handler)
-  (-> driver (!current-notice-handler handler) proto:/std/db/postgres))
+(defcall-actor (postgresql-current-notice-handler-set! (driver : LocalActor) handler)
+  (->> driver (!current-notice-handler handler) proto:/std/db/postgres))
 
 (def (with-postgresql-notice-handler (driver : LocalActor) handler thunk)
   (let (pren (postgresql-current-notice-handler driver))
@@ -124,19 +124,27 @@
                               (passwd : :string)
                               (db     : :string)
                               ssl:   (ssl?   :~ (one-of #t #f maybe) := #f)
-                              ssl-context: (ssl-context :~ (? (not SSL_CTX?)) := #f)
+                              ssl-context: (ssl-context :~ (? (or not SSL_CTX?)) := #f)
                               timeout: (timeo  : IOTimeout := default-connect-timeout))
   => LocalActor
   (def sock
     (tcp-connect (resolve->endpoint address) timeo))
+  (def reader #f)
+  (def writer #f)
 
   (try
    (postgres-log.debugf "STARTUP")
    (when ssl?
      ;; Send magic SSLRequest message with non-version 80877103, instead of StartupMessage
      ;; https://www.postgresql.org/docs/current/protocol-flow.html
-      (using (sock : StreamSocket)
-        (sock.send #u8(0 0 0 8 4 210 22 47) 0 8 0))
+     (using (sock : StreamSocket)
+       (let ((req '#u8(0 0 0 8 4 210 22 47)))
+         (let send-loop ((off 0))
+           (when (fx< off 8)
+             (let ((n (sock.send req off 8 0)))
+               (unless (fx> n 0)
+                 (raise-io-error postgresql-connect! "Postgres SSLRequest short write"))
+               (send-loop (fx+ off n)))))))
      (let* ((buf (make-u8vector 1 0))
             (count (using (sock : StreamSocket)
                      (sock.recv buf 0 1 MSG_WAITALL)))
@@ -151,7 +159,7 @@
         ((= response 83) ;; (char->integer #\S)
          (set! sock (ssl-client-upgrade sock
                                         timeout: timeo
-                                        context: ssl-context
+                                        context: (or ssl-context (default-client-ssl-context))
                                         host: (resolve->host address))))
         (else
          ;; read as much as we can from the server response to give the best error context
@@ -162,11 +170,11 @@
            (u8vector-set! buf 0 response)
            (error "Invalid server response" (subu8vector buf 0 len)))))))
 
-   (def reader
+   (set! reader
      (open-buffered-reader
       (using (sock : StreamSocket) (sock.reader))))
 
-   (def writer
+   (set! writer
      (open-buffered-writer
       (using (sock : StreamSocket) (sock.writer))))
 
@@ -215,7 +223,7 @@
 
      (postgres-log.debugf "AUTHEN MD5")
      (let* ((word1 (string-append passwd user))
-            (word2 (md5-hex word1))
+            (word2 (md5-hex (string->utf8 word1)))
             (word3 (u8vector-append (string->utf8 word2) salt))
             (word4 (md5-hex word3))
             (pass (string-append "md5" word4)))
@@ -257,6 +265,8 @@
            (raise-io-error postgresql-connect! "unsupported authentication mechanism" what)))))
       LocalActor)
    (catch (e)
+     (when writer (using (writer : BufferedWriter) (ignore-errors (writer.close))))
+     (when reader (using (reader : BufferedReader) (ignore-errors (reader.close))))
      (using (sock : StreamSocket) (ignore-errors (sock.close)))
      (raise e))))
 
@@ -279,6 +289,10 @@
       (['ParameterStatus msg . irritants]
        (void)
        (recv!))
+      (['NotificationResponse . _]
+       (recv!))
+      (['BackendKeyData . _]
+       (recv!))
       (msg msg)))
 
   (def (notice! msg irritants)
@@ -292,16 +306,21 @@
         (else
          (lp)))))
 
-  (def (maybe-sync!)
-    (when query-output
-      (channel-sync query-output (SQLError "portal expired" where: 'postgresql-query-pump!))
-      (channel-close query-output)
-      (set! query-output #f)
-      (set! query-token #f)
-      (resync!)
+  (def (drain-deferred-close!)
+    (when (pair? deferred-close)
       (let (to-close deferred-close)
         (set! deferred-close [])
         (for-each close to-close))))
+
+  (def (maybe-sync!)
+    (when query-output
+      (ignore-errors (channel-sync query-output (SQLError "portal expired" where: 'postgresql-query-pump!)))
+      (ignore-errors (channel-close query-output))
+      (set! query-output #f)
+      (set! query-token #f)
+      (set! simple-query #f)
+      (resync!)
+      (drain-deferred-close!)))
 
   (def (prepare name sql)
     ;; Parse (name sql) -> ParseComplete | ErrorResponse
@@ -331,7 +350,10 @@
       (['RowDescription . fields]
        (set! cols fields))
       (['NoData]
-       (set! cols [])))
+       (set! cols []))
+      (['ErrorResponse msg . irritants]
+       (resync!)
+       (raise-sql-error postgresql-prepare! msg irritants)))
     (resync!)
     (values params cols))
 
@@ -391,6 +413,7 @@
              (token (make-!token)))
          (set! query-output ch)
          (set! query-token token)
+         (set! simple-query #f)
          (values ch token)))
       (['ErrorResponse msg . irritants]
        (resync!)
@@ -421,7 +444,9 @@
         (channel-close query-output)
         (set! query-output #f)
         (set! query-token #f)
-        (resync!)))
+        (set! simple-query #f)
+        (resync!)
+        (drain-deferred-close!)))
 
   (def (simple-query-start str)
       (maybe-sync!)
@@ -457,11 +482,12 @@
                (lp))
               (['ErrorResponse msg . irritants]
                (channel-sync query-output (SQLError msg irritants: irritants where: 'postgresql-simple-query!))
-               (lp))))))
+               (lp)))))
       (channel-close query-output)
       (set! query-output #f)
       (set! query-token #f)
-      (set! simple-query #f))
+      (set! simple-query #f)
+      (drain-deferred-close!)))
 
   (def (continue token)
     (when (eq? token query-token)
@@ -493,14 +519,15 @@
     ((_ action)
      (try
       (let (res action)
-        (--> (!OK res)))
+        (--> (!OK res))
+        #t)
       (catch (e)
         (--> (!Error (error-message e)))
         (unless (sql-error? e)
-          (raise e)))))
+          (raise e))
+        #f)))
     ((recur action continue ...)
-     (begin
-       (recur action)
+     (when (recur action)
        continue ...)))
 
   (def (loop)
@@ -518,7 +545,8 @@
             ((!continue token)
              (continue token))
             ((!reset token)
-             (maybe-sync!))
+             (when (eq? token query-token)
+               (maybe-sync!)))
             ((!close name)
              (close name))
             ((!current-notice-handler proc)
@@ -536,11 +564,24 @@
      (raise e))
    (finally
     (when query-output
-      (channel-sync query-output (SQLError "connection error" where: 'postgresql-driver))
-      (channel-close query-output))
+      (ignore-errors (channel-sync query-output (SQLError "connection error" where: 'postgresql-driver)))
+      (ignore-errors (channel-close query-output))
+      (set! query-output #f)
+      (set! query-token #f)
+      (set! simple-query #f))
+     (using (writer : BufferedWriter) (ignore-errors (writer.close)))
+     (using (reader : BufferedReader) (ignore-errors (reader.close)))
      (using (sock : StreamSocket) (ignore-errors (sock.close))))))
 
 ;;; Protocol I/O
+(def +max-backend-message-length+ 67108864) ;; 64 MiB defensive upper bound
+
+(def (postgresql-redact-msg msg)
+  (if (and (pair? msg)
+           (memq (car msg) '(PasswordMessage SASLInitialResponse SASLResponse AuthenticationRequest)))
+    [(car msg) '<redacted>]
+    msg))
+
 (def (postgresql-send! writer msg)
   (using (writer :- BufferedWriter)
     (def (marshal-and-write tid body marshal)
@@ -551,7 +592,7 @@
         (writer.write payload)
         (writer.flush)))
 
-    (postgres-log.debugf "SEND %a" msg)
+    (postgres-log.debugf "SEND %a" (postgresql-redact-msg msg))
     (with ([tag . body] msg)
       (cond
        ((hash-get +frontend-messages+ tag)
@@ -561,7 +602,8 @@
        ((eq? tag 'StartupMessage)
         (marshal-and-write #f body marshal-startup))
        (else
-        (raise-io-error postgresql-send! "cannot marshal; unknown message tag" msg))))))
+        (raise-io-error postgresql-send! "cannot marshal; unknown message tag"
+                        (postgresql-redact-msg msg)))))))
 
 (def (postgresql-recv! reader)
   (postgres-log.debugf "RECEIVE!")
@@ -569,8 +611,10 @@
     (let* ((tid (reader.read-u8))
            (_ (when (eof-object? tid)
                 (raise-io-error postgresql-recv! "connection closed")))
-           (payload-len (reader.read-u32))
-           (payload-len (fx- payload-len 4))
+           (raw-len (reader.read-u32))
+           (_ (when (or (< raw-len 4) (> raw-len +max-backend-message-length+))
+                (raise-io-error postgresql-recv! "invalid backend message length" tid raw-len)))
+           (payload-len (- raw-len 4))
            (payload-reader (reader.delimit payload-len)))
 
       (using (payload-reader :- BufferedReader)
@@ -582,15 +626,19 @@
                 (postgres-log.debugf "UNMARSHAL %a" tag)
                 (let* ((body (unmarshal payload-reader))
                        (msg (cons tag body)))
-                  ;; skip left-over input in the delimited reader
-                  (while (not (eof-object? (payload-reader.read-u8))))
-                  (postgres-log.debugf "RECEIVE %a" msg)
+                  ;; skip left-over input in the delimited reader in chunks (avoid byte-by-byte overhead)
+                  (unless (eof-object? (payload-reader.peek-u8))
+                    (let ((discard (make-u8vector 2048)))
+                      (let drain ()
+                        (when (fx> (payload-reader.read discard 0 2048 0) 0)
+                          (drain)))))
+                  (postgres-log.debugf "RECEIVE %a" (postgresql-redact-msg msg))
                   msg))))
          (else
           (let (buffer (make-u8vector 2048))
             (u8vector-set! buffer 0 tid)
-            (u8vector-uint-set! buffer 1 (+ payload-len 4) big 4)
-            (reader.read buffer 5 2048 2048)
+            (u8vector-uint-set! buffer 1 raw-len big 4)
+            (reader.read buffer 5 2048 0)
             (raise-io-error postgresql-recv! "unexpected backend message" buffer))))))))
 
 ;;; message unmarshaling
@@ -630,21 +678,30 @@
          [t '...])))))
 
 (def (unmarshal-string-list buf)
-  (let lp ((r []))
-    (let (next (unmarshal-string buf))
-      (if (string-empty? next)
+  (using (buf :- BufferedReader)
+    (let lp ((r []))
+      (if (eof-object? (buf.peek-u8))
         (reverse! r)
-        (lp (cons next r))))))
+        (let (next (unmarshal-string buf))
+          (if (string-empty? next)
+            (reverse! r)
+            (lp (cons next r))))))))
 
 (def (unmarshal-string buf)
   (using (buf :- BufferedReader)
     (let lp ((chars []))
-      (if (fx= (buf.peek-u8) 0)
-        (begin
+      (let ((b (buf.peek-u8)))
+        (cond
+         ((eof-object? b)
+          (raise-io-error unmarshal-string "unexpected EOF in NUL-terminated string"))
+         ((fx= b 0)
           (buf.read-u8)
           (list->string (reverse! chars)))
-        (let (next (buf.read-char-utf8))
-          (lp (cons next chars)))))))
+         (else
+          (let (next (buf.read-char-utf8))
+            (when (eof-object? next)
+              (raise-io-error unmarshal-string "unexpected EOF in UTF-8 string"))
+            (lp (cons next chars)))))))))
 
 (def (unmarshal-bytes-rest buf)
   (using (buf :- BufferedReader)
@@ -666,17 +723,46 @@
   (let (tag (unmarshal-string buf))
     [tag]))
 
+(def (read-bounded-bytes (buf :- BufferedReader) (len :- :fixnum))
+  (when (> len +max-backend-message-length+)
+    (raise-io-error postgresql-recv! "column length exceeds maximum backend message length" len))
+  (cond
+   ((fx= len 0) (make-u8vector 0))
+   ((fx<= len 65536)
+    (let ((bytes (make-u8vector len)))
+      (buf.read bytes 0 len len)
+      bytes))
+   (else
+    ;; Stream large claimed columns in 64 KiB chunks so truncated frames cannot OOM upfront.
+    (let loop ((rem len) (chunks '()))
+      (if (fx= rem 0)
+        (let ((out (make-u8vector len)))
+          (let copy ((cs (reverse! chunks)) (off 0))
+            (when (pair? cs)
+              (let* ((c (car cs))
+                     (clen (u8vector-length c)))
+                (subu8vector-move! c 0 clen out off)
+                (copy (cdr cs) (fx+ off clen)))))
+          out)
+        (let* ((take (if (fx< rem 65536) rem 65536))
+               (chunk (make-u8vector take)))
+          (buf.read chunk 0 take take)
+          (loop (fx- rem take) (cons chunk chunks))))))))
+
 (def (unmarshal-data-row buf)
   (using (buf :- BufferedReader)
     (let (count (buf.read-u16))
       (let lp ((i 0) (r []))
         (if (fx< i count)
           (let (len (buf.read-s32))
-            (if (fx>= len 0)
-              (let* ((strbuf (buf.delimit len))
-                     (str (unmarshal-string-rest strbuf)))
-                (lp (fx+ i 1) (cons str r)))
-              (lp (fx+ i 1) (cons #f r)))) ; NULL
+            (cond
+             ((fx= len -1)
+              (lp (fx+ i 1) (cons #f r))) ; NULL
+             ((fx>= len 0)
+              (let ((bytes (read-bounded-bytes buf len)))
+                (lp (fx+ i 1) (cons (utf8->string bytes) r))))
+             (else
+              (raise-io-error postgresql-recv! "invalid negative column length in DataRow" len))))
           (reverse! r))))))
 
 (def (unmarshal-error-notice buf)
@@ -729,6 +815,8 @@
   '#u8())
 
 (def (marshal-string buf str)
+  (when (string-index str #\nul)
+    (raise-bad-argument postgresql-send! "C-string without embedded NUL byte" str))
   (using (buf :- BufferedWriter)
     (buf.write-string-utf8 str)
     (buf.write-u8 0)))
@@ -787,7 +875,7 @@
   (with ([portal limit] body)
     (with-buffered-writer buf
       (marshal-string buf portal)
-      (buf.write-u32 0))))
+      (buf.write-u32 limit))))
 
 (def (marshal-parse body)
   (with ([stmt sql] body)
@@ -824,7 +912,7 @@
 (def +backend-messages+
   (make-vector 256 #f))
 (def +frontend-messages+
-  (make-hash-table-eq))
+  (make-hash-table-symbolic))
 
 (defrules defmessage-backend ()
   ((_ (id char unmarshal) ...)

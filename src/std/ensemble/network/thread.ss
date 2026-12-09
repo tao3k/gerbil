@@ -29,7 +29,9 @@
        (lambda (e)
          ;; with-catch grafts out of thunk before invoking this handler, so all
          ;; dynamic finalizers finish before logging and publishing completion.
-         (log.debug "Network worker failed" worker: name exception: (exception->string e))
+         (with-catch void
+           (lambda ()
+             (log.debug "Network worker failed" worker: name exception: (exception->string e))))
          (NetworkThreadError exception: e))
        thunk))))
 

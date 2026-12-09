@@ -171,7 +171,10 @@
        "%e" 42  =>! ContractViolation?
        ;; %d/%x/%b/%o require an integer — flonums are contract violations
        "%d" 1.5 =>! ContractViolation?
-       "%x" 1.5 =>! ContractViolation?))
+       "%x" 1.5 =>! ContractViolation?
+       ;; Extreme width/precision must raise ContractViolation cleanly instead of overflowing buffers
+       "%999999999f" 1.0 =>! ContractViolation?
+       "%.999999999f" 1.0 =>! ContractViolation?))
     (test-case "format ratnums"
       (check-format
         "%a" 1/3  => "1/3"
@@ -280,4 +283,25 @@
 	(set-cdr! x x)
 	(set-cdr! y y)
 	(set-car! y x)
-	(check-printf "%a" y => "#0=(#1=(1 . #1#) . #0#)")))))
+	(check-printf "%a" y => "#0=(#1=(1 . #1#) . #0#)"))
+
+      (test-case "M21: non-ASCII char/symbol, %B/%O/%w, flag interactions, cpxnum & symbol escaping"
+        ;; Non-ASCII characters & symbols must never crash ascii lookup table
+        (check (format "%s" #\u03bb) => "#\\\u03bb")
+        (check (format "%a" #\u03bb) => "\u03bb")
+        (check (format "%s" (string->symbol "\u03bb")) => "\u03bb")
+        (check (format "%w" "hello\nworld") => "\"hello\\nworld\"")
+        ;; %B / %O uppercase binary & octal + flag combinations
+        (check (format "%#B" 10) => "#b1010")
+        (check (format "%#O" 10) => "#o12")
+        (check (format "% d" 42) => " 42")
+        (check (format "% d" -42) => "-42")
+        (check (format "%-05d" 42) => "42   ")
+        (check (format "%#01x" 15) => "#xf")
+        ;; Complex exactness & non-finite imaginary part
+        (check (format "%s" (make-rectangular 1 1.0)) => "1+1.i")
+        (check (format "%s" (make-rectangular 1 +inf.0)) => "1+inf.0i")
+        ;; Symbol pipe escaping
+        (check (format "%s" (string->symbol "a|b\\c")) => "|a\\|b\\\\c|")
+        ;; Extreme integer width raises ContractViolation cleanly at runtime
+        (check-exception (format "%999999999d" 1) ContractViolation?)))))

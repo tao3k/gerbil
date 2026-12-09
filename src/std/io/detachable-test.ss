@@ -3,6 +3,7 @@
 ;;; detachable readers and writers test
 (import :std/test
         :std/error
+        :std/iter
         ./interface
         ./detachable
         ./bio/api
@@ -31,4 +32,21 @@
         (Reader-close reader)
         (check-exception (Reader-read reader buf 0 1 1) io-closed-error?)
         (buffer-detach! reader)
-        (check (BufferedReader-read-u8 source) => (char->integer #\b))))))
+        (check (BufferedReader-read-u8 source) => (char->integer #\b))))
+
+    (test-case "M21: SMP concurrent buffer-detach! vs write/read storm"
+      (for (_ (in-range 16))
+        (let* ((target (open-buffered-writer #f))
+               (writer (open-detachable-writer target))
+               (t1 (spawn (lambda ()
+                            (for (_ (in-range 50))
+                              (ignore-errors (Writer-write writer #u8(65) 0 1))))))
+               (t2 (spawn (lambda ()
+                            (thread-yield!)
+                            (buffer-detach! writer))))
+               (t3 (spawn (lambda ()
+                            (Writer-close writer)))))
+          (thread-join! t1 5.0)
+          (thread-join! t2 5.0)
+          (thread-join! t3 5.0)
+          (check-exception (Writer-write writer #u8(66) 0 1) io-closed-error?))))))

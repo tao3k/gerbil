@@ -1,4 +1,5 @@
-(import :std/string/misc)
+(import :std/string/misc
+        (only-in ../html/rules raw-text-ends?))
 (export #t)
 
 ; * Printer
@@ -20,23 +21,31 @@
 (def current-sxml-output-port (make-parameter (current-output-port)))
 (def current-sxml-output-xml? (make-parameter #t))
 
+(def (%check-quote-char! quote-char)
+  (unless (or (eqv? quote-char #\") (eqv? quote-char #\'))
+    (error "Invalid SXML attribute quote character (expected #\\\" or #\\')" quote-char)))
+
 (def (write-sxml
       sxml
       port: (port (current-sxml-output-port))
       indent: (indent #f)
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\"))
-  (def args [port: port indent: indent xml?: xml? quote-char: quote-char])
-
+  (%check-quote-char! quote-char)
   (match sxml
     ([(? symbol? sym) _ ...]
-     (if (eqv? (string-ref (symbol->string sym) 0) #\*)
-       (apply write-sxml-special-tag sxml args)
-       (apply write-sxml-element sxml args)))
-    ((? pair?) (for-each (cut apply write-sxml <> args) sxml))
+     (let ((s (symbol->string sym)))
+       (if (and (fx> (string-length s) 0) (eqv? (string-ref s 0) #\*))
+         (write-sxml-special-tag sxml port: port indent: indent xml?: xml? quote-char: quote-char)
+         (write-sxml-element sxml port: port indent: indent xml?: xml? quote-char: quote-char))))
+    ((? pair?)
+     (for-each (lambda (x)
+                 (write-sxml x port: port indent: indent xml?: xml? quote-char: quote-char))
+               sxml))
     ((? (or null? not)) (void))
-    ((? procedure?) (apply write-sxml (sxml) args))
-    (else (write-sxml-atom sxml port: port in-attribute?: #f))))
+    ((? procedure?)
+     (write-sxml (sxml) port: port indent: indent xml?: xml? quote-char: quote-char))
+    (else (write-sxml-atom sxml port: port in-attribute?: #f quote-char: quote-char))))
 
 
 ; ** Atoms
@@ -46,58 +55,55 @@
 
 ;; Inside an attribute the quote character needs escaping as well.
 
+(def (write-sxml-escaped-char char port in-attribute? quote-char)
+  (case char
+    ((#\<) (write-string "&lt;" port))
+    ((#\>) (write-string "&gt;" port))
+    ((#\&) (write-string "&amp;" port))
+    ((#\") (if (and in-attribute? (eqv? char quote-char))
+             (write-string "&quot;" port)
+             (write-char #\" port)))
+    ((#\') (if (and in-attribute? (eqv? char quote-char))
+             (write-string "&apos;" port)
+             (write-char #\' port)))
+    (else (write-char char port))))
 
 (def (write-sxml-atom
       thing
       port: (port (current-sxml-output-port))
       in-attribute?: (in-attribute? #f)
       quote-char: (quote-char #\"))
-
-  (def html-character-escapes
-    '((#\< . "&lt;")
-      (#\> . "&gt;")
-      (#\& . "&amp;")
-      (#\" . "&quot;")
-      (#\' . "&apos;")))
-
-  (def (escape-char? char)
-    (case char
-      ((#\" #\') in-attribute?)
-      ((#\< #\> #\&) #t)
-      (else #f)))
-
   (cond
    ((char? thing)
-    (case thing
-      ((#\' #\") (if (and in-attribute? (eqv? thing quote-char))
-		   (write-string (aget thing html-character-escapes) port)
-		   (write-char thing port)))
-      ((#\< #\> #\&)
-       (write-string (aget thing html-character-escapes) port))
-      (else (write-char thing port))))
+    (write-sxml-escaped-char thing port in-attribute? quote-char))
    ((string? thing)
-    (let* ((str thing)
-	   (start 0)
-           (end (string-length str)))
-      (let lp ((from start) (to start))
-        (if (>= to end)
-          (display (substring str from to) port)
-	  (let (char (string-ref str to))
-            (cond
-             ((escape-char? char)
-              (display (substring str from to) port)
-              (write-sxml-atom
-	       char port: port in-attribute?: in-attribute? quote-char: quote-char)
-              (lp (+ to 1) (+ to 1)))
-             (else
-              (lp from (+ to 1)))))))))
+    (let ((end (string-length thing)))
+      (let lp ((from 0) (to 0))
+        (if (fx>= to end)
+          (cond
+           ((fx= from 0)
+            (when (fx> end 0)
+              (write-string thing port)))
+           ((fx< from end)
+            (write-substring thing from end port)))
+          (let ((char (string-ref thing to)))
+            (if (or (eqv? char #\<)
+                    (eqv? char #\>)
+                    (eqv? char #\&)
+                    (and in-attribute? (eqv? char quote-char)))
+              (begin
+                (when (fx< from to)
+                  (write-substring thing from to port))
+                (write-sxml-escaped-char char port in-attribute? quote-char)
+                (lp (fx+ to 1) (fx+ to 1)))
+              (lp from (fx+ to 1))))))))
    (else (write-sxml-atom
           (if (symbol? thing)
-	    (symbol->string thing)
-	    (call-with-output-string "" (cut write thing <>)))
-	    port: port
-	    in-attribute?: in-attribute?
-	    quote-char: quote-char))))
+            (symbol->string thing)
+            (call-with-output-string "" (cut write thing <>)))
+          port: port
+          in-attribute?: in-attribute?
+          quote-char: quote-char))))
 
 
 ; ** Attributes
@@ -111,6 +117,7 @@
     (match n
       ((? symbol?) (write-string (symbol->string n) port))
       ((? string?) (write-string n port))))
+  (%check-quote-char! quote-char)
   (match attr
     ((cons name val)
      (when (and (null? val) xml?)
@@ -146,24 +153,27 @@
 ; *** Write Special Elements
 (def (sxml-special-tag? t)
   (and (pair? t) (symbol? (car t))
-       (eqv? #\* (string-ref (symbol->string (car t)) 0))))
+       (let ((s (symbol->string (car t))))
+         (and (fx> (string-length s) 0)
+              (eqv? #\* (string-ref s 0))))))
 
 (def (write-sxml-special-tag sxml
       port: (port (current-sxml-output-port))
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\")
       indent: (indent #f))
-  (def both-specials '("*comment*" "*top*" "*unencoded*"))
+  (def both-specials '("*comment*" "*pi*" "*top*" "*unencoded*"))
   (def xml-specials ["*cdata*" both-specials ...])
-  (def html-specials ["*decl*" "*pi*" both-specials ...])
+  (def html-specials ["*decl*" both-specials ...])
   (def tag (string-downcase (symbol->string (car sxml))))
   (def xml-special? (member tag xml-specials))
   (def html-special? (member tag html-specials))
 
-  (def (display-pi-or-decl bdy)
-    (when (car bdy) (display (car bdy) port))
-    (for-each (lambda (x) (display " " port) (display x port))
-	      (cdr bdy)))
+  (def (display-pi-or-decl bdy out)
+    (when (pair? bdy)
+      (when (car bdy) (display (car bdy) out))
+      (for-each (lambda (x) (display " " out) (display x out))
+                (cdr bdy))))
 
 
   (unless (or (and xml? xml-special?) (and (not xml?) html-special?))
@@ -171,7 +181,7 @@
 	(error "Invalid HTML tag" tag)))
 
   (let* ((name (car sxml))
-	 (attributes (and (pair? (cadr sxml)) (eq? '@ (caadr sxml))
+	 (attributes (and (pair? (cdr sxml)) (pair? (cadr sxml)) (eq? '@ (caadr sxml))
 			  (sxml-element-attributes sxml)))
 	 (body (if (not attributes) (cdr sxml) (cddr sxml))))
 
@@ -180,15 +190,35 @@
        (write-sxml
 	body port: port xml?: xml? quote-char: quote-char indent: indent))
       ((*comment*)
-       (write-string "<!--" port) (for-each (cut display <> port) body)
-       (write-string "-->" port))
+       (let ((txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+         (when (or (string-contains txt "--")
+                   (and (fx> (string-length txt) 0)
+                        (eqv? (string-ref txt (fx- (string-length txt) 1)) #\-)))
+           (error "Invalid XML/HTML comment containing '--' or trailing '-'" txt))
+         (write-string "<!--" port)
+         (write-string txt port)
+         (write-string "-->" port)))
       ((*cdata*)
-       (write-string "<![CDATA[" port) (for-each (cut display <> port) body)
-       (write-string "]]>" port))
+       (let ((txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+         (when (string-contains txt "]]>")
+           (error "Invalid CDATA section containing ']]>'" txt))
+         (write-string "<![CDATA[" port)
+         (write-string txt port)
+         (write-string "]]>" port)))
       ((*decl*)
-       (write-string "<!" port) (display-pi-or-decl body) (write-string ">" port))
+       (let ((txt (call-with-output-string "" (cut display-pi-or-decl body <>))))
+         (when (string-contains txt ">")
+           (error "Invalid XML/HTML declaration containing '>'" txt))
+         (write-string "<!" port)
+         (write-string txt port)
+         (write-string ">" port)))
       ((*pi*)
-       (write-string "<?" port) (display-pi-or-decl body) (write-string "?>" port))
+       (let ((txt (call-with-output-string "" (cut display-pi-or-decl body <>))))
+         (when (string-contains txt "?>")
+           (error "Invalid processing instruction containing '?>'" txt))
+         (write-string "<?" port)
+         (write-string txt port)
+         (write-string "?>" port)))
       ((*unencoded*) (for-each (cut display <> port) body))))
 
   (void))
@@ -204,16 +234,23 @@
    '(area base br col command embed hr img input keygen
      link meta param source track wbr)))
 
+(def (symbol-ci-member? name tags)
+  (let ((sname (symbol->string name)))
+    (let lp ((rest tags))
+      (and (pair? rest)
+           (let ((tag (car rest)))
+             (or (eq? name tag)
+                 (string-ci=? sname (symbol->string tag))
+                 (lp (cdr rest))))))))
+
 (def (html-void-tag? name)
-  (member name (current-html-void-tags)
-	  (lambda xy (apply string-ci= (map symbol->string xy)))))
+  (symbol-ci-member? name (current-html-void-tags)))
 
 (def current-html-raw-tags
   (make-parameter '(script style xmp)))
 
 (def (html-raw-tag? name)
-  (member name (current-html-raw-tags)
-	  (lambda xy (apply string-ci= (map symbol->string xy)))))
+  (symbol-ci-member? name (current-html-raw-tags)))
 
 (def (write-sxml-element
       el
@@ -221,43 +258,51 @@
       indent: (maybe-level #f)
       xml?: (xml? (current-sxml-output-xml?))
       quote-char: (quote-char #\"))
+  (%check-quote-char! quote-char)
   (def name (car el))
   (def attrs (sxml-element-attributes el))
   (def body (if attrs (cddr el) (cdr el)))
+  (def void-tag? (and (html-void-tag? name) (or (not xml?) (null? body))))
+  (def outer-width (current-indentation-width))
+  (def inner-width (if maybe-level (fx+ outer-width maybe-level) outer-width))
 
   (def (indent (end #f))
-    (def n (if end maybe-level (current-indentation-width)))
     (when maybe-level
       (write-char #\newline port)
-      (let lp ((n n)) (write-char #\space port)
-	   (when (>= n 1) (lp (1- n))))))
+      (let lp ((n (if end outer-width inner-width)))
+        (when (fx> n 0)
+          (write-char #\space port)
+          (lp (fx- n 1))))))
 
-  (parameterize ((current-indentation-width
-		  (+ (current-indentation-width) (or maybe-level 0))))
+  (parameterize ((current-indentation-width inner-width))
     ;; Open Tag
     (write-char #\< port)
     (write-string (symbol->string name) port)
     (when attrs
       (for-each
-	(lambda (attr)
-	  (write-char #\space port)
-	  (write-sxml-attribute
-	   attr port: port xml?: xml? quote-char: quote-char))
-	attrs))
-    (unless (html-void-tag? name) (indent))
-    (when (and xml? (html-void-tag? name))
+        (lambda (attr)
+          (write-char #\space port)
+          (write-sxml-attribute
+           attr port: port xml?: xml? quote-char: quote-char))
+        attrs))
+    (unless void-tag? (indent))
+    (when (and xml? void-tag?)
       (write-char #\space port)
       (write-char #\/ port))
     (write-char #\> port)
     ;; Body
     (if (and (not xml?) (html-raw-tag? name))
-      (for-each (cut display <> port) body)
+      (let* ((local (string-downcase (symbol->string name)))
+             (txt (call-with-output-string "" (lambda (p) (for-each (cut display <> p) body)))))
+        (unless (raw-text-ends? local (string=? local "script") txt)
+          (error (string-append "Invalid HTML raw text ending <" local "> early") txt))
+        (write-string txt port))
       (write-sxml
        body port: port xml?: xml?
        quote-char: quote-char
-       indent: (and maybe-level (current-indentation-width))))
+       indent: maybe-level))
     ;; End Tag
-    (unless (html-void-tag? name)
+    (unless void-tag?
       (write-char #\< port) (write-char #\/ port)
       (write-string (symbol->string name) port)
       (indent #t) (write-char #\> port)))

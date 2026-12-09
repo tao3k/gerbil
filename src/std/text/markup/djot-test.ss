@@ -1619,4 +1619,19 @@
              (doc (string->djot input)))
         (check (length (djot-container-children doc)) => 200)
         (check (length (djot-document-auto-references doc)) => 1)
-        (check (string? (djot->html doc)) => #t)))))
+        (check (string? (djot->html doc)) => #t)))
+
+    (test-case "M22: inline attribute suppression on {{.cls} and nested link destinations"
+      (check (djot->html (string->djot "word{{.cls}"))
+             => "<p><span class=\"cls\">word{</span></p>\n")
+      (let ((html (djot->html (string->djot "word{a=\"unclosed x{.cls}"))))
+        (check (and (string-contains html "class=\"cls\"") #t) => #t))
+      ;; Linear-time pathological unclosed braces
+      (let* ((pathological (string-append (apply string-append (make-list 2000 "a{")) "b"))
+             (t0 (##current-time-point))
+             (doc (string->djot pathological)))
+        (check (djot-document? doc) => #t)
+        (check (< (- (##current-time-point) t0) 2.0) => #t))
+      ;; Nested link destination with inner parens
+      (check (djot->html (string->djot "[outer]([inner](u1) rest)"))
+             => "<p><a href=\"[inner](u1) rest\">outer</a></p>\n"))))

@@ -11,7 +11,8 @@
 
 (defstruct Cipher
   ((type :- :foreign)  ; EVP_CIPHER?
-   (ctx  :- :foreign)) ; EVP_CIPHER_CTX?
+   (ctx  :- :foreign)  ; EVP_CIPHER_CTX?
+   (mx   :- :mutex))
   constructor: :init!
   transparent: #f)
 
@@ -19,7 +20,8 @@
   (lambda (self (type :~ EVP_CIPHER? :- :foreign))
     (let (ctx (check-pointer Cipher:::init! (EVP_CIPHER_CTX_create)))
       (set! self.type type)
-      (set! self.ctx ctx))))
+      (set! self.ctx ctx)
+      (set! self.mx (make-mutex 'cipher)))))
 
 (def (cipher-name cipher)
   => :string
@@ -67,11 +69,24 @@
 
 (def (cipher-copy (cipher : Cipher))
   => Cipher
-  (let* ((ctx (cipher-context cipher))
-         (copy (make-instance (object-class cipher))))
-    (with-libcrypto-error cipher-copy
-      (EVP_CIPHER_CTX_copy (Cipher-ctx copy) ctx))
-    copy))
+  (do-with-lock (Cipher-mx cipher) :- Cipher
+    (let* ((ctx (cipher-context cipher))
+           (klass (object-class cipher))
+           (copy (if (eq? klass Cipher::t)
+                   (make-instance klass (Cipher-type cipher))
+                   (make-instance klass)))
+           (ok? #f))
+      (unwind-protect
+        (begin
+          (with-libcrypto-error cipher-copy
+            (EVP_CIPHER_CTX_copy (Cipher-ctx copy) ctx))
+          (set! ok? #t)
+          copy)
+        (unless ok?
+          (let ((copy-ctx (Cipher-ctx copy)))
+            (set! (Cipher-ctx copy) #f)
+            (when copy-ctx
+              (foreign-release! copy-ctx))))))))
 
 (def (cipher-context (cipher : Cipher))
   => :foreign
@@ -94,29 +109,32 @@
 (defrule (cipher-init! cipher key iv EVP-init)
   (begin
     (check-cipher-key+iv-length! cipher key iv)
-    (with-libcrypto-error cipher-init!
-      (EVP-init (cipher-context cipher) (Cipher-type cipher) key iv))))
+    (do-with-lock (Cipher-mx cipher)
+      (with-libcrypto-error cipher-init!
+        (EVP-init (cipher-context cipher) (Cipher-type cipher) key iv)))))
 
 (defrule (cipher-update! cipher
                          out out-start
                          in in-start in-end
                          EVP-update)
-  (: (with-libcrypto-error cipher-update!
-       (EVP-update (cipher-context cipher)
-                   out out-start
-                   in in-start in-end)
-       (? (not negative?)))
+  (: (do-with-lock (Cipher-mx cipher)
+       (with-libcrypto-error cipher-update!
+         (EVP-update (cipher-context cipher)
+                     out out-start
+                     in in-start in-end)
+         non-negative?))
      :fixnum))
 
 (defrule (cipher-final! cipher out out-start EVP-final)
-  (: (let* ((ctx (cipher-context cipher))
-            (result
-             (with-libcrypto-error cipher-final!
-               (EVP-final ctx out out-start)
-               (? (not negative?)))))
-       (set! (Cipher-ctx cipher) #f)
-       (foreign-release! ctx)
-       result)
+  (: (do-with-lock (Cipher-mx cipher)
+       (let ((ctx (cipher-context cipher)))
+         (unwind-protect
+           (with-libcrypto-error cipher-final!
+             (EVP-final ctx out out-start)
+             non-negative?)
+           (begin
+             (set! (Cipher-ctx cipher) #f)
+             (foreign-release! ctx)))))
      :fixnum))
 
 (def (encrypt-init! (cipher   : Cipher)
@@ -128,22 +146,31 @@
 
 (def (encrypt-update! (cipher     : Cipher)
                       (out        : :u8vector)
-                      (out-start  :~ (in-range? 0 (u8vector-length out))
+                      (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                   :- :fixnum)
                       (in         : :u8vector)
-                      (in-start   :~ (in-range? 0 (u8vector-length in))
+                      (in-start   :~ (in-range-inclusive? 0 (u8vector-length in))
                                   :- :fixnum := 0)
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  (let* ((bsize (cipher-block-size cipher))
+         (need (fx+ (fx- in-end in-start) (fx- bsize 1)))
+         (avail (fx- (u8vector-length out) out-start)))
+    (when (fx< avail need)
+      (raise-contract-violation encrypt-update! "output u8vector too small" avail need)))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_EncryptUpdate))
 
 (def (encrypt-final! (cipher     : Cipher)
                      (out        : :u8vector)
-                     (out-start  :~ (in-range? 0 (u8vector-length out))
+                     (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                  :- :fixnum := 0))
   => :fixnum
+  (let ((bsize (cipher-block-size cipher)))
+    (when (and (fx> bsize 1) (fx< (fx- (u8vector-length out) out-start) bsize))
+      (raise-contract-violation encrypt-final! "output u8vector too small"
+                                (fx- (u8vector-length out) out-start) bsize)))
   (cipher-final! cipher out out-start
                  EVP_EncryptFinal))
 
@@ -156,22 +183,31 @@
 
 (def (decrypt-update! (cipher     : Cipher)
                       (out        : :u8vector)
-                      (out-start  :~ (in-range? 0 (u8vector-length out))
+                      (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                   :- :fixnum)
                       (in         : :u8vector)
-                      (in-start   :~ (in-range? 0 (u8vector-length in))
+                      (in-start   :~ (in-range-inclusive? 0 (u8vector-length in))
                                   :- :fixnum := 0)
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  (let* ((bsize (cipher-block-size cipher))
+         (need (fx+ (fx- in-end in-start) (if (fx> bsize 1) bsize 0)))
+         (avail (fx- (u8vector-length out) out-start)))
+    (when (fx< avail need)
+      (raise-contract-violation decrypt-update! "output u8vector too small" avail need)))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_DecryptUpdate))
 
 (def (decrypt-final! (cipher     : Cipher)
                      (out        : :u8vector)
-                     (out-start  :~ (in-range? 0 (u8vector-length out))
+                     (out-start  :~ (in-range-inclusive? 0 (u8vector-length out))
                                  :- :fixnum := 0))
   => :fixnum
+  (let ((bsize (cipher-block-size cipher)))
+    (when (and (fx> bsize 1) (fx< (fx- (u8vector-length out) out-start) bsize))
+      (raise-contract-violation decrypt-final! "output u8vector too small"
+                                (fx- (u8vector-length out) out-start) bsize)))
   (cipher-final! cipher out out-start
                  EVP_DecryptFinal))
 
@@ -182,14 +218,21 @@
                      cipher-final!)
    (let* ((len (fx- end start))
           (buflen (fx+ len (fx* 2 (cipher-block-size cipher))))
-          (buf (make-u8vector buflen)))
-     (cipher-init! cipher key iv)
-     (let* ((ulen (cipher-update! cipher buf 0 bytes start end))
-            (flen (cipher-final! cipher buf ulen))
-            (olen (fx+ ulen flen)))
-       (when (fx< olen buflen)
-         (u8vector-shrink! buf olen))
-       buf)))
+          (buf (make-u8vector buflen))
+          (ok? #f))
+     (:- (unwind-protect
+           (begin
+             (cipher-init! cipher key iv)
+             (let* ((ulen (cipher-update! cipher buf 0 bytes start end))
+                    (flen (cipher-final! cipher buf ulen))
+                    (olen (fx+ ulen flen)))
+               (when (fx< olen buflen)
+                 (u8vector-shrink! buf olen))
+               (set! ok? #t)
+               buf))
+           (unless ok?
+             (OPENSSL_cleanse buf)))
+         :u8vector)))
 
 (def (encrypt (cipher : Cipher)
               (key    : :u8vector)
@@ -221,20 +264,27 @@
     (let ((input-buffer  (buffer-cache.get default-buffer-size))
           (output-buffer (buffer-cache.get default-buffer-size))
           (buffer-end    (fx- default-buffer-size (fx* 2 (cipher-block-size cipher)))))
-      (let loop ((count 0 :- :fixnum))
-        => :fixnum
-        (let (rd (Reader-read reader input-buffer 0 buffer-end))
-          (if (fx= rd 0)
-            (let (wr (cipher-final! cipher output-buffer 0))
-              (Writer-write writer output-buffer 0 wr)
-              (buffer-cache.put! input-buffer)
-              (buffer-cache.put! output-buffer)
-              (fx+ count wr))
-            (let (wr (cipher-update! cipher
-                                     output-buffer 0
-                                     input-buffer 0 rd))
-              (Writer-write writer output-buffer 0 wr)
-              (loop (fx+ count wr)))))))))
+      (:- (unwind-protect
+            (let loop ((count 0 :- :fixnum))
+              => :fixnum
+              (let (rd (Reader-read reader input-buffer 0 buffer-end))
+                (if (fx= rd 0)
+                  (let (wr (cipher-final! cipher output-buffer 0))
+                    (Writer-write writer output-buffer 0 wr)
+                    (fx+ count wr))
+                  (let (wr (cipher-update! cipher
+                                           output-buffer 0
+                                           input-buffer 0 rd))
+                    (Writer-write writer output-buffer 0 wr)
+                    (loop (fx+ count wr))))))
+            (unwind-protect
+              (begin
+                (OPENSSL_cleanse input-buffer)
+                (buffer-cache.put! input-buffer))
+              (begin
+                (OPENSSL_cleanse output-buffer)
+                (buffer-cache.put! output-buffer))))
+          :fixnum))))
 
 (def (io-encrypt! (reader : Reader)
                   (writer : Writer)
@@ -281,10 +331,13 @@
              (defstruct (klass Cipher) ())
              (defmethod {:init! klass}
                (lambda (self)
-                 (let* ((type (evp-cipher))
-                        (ctx (check-pointer Cipher:::init! (EVP_CIPHER_CTX_create))))
-                   (set! (Cipher-type self) type)
-                   (set! (Cipher-ctx self) ctx))))))))))
+                 (let ((type (evp-cipher)))
+                   (unless type
+                     (raise-contract-violation Cipher:::init! "cipher is not available in this configuration" 'klass))
+                   (let ((ctx (check-pointer Cipher:::init! (EVP_CIPHER_CTX_create))))
+                     (set! (Cipher-type self) type)
+                     (set! (Cipher-ctx self) ctx)
+                     (set! (Cipher-mx self) (make-mutex 'cipher))))))))))))
 
 (defrules defcipher* ()
   ((_ name len (mode ...))

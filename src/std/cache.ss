@@ -3,6 +3,7 @@
 ;;; cache management
 (import :std/interface
         :std/iter
+        :std/sync/atomic
         :std/sync/spinlock)
 (export #t)
 
@@ -33,23 +34,31 @@
 
 (def (global-cache-size)
   => :fixnum
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock :- :fixnum
-      (for/fold (r 0) (cache global.caches)
-        (fx+ r (__cache-size cache))))))
+  ;; Snapshot the immutable registry list under global.lock, then iterate
+  ;; without holding the outer spinlock across child cache locks / dispatch.
+  (let ((caches
+         (using (global __global-cache : GlobalCache)
+           (do-with-spin-lock global.lock :- :list
+             global.caches))))
+    (for/fold (r 0) (cache caches)
+      (fx+ r (__cache-size cache)))))
 
 (def (global-cache-flush!)
   => :void
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (for (cache global.caches)
-        (__cache-flush! cache)))))
+  (let ((caches
+         (using (global __global-cache : GlobalCache)
+           (do-with-spin-lock global.lock :- :list
+             global.caches))))
+    (for (cache caches)
+      (__cache-flush! cache))))
 
 (def (global-cache-register! (cache : Cache))
   => :void
-  (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (set! global.caches (cons cache global.caches)))))
+  (let ((cell (cons cache [])))
+    (using (global __global-cache : GlobalCache)
+      (do-with-spin-lock global.lock
+        (##set-cdr! cell global.caches)
+        (set! global.caches cell)))))
 
 ;; object caches
 (def DEFAULT-OBJECT-CACHE-SIZE 128)
@@ -62,32 +71,78 @@
    (reset!   :- :procedure))
   final: #t)
 
+(def (object-cache-size (cache : ObjectCache))
+  => :fixnum
+  (:- (struct-atomic-ref ObjectCache cache size acquire) :fixnum))
+
+;; Zero-___POLL, zero-allocation spinlock critical sections for ObjectCache.
+;; All atomic slot updates use release ordering paired with lock-free acquire
+;; pre-checks/size reads, eliminating C23 data races and async interrupt leaks.
+(def (%object-cache-flush-locked! cache)
+  (declare (not safe) (not interrupts-enabled))
+  (using (cache :- ObjectCache)
+    (let ((lk cache.lock))
+      (spin-lock! lk)
+      (struct-atomic-set! ObjectCache cache objects [] release)
+      (struct-atomic-set! ObjectCache cache size 0 release)
+      (spin-unlock! lk))))
+
 (def (object-cache-flush! (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
-    (set! cache.objects [])
-    (set! cache.size 0)))
+  => :void
+  (%object-cache-flush-locked! cache)
+  (void))
 
 (implement CacheOps ObjectCache
-  (size   &ObjectCache-size)
+  (size   __object-cache-size)
   (flush! __object-cache-flush!))
 
+(def (%object-cache-pop-locked! cache)
+  (declare (not safe) (not interrupts-enabled))
+  (using (cache :- ObjectCache)
+    (let ((lk cache.lock))
+      (spin-lock! lk)
+      (let ((objs (struct-atomic-ref ObjectCache cache objects acquire)))
+        (if (##null? objs)
+          (begin
+            (spin-unlock! lk)
+            absent-obj)
+          (let ((obj (##car objs))
+                (sz (:- (struct-atomic-ref ObjectCache cache size acquire) :fixnum)))
+            (struct-atomic-set! ObjectCache cache objects (##cdr objs) release)
+            (struct-atomic-set! ObjectCache cache size (##fx- sz 1) release)
+            (spin-unlock! lk)
+            obj))))))
+
+(def (object-cache-try-get (cache : ObjectCache))
+  (if (##null? (struct-atomic-ref ObjectCache cache objects acquire))
+    absent-obj
+    (%object-cache-pop-locked! cache)))
+
 (def (object-cache-get (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
-    (if (null? cache.objects)
+  (let (cached (object-cache-try-get cache))
+    (if (eq? cached absent-obj)
       (cache.new)
-      (using (p cache.objects :- :pair)
-        (let (obj (car p))
-          (set! cache.objects (cdr p))
-          (set! cache.size    (fx- cache.size 1))
-          obj)))))
+      cached)))
+
+(def (%object-cache-push-locked! cache cell)
+  (declare (not safe) (not interrupts-enabled))
+  (using (cache :- ObjectCache)
+    (let ((lk cache.lock))
+      (spin-lock! lk)
+      (let ((sz (:- (struct-atomic-ref ObjectCache cache size acquire) :fixnum)))
+        (when (##fx< sz cache.max-size)
+          (##set-cdr! cell (struct-atomic-ref ObjectCache cache objects acquire))
+          (struct-atomic-set! ObjectCache cache objects cell release)
+          (struct-atomic-set! ObjectCache cache size (##fx+ sz 1) release)))
+      (spin-unlock! lk))))
 
 (def (object-cache-put! (cache : ObjectCache) o)
   => :void
-  (do-with-spin-lock cache.lock
-    (when (fx< cache.size cache.max-size)
-      (cache.reset! o)
-      (set! cache.objects (cons o cache.objects))
-      (set! cache.size    (fx+ cache.size 1)))))
+  (when (fx< (:- (struct-atomic-ref ObjectCache cache size acquire) :fixnum)
+             cache.max-size)
+    (cache.reset! o)
+    (%object-cache-push-locked! cache (cons o [])))
+  (void))
 
 (defsyntax-case defobject-cache ()
   ((_ cache name klass new reset! max-size)
@@ -115,8 +170,9 @@
            (object-cache-flush! cache))
          (def (size)
            => :fixnum
-           (using (cache :- ObjectCache)
-             cache.size))
+           (object-cache-size cache))
          (global-cache-register! cache))))
+  ((_ cache name klass new reset!)
+   #'(defobject-cache cache name klass new reset! DEFAULT-OBJECT-CACHE-SIZE))
   ((_ name klass new reset!)
-   #'(defobject-cache name klass new reset! DEFAULT-OBJECT-CACHE-SIZE)))
+   #'(defobject-cache name name klass new reset! DEFAULT-OBJECT-CACHE-SIZE)))

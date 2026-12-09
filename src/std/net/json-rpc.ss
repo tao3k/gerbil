@@ -35,7 +35,7 @@
   :std/io
   :std/list/walist
   :std/log
-  (only-in :std/net/http/client http-post http-get Request-content)
+  (only-in :std/net/http/client http-post http-get Request-content Request-status Request-close)
   :std/net/http/server/handlers/closure
   :std/net/http/server/interface
   :std/net/http/server/request
@@ -124,8 +124,14 @@
 (def (bytes->json b) (u8vector->json b default-json-read-options))
 (def (json->bytes j) (json->u8vector j default-json-write-options))
 
+(def (has-header? headers name)
+  (ormap (lambda (h) (and (pair? h) (string? (car h)) (string-ci=? (car h) name)))
+         headers))
+
+(def (safe-utf8-preview (bytes : :u8vector))
+  (with-catch (lambda (_) "<non-utf8>") (cut utf8->string bytes)))
+
 ;;; Client code
-;; TODO: implement timeouts, with semi-asynchronous shutdown of the http-post thread itself.
 (def (json-rpc server-url method (params (void))
                headers: (headers '())
                ssl-context: (ssl-context (default-client-ssl-context))
@@ -134,58 +140,72 @@
                http-method: (http-method 'POST))
   (def id (increment-atomic-counter! id-counter))
   (def encoded-params (param-encoder params))
-  (log.info "JSON RPC request issued" server: server-url method: method params: encoded-params id: id)
-  (def response-bytes
-    (Request-content
-     (case http-method
-       ((POST) ;; POST is the recommended http-method, and the only one supported by many servers.
-        (let (body
-              (try (json->bytes
-                    (json-rpc-request jsonrpc: json-rpc-version
-                                      method: method params: encoded-params id: id))
-                   (catch (e)
-                     (raise/context
-                      (MalformedRequest method: method params: encoded-params
-                                        message: (error-message e))))))
-          (http-post server-url
-                     headers: headers
-                     ssl-context: ssl-context
-                     body: body)))
-       ;; NB: the GET http-method is strongly disrecommended:
-       ;; It is only supported by few servers,
-       ;; only appropriate for calls to safe and idempotent methods
-       ;; that may or may not be cached on the way to the actual server,
-       ;; when the encoded parameters lead to a URI length too long (> 255 bytes ?)
-       ;; for the caches and proxies sitting between client and server.
-       ((GET)
-        (set! id (number->string id)) ;; GET method wants string id.
-        (let* ((base64-params
-                (try (base64-encode (json->bytes encoded-params))
-                     (catch (e)
-                       (raise/context (MalformedRequest
-                                       method: method params: params
-                                        message: (error-message e))))))
-               (uri-params
-                `(("jsonrpc" .,json-rpc-version)
-                  ("method" .,method)
-                  ("params" .,base64-params)
-                  ("id" .,id)))
-               (url (URL-with-query
-                     (as-url server-url)
-                     uri-params)))
-          (http-get url
-                    headers: headers
-                    ssl-context: ssl-context)))
-       (else (raise-bad-argument json-rpc "http method: invalid" http-method)))))
+  (log.info "JSON RPC request issued" server: server-url method: method id: id)
+  (log.debug "JSON RPC request params" id: id params: encoded-params)
+  (defvalues (http-status response-bytes)
+    (let ((req
+           (case http-method
+             ((POST) ;; POST is the recommended http-method, and the only one supported by many servers.
+              (let ((body
+                     (try (json->bytes
+                           (json-rpc-request jsonrpc: json-rpc-version
+                                             method: method params: encoded-params id: id))
+                          (catch (e)
+                            (raise/context
+                             (MalformedRequest method: method params: encoded-params
+                                               message: (error-message e))))))
+                    (post-headers
+                     (if (has-header? headers "Content-Type")
+                       headers
+                       (cons (cons "Content-Type" "application/json") headers))))
+                (http-post server-url
+                           headers: post-headers
+                           ssl-context: ssl-context
+                           body: body)))
+             ;; NB: the GET http-method is strongly disrecommended:
+             ;; It is only supported by few servers,
+             ;; only appropriate for calls to safe and idempotent methods
+             ;; that may or may not be cached on the way to the actual server,
+             ;; when the encoded parameters lead to a URI length too long (> 255 bytes ?)
+             ;; for the caches and proxies sitting between client and server.
+             ((GET)
+              (set! id (number->string id)) ;; GET method wants string id.
+              (let* ((base64-params
+                      (try (base64-encode (json->bytes encoded-params))
+                           (catch (e)
+                             (raise/context (MalformedRequest
+                                             method: method params: params
+                                              message: (error-message e))))))
+                     (uri-params
+                      `(("jsonrpc" .,json-rpc-version)
+                        ("method" .,method)
+                        ("params" .,base64-params)
+                        ("id" .,id)))
+                     (url (URL-with-query
+                           (as-url server-url)
+                           uri-params)))
+                (http-get url
+                          headers: headers
+                          ssl-context: ssl-context)))
+             (else (raise-bad-argument json-rpc "http method: invalid" http-method)))))
+      (unwind-protect
+        (let* ((status (Request-status req))
+               (bytes (Request-content req)))
+          (values status bytes))
+        (ignore-errors (Request-close req)))))
   (def response-json
     (try
-     (bytes->json response-bytes) ;; todo: move to decode-json-rpc-response ?
+     (bytes->json response-bytes)
      (catch (e)
        (raise/context
         (MalformedResponse request-id: id response: response-bytes
-                           message: (error-message e))))))
-  (log.info "JSON RPC response received" server: server-url id: id
-            response: (bytes->string response-bytes))
+                           message: (if (and (fixnum? http-status)
+                                             (or (fx< http-status 200) (fx>= http-status 300)))
+                                      (string-append "HTTP " (number->string http-status)
+                                                     ": " (error-message e))
+                                      (error-message e)))))))
+  (log.info "JSON RPC response received" server: server-url id: id status: http-status)
+  (log.debug "JSON RPC response body" id: id response: (safe-utf8-preview response-bytes))
   (decode-json-rpc-response
    result-decoder
    id
@@ -206,6 +226,14 @@
     (mal! "bad json_rpc_version"))
   (unless (or (void? result) (void? error))
     (mal! "result error conflict"))
+  (let ((has-result? (cond ((AList? response-json) (wakey? response-json "result"))
+                           ((hash-table? response-json) (hash-key? response-json "result"))
+                           (else (not (void? result)))))
+        (has-error? (cond ((AList? response-json) (wakey? response-json "error"))
+                          ((hash-table? response-json) (hash-key? response-json "error"))
+                          (else (not (void? error))))))
+    (unless (or has-result? has-error?)
+      (mal! "missing result and error")))
   (unless (equal? id request-id)
     (mal! "bad id"))
   (if (void? error)
@@ -215,12 +243,49 @@
 
 ;;; Server code
 
+(def default-max-body-bytes (* 4 1024 1024))
+
+(def (read-bounded-body (reader : Reader) (max-bytes : :fixnum))
+  (when (fx< max-bytes 0)
+    (raise-bad-argument read-bounded-body "non-negative max-body-bytes" max-bytes))
+  (let* ((limit (fx+ max-bytes 1))
+         (buf (make-u8vector (fxmin 4096 limit)))
+         (chunks [])
+         (total 0))
+    (let loop ()
+      (let* ((want (fxmin (u8vector-length buf) (fx- limit total)))
+             (rd (if (fx> want 0) (reader.read buf 0 want) 0)))
+        (cond
+         ((fx= rd 0)
+          (if (null? chunks)
+            '#u8()
+            (let ((out (make-u8vector total)))
+              (let copy ((rest (reverse chunks)) (off 0))
+                (match rest
+                  ([c . more]
+                   (let ((clen (u8vector-length c)))
+                     (subu8vector-move! c 0 clen out off)
+                     (copy more (fx+ off clen))))
+                  (else out))))))
+         ((fx> (fx+ total rd) max-bytes)
+          #f)
+         (else
+          (set! chunks (cons (subu8vector buf 0 rd) chunks))
+          (set! total (fx+ total rd))
+          (loop)))))))
+
 ;; http handler for json-rpc
 ;; NB: This will catch any exception raised and convert it into an error notified to the client.
-(def (json-rpc-handler (request-processor : :procedure))
-  (new-closure-handler (cut json-rpc-handler/main <> <> request-processor)))
+(def (json-rpc-handler (request-processor : :procedure)
+                       max-body-bytes: (max-body-bytes : :fixnum := default-max-body-bytes))
+  (when (fx< max-body-bytes 0)
+    (raise-bad-argument json-rpc-handler "non-negative max-body-bytes" max-body-bytes))
+  (new-closure-handler (cut json-rpc-handler/main <> <> request-processor max-body-bytes)))
 
-(def (json-rpc-handler/main (req : Request) (res : ResponseHandler) (processor : :procedure))
+(def (json-rpc-handler/main (req : Request)
+                            (res : ResponseHandler)
+                            (processor : :procedure)
+                            (max-body-bytes : :fixnum := default-max-body-bytes))
   ;; NB: the JSON RPC over HTTP says that the client MUST specify
   ;; application/json-rpc (preferably) or else application/json or application/jsonrequest
   ;; in a Content-Type header, and MUST specify an Accept header with one (or many) of them
@@ -229,23 +294,34 @@
   ;; so we don't bother either.
   (deflogger-macros req.log "/net/json-rpc")
   (case req.method
-    (("POST") (json-rpc-handler/POST req res processor)) ;; preferred method
+    (("POST") (json-rpc-handler/POST req res processor max-body-bytes)) ;; preferred method
     (("GET") (json-rpc-handler/GET req res processor)) ;; mostly for testing
     (else
      (req.log.debug "Bad http method" where: 'json-rpc-handler method: req.method)
-     (using (handler Bad-Request : RequestHandler)
-       (handler.handle-request! req res)))))
+     (res.write! Bad-Request '() '#u8()))))
 
-(def (json-rpc-handler/POST (req : Request) (res : ResponseHandler) (processor : :procedure))
+(def (json-rpc-handler/POST (req : Request)
+                            (res : ResponseHandler)
+                            (processor : :procedure)
+                            (max-body-bytes : :fixnum := default-max-body-bytes))
   (let/cc return
-    (def request-u8vector (read-all-from-reader req.body))
+    (def request-u8vector (read-bounded-body req.body max-body-bytes))
+    (unless request-u8vector
+      (res.write! Request-Entity-Too-Large '(("Content-Type" . "application/json"))
+                  (json->bytes (walist [["jsonrpc" . json-rpc-version]
+                                        ["error" :: (invalid-request)]
+                                        ["id" . #!void]])))
+      (return))
     (def request-json
       (try
        (bytes->json request-u8vector)
-       (catch (_)
-         (json-rpc-handler/response
-          req res 'BAD-POST
-          (walist [["jsonrpc" . json-rpc-version]["error" :: (parser-error)]]))
+        (catch (e)
+          (when (terminated-thread-exception? e) (raise e))
+          (json-rpc-handler/response
+           req res 'BAD-POST
+          (walist [["jsonrpc" . json-rpc-version]
+                   ["error" :: (parser-error)]
+                   ["id" . #!void]]))
          (return))))
     (json-rpc-handler/JSON req res processor request-json)))
 
@@ -254,22 +330,28 @@
     (def request-json
       (try
        (def url-params (form-url-decode req.url.query))
-       (def method (aget "method" url-params (void)))
-       (unless method (raise 'parser-error))
-       (def params (bytes->json
-                    (base64-decode
-                     (uri-decode (aget "params" url-params)))))
+       (def method (aget "method" url-params #f))
+       (unless (string? method) (raise 'parser-error))
+       (def raw-params (aget "params" url-params #f))
+       (def params
+         (if (string? raw-params)
+           (bytes->json (base64-decode raw-params))
+           (void)))
        (defrule (wacons* k v w) (wacons w k v))
        (defrule (maybe-wacons* name val rest)
          (if val (wacons* name val rest) rest))
-       (maybe-wacons* "jsonrpc" (aget "jsonrpc" url-params)
+       (maybe-wacons* "jsonrpc" (aget "jsonrpc" url-params #f)
          (wacons* "method" method
            (wacons* "params" params
-             (maybe-wacons* "id" (aget "id" url-params)
+             (maybe-wacons* "id" (aget "id" url-params #f)
                (wanull)))))
-       (catch (_)
+       (catch (e)
+         (when (terminated-thread-exception? e) (raise e))
          (json-rpc-handler/response
-          req res 'BAD-GET (walist [["jsonrpc" . json-rpc-version]["error" :: (parser-error)]]))
+          req res 'BAD-GET
+          (walist [["jsonrpc" . json-rpc-version]
+                   ["error" :: (parser-error)]
+                   ["id" . #!void]]))
          (return))))
     (json-rpc-handler/JSON req res processor request-json)))
 
@@ -281,9 +363,16 @@
 ;; This function can conceivably be called over a transport other than HTTP.
 (def (serve-json-rpc processor request-json)
   (let/cc return
+    (unless (AList? request-json)
+      (return (walist [["jsonrpc" . json-rpc-version]
+                       ["error" :: (invalid-request)]
+                       ["id" . #!void]])))
     (def jsonrpc (waref request-json "jsonrpc" (void)))
     (def id (waref request-json "id" (void)))
-    (def (return-error e) (return (walist [["jsonrpc" . jsonrpc] ["error" . e] ["id" . id]])))
+    (def (safe-jsonrpc) (if (member jsonrpc '(#!void "1.0" "2.0")) jsonrpc json-rpc-version))
+    (def (safe-id) (if (or (string? id) (number? id) (void? id)) id (void)))
+    (def (return-error e)
+      (return (walist [(cons "jsonrpc" (safe-jsonrpc)) (cons "error" e) (cons "id" (safe-id))])))
     (def (invalid-req) (return-error (invalid-request)))
     (for-each (lambda (kv) (unless (member (car kv) '("jsonrpc" "method" "params" "id")) (invalid-req)))
               (walist->list request-json))
@@ -299,7 +388,21 @@
      ;; Use hash so only one of result: or error: shall be printed
      (def result (processor method params))
      (if notification? (void) (walist [["jsonrpc" . jsonrpc]["id" . id]["result" . result]]))
-     (catch (e) (return-error (if (JSON-RPCError? e) e (internal-error (error-message e))))))))
+     (catch (e)
+       (when (terminated-thread-exception? e)
+         (raise e))
+       (cond
+        (notification?
+         (unless (JSON-RPCError? e)
+           (log.error "JSON RPC internal processor error" method: method
+                      exception: (error-message e)))
+         (void))
+        ((JSON-RPCError? e)
+         (return-error e))
+        (else
+         (log.error "JSON RPC internal processor error" method: method
+                    exception: (error-message e))
+         (return-error (internal-error))))))))
 
 (def (json-rpc-handler/response
       (req : Request)
@@ -308,14 +411,19 @@
       response-json)
   (let/cc return
     (deflogger-macros req.log "/net/json-rpc")
+    (when (void? response-json)
+      (req.log.info "JSON RPC notification handled")
+      (req.log.debug "JSON RPC notification payload" request: request-json)
+      (res.write! No-Content '() '#u8())
+      (return))
     (def response-u8vector
       (try
        (json->u8vector response-json)
        (catch (e)
-         (req.log.error "Bad JSON Response" where: 'json-rpc-handler request: request-json
+         (req.log.error "Bad JSON Response" where: 'json-rpc-handler
                         exception: (call-with-output-string "" (cut display-exception e <>)))
-         (using (handler Internal-Server-Error : RequestHandler)
-           (handler.handle-request! req res))
+         (res.write! Internal-Server-Error '() '#u8())
          (return))))
-    (req.log.info "JSON RPC request handled" request: request-json response: response-json)
-    (res.write! OK `(("Content-Type" . "text/json-rpc")) response-u8vector)))
+    (req.log.info "JSON RPC request handled" bytes: (u8vector-length response-u8vector))
+    (req.log.debug "JSON RPC request payload" request: request-json response: response-json)
+    (res.write! OK `(("Content-Type" . "application/json")) response-u8vector)))

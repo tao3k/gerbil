@@ -65,5 +65,22 @@
     (test-case "html raw tag predicate"
       (check (and (html-raw-tag? 'script) #t) => #t)
       (check (and (html-raw-tag? 'style) #t) => #t)
-      (check (html-raw-tag? 'div) => #f)
-      (check (html-raw-tag? 'p) => #f))))
+      (check (and (html-raw-tag? 'div) #t) => #f)
+      (check (and (html-raw-tag? 'p) #t) => #f))
+
+    (test-case "M20 Unicode numeric HTML entities, malformed entities, and 1-element special SXML tags"
+      (check (html->sxml "<p>&#169; &#8364; &#x1F600;</p>")
+             => '(*TOP* (p "©" " " "€" " " "\U0001F600")))
+      ;; Malformed hex entity &#x; and trailing & / &# at EOF must not crash
+      (check (apply string-append (cdr (cadr (html->sxml "<p>&#x; &# &</p>")))) => "&#x; &# &")
+      (check (apply string-append (cdr (html->sxml "end&"))) => "end&")
+      (check (apply string-append (cdr (html->sxml "end&#"))) => "end&#")
+      ;; 1-element special SXML tags must render cleanly without cadr crash
+      (check (sxml->html '(*TOP*)) => "")
+      (check (sxml->html '(*COMMENT*)) => "<!---->")
+      (check (sxml->html '(*UNENCODED*)) => ""))
+
+    (test-case "M22: malformed &&# and numeric unknown entities inside quoted HTML attributes"
+      (let ((doc (html->sxml "<p a=\"&&#\" b=\"&#99999999;\">&&#</p>")))
+        (check (eq? (car doc) '*TOP*) => #t)
+        (check (eq? (car (cadr doc)) 'p) => #t)))))

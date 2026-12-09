@@ -109,4 +109,41 @@
         "*a*a*a*a*b" (make-string 30 #\a) => #f
         "*a*a*a*a*a" (make-string 30 #\a) => #t
         "*a*a*a*a*b" (string-append (make-string 30 #\a) "b") => #t
-        "*?*?*?*?*x" (make-string 30 #\y) => #f))))
+        "*?*?*?*?*x" (make-string 30 #\y) => #f))
+
+    (test-case "M21: KMP linear-time literal segments & redundant wildcard collapsing"
+      (let* ((pat (string-append "***" (make-string 2000 #\a) "b***"))
+             (miss (make-string 5000 #\a))
+             (hit (string-append (make-string 5000 #\a) "b")))
+        (check (glob-match? pat miss) => #f)
+        (check (glob-match? pat hit) => #t)))
+
+    (test-case "M25: KMP-anchored '?' segments run in linear time"
+      (let* ((pat (string-append "*?" (make-string 4000 #\a) "b*"))
+             (miss (make-string 10000 #\a))
+             (hit (string-append "z" (make-string 4000 #\a) "bx")))
+        (check (glob-match? pat miss) => #f)
+        (check (glob-match? pat hit) => #t)
+        (check (glob-match? "*b?aaaa*" "xxaaaaaabxaaaayy") => #t)
+        (check (glob-match? "*???*" "ab") => #f)
+        (check (glob-match? "*???*" "abc") => #t)))
+
+    (test-case "M28: wildcard '?' last-mismatch witness handles adversarial patterns"
+      (let* ((make-rep (lambda (u k)
+                         (let ((o (open-output-string)))
+                           (let lp ((i 0))
+                             (when (fx< i k) (display u o) (lp (fx+ i 1))))
+                           (get-output-string o))))
+             (pat1 (string-append "*" (make-rep "a?" 150) "b*"))
+             (pat2 (string-append "*" (make-rep "aa?" 120) "b*"))
+             (pat-mid (string-append "*" (make-rep "a?" 80) "x" (make-rep "?a" 80) "*"))
+             (miss (make-string 5000 #\a))
+             (hit1 (string-append (make-string 400 #\a) "b" "z"))
+             (hit2 (string-append (make-string 500 #\a) "b" "z"))
+             (hit-mid (string-append (make-string 200 #\a) "x" (make-string 200 #\a))))
+        (check (glob-match? pat1 miss) => #f)
+        (check (glob-match? pat1 hit1) => #t)
+        (check (glob-match? pat2 miss) => #f)
+        (check (glob-match? pat2 hit2) => #t)
+        (check (glob-match? pat-mid miss) => #f)
+        (check (glob-match? pat-mid hit-mid) => #t)))))

@@ -217,15 +217,17 @@
                     (raise-io-error persistent-keystore
                       "keystore created; parent directory fsync failed" e))
                   (lambda ()
-                    (let (parent (open-input-file/lock (path-directory path)
-                                   flags: (fxior O_RDONLY O_DIRECTORY)))
+                    (let (parent (open-file-device (path-directory path)
+                                   (fxior O_RDONLY O_DIRECTORY) 0))
                       (unwind-protect!
                         (file-device-sync parent)
                         (device-close parent))))))
               (begin
                 (set! self.salt (keystore-snapshot-salt (persistent-keystore-load-snapshot self)))
+                (persistent-keystore-unlock! self)
                 (set! self.key (derive-keystore-key passphrase self.salt))))
-            (persistent-keystore-unlock! self))
+            (when create?
+              (persistent-keystore-unlock! self)))
           ;; Authenticate again under a shared lock before transferring ownership
           ;; of salt, key and both devices to the returned public interface.
           (let (store (keystore-init! self))

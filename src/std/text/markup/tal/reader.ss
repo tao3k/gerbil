@@ -25,6 +25,7 @@
         template-attribute-name
         tal-name?
         tal-offset-locator)
+(declare (inlining-limit 150))
 
 ;;; A template: its top-level nodes (XMLElement, XMLText, XMLComment,
 ;;; XMLPI, HTMLDoctype) and their source positions: an eq? table from

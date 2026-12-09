@@ -83,31 +83,37 @@
     (let ((n (make-Node key val #f #f))
           (sz lru.size))
       (using (n :- Node)
-        (hash-put! lru.ht key n)
         (cond
          ((fx= sz 0)
           ;; empty cache
+          (hash-put! lru.ht key n)
           (set! lru.hd n)
           (set! lru.tl n)
           (set! lru.size 1))
          ((fx< sz lru.cap)
           ;; we have space, add to front
+          (hash-put! lru.ht key n)
           (using (hd lru.hd :- Node)
             (set! hd.prev n)
             (set! n.next hd)
             (set! lru.hd n)
             (set! lru.size (fx+ sz 1))))
          (else
-          ;; cache is full, drop tail node and add to front
+          ;; cache is full, evict tail cleanly BEFORE inserting new key so an exception
+          ;; in hash-put! leaves hash table, doubly-linked list, and size consistent.
           (using ((hd lru.hd :- Node)
                   (tl lru.tl :- Node)
                   (xl tl.prev :- Node)) ; cap > 1, so this is not #f
             (hash-remove! lru.ht tl.key)
             (set! xl.next #f)
+            (set! tl.prev #f)
             (set! lru.tl xl)
+            (set! lru.size (fx- sz 1))
+            (hash-put! lru.ht key n)
             (set! hd.prev n)
             (set! n.next hd)
-            (set! lru.hd n)))))
+            (set! lru.hd n)
+            (set! lru.size sz)))))
       (void)))))
 
 (def (lru-cache-remove! (lru : LRUCache) key)

@@ -7,7 +7,7 @@ if [ ! -z "$GERBIL_BUILD_NOOPT" ]; then
     gerbil_opt=""
 fi
 
-gerbil_core=$(echo gerbil/core/{runtime,expander,sugar,mop,macro-object,match,more-sugar,more-syntax-sugar,module-sugar,contract}.ss gerbil/core.ss)
+gerbil_core=$(echo gerbil/core/{runtime,expander,sugar,mop,macro-object,match,more-sugar,more-syntax-sugar,module-sugar}.ss gerbil/core/contract/{types,using,class-meta,signature,interface,typed-proc,typed-class}.ss gerbil/core/contract.ss gerbil/core.ss)
 gerbil_runtime=$(echo gerbil/runtime/{gambit,util,table,control,system,c3,mop,mop-system-classes,error,interface,hash,thread,syntax,eval,repl,loader,init}.ss gerbil/runtime.ss)
 gerbil_expander=$(echo gerbil/expander/{common,stx,core,top,module,compile,root,stxcase,init}.ss gerbil/expander.ss)
 gerbil_compiler=$(echo gerbil/compiler/{base,method,compile,optimize-base,optimize-xform,optimize-top,optimize-spec,optimize-ann,optimize-call,optimize,driver,ssxi}.ss gerbil/compiler.ss)
