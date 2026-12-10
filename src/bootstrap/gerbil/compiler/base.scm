@@ -1,2 +1,2 @@
-(declare (block) (standard-bindings) (extended-bindings))
-(begin (begin (load-module "gerbil/core/expander") (load-module "gerbil/expander") (load-module "gerbil/runtime/thread") (load-module "gerbil/runtime/gambit")) (load-module "gerbil/compiler/base~0"))
+(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 0))
+(begin (begin (load-module "gerbil/compiler/base/host") (load-module "gerbil/compiler/base/artifacts") (load-module "gerbil/compiler/base/admission") (load-module "gerbil/compiler/base/context") (load-module "gerbil/compiler/base/executor")) (begin))

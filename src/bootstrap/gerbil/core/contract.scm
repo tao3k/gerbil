@@ -1,2 +1,2 @@
-(declare (block) (standard-bindings) (extended-bindings))
+(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 0))
 (begin (begin (load-module "gerbil/core/module-sugar") (load-module "gerbil/core/contract/types") (load-module "gerbil/core/contract/using") (load-module "gerbil/core/contract/class-meta") (load-module "gerbil/core/contract/signature") (load-module "gerbil/core/contract/interface") (load-module "gerbil/core/contract/typed-proc") (load-module "gerbil/core/contract/typed-class")) (begin))
