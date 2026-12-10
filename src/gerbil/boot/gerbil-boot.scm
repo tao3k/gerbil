@@ -27,11 +27,14 @@
   `(begin ,@(map (lambda (p) `(define-forward-reference ,p)) procs)))
 
 (define-forward-references
+  with-catch
+  __path-normalize-fast
   gx#core-bind-root-syntax!
   gx#core-compile-top-syntax
   gx#core-eval-module
   gx#core-expand
   gx#core-import-module
+  gx#core-module->prelude-context
   gx#current-expander-compile
   gx#current-expander-context
   gx#current-expander-eval
@@ -43,6 +46,7 @@
   gx#current-expander-module-registry
   gx#current-expander-phi
   gx#eval-syntax
+  gx#expander-context-id
   gx#import-module
   gx#import-set-phi
   gx#import-set-source
