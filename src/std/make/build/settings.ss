@@ -6,7 +6,11 @@
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
                  available-build-cores
-                 available-perf-cores)
+                 available-perf-cores
+                 parse-any-compiled-object-filename
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 with-module-commit-lock!)
         :gerbil/expander
         :std/list/list
         :std/list/list-builder
@@ -65,6 +69,7 @@
   gsc-libpath
   gsc-base
   gsc-c-path
+  clean-module-libdir-outputs!
   source-path
   library-path
   binary-path
@@ -545,6 +550,48 @@ TODO:
   [(library-path mod ".ssi" settings)
    (library-path mod ".scm" settings)
    (static-path mod settings)])
+
+;; Single source of truth for completely purging ALL compiled & staged outputs
+;; of a module `mod-rel` under `libdir` (`.ssi`, `.ssib`, `.ssxi.ss`, `.ssxi.ssb`,
+;; `.scm`, ALL `.o<digits>` regardless of gaps, ALL `~*` phases & objects,
+;; `.bundle-obj/`, `static/`, and optional per-module `.modlock`).
+;; Used by both `bs-prune-module-outputs!` (orphan pruning) and `make-clean` (`gerbil clean`).
+(def (clean-module-libdir-outputs! libdir mod-rel (remove-lock? #f) (verbose? #f))
+  (let* ((lib-target (path-expand mod-rel libdir))
+         (lib-dir (path-directory lib-target))
+         (base (path-strip-directory lib-target))
+         (stage-dir (path-expand ".bundle-obj" libdir))
+         (stage-target (path-expand mod-rel stage-dir))
+         (stage-parent (path-directory stage-target))
+         (static-dir (path-expand "static" libdir))
+         (flat (string-join (string-split mod-rel #\/) "__"))
+         (lock-path (module-commit-lock-path lib-target)))
+    (def (unlink-dir-matches! dir stem suffixes tilde-prefix? include-obj?)
+      (when (and (string? dir) (file-exists? dir) (eq? (file-type dir) 'directory))
+        (let ((tilde (string-append stem "~")))
+          (for-each
+            (lambda (name)
+              (when (or (and tilde-prefix? (string-prefix? tilde name))
+                        (and include-obj?
+                             (let-values (((s n) (parse-any-compiled-object-filename name)))
+                               (and n (string=? s stem))))
+                        (ormap (lambda (sfx) (string=? name (string-append stem sfx))) suffixes))
+                (let ((full (path-expand name dir)))
+                  (with-catch void
+                    (lambda ()
+                      (when (file-exists? full)
+                        (when verbose? (displayln "... remove " full))
+                        (delete-file-or-directory full #t)))))))
+            (with-catch (lambda (_) '())
+              (lambda () (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot])))))))
+    (with-module-commit-lock! lock-path
+      (lambda ()
+        (unlink-dir-matches! lib-dir base '(".ssi" ".ssib" ".ssxi.ss" ".ssxi.ssb" ".scm") #t #t)
+        (unlink-dir-matches! stage-parent base '(".c" ".o" ".d" ".opt-sig" ".ldd") #t #f)
+        (unlink-dir-matches! static-dir flat '(".scm" ".c" ".o") #f #f)))
+    (let ((legacy-lock (path-expand (string-append "." base ".modlock") lib-dir)))
+      (when (and remove-lock? (file-exists? legacy-lock))
+        (with-catch void (lambda () (delete-file legacy-lock)))))))
 
 (def (gsc-compile-opts opts)
   (match opts

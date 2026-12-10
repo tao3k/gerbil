@@ -14,7 +14,12 @@
         :std/sync/nursery
         :std/algorithm/witness
         :std/make/cas/store
-        :std/make/cas/stat-index)
+        :std/make/cas/stat-index
+        (only-in :gerbil/compiler/base
+                 parse-any-compiled-object-filename
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 with-module-commit-lock!))
 (export
   cas-make-pkg-snapshot-hook
   pkg-snapshot-cas-stats
@@ -130,7 +135,9 @@
       (string-suffix? ".ssxi.ssb" rel)
       (string-suffix? ".scm" rel)
       (string-suffix? ".o" rel)
-      (string-suffix? ".c" rel)))
+      (string-suffix? ".c" rel)
+      (let-values (((_s n) (parse-any-compiled-object-filename (path-strip-directory rel))))
+        (and n #t))))
 
 ;; Capture pre-build `libdir` and `bindir` baselines.
 ;; (`inv_RollingBaselineExact`, `inv_CorruptStampNeverHits`, `inv_CoarseRacyWindowNeverHits`):
@@ -662,15 +669,46 @@
                                (t-now (time->seconds (current-time)))
                                (lib-ts (seconds->time t-now))
                                (bin-ts (seconds->time (+ t-now 0.002)))
-                               (known-digs (make-hash-table-string)))
+                               (known-digs (make-hash-table-string))
+                               (plan-lib-rels (make-hash-table-string))
+                               (pre-unlinked '()))
                           (when (list? pre-lib-sig)
                             (for-each (lambda (pr) (hash-put! known-digs (car pr) (cdr pr))) pre-lib-sig))
                           (for-each
                             (lambda (item)
                               (let ((rel (vector-ref item 4)))
                                 (when rel
+                                  (hash-put! plan-lib-rels rel #t)
                                   (hash-put! known-digs rel (vector-ref (vector-ref item 1) 1)))))
                             plan)
+                          ;; Fail-closed L2 Pre-Purge BEFORE materializing snapshot outputs:
+                          ;; remove any stale standalone `.o<digits>` shadowing `libgerbil-bundle.o1`
+                          ;; (or higher `.o2+` shadowing a materialized `.o1`), recording unlinked rels!
+                          (let ((norm-lib (path-expand "" (path-normalize (path-expand libdir))))
+                                (checked-bases (make-hash-table-string)))
+                            (for-each
+                              (lambda (item)
+                                (let ((rel (vector-ref item 4)))
+                                  (when (and (string? rel)
+                                             (not (string-prefix? ".bundle-obj/" rel))
+                                             (not (string-prefix? "static/" rel))
+                                             (string-suffix? ".scm" rel))
+                                    (let* ((rel-base (path-strip-extension rel))
+                                           (abs-base (path-expand rel-base norm-lib)))
+                                      (unless (hash-get checked-bases abs-base)
+                                        (hash-put! checked-bases abs-base #t)
+                                        (let ((keep-n (and (hash-get plan-lib-rels (string-append rel-base ".o1")) 1)))
+                                          (with-module-commit-lock! (module-commit-lock-path abs-base)
+                                            (lambda ()
+                                              (for-each
+                                                (lambda (dp)
+                                                  (let ((ndp (path-normalize (path-expand dp))))
+                                                    (when (string-prefix? norm-lib ndp)
+                                                      (set! pre-unlinked
+                                                        (cons (substring ndp (string-length norm-lib) (string-length ndp))
+                                                              pre-unlinked)))))
+                                                (delete-all-compiled-objects! abs-base keep-n))))))))))
+                              plan))
                           (def (mat-one item)
                             (let* ((dest (vector-ref item 0))
                                    (entry (vector-ref item 1))
@@ -719,7 +757,7 @@
                             (begin
                               (let ((stale-delta (path-expand "libgerbil-bundle-delta.o1" libdir))
                                     (stale-meta (path-expand ".bundle-obj/.bundle-base.sexp" libdir))
-                                    (unlinked '()))
+                                    (unlinked pre-unlinked))
                                 (when (and (file-exists? stale-delta)
                                            (not (hash-get known-digs "libgerbil-bundle-delta.o1")))
                                   (with-catch void (lambda () (delete-file stale-delta)))
@@ -790,6 +828,11 @@
                                           (string-append (path-strip-extension abs-f) ".c"))))
                                (when (pair? hdrs)
                                  (set! hdr-paths-acc (append hdrs hdr-paths-acc)))))
+                           (when (and valid-outs?
+                                      (let-values (((_s n) (parse-any-compiled-object-filename (path-strip-directory rel))))
+                                        (and n (fx>= n 2))))
+                             ;; Refuse publishing non-canonical `.o2+` into package snapshot CAS!
+                             (set! valid-outs? #f))
                            (when (and valid-outs?
                                       (not (snap-redundant-bundle-intermediate? rel)))
                              (set! out-entries

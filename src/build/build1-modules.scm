@@ -50,6 +50,11 @@
   "gerbil/expander/init.ss"
   "gerbil/expander.ss")
  (compiler
+  "gerbil/compiler/base/host.ss"
+  "gerbil/compiler/base/artifacts.ss"
+  "gerbil/compiler/base/admission.ss"
+  "gerbil/compiler/base/context.ss"
+  "gerbil/compiler/base/executor.ss"
   "gerbil/compiler/base.ss"
   "gerbil/compiler/method.ss"
   "gerbil/compiler/compile.ss"

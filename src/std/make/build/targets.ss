@@ -132,14 +132,52 @@
   (def buildspec (match positionals ([x] x) (_ (error "invalid arguments" make-clean positionals))))
   (def settings (apply make-settings keywords))
   (def libdir (settings-libdir settings))
+  (def prefix (settings-prefix settings))
 
-  (for* ((spec buildspec)
-         (f    (spec-outputs spec settings)))
-    (when (file-exists? f)
-      (displayln "... remove " f)
-      (delete-file-or-directory f)))
-  ;; Also clean bundle, fastpath, baseline, and ownership metadata under libdir.
+  (for (spec buildspec)
+    ;; Thoroughly purge ALL compiled phases & objects (`.o<digits>`, `~*`, `.ssxi.ss`,
+    ;; `.ssib`, `.bundle-obj`, `static/`, `.modlock`) for module/exe specs (`inv_CleanLeavesZeroResidue`)!
+    (match spec
+      ((? string? modf)
+       (when (and (string? libdir) (file-exists? libdir))
+         (clean-module-libdir-outputs! libdir (prefix/ prefix modf) #t #t)))
+      ([gxc: modf . _]
+       (when (and (string? libdir) (file-exists? libdir))
+         (clean-module-libdir-outputs! libdir (prefix/ prefix modf) #t #t)))
+      ([gsc: modf . _]
+       (when (and (string? libdir) (file-exists? libdir))
+         (clean-module-libdir-outputs! libdir (prefix/ prefix (path-strip-extension modf)) #t #t)))
+      ([(or exe: static-exe: optimized-exe: optimized-static-exe:) modf . _]
+       (when (and (string? libdir) (file-exists? libdir))
+         (clean-module-libdir-outputs! libdir (prefix/ prefix modf) #t #t)))
+      (_ (void)))
+    (for (f (spec-outputs spec settings))
+      (when (and (string? f) (file-exists? f))
+        (displayln "... remove " f)
+        (delete-file-or-directory f))))
+  ;; Also clean bundle, fastpath, baseline, and ALL modules recorded in ownership ledgers under libdir.
   (when (and (string? libdir) (file-exists? libdir))
+    (for-each
+      (lambda (name)
+        (when (and (string-prefix? ".pkg-owned-" name)
+                   (string-suffix? ".sexp" name))
+          (let ((p (path-expand name libdir)))
+            (when (file-exists? p)
+              (with-catch void
+                (lambda ()
+                  (let ((data (call-with-input-file p read)))
+                    (when (and (pair? data)
+                               (eq? (car data) 'gerbil-pkg-owned-v1)
+                               (pair? (cdr data))
+                               (list? (cadr data)))
+                      (for-each
+                        (lambda (entry)
+                          (when (and (pair? entry) (string? (car entry)))
+                            (clean-module-libdir-outputs! libdir (car entry) #t #t)))
+                        (cadr data))))))
+              (delete-file-or-directory p)))))
+      (with-catch (lambda (_) '())
+        (lambda () (directory-files [path: libdir ignore-hidden: 'dot-and-dot-dot]))))
     (for-each
       (lambda (name)
         (let ((p (path-expand name libdir)))
@@ -150,16 +188,7 @@
         "libgerbil-bundle-delta.o1"
         ".bundle-obj"
         ".make-fastpath.db"
-        ".pkg-baseline.sexp"))
-    (for-each
-      (lambda (name)
-        (when (and (string-prefix? ".pkg-owned-" name)
-                   (string-suffix? ".sexp" name))
-          (let ((p (path-expand name libdir)))
-            (when (file-exists? p)
-              (delete-file-or-directory p)))))
-      (with-catch (lambda (_) '())
-        (lambda () (directory-files [path: libdir ignore-hidden: 'dot-and-dot-dot]))))))
+        ".pkg-baseline.sexp"))))
 
 
 ;; Normalize-buildspec : buildspec -> buildspec

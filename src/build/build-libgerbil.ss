@@ -66,7 +66,12 @@
     "gerbil/expander"))
 
 (def gerbil-compiler
-  '("gerbil/compiler/base"
+  '("gerbil/compiler/base/host"
+    "gerbil/compiler/base/artifacts"
+    "gerbil/compiler/base/admission"
+    "gerbil/compiler/base/context"
+    "gerbil/compiler/base/executor"
+    "gerbil/compiler/base"
     "gerbil/compiler/method"
     "gerbil/compiler/compile"
     "gerbil/compiler/optimize-base"

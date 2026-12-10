@@ -119,19 +119,10 @@
         (with-catch (lambda (_) '())
           (lambda () (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot])))))))
 
-;; Delete all compiled & staged artifacts for an orphaned module `mod-rel` under `libdir`.
+;; Delete all compiled & staged artifacts for an orphaned module `mod-rel` under `libdir`
+;; (delegating to canonical `clean-module-libdir-outputs!` including `.o<digits>` & `.modlock`).
 (def (bs-prune-module-outputs! libdir mod-rel)
-  (let* ((lib-target (path-expand mod-rel libdir))
-         (lib-dir (path-directory lib-target))
-         (base (path-strip-directory lib-target))
-         (stage-dir (path-expand ".bundle-obj" libdir))
-         (stage-target (path-expand mod-rel stage-dir))
-         (stage-parent (path-directory stage-target))
-         (static-dir (path-expand "static" libdir))
-         (flat (string-join (string-split mod-rel #\/) "__")))
-    (bs-unlink-matching-prefix! lib-dir base '(".ssi" ".ssib" ".ssxi.ss" ".ssxi.ssb" ".scm") #t)
-    (bs-unlink-matching-prefix! stage-parent base '(".c" ".o" ".d" ".opt-sig" ".ldd") #t)
-    (bs-unlink-matching-prefix! static-dir flat '(".scm" ".c" ".o") #t)))
+  (clean-module-libdir-outputs! libdir mod-rel #t #f))
 
 ;; Shared entry-level orphan pruning & ownership persistence for both `:std/make`
 ;; and `:std/make/compiler-graph`. Returns `#t` if any orphaned module was pruned.

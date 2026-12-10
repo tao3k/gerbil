@@ -68,4 +68,9 @@
   cas-file-stat-sig
   cas-stat-cache-lookup
   cas-stat-cache-put!
-  cas-stat-cache-flush!)
+  cas-stat-cache-flush!
+  cas-with-module-commit-lock!
+  cas-validate-manifest-outputs!
+  cas-l1-file-digest-matches?
+  cas-record-o1-provenance!
+  cas-verify-o1-provenance?)

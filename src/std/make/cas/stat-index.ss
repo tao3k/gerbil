@@ -36,7 +36,11 @@
   cas-scm-file-info-memo
   cas-memo-record-scm-info!
   cas-src-file-info-memo
-  cas-resolve-ld-native-libs)
+  cas-resolve-ld-native-libs
+  cas-l1-file-digest-matches?
+  cas-l1-record-file-digest!
+  cas-record-o1-provenance!
+  cas-verify-o1-provenance?)
 
 ;;;----------------------------------------------------------------------------
 ;;; Single-Source Content-Addressed Executable Object CAS
@@ -821,5 +825,64 @@
        (not (string-contains rel ".."))))
 
 
-;; Register lease-idle stat-cache shard flush hook with `:std/make/cas/store`.
+;; L1 Trustable Digest Calibration (`inv_L1CalibrationSound`):
+;; Returns `#t` ONLY when `dst-path` exists on disk, its 7-tuple stat-sig passes
+;; `cas-stat-sig-trustable?` (rejecting coarse-FS racy-git windows), and its
+;; stat-validated SHA-256 equals `expected-dig`.
+(def (cas-l1-file-digest-matches? (store :- CasStore) (dst-path : :string) (expected-dig : :string))
+  (and (file-exists? dst-path)
+       (with-catch (lambda (_) #f)
+         (lambda ()
+           (let* ((np (path-normalize (path-expand dst-path)))
+                  (sig (cas-file-stat-sig np)))
+             (and sig
+                  (cas-stat-sig-trustable? sig)
+                  (let ((cached (cas-stat-cache-lookup store np sig 'raw)))
+                    (and (string? cached)
+                         (string=? cached expected-dig)))))))))
+
+(def (cas-l1-record-file-digest! (store :- CasStore) (dst-path : :string) (dig : :string))
+  (when (file-exists? dst-path)
+    (with-catch void
+      (lambda ()
+        (cas-memo-record-file-sha256! (path-normalize (path-expand dst-path)) dig store)))))
+
+;; Content-Addressed `.o1` Provenance Binding (`inv_RtCutoffSound`):
+;; Records `(o1-sha256 . scm-sha256)` in the nanosecond 7-tuple stat-cache so
+;; standalone `rt-cutoff?` can verify `.o1` was actually produced from this `.scm`
+;; and fail closed on silent external overwrites or coarse-FS racy windows.
+(def (cas-record-o1-provenance! cas (scm-path : :string) (o1-path : :string))
+  (when (and (CasStore? cas) (file-exists? scm-path) (file-exists? o1-path))
+    (with-catch void
+      (lambda ()
+        (let* ((nscm (path-normalize (path-expand scm-path)))
+               (no1  (path-normalize (path-expand o1-path)))
+               (sig  (cas-file-stat-sig no1)))
+          (when (and sig (cas-stat-sig-trustable? sig))
+            (let ((scm-dig (cas-file-sha256-memo nscm cas))
+                  (o1-dig  (cas-file-sha256-memo no1 cas)))
+              (cas-stat-cache-put! cas no1 sig 'o1-prov (cons o1-dig scm-dig)))))))))
+
+(def (cas-verify-o1-provenance? cas (scm-path : :string) (o1-path : :string))
+  (and (CasStore? cas)
+       (file-exists? scm-path)
+       (file-exists? o1-path)
+       (with-catch (lambda (_) #f)
+         (lambda ()
+           (let* ((nscm (path-normalize (path-expand scm-path)))
+                  (no1  (path-normalize (path-expand o1-path)))
+                  (o1-sig (cas-file-stat-sig no1))
+                  (scm-sig (cas-file-stat-sig nscm)))
+             (and o1-sig scm-sig
+                  (cas-stat-sig-trustable? o1-sig)
+                  (cas-stat-sig-trustable? scm-sig)
+                  (let ((prov (cas-stat-cache-lookup cas no1 o1-sig 'o1-prov)))
+                    (and (pair? prov)
+                         (string? (car prov))
+                         (string? (cdr prov))
+                         (string=? (cdr prov) (cas-file-sha256-memo nscm cas))
+                         (string=? (car prov) (cas-file-sha256-memo no1 cas))))))))))
+
+;; Register lease-idle stat-cache shard flush & L1 digest calibration hooks with `:std/make/cas/store`.
 (cas-register-lease-idle-hook! cas-stat-cache-flush!)
+(cas-register-l1-digest-hook! cas-l1-file-digest-matches? cas-l1-record-file-digest!)

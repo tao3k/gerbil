@@ -11,7 +11,15 @@
         :std/ffi
         :std/misc/ports
         :std/os/pid
-        :std/sync/atomic)
+        :std/sync/atomic
+        (only-in :gerbil/compiler/base
+                 parse-any-compiled-object-filename
+                 list-compiled-object-files
+                 has-higher-compiled-object?
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 register-module-commit-lock-hook!
+                 with-module-commit-lock!))
 (export
   ;; Native POSIX/APFS/SIMD FFI primitives (shared with cas/stat-index)
   ffi-cas-chmod
@@ -22,6 +30,8 @@
   ffi-cas-u8-s64-ref
   ffi-cas-find-ascii
   ffi-cas-scan-markers
+  ffi-cas-flock-try-open
+  ffi-cas-flock-close
   ;; Constants, errors & core structs
   +cas-manifest-magic+
   +cas-shards+
@@ -85,9 +95,12 @@
   cas-with-lease
   cas-gc!
   cas-stats
+  cas-with-module-commit-lock!
+  cas-validate-manifest-outputs!
   ;; Extension hooks for acyclic submodules (cas/remote, cas/stat-index)
   cas-register-lease-idle-hook!
-  cas-register-remote-hooks!)
+  cas-register-remote-hooks!
+  cas-register-l1-digest-hook!)
 
 
 ;; Acyclic extension hooks registered at load time by `:std/make/cas/remote`
@@ -98,6 +111,8 @@
 (def +cas-make-http-remote-hook+ #f)
 (def +cas-push-manifest-hook+ #f)
 (def +cas-pull-manifest-hook+ #f)
+(def +cas-l1-digest-matches?-hook+ #f)
+(def +cas-l1-record-digest!-hook+ #f)
 
 (def (cas-register-lease-idle-hook! fn)
   (set! +cas-on-lease-idle-hook+ fn))
@@ -109,6 +124,10 @@
   (set! +cas-push-manifest-hook+ push-fn)
   (set! +cas-pull-manifest-hook+ pull-fn))
 
+(def (cas-register-l1-digest-hook! matches?-fn record!-fn)
+  (set! +cas-l1-digest-matches?-hook+ matches?-fn)
+  (set! +cas-l1-record-digest!-hook+ record!-fn))
+
 ;;;----------------------------------------------------------------------------
 ;;; Native POSIX/APFS Materialization, Nanosecond Stat & SIMD Marker Scanner
 
@@ -117,6 +136,7 @@
            "<fcntl.h>"
            "<stdint.h>"
            "<string.h>"
+           "<sys/file.h>"
            "<sys/stat.h>"
            "<unistd.h>")
 (cond-expand
@@ -157,6 +177,32 @@ static int ffi_cas_is_executable(const char *path)
     return 0;
   }
   return (st.st_mode & 0111) ? 1 : 0;
+}
+
+/* Kernel-reclaimed non-blocking POSIX flock(2) for short-scoped per-module
+ * commit serialization (O_CLOEXEC ensures forked children never inherit the
+ * lock FD, and SIGKILL causes the OS kernel to close the FD and release LOCK_EX
+ * immediately with zero stale lockfile leaks). Returns fd >= 0 on success,
+ * -EWOULDBLOCK/-EAGAIN if currently contended, or -errno on other error. */
+static int ffi_cas_flock_try_open(const char *path)
+{
+  int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    return -errno;
+  }
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    int err = errno;
+    close(fd);
+    return (err == EAGAIN || err == EWOULDBLOCK) ? -11 : -err;
+  }
+  return fd;
+}
+
+static int ffi_cas_flock_close(int fd)
+{
+  if (fd < 0) return 0;
+  (void)flock(fd, LOCK_UN);
+  return (close(fd) == 0) ? 0 : -errno;
 }
 
 /* Write exact 7-tuple (dev, ino, size, mt_sec, mt_nsec, ct_sec, ct_nsec)
@@ -415,6 +461,31 @@ END-C
 (def-C-lambda ffi-cas-file-gcz1-raw-len (char-string) int64 "ffi_cas_file_gcz1_raw_len")
 (def-C-lambda ffi-cas-compress-into (scheme-object scheme-object) int64 "ffi_cas_compress_into")
 (def-C-lambda ffi-cas-decompress-into (scheme-object scheme-object) int64 "ffi_cas_decompress_into")
+(def-C-lambda ffi-cas-flock-try-open (char-string) int "ffi_cas_flock_try_open")
+(def-C-lambda ffi-cas-flock-close (int) int "ffi_cas_flock_close")
+
+;; Cooperative non-blocking POSIX flock(2) wrapper for short-scoped per-module
+;; commits (never blocks an SMP OS carrier thread inside C; kernel reclaims on SIGKILL).
+(def (cas-with-module-commit-lock! (lock-path : :string) thunk)
+  (let ((dir (path-directory lock-path)))
+    (when (and (string? dir) (fx> (string-length dir) 0) (not (file-exists? dir)))
+      (with-catch void (lambda () (create-directory* dir)))))
+  (let loop ((backoff 0.001) (retries 0))
+    (let ((fd (ffi-cas-flock-try-open lock-path)))
+      (cond
+       ((fx>= fd 0)
+        (unwind-protect
+          (thunk)
+          (ffi-cas-flock-close fd)))
+       ((fx= fd -11)
+        ;; Contended (EAGAIN/EWOULDBLOCK): yield cooperatively to Gambit scheduler
+        (thread-sleep! backoff)
+        (loop (min 0.02 (* backoff 1.5)) (fx+ retries 1)))
+       (else
+        ;; Best-effort fallback if filesystem doesn't support flock (e.g. ENOTSUP)
+        (thunk))))))
+
+(register-module-commit-lock-hook! cas-with-module-commit-lock!)
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Data Structures
@@ -965,6 +1036,31 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Atomic ActionManifest Publish & Lookup (inv_NoDanglingManifest)
 
+;; (`inv_NoCasPollution`): Fail-closed publish gate rejecting any non-canonical
+;; high-numbered Gambit object (`.o2`, `.o3`, ...) or duplicate object stem in
+;; a CAS manifest so dirty incremental directories can never poison shared CAS.
+(def (cas-validate-manifest-outputs! outputs)
+  (let ((seen-obj-stems (make-hash-table-string)))
+    (for-each
+      (lambda (item)
+        (let ((rel (cond
+                    ((vector? item) (vector-ref item 0))
+                    ((pair? item) (car item))
+                    (else #f))))
+          (when (string? rel)
+            (let-values (((stem n) (parse-any-compiled-object-filename (path-strip-directory rel))))
+              (when n
+                (when (fx>= n 2)
+                  (error "CAS publish gate rejected non-canonical high-numbered object (.o2+)" rel))
+                (let* ((dir (path-directory rel))
+                       (key (if (and (string? dir) (fx> (string-length dir) 0) (not (string=? dir ".")))
+                              (path-expand stem dir)
+                              stem)))
+                  (when (hash-get seen-obj-stems key)
+                    (error "CAS publish gate rejected duplicate compiled object stem" rel))
+                  (hash-put! seen-obj-stems key #t)))))))
+      outputs)))
+
 ;; outputs: list of either:
 ;;   - (rel-path . src-file-path)           -> inlined if <= 2 KiB, else staged into CAS
 ;;   - (rel-path . u8vector)                -> inlined if <= 2 KiB, else committed into CAS
@@ -978,6 +1074,7 @@ END-C
                             write-through?: (write-through? #t))
   (unless (cas-valid-hex-key? action-key)
     (raise-bad-argument cas-publish-manifest! "valid hex action key" action-key))
+  (cas-validate-manifest-outputs! outputs)
   (when lease (cas-lease-pin! store lease action-key))
 ;; Phase 1 (CRITICAL invariant): Commit & verify EVERY output blob BEFORE publishing manifest!
   (let ((entries
@@ -1250,7 +1347,21 @@ END-C
                              executable?: exec?
                              mode: mode verify?: verify? writable?: writable?))))
 
-;; Materialize all outputs of a CasManifest into `target-dir` under an active lease.
+;; Classify manifest entry for strict causal materialization order:
+;;   0 = sources/metadata/phase .scm / .ssxi.ss (written FIRST)
+;;   1 = compiled .o1 native objects (written SECOND, after .scm)
+;;   2 = .ssi / .ssib commit markers (written LAST)
+(def (cas-entry-causal-rank rel)
+  (let ((base (path-strip-directory rel)))
+    (cond
+     ((or (string-suffix? ".ssi" base) (string-suffix? ".ssib" base)) 2)
+     ((let-values (((_s n) (parse-any-compiled-object-filename base))) (and n #t)) 1)
+     (else 0))))
+
+;; Materialize all outputs of a CasManifest into `target-dir` under an active lease,
+;; with per-module kernel-reclaimed `flock(2)`, fail-closed L2 pre-purge of higher `.o2+`
+;; (and shadowed standalone `.oN` on `.scm`-only manifests), trustable L1 digest-skip
+;; calibration, and strict causal write order (`scm -> .o1 -> .ssi`) + post-verify.
 (def (cas-materialize-manifest! (store :- CasStore)
                                 (manifest :- CasManifest)
                                 (target-dir : :string)
@@ -1260,17 +1371,121 @@ END-C
    store
    (lambda (lease)
      (cas-lease-pin! store lease (CasManifest-action-key manifest))
-     (for-each
-      (lambda (entry)
-        (unless (cas-entry-inline? entry)
-          (cas-lease-pin! store lease (vector-ref entry 1))))
-      (CasManifest-outputs manifest))
-     (map
-      (lambda (entry)
-        (let ((rel (vector-ref entry 0)))
-          (cas-materialize-entry! store entry (path-expand rel target-dir)
-                                  mode: mode verify?: verify?)))
-      (CasManifest-outputs manifest)))))
+     (let ((outs (CasManifest-outputs manifest))
+           (groups (make-hash-table-string))
+           (result-tbl (make-hash-table-string)))
+       (for-each
+        (lambda (entry)
+          (unless (cas-entry-inline? entry)
+            (cas-lease-pin! store lease (vector-ref entry 1)))
+          (let* ((rel (vector-ref entry 0))
+                 (dst (path-expand rel target-dir))
+                 (lpath (module-commit-lock-path dst)))
+            (hash-put! groups lpath (cons (cons dst entry) (or (hash-get groups lpath) '())))))
+        outs)
+       ;; Acquire per-module locks in canonical sorted order (deadlock-free!)
+       (let ((lock-paths (list-sort string<? (hash-keys groups)))
+             (l1-match? +cas-l1-digest-matches?-hook+)
+             (l1-rec! +cas-l1-record-digest!-hook+))
+         (for-each
+          (lambda (lpath)
+            (let* ((items (reverse (hash-get groups lpath)))
+                   (ordered (list-sort
+                             (lambda (a b)
+                               (let ((ra (cas-entry-causal-rank (vector-ref (cdr a) 0)))
+                                     (rb (cas-entry-causal-rank (vector-ref (cdr b) 0))))
+                                 (if (fx= ra rb)
+                                   (string<? (vector-ref (cdr a) 0) (vector-ref (cdr b) 0))
+                                   (fx< ra rb))))
+                             items)))
+              (with-module-commit-lock! lpath
+                (lambda ()
+                  ;; Index `.o1` and `.scm` stems in this module group
+                  (let ((obj-bases (make-hash-table-string))
+                        (scm-bases (make-hash-table-string))
+                        (tainted-bases (make-hash-table-string))
+                        (scm-matched-bases (make-hash-table-string)))
+                    (for-each
+                     (lambda (it)
+                       (let* ((dst (car it))
+                              (rel (vector-ref (cdr it) 0))
+                              (base-name (path-strip-directory dst)))
+                         (let-values (((stem n) (parse-any-compiled-object-filename base-name)))
+                           (if n
+                             (let ((abs-base (path-expand stem (path-directory dst))))
+                               (hash-put! obj-bases abs-base (cons n (cdr it))))
+                             (when (string-suffix? ".scm" base-name)
+                               (let ((abs-base (path-strip-extension dst)))
+                                 (hash-put! scm-bases abs-base (cdr it))))))))
+                     ordered)
+                    ;; L2 Pre-Purge strictly BEFORE writing (fail-closed):
+                    ;;   1) If ANY `.o2+` exists for an `.o1` stem -> tainted! Purge ALL `.o<digits>`
+                    ;;      (including `.o1`!) so a tainted `.o1` can never survive a crash or fool rt-cutoff?.
+                    ;;   2) For `.scm` stems WITHOUT a corresponding `.o1` in this manifest (Zero-C / bundle),
+                    ;;      purge ALL standalone `.o<digits>`.
+                    (hash-for-each
+                     (lambda (abs-base n-entry)
+                       (let* ((n (car n-entry))
+                              (scm-entry (hash-get scm-bases abs-base))
+                              (scm-path (string-append abs-base ".scm"))
+                              (scm-ok? (or (not scm-entry)
+                                           (and l1-match?
+                                                (not verify?)
+                                                (l1-match? store scm-path (vector-ref scm-entry 1))))))
+                         (when scm-ok?
+                           (hash-put! scm-matched-bases abs-base #t))
+                         (if (or (has-higher-compiled-object? abs-base)
+                                 (not scm-ok?))
+                           (begin
+                             (hash-put! tainted-bases abs-base #t)
+                             (delete-all-compiled-objects! abs-base #f))
+                           (delete-all-compiled-objects! abs-base n))))
+                     obj-bases)
+                    (hash-for-each
+                     (lambda (abs-base _scm-entry)
+                       (unless (hash-get obj-bases abs-base)
+                         (delete-all-compiled-objects! abs-base #f)))
+                     scm-bases)
+                    ;; Strict Causal Materialization (scm -> .o1 -> .ssi):
+                    (for-each
+                     (lambda (it)
+                       (let* ((dst (car it))
+                              (entry (cdr it))
+                              (rel (vector-ref entry 0))
+                              (dig (vector-ref entry 1))
+                              (base-name (path-strip-directory dst)))
+                         (let-values (((stem n) (parse-any-compiled-object-filename base-name)))
+                           (let* ((abs-base (and n (path-expand stem (path-directory dst))))
+                                  (tainted? (and abs-base (hash-get tainted-bases abs-base)))
+                                  (l1-skip? (and (not verify?)
+                                                 (not tainted?)
+                                                 l1-match?
+                                                 (l1-match? store dst dig))))
+                             (if l1-skip?
+                               (begin
+                                 ;; Preserve causal mtime monotonicity when L1 skips `.o1` write!
+                                 (when (and abs-base (file-exists? (string-append abs-base ".scm")))
+                                   (let ((scm-p (string-append abs-base ".scm")))
+                                     (when (with-catch (lambda (_) #f)
+                                             (lambda ()
+                                               (> (time->seconds (file-info-last-modification-time (file-info scm-p #t)))
+                                                  (time->seconds (file-info-last-modification-time (file-info dst #t))))))
+                                       (with-catch void (lambda () (file-last-access-and-modification-times-set! dst))))))
+                                 (hash-put! result-tbl rel dst))
+                               (begin
+                                 (cas-materialize-entry! store entry dst mode: mode verify?: verify?)
+                                 (when l1-rec!
+                                   (l1-rec! store dst dig))
+                                 (hash-put! result-tbl rel dst)))))))
+                     ordered)
+                    ;; Post-Verify: ensure no `.o2+` remains for any stem in this group
+                    (hash-for-each
+                     (lambda (abs-base n-entry)
+                       (when (has-higher-compiled-object? abs-base)
+                         (delete-all-compiled-objects! abs-base (car n-entry))))
+                     obj-bases))))))
+          lock-paths))
+       (map (lambda (entry) (hash-ref result-tbl (vector-ref entry 0))) outs)))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Lease-Protected LRU Garbage Collector (inv_LeaseProtectedGC)

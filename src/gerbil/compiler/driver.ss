@@ -193,7 +193,7 @@ namespace: gxc
             (lambda ()
               (set! +atomic-tmp-seq+ (fx1+ +atomic-tmp-seq+))
               +atomic-tmp-seq+)))
-    (string-append path ".tmp." (number->string n))))
+    (string-append path ".tmp." (number->string (##os-getpid)) "." (number->string n))))
 
 (def (files-byte-equal? path-a path-b)
   (and (file-exists? path-a)
@@ -2162,9 +2162,15 @@ namespace: gxc
                            (or skip-standalone?
                                (and (file-exists? out-o1)
                                     (not (file-newer? norm-input out-o1)))))))))
-                (and (not (eq? (current-compile-debug) #t))
-                     (alet (obj (latest-gambit-object-file (path-strip-extension norm-input)))
-                       (not (file-newer? norm-input obj)))))))
+                (let* ((base (path-strip-extension norm-input))
+                       (o1 (string-append base ".o1"))
+                       (prov-hook (current-rt-cutoff-provenance-hook)))
+                  (and (not (eq? (current-compile-debug) #t))
+                       (not (has-higher-compiled-object? base))
+                       (file-exists? o1)
+                       (not (file-newer? norm-input o1))
+                       (or (not prov-hook)
+                           (prov-hook norm-input o1)))))))
        (or (not static-path)
            (files-byte-equal? path static-path))))
 
@@ -2653,11 +2659,7 @@ namespace: gxc
 (def (cleanup-stale-native-artifacts! scm-path)
   (let* ((input (path-expand scm-path))
          (base (path-strip-extension input)))
-    (let lp ((n 1))
-      (let ((cand (string-append base ".o" (number->string n))))
-        (when (file-exists? cand)
-          (with-catch void (lambda () (delete-file cand)))
-          (lp (fx1+ n)))))
+    (delete-all-compiled-objects! base)
     (let ((pkg-libdir (current-compile-bundle-libdir)))
       (when (and (string? pkg-libdir) (file-exists? input))
         (let* ((libdir (path-expand "" (path-normalize (path-expand pkg-libdir))))
@@ -4692,16 +4694,17 @@ namespace: gxc
                   (or skip-standalone?
                       (and (file-exists? out-o1)
                            (not (file-newer? norm-input out-o1))))))
-           (alet (obj (latest-gambit-object-file (path-strip-extension norm-input)))
-             (not (file-newer? norm-input obj)))))))
+           (let* ((base (path-strip-extension norm-input))
+                  (o1 (string-append base ".o1"))
+                  (prov-hook (current-rt-cutoff-provenance-hook)))
+             (and (not (has-higher-compiled-object? base))
+                  (file-exists? o1)
+                  (not (file-newer? norm-input o1))
+                  (or (not prov-hook)
+                      (prov-hook norm-input o1))))))))
 
 (def (delete-compiled-objects! base)
-  (let (prefix (string-append base ".o"))
-    (let lp ((n 1))
-      (let (candidate (string-append prefix (number->string n)))
-        (when (file-exists? candidate)
-          (delete-file candidate)
-          (lp (fx1+ n)))))))
+  (delete-all-compiled-objects! base))
 
 (def (split-gsc-standalone-args args)
   (let loop ((rest args) (cc []) (ld []) (link []))
@@ -4730,56 +4733,99 @@ namespace: gxc
 ;; pool + direct C compilation (bypassing /bin/sh gambuild-C) with -O0 for phi
 ;; phases. Transparently falls back to cold `gsc` for unsupported flags or
 ;; complex meta-info, and cleans up temporary .tmp.c on both success and error.
+;;
+;; When `(current-compile-canonical-object?)` is `#t` (managed CAS/CompilerGraph
+;; builds), ALWAYS compiles with `-linker-name <stem>.o1` into a unique sibling
+;; temp file and commits via per-module `flock(2)` (`purge .o2+` -> atomic
+;; `rename-file` -> `<stem>.o1`), guaranteeing zero `.o2+` shadowing and valid
+;; Gambit linker symbols (`inv_NoShadowAfterCommit`, `inv_NoDlsymLinkerMismatch`).
+;; In direct CLI `gxc` mode (`#f`), preserves Gambit's `.o1 -> .o2` incrementing
+;; semantics under the same per-module `flock(2)` so manual `gxc` cannot race
+;; mid-CAS-restore (`inv_NoCrashHigherObjShadow`).
 (def (gsc-compile-standalone-dyn program input phi? args (environment #f))
   (let* ((norm-input (and (file-exists? input)
                           (equal? (path-extension input) ".scm")
                           (path-normalize input)))
+         (canonical? (and (current-compile-canonical-object?) #t))
+         (lock-path (and norm-input (module-commit-lock-path norm-input)))
          (cfg (and norm-input (gambuild-dyn-config program environment)))
          (split (and cfg (split-gsc-standalone-args args))))
+    (def (invoke-fallback!)
+      (if lock-path
+        (with-module-commit-lock! lock-path
+          (lambda ()
+            (when canonical?
+              (delete-all-compiled-objects! (path-strip-extension norm-input)))
+            (invoke program args environment: environment)))
+        (invoke program args environment: environment)))
     (if (not split)
-      (invoke program args environment: environment)
+      (invoke-fallback!)
       (match split
         ([cc-flags ld-flags link-opts]
-         (let* ((out-oN (next-gambit-object-file (path-strip-extension norm-input)))
-                (out-name (path-strip-directory out-oN))
-                (mod-ref (path-strip-extension out-name))
-                (tmp-c (string-append out-oN "." (symbol->string (gensym 'tmp)) ".c"))
-                (gsc-c-args ["-c" "-o" tmp-c
-                             "-module-ref" mod-ref
-                             "-linker-name" out-name
-                             link-opts ... norm-input]))
-           (if (not (parse-gsc-compile-to-c-args gsc-c-args))
-             (invoke program args environment: environment)
-             (let (fallback? #f)
-               (unwind-protect
-                 (begin
-                   (gsc-compile-to-c program gsc-c-args environment)
-                   (let (meta (extract-c-meta-dyn-options tmp-c))
-                     (if (not meta)
-                       (set! fallback? #t)
-                       (match meta
-                         ([meta-cc meta-ld-pre meta-ld]
-                          (let* ((phi-flags (if phi? ["-O0"] []))
-                                 (user-cc (append phi-flags cc-flags))
-                                 (fast-plan (and (gsc-fast-o0-user-flags-safe? ld-flags)
-                                                 (gsc-fast-o0-user-flags-safe? meta-ld-pre)
-                                                 (gsc-fast-o0-user-flags-safe? meta-ld)
-                                                 (gsc-resolve-fast-o0-cc-plan
-                                                  (car cfg) (cadr cfg) user-cc meta-cc tmp-c environment)))
-                                 (cc (if fast-plan (car fast-plan) (car cfg)))
-                                 (base-flags (if fast-plan (cadr fast-plan) (cadr cfg))))
-                            (invoke cc
-                                    [base-flags ...
-                                     phi-flags ...
-                                     "-o" out-oN
-                                     cc-flags ... meta-cc ... meta-ld-pre ...
-                                     tmp-c
-                                     ld-flags ... meta-ld ...]
-                                    environment: environment)))))))
-                 (when (file-exists? tmp-c)
-                   (with-catch void (lambda () (delete-file tmp-c)))))
-               (when fallback?
-                 (invoke program args environment: environment))))))))))
+         (let* ((base (path-strip-extension norm-input))
+                (compile-to!
+                 (lambda (out-oN atomic-tmp?)
+                   (let* ((out-name (path-strip-directory out-oN))
+                          (mod-ref (path-strip-extension out-name))
+                          (pid-tag (number->string (##os-getpid)))
+                          (tmp-c (string-append out-oN "." pid-tag "." (symbol->string (gensym 'tmp)) ".c"))
+                          (tmp-out (and atomic-tmp?
+                                        (string-append out-oN "." pid-tag "." (symbol->string (gensym 'tmp)) ".o1tmp")))
+                          (link-dest (or tmp-out out-oN))
+                          (gsc-c-args ["-c" "-o" tmp-c
+                                       "-module-ref" mod-ref
+                                       "-linker-name" out-name
+                                       link-opts ... norm-input]))
+                     (if (not (parse-gsc-compile-to-c-args gsc-c-args))
+                       (invoke-fallback!)
+                       (let ((fallback? #f)
+                             (committed? #f))
+                         (unwind-protect
+                           (begin
+                             (gsc-compile-to-c program gsc-c-args environment)
+                             (let (meta (extract-c-meta-dyn-options tmp-c))
+                               (if (not meta)
+                                 (set! fallback? #t)
+                                 (match meta
+                                   ([meta-cc meta-ld-pre meta-ld]
+                                    (let* ((phi-flags (if phi? ["-O0"] []))
+                                           (user-cc (append phi-flags cc-flags))
+                                           (fast-plan (and (gsc-fast-o0-user-flags-safe? ld-flags)
+                                                           (gsc-fast-o0-user-flags-safe? meta-ld-pre)
+                                                           (gsc-fast-o0-user-flags-safe? meta-ld)
+                                                           (gsc-resolve-fast-o0-cc-plan
+                                                            (car cfg) (cadr cfg) user-cc meta-cc tmp-c environment)))
+                                           (cc (if fast-plan (car fast-plan) (car cfg)))
+                                           (base-flags (if fast-plan (cadr fast-plan) (cadr cfg))))
+                                      (invoke cc
+                                              [base-flags ...
+                                               phi-flags ...
+                                               "-o" link-dest
+                                               cc-flags ... meta-cc ... meta-ld-pre ...
+                                               tmp-c
+                                               ld-flags ... meta-ld ...]
+                                              environment: environment)
+                                      (when tmp-out
+                                        (with-module-commit-lock! lock-path
+                                          (lambda ()
+                                            ;; Fail-closed order: purge any .o2+ BEFORE atomic rename!
+                                            (delete-all-compiled-objects! base 1)
+                                            (rename-file tmp-out out-oN #t)
+                                            (set! committed? #t))))))))))
+                           (begin
+                             (when (file-exists? tmp-c)
+                               (with-catch void (lambda () (delete-file tmp-c))))
+                             (when (and tmp-out (not committed?) (file-exists? tmp-out))
+                               (with-catch void (lambda () (delete-file tmp-out))))))
+                         (when fallback?
+                           (invoke-fallback!))))))))
+           (if canonical?
+             ;; Parallel C compile to private tmp, short-scoped flock on atomic commit!
+             (compile-to! (string-append base ".o1") #t)
+             ;; Manual CLI gxc: serialize next-gambit-object-file + emit under per-module flock
+             (with-module-commit-lock! lock-path
+               (lambda ()
+                 (compile-to! (next-gambit-object-file base) #f))))))))))
 
 (def (rel-matches-prefix? rel pfx)
   (let ((n (string-length rel))

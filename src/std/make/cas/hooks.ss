@@ -9,7 +9,11 @@
         :std/error
         :std/sync/nursery
         :std/make/cas/store
-        :std/make/cas/stat-index)
+        :std/make/cas/stat-index
+        (only-in :gerbil/compiler/base
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 with-module-commit-lock!))
 (export
   cas-make-exe-obj-cache-hook
   cas-make-stage0-cache-hook
@@ -443,28 +447,50 @@
 ;; Seed both `+cas-file-sha256-memo+` (for `.ssi`/`.ssxi.ss`) and
                                     ;; `+cas-scm-info-memo+` (for `.scm`) directly from manifest metadata so
                                     ;; downstream Stage-1/2 CAS reads 0 bytes of materialized files from disk!
-                                    (for-each
-                                      (lambda (entry)
-                                        (let* ((rel (vector-ref entry 0))
-                                               (dig (vector-ref entry 1))
-                                               (dst (path-expand rel libdir)))
-                                          (cas-materialize-entry! cas entry dst
-                                                                  executable?: #f mode: 'auto writable?: #t)
-                                          (file-last-access-and-modification-times-set! dst)
-                                          (let ((ndst (path-normalize (path-expand dst))))
-                                            (invalidate-dep-cache! ndst)
-                                            (if (string-suffix? ".scm" ndst)
-                                              (let ((sm (and (list? scm-meta) (assoc rel scm-meta))))
-                                                (when (and sm (vector? (cdr sm)) (fx= (vector-length (cdr sm)) 3))
-                                                  (let ((sv (cdr sm)))
-                                                    (cas-memo-record-scm-info!
-                                                     ndst
-                                                     (vector-ref sv 0)
-                                                     (vector-ref sv 1)
-                                                     (vector-ref sv 2)
-                                                     cas))))
-                                              (cas-memo-record-file-sha256! ndst dig cas)))))
-                                      file-entries)
+                                    (let ((restored-non-static-scms '()))
+                                      (for-each
+                                        (lambda (entry)
+                                          (let* ((rel (vector-ref entry 0))
+                                                 (dig (vector-ref entry 1))
+                                                 (dst (path-expand rel libdir)))
+                                            (cas-materialize-entry! cas entry dst
+                                                                    executable?: #f mode: 'auto writable?: #t)
+                                            (file-last-access-and-modification-times-set! dst)
+                                            (let ((ndst (path-normalize (path-expand dst))))
+                                              (invalidate-dep-cache! ndst)
+                                              (if (string-suffix? ".scm" ndst)
+                                                (begin
+                                                  (unless (string-prefix? "static/" rel)
+                                                    (set! restored-non-static-scms (cons ndst restored-non-static-scms)))
+                                                  (let ((sm (and (list? scm-meta) (assoc rel scm-meta))))
+                                                    (when (and sm (vector? (cdr sm)) (fx= (vector-length (cdr sm)) 3))
+                                                      (let ((sv (cdr sm)))
+                                                        (cas-memo-record-scm-info!
+                                                         ndst
+                                                         (vector-ref sv 0)
+                                                         (vector-ref sv 1)
+                                                         (vector-ref sv 2)
+                                                         cas)))))
+                                                (cas-memo-record-file-sha256! ndst dig cas)))))
+                                        file-entries)
+                                      ;; Zero-C / skipped-native phase hygiene: now that all Stage-0 `.scm`
+                                      ;; files exist on disk, purge any stale standalone `.o<digits>` for
+                                      ;; restored non-static `.scm` files without a native compile job.
+                                      (when (pair? restored-non-static-scms)
+                                        (let ((job-inputs (make-hash-table-string)))
+                                          (for-each
+                                            (lambda (j)
+                                              (when (and (list? j) (fx>= (length j) 2)
+                                                         (string? (cadr j)) (file-exists? (cadr j)))
+                                                (hash-put! job-inputs (path-normalize (path-expand (cadr j))) #t)))
+                                            jobs)
+                                          (for-each
+                                            (lambda (ndst)
+                                              (unless (hash-get job-inputs ndst)
+                                                (let ((base (path-strip-extension ndst)))
+                                                  (with-module-commit-lock! (module-commit-lock-path base)
+                                                    (lambda () (delete-all-compiled-objects! base #f))))))
+                                            restored-non-static-scms))))
                                     (when on-hit! (on-hit!))
                                     (cons 'hit jobs))))))
                           (let ((p (car fs)))

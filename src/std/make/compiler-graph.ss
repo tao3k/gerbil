@@ -24,7 +24,14 @@
                  available-build-cores
                  available-perf-cores
                  execute-pending-compile-jobs!
-                 abort-pending-compile-jobs!)
+                 abort-pending-compile-jobs!
+                 current-compile-canonical-object?
+                 current-rt-cutoff-provenance-hook
+                 parse-any-compiled-object-filename
+                 has-higher-compiled-object?
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 with-module-commit-lock!)
         :gerbil/expander
         (only-in :gerbil/runtime/init gerbil-load-expander! load-scheme)
         :std/encoding/hex
@@ -324,6 +331,124 @@
          (mangled (string-join (string-split full #\/) "__")))
     (string-append "static/" mangled ".scm")))
 
+(def (cg-module-owned-filename? fname stem)
+  (or (string=? fname (string-append stem ".ssi"))
+      (string=? fname (string-append stem ".ssib"))
+      (string=? fname (string-append stem ".ssxi.ss"))
+      (string=? fname (string-append stem ".ssxi.ssb"))
+      (string=? fname (string-append stem ".scm"))
+      (and (string-prefix? (string-append stem "~") fname)
+           (not (string-suffix? ".tmp" fname))
+           (not (string-suffix? ".o1tmp" fname)))
+      (let-values (((s n) (parse-any-compiled-object-filename fname)))
+        (and n (string=? s stem)))))
+
+;; Reconcile `mod-dir` (and `static/<mangled>.scm`) for module `sp` against
+;; `expected-rels` (hash-table-string of rel-paths in the authoritative manifest).
+;; Deletes any stale `.o2+`, gap-orphaned `.oN`, obsolete macro phase `~k.*`,
+;; or standalone `.o1` shadowing Zero-C `.scm` that is NOT in `expected-rels`.
+(def (cg-reconcile-module-dir! (cg :- CompilerGraph) (sp :- ModuleSpec) expected-rels)
+  (let* ((libdir (CompilerGraph-libdir cg))
+         (mod-rel-base (cg-prefix/ (CompilerGraph-prefix cg) (ModuleSpec-mod-name sp)))
+         (abs-base (path-expand mod-rel-base libdir))
+         (mod-dir (path-directory abs-base))
+         (stem (path-strip-directory abs-base))
+         (rel-dir (let ((d (path-directory mod-rel-base)))
+                    (if (or (string=? d "") (string=? d ".")) "" d))))
+    (when (file-exists? mod-dir)
+      (for-each
+       (lambda (fname)
+         (when (cg-module-owned-filename? fname stem)
+           (let ((rel (if (string=? rel-dir "")
+                        fname
+                        (if (char=? (string-ref rel-dir (fx- (string-length rel-dir) 1)) #\/)
+                          (string-append rel-dir fname)
+                          (string-append rel-dir "/" fname)))))
+             (unless (hash-get expected-rels rel)
+               (let ((abs (path-expand rel libdir)))
+                 (with-catch void (lambda () (when (file-exists? abs) (delete-file abs)))))))))
+       (with-catch (lambda (_) '()) (lambda () (directory-files mod-dir)))))
+    (let ((st-rel (cg-static-rel-path cg sp)))
+      (unless (hash-get expected-rels st-rel)
+        (let ((st-abs (path-expand st-rel libdir)))
+          (with-catch void (lambda () (when (file-exists? st-abs) (delete-file st-abs)))))))))
+
+;; Pre-compile calibration (CAS Miss): if ANY `.o2+` exists for `stem` or any
+;; `stem~*` phase (tainted directory!), purge ALL `.o<digits>` for that tainted
+;; stem (including `.o1`!) so a stale `.o1` can never fool `rt-cutoff?`.
+;; Clean stems (at most `.o1`, no `.o2+`) are preserved so provenance-verified
+;; `rt-cutoff?` stays 100% incremental.
+(def (cg-pre-compile-calibrate! (cg :- CompilerGraph) (sp :- ModuleSpec))
+  (let* ((libdir (CompilerGraph-libdir cg))
+         (mod-rel-base (cg-prefix/ (CompilerGraph-prefix cg) (ModuleSpec-mod-name sp)))
+         (abs-base (path-expand mod-rel-base libdir))
+         (mod-dir (path-directory abs-base))
+         (stem (path-strip-directory abs-base)))
+    (when (file-exists? mod-dir)
+      (with-module-commit-lock! (module-commit-lock-path abs-base)
+        (lambda ()
+          (let ((tainted (make-hash-table-string)))
+            (for-each
+             (lambda (fname)
+               (when (cg-module-owned-filename? fname stem)
+                 (let-values (((s n) (parse-any-compiled-object-filename fname)))
+                   (when (and n (fx>= n 2))
+                     (hash-put! tainted s #t)))))
+             (with-catch (lambda (_) '()) (lambda () (directory-files mod-dir))))
+            (hash-for-each
+             (lambda (s _v)
+               (delete-all-compiled-objects! (path-expand s mod-dir) #f))
+             tainted)))))))
+
+;; Prune any stale `stem~<k>.*` phase files not emitted by the current compilation
+;; (e.g. when a module removed `begin-syntax` and no longer emits `~1.scm`).
+(def (cg-prune-obsolete-phases! (cg :- CompilerGraph) (sp :- ModuleSpec) emitted-abs-list)
+  (when (pair? emitted-abs-list)
+    (let* ((libdir (CompilerGraph-libdir cg))
+           (mod-rel-base (cg-prefix/ (CompilerGraph-prefix cg) (ModuleSpec-mod-name sp)))
+           (abs-base (path-expand mod-rel-base libdir))
+           (mod-dir (path-directory abs-base))
+           (stem (path-strip-directory abs-base))
+           (tilde-pfx (string-append stem "~"))
+           (live-phase-stems (make-hash-table-string)))
+      (for-each
+       (lambda (p)
+         (when (and (string? p) (string-suffix? ".scm" p))
+           (let ((base (path-strip-extension (path-strip-directory p))))
+             (when (string-prefix? tilde-pfx base)
+               (hash-put! live-phase-stems base #t)))))
+       emitted-abs-list)
+      (when (file-exists? mod-dir)
+        (with-module-commit-lock! (module-commit-lock-path abs-base)
+          (lambda ()
+            (for-each
+             (lambda (fname)
+               (when (and (string-prefix? tilde-pfx fname)
+                          (not (string-suffix? ".tmp" fname))
+                          (not (string-suffix? ".o1tmp" fname)))
+                 (let-values (((obj-s obj-n) (parse-any-compiled-object-filename fname)))
+                   (let ((phase-stem (cond
+                                      (obj-n obj-s)
+                                      ((string-suffix? ".scm" fname)
+                                       (path-strip-extension fname))
+                                      (else #f))))
+                     (when (and phase-stem (not (hash-get live-phase-stems phase-stem)))
+                       (let ((full (path-expand fname mod-dir)))
+                         (with-catch void (lambda () (when (file-exists? full) (delete-file full))))))))))
+             (with-catch (lambda (_) '()) (lambda () (directory-files mod-dir))))))))))
+
+(def (cg-record-outputs-o1-provenance! cas libdir rel-list)
+  (for-each
+   (lambda (rel)
+     (let ((base (path-strip-directory rel)))
+       (let-values (((stem n) (parse-any-compiled-object-filename base)))
+         (when (and n (fx= n 1))
+           (let* ((o1-abs (path-expand rel libdir))
+                  (scm-abs (path-expand (string-append stem ".scm") (path-directory o1-abs))))
+             (when (and (file-exists? o1-abs) (file-exists? scm-abs))
+               (cas-record-o1-provenance! cas scm-abs o1-abs)))))))
+   rel-list))
+
 ;; Collect all files emitted by compile-module for `sp` relative to `libdir`.
 ;; Returns sorted list of `(rel-path . abs-path)`.
 (def (cg-collect-module-outputs (cg :- CompilerGraph) (sp :- ModuleSpec))
@@ -340,24 +465,18 @@
         (when (and (file-exists? abs)
                    (eq? (file-info-type (file-info abs #f)) 'regular))
           (set! outputs (cons (cons rel abs) outputs)))))
-    ;; Collect all matching files in mod-dir: stem.ssi, stem.ssxi.ss, stem.scm, stem.o*, stem~*
+    ;; Collect all matching files in mod-dir: stem.ssi, stem.ssxi.ss, stem.scm, stem.o<N>, stem~*
     (when (file-exists? mod-dir)
-      (let ((tilde-prefix (string-append stem "~"))
-            (dot-o-prefix (string-append stem ".o")))
-        (for-each
-         (lambda (fname)
-           (when (or (string=? fname (string-append stem ".ssi"))
-                     (string=? fname (string-append stem ".ssxi.ss"))
-                     (string=? fname (string-append stem ".scm"))
-                     (string-prefix? tilde-prefix fname)
-                     (string-prefix? dot-o-prefix fname))
-             (let ((rel (if (string=? rel-dir "")
-                          fname
-                          (if (char=? (string-ref rel-dir (fx- (string-length rel-dir) 1)) #\/)
-                            (string-append rel-dir fname)
-                            (string-append rel-dir "/" fname)))))
-               (add-if-exists! rel))))
-         (directory-files mod-dir))))
+      (for-each
+       (lambda (fname)
+         (when (cg-module-owned-filename? fname stem)
+           (let ((rel (if (string=? rel-dir "")
+                        fname
+                        (if (char=? (string-ref rel-dir (fx- (string-length rel-dir) 1)) #\/)
+                          (string-append rel-dir fname)
+                          (string-append rel-dir "/" fname)))))
+             (add-if-exists! rel))))
+       (directory-files mod-dir)))
     ;; Collect static/<mangled>.scm if emitted
     (add-if-exists! (cg-static-rel-path cg sp))
     (list-sort (lambda (a b) (string<? (car a) (car b))) outputs)))
@@ -449,9 +568,9 @@
 
 (def +cg-manifest-seq+ (make-atomic-fxbox 0))
 
-;; Capture native gsc jobs from `compile-module` using native `:gerbil/compiler`
-;; `call-with-compilation-output` + `read-compilation-output`, cleaning up the
-;; transient manifest file immediately in `unwind-protect`.
+;; Capture emitted files and native gsc jobs from `compile-module` using native
+;; `:gerbil/compiler` `call-with-compilation-output` + `read-compilation-output`,
+;; cleaning up the transient manifest file immediately in `unwind-protect`.
 (def (cg-capture-gsc-jobs libdir thunk)
   (let* ((seq (atomic-fxbox-fetch-add! +cg-manifest-seq+ 1 (memory-order relaxed)))
          (mpath (path-expand
@@ -460,18 +579,24 @@
     (unwind-protect
       (let* ((res (call-with-compilation-output mpath thunk))
              (data (read-compilation-output mpath))
+             (emitted (match data
+                        (['compilation-output ['files . fs] _]
+                         (if (list? fs) (map car fs) '()))
+                        (_ '())))
              (jobs (match data
                      (['compilation-output _ ['gsc . js]] js)
                      (_ '()))))
-        (values res jobs))
+        (values res jobs emitted))
       (when (file-exists? mpath)
         (delete-file mpath)))))
 
-;; Execute one captured native gsc job `(program cwd input phi? args environment)`.
+;; Execute one captured native gsc job `(program cwd input phi? args environment)`
+;; under canonical `.o1` atomic commit mode (`inv_NoShadowAfterCommit`).
 (def (cg-run-gsc-job! job)
   (match job
     ([program cwd input phi? args environment]
-     (parameterize ((current-directory cwd))
+     (parameterize ((current-directory cwd)
+                    (current-compile-canonical-object? #t))
        (gsc-compile-dynamic-file program input phi? args environment)))))
 
 ;; Refresh Gerbil's in-process expander & Gambit's macro phase definitions after
@@ -542,58 +667,79 @@
              (action-key (cg-compute-action-key cg sp src-obs inc-obs extra-obs dep-pairs dep-ifaces))
              (cas (CompilerGraph-cas cg))
              (libdir (CompilerGraph-libdir cg)))
-        ;; 6. Check ContentAddressedStore under active lease!
-        (cg-with-active-lease
-         cg
-         (lambda (lease)
-           (let ((man (cas-lookup-manifest cas action-key lease: lease)))
-             (if man
-               ;; === FULL CAS HIT: Zero-Copy APFS clonefile materialization ===
-;; MUST finish materialization BEFORE returning to downstream consumers!
-               (let* ((mat-paths (cas-materialize-manifest! cas man libdir mode: 'auto))
-                      (meta (CasManifest-meta man))
-                      (iface-dig (pgetq interface-digest: meta))
-                      (macro-dig (pgetq macro-digest: meta))
-                      (has-macro? (and (pgetq has-macro?: meta) #t))
-                      (out-rels (map (lambda (e) (vector-ref e 0)) (CasManifest-outputs man))))
-                 (cg-refresh-inprocess-module! cg sp out-rels has-macro?)
-                 (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
-                 (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) (length mat-paths) (memory-order relaxed))
-                 (FrontendBuildResult mod-id action-key iface-dig macro-dig has-macro?
-                                      src-path #t out-rels '#()))
-               ;; === CAS MISS: Pipelined Frontend via call-with-captured-gsc-jobs ===
-               (let* ((gsc-opts (append (CompilerGraph-gsc-options cg)
-                                        (ModuleSpec-gsc-options sp)))
-                      (opts [invoke-gsc: (CompilerGraph-invoke-gsc? cg)
-                             fast-runtime: (CompilerGraph-fast-runtime? cg)
-                             target: (CompilerGraph-target cg)
-                             keep-scm: #t
-                             output-dir: libdir
-                             optimize: (CompilerGraph-optimize? cg)
-                             debug: (CompilerGraph-debug? cg)
-                             generate-ssxi: #t
-                             verbose: #f
-                             parallel: #f
-                             (if (pair? gsc-opts) [gsc-options: gsc-opts] []) ...]))
-                 (when (core-module-cached? src-path)
-                   (core-invalidate-module! src-path))
-                 (let-values (((_ captured-jobs)
-                               (cg-capture-gsc-jobs
-                                libdir
-                                (lambda () (compile-module src-path opts)))))
-                   ;; Partition captured native jobs:
-                   ;;   - phi-jobs (phi? = #t, e.g. ~1.scm): compile BEFORE unblocking macro consumers
-;;     so inv_MaterializedBeforeUnblock holds with zero dlopen race!
-                   ;;   - rt-jobs  (phi? = #f, e.g. ~0.scm, mod.scm): defer to flat parallel backend wave!
-                   (let* ((phi-jobs (filter (lambda (j) (cadddr j)) captured-jobs))
-                          (rt-jobs  (filter (lambda (j) (not (cadddr j))) captured-jobs)))
-                     (for-each cg-run-gsc-job! phi-jobs)
-                     (let* ((outputs (cg-collect-module-outputs cg sp))
-                            (out-rels (map car outputs)))
-                       (let-values (((iface-dig macro-dig has-macro?) (cg-compute-phase-digests outputs)))
-                         (cg-refresh-inprocess-module! cg sp out-rels has-macro?)
-                         (FrontendBuildResult mod-id action-key iface-dig macro-dig has-macro?
-                                              src-path #f out-rels (list->vector rt-jobs)))))))))))))))
+        ;; 6. Acquire per-module flock (strictly AFTER `memo-need-all` deps, so max 1 lock/thread ->
+        ;;    deadlock-free!) and check ContentAddressedStore under active lease!
+        ;;    Holding per-module flock across frontend emit prevents multi-agent shared-`libdir`
+        ;;    `Changed compilation product` races and enables second-arrival CAS deduplication.
+        (let* ((mod-rel-base (cg-prefix/ (CompilerGraph-prefix cg) (ModuleSpec-mod-name sp)))
+               (lock-path (module-commit-lock-path (path-expand mod-rel-base libdir))))
+          (with-module-commit-lock! lock-path
+            (lambda ()
+              (cg-with-active-lease
+               cg
+               (lambda (lease)
+                 (let ((man (cas-lookup-manifest cas action-key lease: lease)))
+                   (if man
+                     ;; === FULL CAS HIT: Reconciled Zero-Copy APFS clonefile materialization ===
+                     ;; Under per-module flock -> purge stale .o2+/removed phases -> causal L1/L2 materialize!
+                     (let* ((out-rels (map (lambda (e) (vector-ref e 0)) (CasManifest-outputs man)))
+                            (expected-rels (let ((t (make-hash-table-string)))
+                                             (for-each (lambda (r) (hash-put! t r #t)) out-rels)
+                                             t))
+                            (mat-paths
+                             (begin
+                               (cg-reconcile-module-dir! cg sp expected-rels)
+                               (let ((ps (cas-materialize-manifest! cas man libdir mode: 'auto)))
+                                 (cg-record-outputs-o1-provenance! cas libdir out-rels)
+                                 ps)))
+                            (meta (CasManifest-meta man))
+                            (iface-dig (pgetq interface-digest: meta))
+                            (macro-dig (pgetq macro-digest: meta))
+                            (has-macro? (and (pgetq has-macro?: meta) #t)))
+                       (cg-refresh-inprocess-module! cg sp out-rels has-macro?)
+                       (atomic-fxbox-fetch-add! (CompilerGraph-cas-hits-box cg) 1 (memory-order relaxed))
+                       (atomic-fxbox-fetch-add! (CompilerGraph-mat-files-box cg) (length mat-paths) (memory-order relaxed))
+                       (FrontendBuildResult mod-id action-key iface-dig macro-dig has-macro?
+                                            src-path #t out-rels '#()))
+                     ;; === CAS MISS: Pipelined Frontend via call-with-captured-gsc-jobs ===
+                     (let* ((gsc-opts (append (CompilerGraph-gsc-options cg)
+                                              (ModuleSpec-gsc-options sp)))
+                            (opts [invoke-gsc: (CompilerGraph-invoke-gsc? cg)
+                                   fast-runtime: (CompilerGraph-fast-runtime? cg)
+                                   target: (CompilerGraph-target cg)
+                                   keep-scm: #t
+                                   output-dir: libdir
+                                   optimize: (CompilerGraph-optimize? cg)
+                                   debug: (CompilerGraph-debug? cg)
+                                   generate-ssxi: #t
+                                   verbose: #f
+                                   parallel: #f
+                                   (if (pair? gsc-opts) [gsc-options: gsc-opts] []) ...]))
+                       (when (core-module-cached? src-path)
+                         (core-invalidate-module! src-path))
+                       (cg-pre-compile-calibrate! cg sp)
+                       (let-values (((_ captured-jobs emitted-files)
+                                     (parameterize ((current-compile-canonical-object? #t)
+                                                    (current-rt-cutoff-provenance-hook
+                                                     (lambda (scm obj)
+                                                       (cas-verify-o1-provenance? cas scm obj))))
+                                       (cg-capture-gsc-jobs
+                                        libdir
+                                        (lambda () (compile-module src-path opts))))))
+                         (cg-prune-obsolete-phases! cg sp emitted-files)
+                         ;; Partition captured native jobs:
+                         ;;   - phi-jobs (phi? = #t, e.g. ~1.scm): compile BEFORE unblocking macro consumers
+                         ;;     so inv_MaterializedBeforeUnblock holds with zero dlopen race!
+                         ;;   - rt-jobs  (phi? = #f, e.g. ~0.scm, mod.scm): defer to flat parallel backend wave!
+                         (let* ((phi-jobs (filter (lambda (j) (cadddr j)) captured-jobs))
+                                (rt-jobs  (filter (lambda (j) (not (cadddr j))) captured-jobs)))
+                           (for-each cg-run-gsc-job! phi-jobs)
+                           (let* ((outputs (cg-collect-module-outputs cg sp))
+                                  (out-rels (map car outputs)))
+                             (let-values (((iface-dig macro-dig has-macro?) (cg-compute-phase-digests outputs)))
+                               (cg-refresh-inprocess-module! cg sp out-rels has-macro?)
+                               (FrontendBuildResult mod-id action-key iface-dig macro-dig has-macro?
+                                                    src-path #f out-rels (list->vector rt-jobs))))))))))))))))))
 
 ;; Early Cutoff Firewall Rule `(iface . mod-id)`:
 ;; Projects ONLY `(vector interface-digest macro-digest has-macro?)` from `(frontend . mod-id)`.
@@ -638,28 +784,53 @@
                                 (loop (fx+ i 1) (cons (vector 'gsc-job mod-id i) acc))))))
             (memo-need-all job-keys)))
         ;; Collect ALL complete outputs (including newly compiled ~0.o1 / .o1) BEFORE CAS publish!
-        (let* ((outputs (cg-collect-module-outputs cg sp))
-               (out-rels (map car outputs)))
-          (cg-with-active-lease
-           cg
-           (lambda (lease)
-             (cas-publish-manifest!
-              (CompilerGraph-cas cg)
-              (FrontendBuildResult-action-key fe)
-              outputs
-              meta: (list interface-digest: (FrontendBuildResult-interface-digest fe)
-                          macro-digest: (FrontendBuildResult-macro-digest fe)
-                          has-macro?: (FrontendBuildResult-has-macro? fe))
-              lease: lease)))
-          (atomic-fxbox-fetch-add! (CompilerGraph-compiled-box cg) 1 (memory-order relaxed))
-          (ModuleBuildResult mod-id
-                             (FrontendBuildResult-action-key fe)
-                             (FrontendBuildResult-interface-digest fe)
-                             (FrontendBuildResult-macro-digest fe)
-                             (FrontendBuildResult-has-macro? fe)
-                             (FrontendBuildResult-source-path fe)
-                             #f
-                             out-rels))))))
+        ;; Hold per-module flock during final provenance recording + publish gate check:
+        ;; if any rogue `.o2+` somehow appeared, purge it and fail closed (never poison CAS!).
+        (let* ((libdir (CompilerGraph-libdir cg))
+               (cas (CompilerGraph-cas cg))
+               (mod-rel-base (cg-prefix/ (CompilerGraph-prefix cg) (ModuleSpec-mod-name sp)))
+               (lock-path (module-commit-lock-path (path-expand mod-rel-base libdir))))
+          (let ((out-rels
+                 (with-module-commit-lock! lock-path
+                   (lambda ()
+                     (let* ((outputs (cg-collect-module-outputs cg sp))
+                            (dirty-higher
+                             (filter (lambda (pr)
+                                       (let-values (((_s n) (parse-any-compiled-object-filename
+                                                             (path-strip-directory (car pr)))))
+                                         (and n (fx>= n 2))))
+                                     outputs)))
+                       (if (pair? dirty-higher)
+                         (begin
+                           ;; Rogue .o2+ appeared mid-build: purge higher objects and skip CAS publish!
+                           (for-each (lambda (pr)
+                                       (with-catch void
+                                         (lambda () (when (file-exists? (cdr pr)) (delete-file (cdr pr))))))
+                                     dirty-higher)
+                           (map car (cg-collect-module-outputs cg sp)))
+                         (let ((rels (map car outputs)))
+                           (cg-record-outputs-o1-provenance! cas libdir rels)
+                           (cg-with-active-lease
+                            cg
+                            (lambda (lease)
+                              (cas-publish-manifest!
+                               cas
+                               (FrontendBuildResult-action-key fe)
+                               outputs
+                               meta: (list interface-digest: (FrontendBuildResult-interface-digest fe)
+                                           macro-digest: (FrontendBuildResult-macro-digest fe)
+                                           has-macro?: (FrontendBuildResult-has-macro? fe))
+                               lease: lease)))
+                           rels)))))))
+            (atomic-fxbox-fetch-add! (CompilerGraph-compiled-box cg) 1 (memory-order relaxed))
+            (ModuleBuildResult mod-id
+                               (FrontendBuildResult-action-key fe)
+                               (FrontendBuildResult-interface-digest fe)
+                               (FrontendBuildResult-macro-digest fe)
+                               (FrontendBuildResult-has-macro? fe)
+                               (FrontendBuildResult-source-path fe)
+                               #f
+                               out-rels)))))))
 
 (def (cg-dispatch-rule (cg :- CompilerGraph) key)
   (cond

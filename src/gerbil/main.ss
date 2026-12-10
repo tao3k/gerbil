@@ -41,6 +41,11 @@ package: gerbil
     "gerbil/expander/init"
     "gerbil/expander"
     ;; :gerbil/compiler
+    "gerbil/compiler/base/host"
+    "gerbil/compiler/base/artifacts"
+    "gerbil/compiler/base/admission"
+    "gerbil/compiler/base/context"
+    "gerbil/compiler/base/executor"
     "gerbil/compiler/base"
     "gerbil/compiler/method"
     "gerbil/compiler/compile"

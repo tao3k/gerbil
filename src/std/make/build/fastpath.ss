@@ -5,6 +5,12 @@
 ;;; (`:std/make/build/fastpath`).
 
 (import :gerbil/compiler
+        (only-in :gerbil/compiler/base
+                 list-compiled-object-files
+                 has-higher-compiled-object?
+                 delete-all-compiled-objects!
+                 module-commit-lock-path
+                 with-module-commit-lock!)
         :gerbil/expander
         :std/sync/nursery
         :std/list/list
@@ -252,29 +258,50 @@
             (lambda (scm)
               (let* ((base-path (path-strip-extension scm))
                      (base-name (path-strip-directory base-path))
-                     (disk-obj (latest-compiled-object base-path)))
+                     (all-objs (list-compiled-object-files base-path))
+                     (has-disk? (pair? all-objs))
+                     (has-higher? (has-higher-compiled-object? base-path))
+                     (disk-obj (and has-disk? (not has-higher?) (cdar all-objs))))
                 (cond
+                 ;; Bundle mode (L3 Incremental Calibration — `inv_NoShadowAfterCommit`):
+                 ;; Never let a stale standalone disk `.o1`/`.o2` mask `libgerbil-bundle.o1`!
+                 ;; If `.bundle-obj/*.o` (or pure loader) is fresh against `.scm`, self-heal
+                 ;; in-place by purging redundant standalone `.o<digits>` (preserving 0-compile
+                 ;; NO-OP); otherwise return `#f` so ONLY this single module rebuilds cleanly.
+                 (pkg-bundle-dir
+                  (cond
+                   ((pkg-stage-obj base-name)
+                    => (lambda (obj)
+                         (and (not (file-newer? scm obj))
+                              (begin
+                                (when has-disk?
+                                  (with-module-commit-lock! (module-commit-lock-path base-path)
+                                    (lambda () (delete-all-compiled-objects! base-path #f))))
+                                (when (and on-bundle-stale!
+                                           pkg-bundle-exists?
+                                           (file-newer? obj pkg-bundle))
+                                  (on-bundle-stale!))
+                                #t))))
+                   ((extract-pure-loader-deps scm)
+                    (when has-disk?
+                      (with-module-commit-lock! (module-commit-lock-path base-path)
+                        (lambda () (delete-all-compiled-objects! base-path #f))))
+                    (when (and on-bundle-stale!
+                               pkg-bundle-exists?
+                               (file-newer? scm pkg-bundle))
+                      (on-bundle-stale!))
+                    #t)
+                   (else #f)))
+                 ;; Standalone mode: if ANY `.o2+` exists (including gap-orphaned `.o2`),
+                 ;; mark ONLY this module dirty so it reconciles back to canonical `.o1`.
+                 (has-higher? #f)
                  (disk-obj
                   (not (file-newer? scm disk-obj)))
                  ((std-stage-obj base-name)
                   => (lambda (obj) (not (file-newer? scm obj))))
-                 ((pkg-stage-obj base-name)
-                  => (lambda (obj)
-                       (and (not (file-newer? scm obj))
-                            (begin
-                              (when (and on-bundle-stale!
-                                         pkg-bundle-exists?
-                                         (file-newer? obj pkg-bundle))
-                                (on-bundle-stale!))
-                              #t))))
-                 ((and (or pkg-bundle-dir
-                           (and build-lib norm-dir
-                                (string-prefix? (string-append build-lib "std/") norm-dir)))
+                 ((and build-lib norm-dir
+                       (string-prefix? (string-append build-lib "std/") norm-dir)
                        (extract-pure-loader-deps scm))
-                  (when (and on-bundle-stale!
-                             pkg-bundle-exists?
-                             (file-newer? scm pkg-bundle))
-                    (on-bundle-stale!))
                   #t)
                  (else #f)))))
            (runtime-phase-ready?
@@ -283,22 +310,33 @@
                 (phase-ready? scm)
                 (let* ((base-path (path-strip-extension scm))
                        (base-name (path-strip-directory base-path))
-                       (disk-obj (latest-compiled-object base-path))
+                       (all-objs (list-compiled-object-files base-path))
                        (stage-obj (or (std-stage-obj base-name)
                                       (pkg-stage-obj base-name))))
-                  (if (or disk-obj stage-obj)
-                    (phase-ready? scm)
-                    (not (scm-file-has-foreign-forms? scm)))))))
+                  (cond
+                   ((and (pair? all-objs) (not (scm-file-has-foreign-forms? scm)))
+                    ;; Zero-C dev-tier L3 calibration: purge stale standalone `.o<digits>`
+                    ;; shadowing fresh `~0.scm`!
+                    (with-module-commit-lock! (module-commit-lock-path base-path)
+                      (lambda () (delete-all-compiled-objects! base-path #f)))
+                    #t)
+                   ((or (pair? all-objs) stage-obj)
+                    (phase-ready? scm))
+                   (else
+                    (not (scm-file-has-foreign-forms? scm))))))))
            (loader-phase-ready?
             (lambda (scm)
               (if (not skip-rt-native?)
                 (phase-ready? scm)
                 (let* ((base-path (path-strip-extension scm))
                        (base-name (path-strip-directory base-path))
-                       (disk-obj (latest-compiled-object base-path))
+                       (all-objs (list-compiled-object-files base-path))
                        (stage-obj (or (std-stage-obj base-name)
                                       (pkg-stage-obj base-name))))
-                  (if (or disk-obj stage-obj)
+                  (when (pair? all-objs)
+                    (with-module-commit-lock! (module-commit-lock-path base-path)
+                      (lambda () (delete-all-compiled-objects! base-path #f))))
+                  (if stage-obj
                     (phase-ready? scm)
                     #t)))))
            (phase-prefix (string-append stem "~")))
