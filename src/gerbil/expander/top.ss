@@ -112,26 +112,36 @@ namespace: gx
   (raise-syntax-error #f "Illegal expansion" stx))
 
 ;; (%#begin-annotation annotation expr ...)
-(def (core-expand-begin-annotation% stx)
+(def (core-expand-begin-annotation%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ ann expr)
-     (core-quote-syntax
-      [(core-quote-syntax '%#begin-annotation) ann
-       (core-expand-expression expr)]
-      (stx-source stx)))))
+     (core-quote-form/env
+      '%#begin-annotation
+      [ann (core-expand-expression/env expr phi ctx marks)]
+      (stx-source stx)
+      ctx marks))))
+
+(def (core-expand-begin-annotation% stx)
+  (core-expand-begin-annotation%/env stx
+                                     (current-expander-phi)
+                                     (current-expander-context)
+                                     (current-expander-marks)))
 
 ;; local expression blocks -- lambda/let mf
-(def (core-expand-local-block stx body)
+(def (core-expand-local-block/env stx body phi ctx marks)
   (def (expand-special hd K rest r)
     (K [] (cons (expand-internal hd rest) r)))
 
   (def (expand-internal hd rest)
-    (parameterize ((current-expander-context (make-local-context)))
-      (wrap-internal
-       (core-expand-block
-        (stx-wrap-source (cons* '%#begin hd rest)
-                         (stx-source stx))
-        expand-internal-special #f))))
+    (let ((new-ctx (make-local-context ctx)))
+      (parameterize ((current-expander-context new-ctx))
+        (wrap-internal
+         (core-expand-block/env
+          (stx-wrap-source (cons* '%#begin hd rest)
+                           (stx-source stx))
+          expand-internal-special #f core-expand-expression
+          phi new-ctx marks)
+         new-ctx))))
 
   (def (expand-internal-special hd K rest r)
     (core-syntax-case hd (%#define-values
@@ -171,15 +181,15 @@ namespace: gx
       ((%#declare . _)
        (K rest (cons (core-expand-declare% hd) r)))))
 
-  (def (wrap-internal rbody)
+  (def (wrap-internal rbody ictx)
     (let lp ((rest rbody) (decls []) (bind []) (body []))
       (core-syntax-case rest ()
         ((hd . rest)
          (core-syntax-case hd (%#define-values %#declare)
            ((%#define-values hd-bind expr)
             (lp rest decls
-                (cons [(core-quote-bind-values hd-bind)
-                       (core-expand-expression expr)]
+                (cons [(core-quote-bind-values/env hd-bind ictx marks)
+                       (core-expand-expression/env expr phi ictx marks)]
                       bind)
                 body))
            ((%#declare . xdecls)
@@ -194,23 +204,25 @@ namespace: gx
                    ([] (raise-syntax-error #f "Bad syntax; empty body" stx))
                    ([expr] expr)
                    (else
-                    (core-quote-syntax
-                     (core-cons '%#begin body)
-                     (stx-source stx)))))
+                    (core-quote-form/env '%#begin body (stx-source stx) ictx marks))))
                 (body
                  (if (null? bind) body
-                     (core-quote-syntax
-                      [(core-quote-syntax '%#letrec*-values) bind body]
-                      (stx-source stx)))))
+                     (core-quote-form/env '%#letrec*-values [bind body]
+                                          (stx-source stx) ictx marks))))
            (if (null? decls) body
-               (core-quote-syntax
-                [(core-quote-syntax '%#begin-annotation) decls body]
-                (stx-source stx))))))))
+               (core-quote-form/env '%#begin-annotation [decls body]
+                                    (stx-source stx) ictx marks)))))))
 
-  (core-expand-block*
+  (core-expand-block*/env
    (stx-wrap-source (cons '%#begin body)
                     (stx-source stx))
-   expand-special))
+   expand-special phi ctx marks))
+
+(def (core-expand-local-block stx body)
+  (core-expand-local-block/env stx body
+                               (current-expander-phi)
+                               (current-expander-context)
+                               (current-expander-marks)))
 
 ;; (%#declare decl ...)
 (def (core-expand-declare% stx)
@@ -350,66 +362,271 @@ namespace: gx
          alias-id])))))
 
 ;;; closures
+(defrules +invalid-bind+ ()
+  ((_) 0))
+
+;; Single-pass binder validation and syntax-wrap unwrapping (`inv_SinglePassLetAndLambdaOrderExact`):
+;; returns a plain Scheme proper/improper list of unwrapped identifiers and `#f` ignored binders,
+;; or `(+invalid-bind+)` on malformed syntax.
+(def (core-parse-bind-values stx)
+  (let lp ((rest stx))
+    (let ((p (stx-pair-e rest)))
+      (if p
+        (let ((x (car p)))
+          (cond
+           ((identifier? x)
+            (let ((tl (lp (cdr p))))
+              (if (##eq? tl (+invalid-bind+))
+                tl
+                (cons x tl))))
+           ((stx-false? x)
+            (let ((tl (lp (cdr p))))
+              (if (##eq? tl (+invalid-bind+))
+                tl
+                (cons #f tl))))
+           (else
+            (+invalid-bind+))))
+        (cond
+         ((stx-null? rest) '())
+         ((identifier? rest) rest)
+         ((stx-false? rest) #f)
+         (else (+invalid-bind+)))))))
+
+;; Bind and quote an already-parsed binder structure in one pass without re-unwrapping syntax.
+(def (core-bind-and-quote-parsed-values!/env parsed rebind? phi ctx marks)
+  (let lp ((rest parsed))
+    (cond
+     ((pair? rest)
+      (let ((x (car rest)))
+        (if x
+          (begin
+            (core-bind-runtime!/env x rebind? phi ctx marks)
+            (cons (core-quote-syntax/env x #f ctx marks)
+                  (lp (cdr rest))))
+          (cons #f (lp (cdr rest))))))
+     ((null? rest) '())
+     (rest
+      (core-bind-runtime!/env rest rebind? phi ctx marks)
+      (core-quote-syntax/env rest #f ctx marks))
+     (else #f))))
+
+(def (core-bind-parsed-values!/env parsed rebind? phi ctx marks)
+  (let lp ((rest parsed))
+    (cond
+     ((pair? rest)
+      (let ((x (car rest)))
+        (when x
+          (core-bind-runtime!/env x rebind? phi ctx marks))
+        (lp (cdr rest))))
+     ((null? rest) (void))
+     (rest
+      (core-bind-runtime!/env rest rebind? phi ctx marks))
+     (else (void)))))
+
+(def (core-quote-parsed-values/env parsed ctx marks)
+  (let lp ((rest parsed))
+    (cond
+     ((pair? rest)
+      (let ((x (car rest)))
+        (cons (and x (core-quote-syntax/env x #f ctx marks))
+              (lp (cdr rest)))))
+     ((null? rest) '())
+     (rest
+      (core-quote-syntax/env rest #f ctx marks))
+     (else #f))))
+
+;; Single-pass parser for `let-values` / `letrec-values` binding lists `(((id ...) expr) ...)`.
+;; Returns a plain list of `(parsed-lhs . expr-stx)` pairs, or `#f` on malformed syntax.
+(def (core-parse-let-bindings hd)
+  (let lp ((rest hd) (acc '()))
+    (let ((p (stx-pair-e rest)))
+      (if p
+        (let ((bp1 (stx-pair-e (car p))))
+          (if bp1
+            (let ((bp2 (stx-pair-e (cdr bp1))))
+              (if (and bp2 (stx-null? (cdr bp2)))
+                (let ((pbhd (core-parse-bind-values (car bp1))))
+                  (if (##eq? pbhd (+invalid-bind+))
+                    #f
+                    (lp (cdr p) (cons (cons pbhd (car bp2)) acc))))
+                #f))
+            #f))
+        (if (stx-null? rest)
+          (reverse! acc)
+          #f)))))
+
+(def (core-expand-lambda%/env stx wrap? phi ctx marks)
+  (let* ((p1 (stx-pair-e stx))
+         (p2 (and p1 (stx-pair-e (cdr p1)))))
+    (if p2
+      (let* ((hd (car p2))
+             (body (cdr p2))
+             (parsed (core-parse-bind-values hd)))
+        (if (##eq? parsed (+invalid-bind+))
+          (raise-syntax-error #f "Bad syntax" stx)
+          (let ((new-ctx (make-local-context ctx)))
+            (parameterize ((current-expander-context new-ctx))
+              (let* ((qhd (core-bind-and-quote-parsed-values!/env parsed #f phi new-ctx marks))
+                     (ebody (core-expand-local-block/env stx body phi new-ctx marks))
+                     (res [qhd ebody]))
+                (if wrap?
+                  (core-quote-form/env '%#lambda res (stx-source stx) new-ctx marks)
+                  res))))))
+      (raise-syntax-error #f "Bad syntax" stx))))
+
 (def (core-expand-lambda% stx (wrap? #t))
-  (core-syntax-case stx ()
-    ((_ hd . body)
-     (core-bind-values? hd)
-     (parameterize ((current-expander-context (make-local-context)))
-       (core-bind-values! hd)
-       (let (body [(core-quote-bind-values hd)
-                   (core-expand-local-block stx body)])
-         (if wrap?
-           (core-quote-syntax
-            (core-cons '%#lambda body)
-            (stx-source stx))
-           body))))))
+  (core-expand-lambda%/env stx wrap?
+                           (current-expander-phi)
+                           (current-expander-context)
+                           (current-expander-marks)))
 
 (def (core-expand-case-lambda% stx)
   (core-syntax-case stx ()
     ((_ . clauses)
      (stx-list? clauses)
-     (core-quote-syntax
-      (core-cons  '%#case-lambda
-                  (stx-map
-                   (lambda (clause)
-                     (core-expand-lambda%
-                      (stx-wrap-source
-                       (cons '%#case-lambda-clause clause)
-                       (or (stx-source clause)
-                           (stx-source stx)))
-                      #f))
-                   clauses))
-      (stx-source stx)))))
+     (let ((phi (current-expander-phi))
+           (ctx (current-expander-context))
+           (marks (current-expander-marks)))
+       (core-quote-form/env
+        '%#case-lambda
+        (stx-map
+         (lambda (clause)
+           (core-expand-lambda%/env
+            (stx-wrap-source
+             (cons '%#case-lambda-clause clause)
+             (or (stx-source clause)
+                 (stx-source stx)))
+            #f phi ctx marks))
+         clauses)
+        (stx-source stx)
+        ctx marks)))))
 
 ;;; local bindings
+;; Single-pass `let-values` expansion (`inv_SinglePassLetAndLambdaOrderExact`):
+;; unwraps `hd` once, expands RHS in outer `ctx`, then binds+quotes LHS in `new-ctx`.
+(def (core-expand-let-values%/env stx phi ctx marks)
+  (let* ((p1 (stx-pair-e stx))
+         (p2 (and p1 (stx-pair-e (cdr p1)))))
+    (if (not p2)
+      (raise-syntax-error #f "Bad syntax" stx)
+      (let ((hd (car p2))
+            (body (cdr p2)))
+        (let ((hdp (stx-pair-e hd)))
+          (cond
+           ((not hdp)
+            (if (stx-null? hd)
+              (let ((new-ctx (make-local-context ctx)))
+                (parameterize ((current-expander-context new-ctx))
+                  (core-quote-form/env
+                   '%#let-values
+                   [[] (core-expand-local-block/env stx body phi new-ctx marks)]
+                   (stx-source stx)
+                   new-ctx marks)))
+              (raise-syntax-error #f "Bad syntax" stx)))
+           ((stx-null? (cdr hdp))
+            ;; Zero-list single-binding fast path (`(((x ...) expr))`)
+            (let* ((bp1 (stx-pair-e (car hdp)))
+                   (bp2 (and bp1 (stx-pair-e (cdr bp1)))))
+              (if (and bp2 (stx-null? (cdr bp2)))
+                (let ((pbhd (core-parse-bind-values (car bp1))))
+                  (if (##eq? pbhd (+invalid-bind+))
+                    (raise-syntax-error #f "Bad syntax" stx)
+                    (let ((eexpr (core-expand-expression/env (car bp2) phi ctx marks))
+                          (new-ctx (make-local-context ctx)))
+                      (parameterize ((current-expander-context new-ctx))
+                        (let ((qbhd (core-bind-and-quote-parsed-values!/env pbhd #f phi new-ctx marks)))
+                          (core-quote-form/env
+                           '%#let-values
+                           [[[qbhd eexpr]]
+                            (core-expand-local-block/env stx body phi new-ctx marks)]
+                           (stx-source stx)
+                           new-ctx marks))))))
+                (raise-syntax-error #f "Bad syntax" stx))))
+           (else
+            (let ((parsed (core-parse-let-bindings hdp)))
+              (if (not parsed)
+                (raise-syntax-error #f "Bad syntax" stx)
+                (let ((expressions
+                       (let lp ((rest parsed) (acc '()))
+                         (if (pair? rest)
+                           (lp (cdr rest)
+                               (cons (core-expand-expression/env (cdar rest) phi ctx marks) acc))
+                           (reverse! acc))))
+                      (new-ctx (make-local-context ctx)))
+                  (parameterize ((current-expander-context new-ctx))
+                    (let ((qbinds
+                           (let lp ((rest parsed) (es expressions) (acc '()))
+                             (if (pair? rest)
+                               (let ((qb (core-bind-and-quote-parsed-values!/env
+                                          (caar rest) #f phi new-ctx marks)))
+                                 (lp (cdr rest) (cdr es) (cons [qb (car es)] acc)))
+                               (reverse! acc)))))
+                      (core-quote-form/env
+                       '%#let-values
+                       [qbinds (core-expand-local-block/env stx body phi new-ctx marks)]
+                       (stx-source stx)
+                       new-ctx marks)))))))))))))
+
 (def (core-expand-let-values% stx)
-  (core-syntax-case stx ()
-    ((_ hd . body)
-     (core-expand-let-bind? hd)
-     (let (expressions (stx-map core-expand-let-bind-expression hd))
-       (parameterize ((current-expander-context (make-local-context)))
-         (stx-for-each core-expand-let-bind-values! hd)
-         (core-quote-syntax
-          [(core-quote-syntax '%#let-values)
-           (stx-map core-expand-let-bind-quote hd expressions)
-           (core-expand-local-block stx body)]
-          (stx-source stx)))))))
+  (core-expand-let-values%/env stx
+                               (current-expander-phi)
+                               (current-expander-context)
+                               (current-expander-marks)))
+
+;; Single-pass `letrec-values` / `letrec*-values` expansion (`inv_SinglePassLetAndLambdaOrderExact`):
+;; binds all LHS in `new-ctx` before expanding RHS in `new-ctx`, then quotes LHS and expands body.
+(def (core-expand-letrec-values%/env stx form phi ctx marks)
+  (let* ((p1 (stx-pair-e stx))
+         (p2 (and p1 (stx-pair-e (cdr p1)))))
+    (if (not p2)
+      (raise-syntax-error #f "Bad syntax" stx)
+      (let ((hd (car p2))
+            (body (cdr p2)))
+        (let ((hdp (stx-pair-e hd)))
+          (if (not hdp)
+            (if (stx-null? hd)
+              (let ((new-ctx (make-local-context ctx)))
+                (parameterize ((current-expander-context new-ctx))
+                  (core-quote-form/env
+                   form
+                   [[] (core-expand-local-block/env stx body phi new-ctx marks)]
+                   (stx-source stx)
+                   new-ctx marks)))
+              (raise-syntax-error #f "Bad syntax" stx))
+            (let ((parsed (core-parse-let-bindings hdp)))
+              (if (not parsed)
+                (raise-syntax-error #f "Bad syntax" stx)
+                (let ((new-ctx (make-local-context ctx)))
+                  (parameterize ((current-expander-context new-ctx))
+                    (let lp ((rest parsed))
+                      (when (pair? rest)
+                        (core-bind-parsed-values!/env (caar rest) #f phi new-ctx marks)
+                        (lp (cdr rest))))
+                    (let ((bindings
+                           (let lp ((rest parsed) (acc '()))
+                             (if (pair? rest)
+                               (let* ((pb (car rest))
+                                      (e (core-expand-expression/env (cdr pb) phi new-ctx marks)))
+                                 (lp (cdr rest)
+                                     (cons [(core-quote-parsed-values/env (car pb) new-ctx marks) e] acc)))
+                               (reverse! acc)))))
+                      (core-quote-form/env
+                       form
+                       [bindings (core-expand-local-block/env stx body phi new-ctx marks)]
+                       (stx-source stx)
+                       new-ctx marks))))))))))))
 
 (def (core-expand-letrec-values% stx (form '%#letrec-values))
-  (core-syntax-case stx ()
-    ((_ hd . body)
-     (core-expand-let-bind? hd)
-     (parameterize ((current-expander-context (make-local-context)))
-       (stx-for-each core-expand-let-bind-values! hd)
-       (core-quote-syntax
-        [(core-quote-syntax form)
-         (stx-map core-expand-let-bind-quote hd
-                  (stx-map core-expand-let-bind-expression hd))
-         (core-expand-local-block stx body)]
-        (stx-source stx))))))
+  (core-expand-letrec-values%/env stx form
+                                  (current-expander-phi)
+                                  (current-expander-context)
+                                  (current-expander-marks)))
 
 (def (core-expand-letrec*-values% stx)
-  (core-expand-letrec-values% stx '%#letrec*-values))
+  (core-expand-letrec-values%/env stx '%#letrec*-values
+                                  (current-expander-phi)
+                                  (current-expander-context)
+                                  (current-expander-marks)))
 
 (def (core-expand-let-bind? stx)
   (and (stx-list? stx)
@@ -419,13 +636,25 @@ namespace: gx
                        (else #f)))
                    stx)))
 
+(def (core-expand-let-bind-expression/env bind phi ctx marks)
+  (core-syntax-case bind ()
+    ((_ expr) (core-expand-expression/env expr phi ctx marks))))
+
 (def (core-expand-let-bind-expression bind)
   (core-syntax-case bind ()
     ((_ expr) (core-expand-expression expr))))
 
+(def (core-expand-let-bind-values!/env bind phi ctx marks)
+  (core-syntax-case bind ()
+    ((hd _) (core-bind-values!/env hd #f phi ctx marks))))
+
 (def (core-expand-let-bind-values! bind)
   (core-syntax-case bind ()
     ((hd _) (core-bind-values! hd))))
+
+(def (core-expand-let-bind-quote/env bind expr ctx marks)
+  (core-syntax-case bind ()
+    ((hd _) [(core-quote-bind-values/env hd ctx marks) expr])))
 
 (def (core-expand-let-bind-quote bind expr)
   (core-syntax-case bind ()
@@ -470,49 +699,72 @@ namespace: gx
     ((id _) (core-bind-syntax! id e rebind?))))
 
 ;;; expressions
-(def (core-expand-expression% stx)
+(def (core-expand-expression%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ expr)
-     (core-expand-expression expr))))
+     (core-expand-expression/env expr phi ctx marks))))
+
+(def (core-expand-expression% stx)
+  (core-expand-expression%/env stx
+                               (current-expander-phi)
+                               (current-expander-context)
+                               (current-expander-marks)))
+
+(def (core-expand-quote%/env stx phi ctx marks)
+  (core-syntax-case stx ()
+    ((_ e)
+     (core-quote-form/env '%#quote [(syntax->datum e)] (stx-source stx) ctx marks))))
 
 (def (core-expand-quote% stx)
+  (core-expand-quote%/env stx
+                          (current-expander-phi)
+                          (current-expander-context)
+                          (current-expander-marks)))
+
+(def (core-expand-quote-syntax%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ e)
-     (core-quote-syntax
-      [(core-quote-syntax '%#quote) (syntax->datum e)]
-      (stx-source stx)))))
+     (core-quote-form/env '%#quote-syntax [(core-quote-syntax/env e #f ctx marks)]
+                          (stx-source stx) ctx marks))))
 
 (def (core-expand-quote-syntax% stx)
-  (core-syntax-case stx ()
-    ((_ e)
-     (core-quote-syntax
-      [(core-quote-syntax '%#quote-syntax) (core-quote-syntax e)]
-      (stx-source stx)))))
+  (core-expand-quote-syntax%/env stx
+                                 (current-expander-phi)
+                                 (current-expander-context)
+                                 (current-expander-marks)))
 
-(def (core-expand-call% stx)
+(def (core-expand-call%/env stx phi ctx marks)
   (def (expand-runtime-call rator-expr args)
-    (core-quote-syntax
-     (core-cons* '%#call rator-expr
-                 (stx-map core-expand-expression args))
-     (stx-source stx)))
+    (let ((eargs (let lp ((rest args) (acc []))
+                   (let ((p (stx-pair-e rest)))
+                     (if p
+                       (lp (cdr p)
+                           (cons (core-expand-expression/env (car p) phi ctx marks) acc))
+                       (reverse! acc))))))
+      (core-quote-form/env
+       '%#call
+       (cons rator-expr eargs)
+       (stx-source stx)
+       ctx marks)))
 
   (core-syntax-case stx ()
     ((_ rator . args)
      (stx-list? args)
-     (let (rator-expr (core-expand-expression rator))
+     (let (rator-expr (core-expand-expression/env rator phi ctx marks))
        (core-syntax-case rator-expr (%#ref)
          ((%#ref id)
           (cond
-           ((resolve-identifier id)
+           ((resolve-identifier/env id phi ctx marks)
             => (lambda (bind)
                  (let again ((bind bind))
                    (cond
                     ((and (runtime-binding? bind) (runtime-binding-macro bind))
                      => (lambda (macro)
-			  (core-expand-expression
+                          (core-expand-expression/env
                            (stx-wrap-source
                             (cons macro args)
-                            (stx-source stx)))))
+                            (stx-source stx))
+                           phi ctx marks)))
                     ((import-binding? bind)
                      (again (import-binding-e bind)))
                     (else
@@ -522,33 +774,61 @@ namespace: gx
          (else
           (expand-runtime-call rator-expr args)))))))
 
-(def (core-expand-if% stx)
+(def (core-expand-call% stx)
+  (core-expand-call%/env stx
+                         (current-expander-phi)
+                         (current-expander-context)
+                         (current-expander-marks)))
+
+(def (core-expand-if%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ test K E)
-     (core-quote-syntax
-      [(core-quote-syntax '%#if)
-       (core-expand-expression test)
-       (core-expand-expression K)
-       (core-expand-expression E)]
-      (stx-source stx)))))
+     (core-quote-form/env
+      '%#if
+      [(core-expand-expression/env test phi ctx marks)
+       (core-expand-expression/env K phi ctx marks)
+       (core-expand-expression/env E phi ctx marks)]
+      (stx-source stx)
+      ctx marks))))
 
-(def (core-expand-ref% stx)
+(def (core-expand-if% stx)
+  (core-expand-if%/env stx
+                       (current-expander-phi)
+                       (current-expander-context)
+                       (current-expander-marks)))
+
+(def (core-expand-ref%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ id)
      (identifier? id)
-     (core-quote-syntax
-      [(core-quote-syntax '%#ref) (core-quote-runtime-ref id stx)]
-      (stx-source stx)))))
+     (core-quote-form/env
+      '%#ref
+      [(core-quote-runtime-ref/env id stx phi ctx marks)]
+      (stx-source stx)
+      ctx marks))))
 
-(def (core-expand-setq% stx)
+(def (core-expand-ref% stx)
+  (core-expand-ref%/env stx
+                        (current-expander-phi)
+                        (current-expander-context)
+                        (current-expander-marks)))
+
+(def (core-expand-setq%/env stx phi ctx marks)
   (core-syntax-case stx ()
     ((_ id expr)
      (identifier? id)
-     (core-quote-syntax
-      [(core-quote-syntax '%#set!)
-       (core-quote-runtime-ref id stx)
-       (core-expand-expression expr)]
-      (stx-source stx)))))
+     (core-quote-form/env
+      '%#set!
+      [(core-quote-runtime-ref/env id stx phi ctx marks)
+       (core-expand-expression/env expr phi ctx marks)]
+      (stx-source stx)
+      ctx marks))))
+
+(def (core-expand-setq% stx)
+  (core-expand-setq%/env stx
+                         (current-expander-phi)
+                         (current-expander-context)
+                         (current-expander-marks)))
 
 ;;; macros
 (def (macro-expand-extern stx)
@@ -642,17 +922,26 @@ namespace: gx
 
 ;;; user identifiers
 (def (free-identifier=? xid yid)
-  (let ((xe (resolve-identifier xid))
-        (ye (resolve-identifier yid)))
-    (cond
-     ((and xe ye)                       ; both bound
-      (or (eq? xe ye)
-          (and (binding? xe)
-               (binding? ye)
-               (eq? (&binding-id xe) (&binding-id ye)))))
-     ((or xe ye) #f)                    ; one bound
-     (else                              ; none bound
-      (stx-eq? xid yid)))))
+  (let* ((phi (current-expander-phi))
+         (x-sq? (and (##structure? xid) (##eq? (##structure-type xid) syntax-quote::t)))
+         (y-sq? (and (##structure? yid) (##eq? (##structure-type yid) syntax-quote::t))))
+    (let-values (((xe ye)
+                  (if (and x-sq? y-sq?)
+                    (values (resolve-identifier xid phi)
+                            (resolve-identifier yid phi))
+                    (let ((ctx (current-expander-context))
+                          (marks (current-expander-marks)))
+                      (values (resolve-identifier/env xid phi ctx marks)
+                              (resolve-identifier/env yid phi ctx marks))))))
+      (cond
+       ((and xe ye)                     ; both bound
+        (or (eq? xe ye)
+            (and (binding? xe)
+                 (binding? ye)
+                 (eq? (&binding-id xe) (&binding-id ye)))))
+       ((or xe ye) #f)                  ; one bound
+       (else                            ; none bound
+        (stx-eq? xid yid))))))
 
 (def (bound-identifier=? xid yid)
   (def (context e)
@@ -687,38 +976,69 @@ namespace: gx
        (core-identifier=? stx '...)))
 
 (def (check-duplicate-identifiers stx (where stx))
-  (let lp ((rest (syntax->list stx)))
-    (match rest
-      ([hd . rest]
-       (cond
-        ((not (identifier? hd))
-         (raise-syntax-error #f "Bad identifier" where hd))
-        ((find (cut bound-identifier=? <> hd) rest)
-         (raise-syntax-error #f "Duplicate identifier" where hd))
-        (else
-         (lp rest))))
-      (else #t))))
+  (let (ids (syntax->list stx))
+    (if (fx<= (length ids) 16)
+      (let lp ((rest ids))
+        (match rest
+          ([hd . rest]
+           (cond
+            ((not (identifier? hd))
+             (raise-syntax-error #f "Bad identifier" where hd))
+            ((find (cut bound-identifier=? <> hd) rest)
+             (raise-syntax-error #f "Duplicate identifier" where hd))
+            (else
+             (lp rest))))
+          (else #t)))
+      (let (seen (make-hash-table-eq))
+        (let lp ((rest ids))
+          (match rest
+            ([hd . rest]
+             (if (not (identifier? hd))
+               (raise-syntax-error #f "Bad identifier" where hd)
+               (let* ((sym (stx-e hd))
+                      (bucket (hash-get seen sym)))
+                 (if (and bucket (find (cut bound-identifier=? <> hd) bucket))
+                   (raise-syntax-error #f "Duplicate identifier" where hd)
+                   (begin
+                     (hash-put! seen sym (if bucket (cons hd bucket) [hd]))
+                     (lp rest))))))
+            (else #t)))))))
 
 ;;; etc
 (def (core-bind-values? stx)
   (stx-andmap (lambda (x) (or (identifier? x) (stx-false? x)))
               stx))
 
+(def (core-bind-values!/env stx rebind? phi ctx marks)
+  (let lp ((rest stx))
+    (let ((p (stx-pair-e rest)))
+      (if p
+        (let ((id (car p)))
+          (when (identifier? id)
+            (core-bind-runtime!/env id rebind? phi ctx marks))
+          (lp (cdr p)))
+        (when (identifier? rest)
+          (core-bind-runtime!/env rest rebind? phi ctx marks))))))
+
 (def (core-bind-values! stx
                         (rebind? #f)
                         (phi (current-expander-phi))
                         (ctx (current-expander-context)))
-  (stx-for-each
-   (lambda (id)
-     (when (identifier? id)
-       (core-bind-runtime! id rebind? phi ctx)))
-   stx))
+  (core-bind-values!/env stx rebind? phi ctx (current-expander-marks)))
+
+(def (core-quote-bind-values/env stx ctx marks)
+  (let lp ((rest stx))
+    (let ((p (stx-pair-e rest)))
+      (if p
+        (let ((x (car p)))
+          (cons (and (identifier? x) (core-quote-syntax/env x #f ctx marks))
+                (lp (cdr p))))
+        (if (stx-null? rest)
+          []
+          (and (identifier? rest) (core-quote-syntax/env rest #f ctx marks)))))))
 
 (def (core-quote-bind-values stx)
-  (stx-map (lambda (x)
-             (and (identifier? x)
-                  (core-quote-syntax x)))
-           stx))
+  (core-quote-bind-values/env stx (current-expander-context) (current-expander-marks)))
 
 (def (core-runtime-ref? stx)
   (and (identifier? stx)
@@ -727,35 +1047,37 @@ namespace: gx
              (runtime-binding? bind)))))
 
 (def (core-quote-runtime-ref id form)
-  (let (bind (resolve-identifier id))
-    (cond
-     ((runtime-binding? bind)
-      (core-quote-syntax id))
-     ((not bind)
-      (if (or (core-context-rebind? (core-context-top))
-              (core-extern-symbol? (stx-e id)))
-        (core-quote-syntax id)
-        (raise-syntax-error #f "Reference to unbound identifier" form id)))
-     (else
-      (raise-syntax-error #f "Bad syntax; not a runtime binding" form id)))))
+  (core-quote-runtime-ref/env id form
+                              (current-expander-phi)
+                              (current-expander-context)
+                              (current-expander-marks)))
+
+(def (core-bind-runtime!/env id rebind? phi ctx marks)
+  (let* ((key (core-identifier-key/env id marks))
+         (eid (make-binding-id key #f phi ctx))
+         (bind
+          (cond
+           ((and (##structure? ctx)
+                 (##eq? (##type-id (##structure-type ctx)) 'gx#local-context::t))
+            (make-local-binding eid key phi))
+           ((module-context? ctx)
+            (make-module-binding eid key phi ctx))
+           ((top-context? ctx)
+            (make-top-binding eid key phi))
+           (else
+            (make-runtime-binding eid key phi))))
+         (rebind-fn
+          (cond
+           ((not rebind?) core-context-rebind?)
+           ((procedure? rebind?) rebind?)
+           (else true))))
+    (core-bind! key bind rebind-fn phi ctx)))
 
 (def (core-bind-runtime! id
                          (rebind? #f)
                          (phi (current-expander-phi))
                          (ctx (current-expander-context)))
-  (let* ((key (core-identifier-key id))
-         (eid (make-binding-id key #f phi ctx))
-         (bind
-          (cond
-           ((module-context? ctx)
-            (make-module-binding eid key phi ctx))
-           ((top-context? ctx)
-            (make-top-binding eid key phi))
-           ((local-context? ctx)
-            (make-local-binding eid key phi))
-           (else
-            (make-runtime-binding eid key phi)))))
-    (bind-identifier! id bind rebind? phi ctx)))
+  (core-bind-runtime!/env id rebind? phi ctx (current-expander-marks)))
 
 (def (core-bind-runtime-reference! id eid
                                    (rebind? #f)
@@ -810,9 +1132,9 @@ namespace: gx
                       (ctx (current-expander-context)))
   (cond
    ((uninterned-symbol? key)
-    (gensym 'L))
+    (core-module-gensym 'L))
    ((pair? key)
-    (gensym (car key)))
+    (core-module-gensym (car key)))
    ((top-context? ctx)
     (let (ns (core-context-namespace ctx))
       (cond
@@ -825,4 +1147,19 @@ namespace: gx
        (else
         (make-symbol (or ns "") "[" (number->string phi) "]#" key)))))
    (else
-    (gensym key))))
+    (core-module-gensym key))))
+
+;; Register canonical + env-threaded core expression expander hooks (`inv_CoreExprCanonicalProcGuard`).
+(__register-core-expr-env-hooks!
+ core-expand-call% core-expand-call%/env
+ core-expand-if% core-expand-if%/env
+ core-expand-ref% core-expand-ref%/env
+ core-expand-setq% core-expand-setq%/env
+ core-expand-quote% core-expand-quote%/env
+ core-expand-quote-syntax% core-expand-quote-syntax%/env
+ core-expand-begin-annotation% core-expand-begin-annotation%/env
+ core-expand-expression% core-expand-expression%/env
+ core-expand-lambda% core-expand-lambda%/env
+ core-expand-let-values% core-expand-let-values%/env
+ core-expand-letrec-values% core-expand-letrec-values%/env
+ core-expand-letrec*-values% core-expand-letrec-values%/env)

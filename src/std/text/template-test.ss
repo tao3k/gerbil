@@ -18,4 +18,9 @@
       (def template
         "the quick \\$\\$\\$\\\\ $\\{\\}")
       (check (write-template #f template)
-             => "the quick $$$\\ ${}"))))
+             => "the quick $$$\\ ${}")
+      (check (write-template #f "end$") => "end$")
+      (check (write-template #f "$${color}" color: "blue") => "$blue")
+      (check (write-template #f "$$$${color}" color: "red") => "$$$red")
+      (check-exception (write-template #f "bad$\\") true)
+      (check-exception (write-template #f "bad\\") true))))

@@ -85,7 +85,9 @@
         pairwise-duplicate
         find-duplicate
         xml-name<?
+        qname?
         pubid-code?
+        pubid-string?
         xml-comment-data?
         namespace-binding-error
         namespace-declaration-error

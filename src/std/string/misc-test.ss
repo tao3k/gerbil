@@ -60,7 +60,14 @@
          "abc"   "b"  "_" count: 2  => "a_c"
          "abbcb" "b"  "_" count: 2  => "a__cb"
          "abbcb" "b"  "_" count: 3  => "a__c_"
-         "abbcb" "bb" "_" count: #f => "a_cb"))
+         "abbcb" "bb" "_" count: #f => "a_cb"
+         ;; KMP overlapping prefix & empty/empty edge cases
+         "aab"     "ab"   "X" count: #f => "aX"
+         "aaab"    "aab"  "X" count: #f => "aX"
+         "abababc" "ababc" "Y" count: #f => "abY"
+         "aaaa"    "aa"   "X" count: #f => "XX"
+         ""        ""     "X" count: #f => "X"
+         ""        ""     "X" count: 5  => "X"))
     (test-case "string-whitespace?"
       (check-function string-whitespace?
          "" => #t
@@ -85,7 +92,9 @@
               ((end: 5) "bonona")
               ((start: 1 end: 5) "bonona")
               ((count: 2) "bonona")
-              ((count: 2 from-end: #t) "banono"))
+              ((count: 2 from-end: #t) "banono")
+              ((count: 0) "banana")
+              ((count: -5) "banana"))
       (defrule (checks2 ((args ...) pred result) ...)
         (begin (begin (check (string-substitute-char "banana" #\o args ...)
                              => result)
@@ -348,16 +357,82 @@
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello")     => 5)
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello" 1 3) => 2))
 
-    ;; Note: string-filter and string-delete compute pred via char-predicate but
-    ;; then use criterion directly in the inner lambda — char criteria don't work.
     (test-case "string-filter"
       (check-function string-filter
         char-alphabetic? "a1b2c3" => "abc"
-        char-alphabetic? ""       => "")
+        char-alphabetic? ""       => ""
+        #\a              "banana" => "aaa")
       (check (string-filter char-alphabetic? "1ab2" 1 3) => "ab"))
 
     (test-case "string-delete"
       (check-function string-delete
         char-alphabetic? "a1b2c3" => "123"
-        char-alphabetic? ""       => "")
-      (check (string-delete char-alphabetic? "a1b2" 0 3) => "1"))))
+        char-alphabetic? ""       => ""
+        #\a              "banana" => "bnn")
+      (check (string-delete char-alphabetic? "a1b2" 0 3) => "1"))
+
+    (test-case "string-substitute-char-if direct loops"
+      (check (string-substitute-char-if "abracadabra" #\* vowel?) => "*br*c*d*br*")
+      (check (string-substitute-char-if "abracadabra" #\* vowel? count: 0) => "abracadabra")
+      (check (string-substitute-char-if "abracadabra" #\* vowel? count: -2) => "abracadabra")
+      (check (string-substitute-char-if "abracadabra" #\* vowel? count: 2) => "*br*cadabra")
+      (check (string-substitute-char-if "abracadabra" #\* vowel? count: 2 from-end: #t) => "abracad*br*")
+      (check (string-substitute-char-if "abracadabra" #\* vowel? start: 2 end: 8 count: 1 from-end: #t) => "abracad*bra")
+      (let (buf (string-copy "a1e2i3"))
+        (let (res (string-substitute-char-if buf #\_ vowel? count: 2 in-place: #t))
+          (check (eq? res buf) => #t)
+          (check buf => "_1_2i3"))))
+
+    (test-case "string prefix/suffix and compare bounds checks"
+      (check (string-prefix-length "abcdef" "abcxyz") => 3)
+      (check (string-prefix-length "xxabcyy" "zzabcww" 2 5 2 5) => 3)
+      (check (string-prefix-length-ci "AbCdEf" "aBcXyZ") => 3)
+      (check (string-suffix-length "xyzabc" "uvwabc") => 3)
+      (check (string-suffix-length "xxabcyy" "zzabcww" 2 5 2 5) => 3)
+      (check (string-suffix-length-ci "xyzAbC" "uvwaBc") => 3)
+      (check (string= "abc" "abc") => #t)
+      (check (string= "abc" "abd") => #f)
+      (check (string<> "abc" "abd") => #t)
+      (check (string< "abc" "abd") => #t)
+      (check (string<= "abc" "abc") => #t)
+      (check (string> "abd" "abc") => #t)
+      (check (string>= "abc" "abc") => #t)
+      (check (string-ci= "AbC" "aBc") => #t)
+      (check (string-ci<> "AbC" "aBd") => #t)
+      (check (string-ci< "aBc" "AbD") => #t)
+      (check (string-ci<= "aBc" "AbC") => #t)
+      (check (string-ci> "AbD" "aBc") => #t)
+      (check (string-ci>= "aBc" "AbC") => #t)
+      (check-exception (string-prefix-length "abc" "abc" -1 2) true)
+      (check-exception (string-prefix-length "abc" "abc" 2 1) true)
+      (check-exception (string-prefix-length "abc" "abc" 0 4) true)
+      (check-exception (string-suffix-length "abc" "abc" 0 3 0 4) true)
+      (check-exception (string-prefix-length-ci "abc" "abc" 0 5) true)
+      (check-exception (string-suffix-length-ci "abc" "abc" 3 2) true)
+      (check-exception (string= "abc" "abc" 0 4) true)
+      (check-exception (string-ci< "abc" "abd" -1 2) true))
+
+    (test-case "concurrent 12-thread string operations"
+      (let* ((nt 12)
+             (s1 "TheQuickBrownFoxJumpsOverTheLazyDog0123456789")
+             (s2 "thequickbrownfoxjumpsoverthelazydog0123456789")
+             (ths (let lp ((i 0) (acc '()))
+                    (if (fx= i nt) acc
+                      (lp (fx1+ i)
+                          (cons (spawn
+                                  (lambda ()
+                                    (let k ((j 0))
+                                      (when (fx< j 200)
+                                        (unless (fx= (string-prefix-length s1 s1 3 30 3 30) 27)
+                                          (error "prefix mismatch"))
+                                        (unless (fx= (string-suffix-length-ci s1 s2 0 45 0 45) 45)
+                                          (error "suffix-ci mismatch"))
+                                        (unless (string-ci= s1 s2)
+                                          (error "ci= mismatch"))
+                                        (let (sub (string-substitute-char-if "abracadabra" #\* vowel? count: 3 from-end: #t))
+                                          (unless (string=? sub "abrac*d*br*")
+                                            (error "subst mismatch" sub)))
+                                        (k (fx1+ j))))
+                                    'ok))
+                                acc))))))
+        (for-each (lambda (t) (check (thread-join! t 15.0) => 'ok)) ths)))))

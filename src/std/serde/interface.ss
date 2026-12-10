@@ -142,6 +142,13 @@
                     (ctx    : WriteContext))
   => :fixnum)
 
+;; Optional fast-path interface for binary serializers that can emit u8vectors in bulk.
+(interface BulkWriteTraits
+  (write-u8vector (writer : BufferedWriter)
+                  (vec    : :u8vector)
+                  (ctx    : WriteContext))
+  => :fixnum)
+
 ;; ObjectWriter represents machinery for serializing objects
 ;; with the serde algorithm
 (interface ObjectWriter

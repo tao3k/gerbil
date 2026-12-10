@@ -13,12 +13,12 @@
 (defstruct rlang ())
 (defstruct (nul rlang) ()          final: #t) ; null [atom]
 (defstruct (eps rlang) ()          final: #t) ; epsilon [atom]
-(defstruct (char rlang) (c)        final: #t) ; character c
+(defstruct (char rlang) (c)        final: #t equal: #t) ; character c
 (defstruct (charset rlang) (chars) final: #t) ; [...]        -- character set
 (defstruct (negset rlang) (chars)  final: #t) ; [^...]       -- negated charset
-(defstruct (alt rlang) (L1 L2)     final: #t) ; L1 | L2      -- alternation
-(defstruct (cat rlang) (L1 L2)     final: #t) ; L1 . L2      -- concatenation
-(defstruct (rep rlang) (L)         final: #t) ; L*           -- Kleene star
+(defstruct (alt rlang) (L1 L2)     final: #t equal: #t) ; L1 | L2      -- alternation
+(defstruct (cat rlang) (L1 L2)     final: #t equal: #t) ; L1 . L2      -- concatenation
+(defstruct (rep rlang) (L)         final: #t equal: #t) ; L*           -- Kleene star
 
 (def @nul (make-nul))
 (def @eps (make-eps))
@@ -43,30 +43,48 @@
 (def @dot
   (@negset []))
 
+(def (%alt-contains? L target)
+  (or (equal? L target)
+      (and (alt? L)
+           (or (%alt-contains? (alt-L1 L) target)
+               (%alt-contains? (alt-L2 L) target)))))
+
 (def* @alt
+  (() @nul)
   ((L) L)
   ((L1 L2)
    (cond
     ((@nul? L1) L2)
     ((@nul? L2) L1)
+    ((%alt-contains? L2 L1) L2)
+    ((%alt-contains? L1 L2) L1)
+    ((alt? L1)
+     (@alt (alt-L1 L1) (@alt (alt-L2 L1) L2)))
     (else
      (make-alt L1 L2))))
   ((L1 L2 . rest)
    (@alt L1 (apply @alt L2 rest))))
 
 (def* @cat
+  (() @eps)
   ((L) L)
   ((L1 L2)
-   (if (or (@nul? L1) (@nul? L2))
-     @nul
-     (make-cat L1 L2)))
+   (cond
+    ((or (@nul? L1) (@nul? L2)) @nul)
+    ((@eps? L1) L2)
+    ((@eps? L2) L1)
+    ((cat? L1)
+     (@cat (cat-L1 L1) (@cat (cat-L2 L1) L2)))
+    (else
+     (make-cat L1 L2))))
   ((L1 L2 . rest)
    (@cat L1 (apply @cat L2 rest))))
 
 (def (@rep* L)
-  (if (@nul? L)
-    @eps
-    (make-rep L)))
+  (cond
+   ((or (@nul? L) (@eps? L)) @eps)
+   ((rep? L) L)
+   (else (make-rep L))))
 
 (def (@rep+ L)
   (@cat L (@rep* L)))

@@ -21,10 +21,10 @@
   => Reader
   (Reader (make-delimited-reader reader limit)))
 
-(def (delimit-buffered-reader (reader : :t)
+(def (delimit-buffered-reader (reader : BufferedReader)
                               (limit :~ nonnegative-integer? :- :integer))
   => BufferedReader
-  (BufferedReader (make-delimited-input-buffer reader limit limit #f)))
+  (reader.delimit limit))
 
 (defmethod {read delimited-reader}
   (lambda (self output start end need)
@@ -55,12 +55,13 @@
     ;; them before detaching
     (when (> self.remaining 0)
       (let (buffer (buffer-cache.get (min self.remaining default-buffer-size)))
-        (while (> self.remaining 0)
-          (let (rd (self.reader.read buffer 0 (min self.remaining (u8vector-length buffer))))
-            (when (fx= rd 0)
-              (raise-premature-end-of-input delimited-reader-detach!))
-            (set! self.remaining (- self.remaining rd))))
-        (buffer-cache.put! buffer))))
+        (unwind-protect
+          (while (> self.remaining 0)
+            (let (rd (self.reader.read buffer 0 (min self.remaining (u8vector-length buffer))))
+              (when (fx= rd 0)
+                (raise-premature-end-of-input delimited-reader-detach!))
+              (set! self.remaining (- self.remaining rd))))
+          (buffer-cache.put! buffer)))))
   interface: DetachableBuffer)
 
 (@implement Closer delimited-reader)

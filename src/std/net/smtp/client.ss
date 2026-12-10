@@ -37,6 +37,6 @@
 (defmethod {QUIT client-session}
   (lambda (self)
     (: (try (smtp-command self "QUIT" "")
-            (finally (self.sock.close)))
+            (finally (session-close! self)))
        :list))
   interface: SMTP)

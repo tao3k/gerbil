@@ -56,7 +56,7 @@ namespace: #f
                     eq: (eq eq?)
                     get-name: (get-name identity))
   => :values
-  (set! parents (remove-nulls! parents)) ;; allow but remove nulls, e.g. [(get-supers)] when no supers
+  (set! parents (filter pair? parents)) ;; allow but remove nulls, e.g. [(get-supers)] when no supers
   (cond
    ((null? parents) ;; 0 parents: it's a base class
     (values head #f))

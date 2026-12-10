@@ -53,9 +53,14 @@
       (for-each
        (lambda (scm)
          (let ((phi? (phi-scm? scm))
-               (args (list "-target" "C"
-                           "-e" "(include \"~~lib/_gambit#.scm\")"
-                           scm)))
+               (args (if (gerbil-runtime-smp?)
+                       (list "-target" "C"
+                             "-e" "(define-cond-expand-feature|enable-smp|)"
+                             "-e" "(include \"~~lib/_gambit#.scm\")"
+                             scm)
+                       (list "-target" "C"
+                             "-e" "(include \"~~lib/_gambit#.scm\")"
+                             scm))))
            (gxc#add-compile-job!
             (lambda ()
               (gxc#gsc-compile-dynamic-file gerbil-gsc scm phi? args))

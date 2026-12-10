@@ -693,6 +693,14 @@
                      (select-auth-candidate ctx (decode-auth-bundle [(marshal-token wildcard)])
                                             a b "/svc" expiry 0 now))
                     => reason-auth-failed))
+           ;; M21: broadcast-group INVOKE token (group != #f) must be rejected for point-to-point auth
+           (let (grouped (Token type: INVOKE issuer: a audience: b group: "broadcast-group"
+                                protocol: "/svc" expire: expiry))
+             (ctx.sign! grouped)
+             (check (AuthSelection-reason
+                     (select-auth-candidate ctx (decode-auth-bundle [(marshal-token grouped)])
+                                            a b "/svc" expiry 0 now))
+                    => reason-auth-failed))
            ;; Adaptive output filtering compares projections, not signed audiences.
            (def parent (Token type: DELEGATE issuer: root audience: alias
                               protocol: "/" expire: expiry))

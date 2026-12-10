@@ -41,6 +41,11 @@ package: gerbil
     "gerbil/expander/init"
     "gerbil/expander"
     ;; :gerbil/compiler
+    "gerbil/compiler/base/host"
+    "gerbil/compiler/base/artifacts"
+    "gerbil/compiler/base/admission"
+    "gerbil/compiler/base/context"
+    "gerbil/compiler/base/executor"
     "gerbil/compiler/base"
     "gerbil/compiler/method"
     "gerbil/compiler/compile"
@@ -154,7 +159,7 @@ package: gerbil
                       (catch (e) __*readtable*)))
              (set! lang-readtable readtable)))))
       (current-expander-context top)
-      (current-expander-module-prelude (make-prelude-context lang-prelude))
+      (current-expander-module-prelude (core-module->prelude-context lang-prelude))
       (set! +current-lang+ lang)
       (##main-readtable-set! lang-readtable)
       (for-each

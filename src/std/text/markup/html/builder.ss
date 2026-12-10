@@ -744,9 +744,13 @@
                   (begin
                     (set! p.place-parent parent)
                     (set! p.place-before node))
-                  (begin
-                    (set! p.place-parent (container-of (##vector-ref stack (fx- k 1))))
-                    (set! p.place-before #f)))))
+                  (let find-prev ((j (fx- k 1)))
+                    (let (prev (##vector-ref stack j))
+                      (if (or prev (fx= j 0))
+                        (begin
+                          (set! p.place-parent (container-of prev))
+                          (set! p.place-before #f))
+                        (find-prev (fx- j 1))))))))
              (else (loop (fx- k 1))))))))))
 
 (def (insert-element! (p    :- HTMLBuilder)

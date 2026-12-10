@@ -1,7 +1,11 @@
 (import :std/test
         :std/error
+        :std/serde/marshal
+        :std/serde/unmarshal
         :std/string/stringer
+        :std/text/pregexp
         ./types
+        ./serde
         ./parser
         ./stringer
         ./resolver)
@@ -102,7 +106,23 @@
        contract-violation-error?)
       (check-exception
        (string->ip6-address "0:0:0:0::0:0:0:0:0")
-       contract-violation-error?))))
+       contract-violation-error?)
+      ;; M24: RFC 4291 exact 16-bit hextet & embedded IPv4 parsing
+      (test-ip6<-string "::ffff:7f00:1"
+                        #u8(0 0 0 0 0 0 0 0 0 0 #xff #xff #x7f 0 0 1))
+      (test-ip6<-string "::ffff:127.0.0.1"
+                        #u8(0 0 0 0 0 0 0 0 0 0 #xff #xff #x7f 0 0 1))
+      (test-ip6<->string "::1:2"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 2))
+      (test-ip6<->string "::12:34"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 #x12 0 #x34))
+      (test-ip6<->string "::123"
+                         #u8(0 0 0 0 0 0 0 0 0 0 0 0 0 0 #x01 #x23))
+      (check-exception (string->ip6-address "") contract-violation-error?)
+      (check-exception (string->ip6-address "1:2") contract-violation-error?)
+      (check-exception (string->ip6-address ":1::2") contract-violation-error?)
+      (check-exception (string->ip6-address "1::2:") contract-violation-error?)
+      (check-exception (string->ip6-address "1:2:3:4::5:6:7:8") contract-violation-error?))))
 
 (def address-test
   (test-suite "address to string round trip conversion"
@@ -118,4 +138,43 @@
       (test-address<->string "unix:/tmp/a/b/c"))
     (test-case "dns"
       (test-address<->string "dns:localhost:8080")
-      (test-address<->string "dns:www.google.com:80"))))
+      (test-address<->string "dns:www.google.com:80"))
+    (test-case "zero-regex IPv4/DNS parity and IPv6 fail! irritant regression"
+      (for-each
+        (lambda (s)
+          (check (ip4-address-dotted-quad? s) => (and (pregexp-match ip4-address-rx s) #t)))
+        '("" "0.0.0.0" "127.0.0.1" "255.255.255.255" "999.999.999.999"
+          "1.2.3" "1.2.3.4.5" "1..2.3" "1234.1.1.1" "1.2.3." ".1.2.3" "a.b.c.d"))
+      (for-each
+        (lambda (s)
+          (check (dns-host-string? s) => (and (pregexp-match dns-host-rx s) #t)))
+        '("" "a" "localhost" "www.example.com" "a-1.b-2.c3"
+          "-bad" "bad-" "a.-b" "a-.b" "a..b" ".a" "a." "bad_host" "host:80"))
+      ;; Verify IPv6 parse failure records the input string irritant (not #<procedure string>)
+      (let ((err (with-catch values (lambda () (string->ip6-address "randomjunk:DB8::1")))))
+        (check (ContractViolation? err) => #t)
+        (check (and (member "randomjunk:DB8::1" (Error-irritants err)) #t) => #t)
+        (check (and (memq string (Error-irritants err)) #t) => #f)))
+    (test-case "M22: all-non-zero IPv6 stringer, DNSAddress equality/hash, and serde untaint"
+      ;; All-non-zero IPv6 must not emit trailing ':'
+      (test-ip6<->string "2001:db8:1:2:3:4:5:6"
+                         #u8(#x20 #x01 #x0d #xb8 #x00 #x01 #x00 #x02 #x00 #x03 #x00 #x04 #x00 #x05 #x00 #x06))
+      ;; DNSAddress equality & equal?-hash compare (host port) and ignore .resolved cache
+      (let ((a (DNSAddress "example.com" 443))
+            (b (DNSAddress "example.com" 443)))
+        (set! (DNSAddress-resolved a) (list (InetAddress localhost4 443)))
+        (check (equal? a b) => #t)
+        (check (equal?-hash a) => (equal?-hash b))
+        ;; Deserialization untaint clears untrusted cached resolutions
+        (let* ((bytes (marshal a))
+               (rt (unmarshal bytes)))
+          (check (DNSAddress? rt) => #t)
+          (check (equal? rt b) => #t)
+          (check (DNSAddress-resolved rt) => [])))
+      ;; M26: InetAddress v4/v6 serde roundtrip and strict decimal port parsing
+      (let* ((i4 (InetAddress localhost4 8080))
+             (i6 (InetAddress localhost6 9090)))
+        (check (unmarshal (marshal i4)) => i4)
+        (check (unmarshal (marshal i6)) => i6))
+      (check (parse-port-substring "#x50" 0 4) => #f)
+      (check (parse-port-substring "8080" 0 4) => 8080))))

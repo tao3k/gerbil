@@ -294,6 +294,7 @@
         (using ((candidate (car rest) : AuthCandidate)
                 (token candidate.token :- Token))
           (if (and (fx= token.type INVOKE)
+                    (not token.group)
                     (equal? (ctx.normalize-did token.issuer) issuer)
                     (not (equal? token.audience "*"))
                     (equal? (ctx.normalize-did token.audience) audience)

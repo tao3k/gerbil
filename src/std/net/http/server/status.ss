@@ -74,7 +74,9 @@
 (def (status-code->status (status : :fixnum))
   => Status
   (cond
-   ((vector-ref __status-codes status)
+   ((and (fx>= status 0)
+         (fx< status (vector-length __status-codes))
+         (vector-ref __status-codes status))
     => (cut :- <> Status))
    (else
-    (raise-bad-argument status->status-code "unknown status code" status))))
+    (raise-bad-argument status-code->status "unknown status code" status))))

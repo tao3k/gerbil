@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
 
 // these may be patched by configure/install
 static char *default_gerbil_home = NULL;
@@ -72,7 +73,10 @@ void exec_gxi(char *gsi,
 }
 
 void gxi_setenv(char *gerbil_home) {
-  setenv("GERBIL_HOME", gerbil_home, 1);
+  if (setenv("GERBIL_HOME", gerbil_home, 1) != 0) {
+    perror("setenv");
+    exit(3);
+  }
 }
 
 char **gxi_argv(char *gerbil_home, char *runtime_opts, int argc, char **argv) {
@@ -84,19 +88,18 @@ char **gxi_argv(char *gerbil_home, char *runtime_opts, int argc, char **argv) {
 }
 
 char **gxi_argv_script(char* gerbil_home, char *runtime_opts, int argc, char **argv) {
-  int arglen = 2 + argc;
-  if (runtime_opts) {
-    arglen++;
+  if (argc < 0 || argc > INT_MAX - 4) {
+    fprintf(stderr, "too many arguments\n");
+    exit(3);
   }
-
-  int argix = 0;
+  size_t arglen = 2 + (size_t)argc + (runtime_opts ? 1u : 0u);
+  size_t argix = 0;
 
   char **gsi_argv = malloc((arglen + 1) * sizeof(char*));
   if (!gsi_argv) {
     perror("malloc");
     exit(3);
   }
-  gsi_argv[arglen] = NULL;
 
   gsi_argv[argix++] = "gsi";
 
@@ -115,24 +118,20 @@ char **gxi_argv_script(char* gerbil_home, char *runtime_opts, int argc, char **a
   for (int i = 0; i < argc; i++) {
     gsi_argv[argix++] = argv[i];
   }
+  gsi_argv[argix] = NULL;
 
   return gsi_argv;
 }
 
 char **gxi_argv_interactive(char *gerbil_home, char *runtime_opts) {
-  int arglen = 4;
-  if (runtime_opts) {
-    arglen++;
-  }
-
-  int argix = 0;
+  size_t arglen = 3 + (runtime_opts ? 1u : 0u);
+  size_t argix = 0;
 
   char **gsi_argv = malloc((arglen + 1) * sizeof(char*));
   if (!gsi_argv) {
     perror("malloc");
     exit(3);
   }
-  gsi_argv[arglen] = NULL;
 
   gsi_argv[argix++] = "gsi";
 
@@ -149,6 +148,7 @@ char **gxi_argv_interactive(char *gerbil_home, char *runtime_opts) {
   gsi_argv[argix++] = gerbil_boot;
 
   gsi_argv[argix++] = "-";
+  gsi_argv[argix] = NULL;
 
   return gsi_argv;
 }

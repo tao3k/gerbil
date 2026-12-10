@@ -195,8 +195,8 @@
 
 (def (u8vector-s8-set! v i s8)
   (check-int-ref v i 1)
-  (unless (fixnum? s8)
-    (raise-bad-argument u8vector-s8-set! "fixnum" s8))
+  (unless (and (fixnum? s8) (fx<= -128 s8 127))
+    (raise-bad-argument u8vector-s8-set! "signed 8-bit integer (-128..127)" s8))
   (&u8vector-s8-set! v i s8))
 
 (def (&u8vector-s8-set! v i s8)
@@ -234,6 +234,8 @@
 
 (def (u8vector-uint-set! v k uint endianness size)
   (check-int-ref v k size)
+  (unless (exact-integer? uint)
+    (raise-bad-argument u8vector-uint-set! "exact integer" uint))
   (do-endianness endianness
    (&u8vector-uint-set!/be v k uint size)
    (&u8vector-uint-set!/le v k uint size)))
@@ -279,6 +281,8 @@
 
 (def (u8vector-sint-set! v k sint endianness size)
   (check-int-ref v k size)
+  (unless (exact-integer? sint)
+    (raise-bad-argument u8vector-sint-set! "exact integer" sint))
   (do-endianness endianness
      (&u8vector-sint-set!/be v k sint size)
      (&u8vector-sint-set!/le v k sint size)))
@@ -323,7 +327,10 @@
      (unless (and (list? lst) (andmap exact-integer? lst))
        (raise-bad-argument int-list->u8vector "list of exact integers" lst))
      (unless (and (fixnum? size) (fx> size 0))
-       (raise-bad-argument int-list->u8vector "integer size" size)))))
+       (raise-bad-argument int-list->u8vector "integer size" size))
+     (unless (fixnum? (* (length lst) size))
+       (raise-bad-argument int-list->u8vector "bytevector length within fixnum range"
+                           (length lst) size)))))
 
 (def (uint-list->u8vector lst endianness size)
   (check-int-list lst size)
@@ -349,8 +356,8 @@
         (else v)))))
 
 (defsyntax (defintprocs stx)
-  (def (make-def int size &int-ref &int-set!)
-    (with-syntax      ((size size))
+  (def (make-def int size &int-ref &int-set! lo hi)
+    (with-syntax      ((size size) (lo lo) (hi hi))
       (with-identifiers ((&int-ref/be      &int-ref &int-ref "/be")
                          (&int-ref/le      &int-ref &int-ref "/le")
                          (&int-ref/native  int "&u8vector-" int "-ref/native")
@@ -375,6 +382,8 @@
           (defalias bv-ref int-ref)
           (def (int-set! v k n endianness)
             (check-int-ref v k size)
+            (unless (and (exact-integer? n) (<= lo n hi))
+              (raise-bad-argument int-set! "in-range exact integer" n lo hi))
             (do-endianness endianness
               (&int-set!/be v k n size)
               (&int-set!/le v k n size)
@@ -386,26 +395,30 @@
           (defalias bv-native-ref int-native-ref)
           (def (int-native-set! v k n)
             (check-int-ref v k size)
+            (unless (and (exact-integer? n) (<= lo n hi))
+              (raise-bad-argument int-native-set! "in-range exact integer" n lo hi))
             (&int-set!/native v k n))
           (defalias bv-native-set! int-native-set!)))))
 
   (syntax-case stx ()
-    ((_ (int size &int-ref &int-set!) ...)
+    ((_ (int size &int-ref &int-set! lo hi) ...)
      (with-syntax (((defs ...)
                     (map make-def
                          #'(int ...)
                          #'(size ...)
                          #'(&int-ref ...)
-                         #'(&int-set! ...))))
+                         #'(&int-set! ...)
+                         #'(lo ...)
+                         #'(hi ...))))
        #'(begin defs ...)))))
 
 (defintprocs
-  (u16 2 &u8vector-uint-ref &u8vector-uint-set!)
-  (s16 2 &u8vector-sint-ref &u8vector-sint-set!)
-  (u32 4 &u8vector-uint-ref &u8vector-uint-set!)
-  (s32 4 &u8vector-sint-ref &u8vector-sint-set!)
-  (u64 8 &u8vector-uint-ref &u8vector-uint-set!)
-  (s64 8 &u8vector-sint-ref &u8vector-sint-set!))
+  (u16 2 &u8vector-uint-ref &u8vector-uint-set! 0 #xffff)
+  (s16 2 &u8vector-sint-ref &u8vector-sint-set! -32768 32767)
+  (u32 4 &u8vector-uint-ref &u8vector-uint-set! 0 #xffffffff)
+  (s32 4 &u8vector-sint-ref &u8vector-sint-set! -2147483648 2147483647)
+  (u64 8 &u8vector-uint-ref &u8vector-uint-set! 0 #xffffffffffffffff)
+  (s64 8 &u8vector-sint-ref &u8vector-sint-set! -9223372036854775808 9223372036854775807))
 
 (defalias bytevector-ieee-single-ref u8vector-float-ref)
 (defalias bytevector-ieee-single-set! u8vector-float-set!)
@@ -418,25 +431,39 @@
 
 (defrules do-float-ref ()
   ((_ v k endianness size native-ref)
-   (if (or (eq? endianness native-endianness)
-           (eq? endianness native))
-     (native-ref v k)
+   (cond
+    ((or (eq? endianness native-endianness)
+         (eq? endianness native))
+     (native-ref v k))
+    ((or (eq? endianness big) (eq? endianness little))
      (let (v* (make-u8vector size))
        (declare (fixnum) (not safe))
        (do ((i (1- (+ k size)) (1- i))
             (j 0 (1+ j)))
            ((= j size))
          (u8vector-set! v* j (u8vector-ref v i)))
-       (native-ref v* 0)))))
+       (native-ref v* 0)))
+    (else
+     (raise-bad-argument u8vector-float-ref "endianness" endianness)))))
 
 (defrules do-float-set! ()
   ((_ v k x endianness size native-set!)
-   (if (or (eq? endianness native-endianness)
-           (eq? endianness native))
-     (native-set! v k x)
-     (begin
-       (native-set! v k x)
-       (&u8vector-reverse! v k size)))))
+   (cond
+    ((or (eq? endianness native-endianness)
+         (eq? endianness native))
+     (native-set! v k x))
+    ((or (eq? endianness big) (eq? endianness little))
+     ;; Byte-swap in a scratch buffer first so v never exposes torn native-endian bytes.
+     (let (v* (make-u8vector size))
+       (native-set! v* 0 x)
+       (let ()
+         (declare (fixnum) (not safe))
+         (do ((i (1- size) (1- i))
+              (j k (1+ j)))
+             ((< i 0))
+           (u8vector-set! v j (u8vector-ref v* i))))))
+    (else
+     (raise-bad-argument u8vector-float-set! "endianness" endianness)))))
 
 (def (u8vector-float-ref v k endianness)
   (check-int-ref v k 4)
@@ -542,20 +569,23 @@
     s))
 
 (def (bytestring->u8vector bs (delim #\space))
-  (declare (fixnum) (not safe))
+  (unless (string? bs)
+    (raise-bad-argument bytestring->u8vector "string" bs))
+  (unless (or (not delim) (char? delim))
+    (raise-bad-argument bytestring->u8vector "delimiter: character or #f" delim))
   (if delim
     (let ()
       (def (invalid)
         (raise-bad-argument bytestring->u8vector "delimited separated bytestring" bs delim))
       (def blen (string-length bs))
-      (when (and (< 0 blen) (not (zero? (modulo (1+ blen) 3))))
+      (when (and (fx< 0 blen) (not (fxzero? (fxmodulo (fx1+ blen) 3))))
         (invalid))
       (def (parse-byte i)
-        (def offset (* i 3))
-        (when (and (< 0 offset) (not (eq? delim (string-ref bs (1- offset)))))
+        (def offset (fx* i 3))
+        (when (and (fx< 0 offset) (not (eq? delim (string-ref bs (fx1- offset)))))
           (invalid))
         (hex-decode-byte bs offset))
-      (u8vector-init! (quotient (1+ blen) 3) parse-byte))
+      (u8vector-init! (fxquotient (fx1+ blen) 3) parse-byte))
     (hex-decode bs)))
 
 (def (u8vector->uint v (endianness big) (size (u8vector-length v)))
@@ -579,61 +609,75 @@
     res))
 
 (def (u8vector-init! len fun)
-  (declare (fixnum) (not safe))
-  (def s (make-u8vector len))
-  (let lp ((i 0))
-    (when (< i len)
-      (u8vector-set! s i (fun i))
-      (lp (1+ i))))
-  s)
+  (unless (and (fixnum? len) (fx>= len 0))
+    (raise-bad-argument u8vector-init! "non-negative fixnum length" len))
+  (unless (procedure? fun)
+    (raise-bad-argument u8vector-init! "procedure" fun))
+  (let ((s (make-u8vector len)))
+    (let lp ((i 0))
+      (when (fx< i len)
+        (let ((b (fun i)))
+          (unless (and (fixnum? b) (fx<= 0 b 255))
+            (raise-bad-argument u8vector-init! "u8 byte value (0..255)" b))
+          (##u8vector-set! s i b))
+        (lp (fx1+ i))))
+    s))
 
 (defalias bytevector-init! u8vector-init!)
 
 
 ;;; FFI
 (C-ffi-macrology)
-(C-include "<stdint.h>")
+(C-include "<stdint.h>"
+           "<string.h>")
+
+(C-declare #<<END-C
+#define GERBIL_U8_SLICE_OK(obj, off, sz) \
+  (___U8VECTORP(obj) && (off) >= 0 && (uint64_t)(off) <= (uint64_t)U8_LEN(obj) && \
+   (size_t)(sz) <= (size_t)U8_LEN(obj) - (size_t)(off))
+END-C
+)
 
 (def-C-lambda native-little-endian? () bool
   "const uint16_t word = 1; ___return(*(const unsigned char*)&word == 1);")
 (def native-endianness (if (native-little-endian?) 'little 'big))
 
-(def-C-lambda &u8vector-u16-ref/native (scheme-object int) unsigned-int16
-  "uint16_t res = *(uint16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u16-set!/native (scheme-object int unsigned-int16) void
-  "*(uint16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s16-ref/native (scheme-object int) int16
-  "int16_t res = *(int16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s16-set!/native (scheme-object int int16) void
-  "*(int16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+(def-C-lambda &u8vector-u16-ref/native (scheme-object int64) unsigned-int16
+  "___SCMOBJ ___temp; uint16_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-u16-set!/native (scheme-object int64 unsigned-int16) void
+  "___SCMOBJ ___temp; uint16_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
+(def-C-lambda &u8vector-s16-ref/native (scheme-object int64) int16
+  "___SCMOBJ ___temp; int16_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-s16-set!/native (scheme-object int64 int16) void
+  "___SCMOBJ ___temp; int16_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
 
-(def-C-lambda &u8vector-u32-ref/native (scheme-object int) unsigned-int32
-  "uint32_t res = *(uint32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u32-set!/native (scheme-object int unsigned-int32) void
-  "*(uint32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s32-ref/native (scheme-object int) int32
-  "int32_t res = *(int32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s32-set!/native (scheme-object int int32) void
-  "*(int32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+(def-C-lambda &u8vector-u32-ref/native (scheme-object int64) unsigned-int32
+  "___SCMOBJ ___temp; uint32_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-u32-set!/native (scheme-object int64 unsigned-int32) void
+  "___SCMOBJ ___temp; uint32_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
+(def-C-lambda &u8vector-s32-ref/native (scheme-object int64) int32
+  "___SCMOBJ ___temp; int32_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-s32-set!/native (scheme-object int64 int32) void
+  "___SCMOBJ ___temp; int32_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
 
-(def-C-lambda &u8vector-u64-ref/native (scheme-object int) unsigned-int64
-  "uint64_t res = *(uint64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u64-set!/native (scheme-object int unsigned-int64) void
-  "*(uint64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s64-ref/native (scheme-object int) int64
-  "int64_t res = *(int64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s64-set!/native (scheme-object int int64) void
-  "*(int64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+(def-C-lambda &u8vector-u64-ref/native (scheme-object int64) unsigned-int64
+  "___SCMOBJ ___temp; uint64_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-u64-set!/native (scheme-object int64 unsigned-int64) void
+  "___SCMOBJ ___temp; uint64_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
+(def-C-lambda &u8vector-s64-ref/native (scheme-object int64) int64
+  "___SCMOBJ ___temp; int64_t res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-s64-set!/native (scheme-object int64 int64) void
+  "___SCMOBJ ___temp; int64_t val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
 
-(def-C-lambda &u8vector-float-ref/native (scheme-object int) float
-  "float res = *(float*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-float-set!/native (scheme-object int float) void
-  "*(float*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+(def-C-lambda &u8vector-float-ref/native (scheme-object int64) float
+  "___SCMOBJ ___temp; float res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-float-set!/native (scheme-object int64 float) void
+  "___SCMOBJ ___temp; float val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
 
-(def-C-lambda &u8vector-double-ref/native (scheme-object int) double
-  "double res = *(double*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-double-set!/native (scheme-object int double) void
-  "*(double*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+(def-C-lambda &u8vector-double-ref/native (scheme-object int64) double
+  "___SCMOBJ ___temp; double res = 0; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(res))) memcpy(&res, U8_DATA(___arg1) + (size_t)___arg2, sizeof(res)); ___return(res);")
+(def-C-lambda &u8vector-double-set!/native (scheme-object int64 double) void
+  "___SCMOBJ ___temp; double val = ___arg3; if (GERBIL_U8_SLICE_OK(___arg1, ___arg2, sizeof(val))) memcpy(U8_DATA(___arg1) + (size_t)___arg2, &val, sizeof(val)); ___return;")
 
 (def (u8vector-every pred bytes)
   (declare (fixnum))

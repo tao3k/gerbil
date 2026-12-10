@@ -47,7 +47,7 @@
    ;; transport workers and the other boundary cases retain the real clock.
    (defsyntax (opening-test-source-module stx)
      (syntax-case stx ()
-       ((_ name path)
+       ((_ name (path ...))
         (let ((names '(connection-open-stream!
                        connection-opening-capacity?
                        connection-opening-expiration
@@ -65,18 +65,39 @@
                        connection-protect-renewal-locked!
                        connection-parent-check-live!))
               (loaded []) (hooks 0) (callback-hooks 0))
-          (def (absolute-import form)
+          (def (op-accessor->name sym)
+            (and (symbol? sym)
+                 (let ((text (symbol->string sym))
+                       (pfx "&%ConnectionOps-"))
+                   (and (> (string-length text) (string-length pfx))
+                        (equal? (substring text 0 (string-length pfx)) pfx)
+                        (string->symbol (string-append "connection-"
+                                                       (substring text (string-length pfx)
+                                                                  (string-length text))))))))
+          (def (unwrap-ops form)
             (cond
-             ((pair? form) (map absolute-import form))
-             ((symbol? form)
-              (let (text (symbol->string form))
-                (cond
-                 ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
-                  (string->symbol (string-append ":std/ensemble/" (substring text 3 (string-length text)))))
-                 ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
-                  (string->symbol (string-append ":std/ensemble/network/" (substring text 2 (string-length text)))))
-                 (else form))))
+             ((and (pair? form) (eq? (car form) '%call-conn-op) (pair? (cdr form)))
+              (let ((target (op-accessor->name (cadr form))))
+                (if (and target (memq target names))
+                  (cons target (map unwrap-ops (cddr form)))
+                  (map unwrap-ops form))))
+             ((pair? form) (cons (unwrap-ops (car form)) (unwrap-ops (cdr form))))
              (else form)))
+          (def (absolute-import-entry entry)
+            (cond
+             ((symbol? entry)
+              (let (text (symbol->string entry))
+                (cond
+                 ((and (>= (string-length text) 6) (equal? (substring text 0 6) "../../"))
+                  (string->symbol (string-append ":std/ensemble/" (substring text 6 (string-length text)))))
+                 ((and (>= (string-length text) 3) (equal? (substring text 0 3) "../"))
+                  (string->symbol (string-append ":std/ensemble/network/" (substring text 3 (string-length text)))))
+                 ((and (>= (string-length text) 2) (equal? (substring text 0 2) "./"))
+                  #f)
+                 (else entry))))
+             (else entry)))
+          (def (absolute-import form)
+            (cons 'import (filter values (map absolute-import-entry (cdr form)))))
           (def (instrument form)
             (cond
              ((equal? form '(current-time-seconds)) '((current-unit-clock)))
@@ -92,26 +113,32 @@
                    blobs)))
              ((pair? form) (cons (instrument (car form)) (instrument (cdr form))))
              (else form)))
-          (let (forms
-                (call-with-input-file (gx#core-resolve-path #'path (stx-source stx))
-                  (lambda (port)
-                    (let loop ((result []))
-                      (let (form (read port))
-                        (cond
-                         ((eof-object? form) (reverse result))
-                         ((and (pair? form) (eq? (car form) 'import))
-                          (loop (cons (absolute-import form) result)))
-                         ((and (pair? form) (eq? (car form) 'def)
-                               (pair? (cadr form)) (memq (caadr form) names))
-                          (set! loaded (cons (caadr form) loaded))
-                          (loop (cons (instrument form) result)))
-                         (else (loop result))))))))
+          (def imported? #f)
+          (def (load-file p)
+            (call-with-input-file (gx#core-resolve-path p (stx-source stx))
+              (lambda (port)
+                (let loop ((result []))
+                  (let (form (read port))
+                    (cond
+                     ((eof-object? form) (reverse result))
+                     ((and (pair? form) (eq? (car form) 'import))
+                      (if imported?
+                        (loop result)
+                        (begin (set! imported? #t)
+                               (loop (cons (absolute-import form) result)))))
+                     ((and (pair? form) (eq? (car form) 'def)
+                           (pair? (cadr form)) (memq (caadr form) names))
+                      (set! loaded (cons (caadr form) loaded))
+                      (loop (cons (instrument (unwrap-ops form)) result)))
+                     (else (loop result))))))))
+          (let (forms (apply append (map load-file (syntax->list #'(path ...)))))
             (unless (and (= hooks 1) (= callback-hooks 1) (= (length loaded) (length names))
                          (andmap (lambda (name) (memq name loaded)) names))
               (error "OPEN source fixture boundaries changed" loaded hooks callback-hooks))
             (datum->syntax #'name
               `(module ,(stx-e #'name)
                  (import :std/time/time
+                         :std/ensemble/network/connection/types
                          (except-in :std/ensemble/network/connection
                                     connection-dispatch-opening!))
                  (export connection-open-stream!
@@ -128,7 +155,8 @@
                  (def current-callback-return-hook (make-parameter (lambda (entry) (void))))
                  ,@forms)))))))
 
-   (opening-test-source-module opening-source "connection.ss")
+   (opening-test-source-module opening-source
+     ("connection/scheduler.ss" "connection/parent.ss" "connection/lease.ss" "connection/renewal-state.ss"))
    (import (prefix-in opening-source source#))
 
    (def opening-test-config

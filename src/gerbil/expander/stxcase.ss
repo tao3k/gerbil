@@ -35,27 +35,50 @@ namespace: gx
            ((pattern) (local-pattern-e e))
            (else (BUG arg))))))
 
-    (def (constant-subtree-stats e)
-      (match e
-        ([tag . body]
-         (case tag
-           ((datum) (values #t 0 1))
-           ((term)  (values #t 1 1))
-           ((cons)
-            (let-values (((hc ht hn) (constant-subtree-stats (car body))))
-              (if hc
-                (let-values (((tc tt tn) (constant-subtree-stats (cdr body))))
-                  (if tc
-                    (values #t (fx+ ht tt) (fx+ 1 hn tn))
-                    (values #f 0 0)))
-                (values #f 0 0))))
-           ((vector box)
-            (let-values (((c t n) (constant-subtree-stats body)))
-              (if c
-                (values #t t (fx+ 1 n))
-                (values #f 0 0))))
-           (else (values #f 0 0))))
-        (else (values #f 0 0))))
+    (def (precompute-compact-nodes root)
+      (let ((compact #f))
+        (def (mark-compact! node)
+          (unless compact
+            (set! compact (make-hash-table-eq)))
+          (hash-put! compact node #t))
+        ;; Keep (let walk ...) in value position so Gambit gsc's effect-context
+        ;; optimization cannot replace non-tail inner values with #!void.
+        (let-values (((hc _ht _hn)
+                      (let walk ((e root))
+          (match e
+            ([tag . body]
+             (case tag
+               ((datum) (values #t 0 1))
+               ((term)  (values #t 1 1))
+               ((cons)
+                (let-values (((hc ht hn) (walk (car body)))
+                             ((tc tt tn) (walk (cdr body))))
+                  (if (and hc tc)
+                    (let ((terms (fx+ ht tt))
+                          (nodes (fx+ 1 hn tn)))
+                      (when (or (fx>= terms 3) (fx>= nodes 6))
+                        (mark-compact! e))
+                      (values #t terms nodes))
+                    (values #f 0 0))))
+               ((vector box)
+                (let-values (((c t n) (walk body)))
+                  (if c
+                    (let ((nodes (fx+ 1 n)))
+                      (when (or (fx>= t 3) (fx>= nodes 6))
+                        (mark-compact! e))
+                      (values #t t nodes))
+                    (values #f 0 0))))
+               ((splice)
+                (match body
+                  ([_ hd iv . _]
+                   (walk hd)
+                   (walk iv)))
+                (values #f 0 0))
+               (else (values #f 0 0))))
+            (else (values #f 0 0))))))
+          (if (not (boolean? hc))
+            (error "BUG: unexpected compact walk result" hc)
+            compact))))
 
     (def (datum-contains-vector? d)
       (cond
@@ -76,8 +99,8 @@ namespace: gx
     (def (generate-compact-constant e)
       (let ((refs [])
             (ref-count 0)
-            (mark-refs [])
-            (quote-refs []))
+            (mark-buckets (make-hash-table-eq))
+            (quote-buckets (make-hash-table-eq)))
         (def (push-ref! body)
           (let (idx ref-count)
             (set! ref-count (fx1+ ref-count))
@@ -87,33 +110,37 @@ namespace: gx
         ;; Opcode 1 only consumes the mark list from (quote-syntax body), so all
         ;; identifier-wrap terms sharing the exact same marks share one ref slot.
         (def (intern-mark-ref! body marks)
-          (let lp ((rest mark-refs))
-            (match rest
-              ([[m . idx] . tail]
-               (if (marks=? m marks)
-                 idx
-                 (lp tail)))
-              (else
-               (let (idx (push-ref! body))
-                 (set! mark-refs (cons (cons marks idx) mark-refs))
-                 idx)))))
+          (let* ((key (car marks))
+                 (bucket (hash-ref mark-buckets key [])))
+            (let lp ((rest bucket))
+              (match rest
+                ([[m . idx] . tail]
+                 (if (marks=? m marks)
+                   idx
+                   (lp tail)))
+                (else
+                 (let (idx (push-ref! body))
+                   (hash-put! mark-buckets key (cons (cons marks idx) bucket))
+                   idx))))))
 
         ;; Opcode 2 returns the syntax-quote object itself, so deduplication must
         ;; preserve symbol, lexical context, mark identity, and source location.
         (def (intern-quote-ref! body id)
-          (let lp ((rest quote-refs))
-            (match rest
-              ([[q . idx] . tail]
-               (if (and (eq? (&AST-e q) (&AST-e id))
-                        (eq? (&syntax-quote-context q) (&syntax-quote-context id))
-                        (marks=? (&syntax-quote-marks q) (&syntax-quote-marks id))
-                        (equal? (&AST-source q) (&AST-source id)))
-                 idx
-                 (lp tail)))
-              (else
-               (let (idx (push-ref! body))
-                 (set! quote-refs (cons (cons id idx) quote-refs))
-                 idx)))))
+          (let* ((key (&AST-e id))
+                 (bucket (hash-ref quote-buckets key [])))
+            (let lp ((rest bucket))
+              (match rest
+                ([[q . idx] . tail]
+                 (if (and (eq? (&AST-e q) key)
+                          (eq? (&syntax-quote-context q) (&syntax-quote-context id))
+                          (marks=? (&syntax-quote-marks q) (&syntax-quote-marks id))
+                          (equal? (&AST-source q) (&AST-source id)))
+                   idx
+                   (lp tail)))
+                (else
+                 (let (idx (push-ref! body))
+                   (hash-put! quote-buckets key (cons (cons id idx) bucket))
+                   idx))))))
 
         (def (enc e)
           (match e
@@ -151,9 +178,9 @@ namespace: gx
                        (core-cons* '##vector (reverse refs)))
                      (core-list 'quote tmpl)))))
 
-    (let recur ((e e) (vars []))
-      (let-values (((const? terms nodes) (constant-subtree-stats e)))
-        (if (and const? (or (fx>= terms 3) (fx>= nodes 6)))
+    (let ((compact-nodes (precompute-compact-nodes e)))
+      (let recur ((e e) (vars []))
+        (if (and compact-nodes (hash-get compact-nodes e))
           (generate-compact-constant e)
           (match e
             ([tag . body]
@@ -408,22 +435,60 @@ namespace: gx
            ((var)
             (k (cons (cons body target) vars)))
            ((cons)
-            (let (($e (genident 'e))
-                  ($hd (genident 'hd))
-                  ($tl (genident 'tl)))
-              (core-list 'if
-                (core-list 'stx-pair? target)
-                (core-list 'let-values
-                  [[[$e] (core-list unwrap-e target)]]
-                  (core-list 'let-values
-                    [[[$hd] (core-list '##car $e)]
-                     [[$tl] (core-list '##cdr $e)]]
-                    (match body
-                      ([hd . tl]
-                       (recur hd vars $hd E
-                              (lambda (vars)
-                                (recur tl vars $tl E k)))))))
-                E)))
+            (match body
+              ([hd . tl]
+               (if (eq? unwrap-e 'syntax-e)
+                 (cond
+                  ((and (eq? (car hd) 'any) (eq? (car tl) 'any))
+                   (core-list 'if
+                     (core-list 'stx-pair? target)
+                     (k vars)
+                     E))
+                  ((eq? (car hd) 'any)
+                   (let (($tl (genident 'tl)))
+                     (core-list 'let-values
+                       [[[$tl] (core-list 'stx-pair-cdr target '+stx-not-pair+)]]
+                       (core-list 'if
+                         (core-list '##not (core-list '##eq? $tl '+stx-not-pair+))
+                         (recur tl vars $tl E k)
+                         E))))
+                  ((eq? (car tl) 'any)
+                   (let (($hd (genident 'hd)))
+                     (core-list 'let-values
+                       [[[$hd] (core-list 'stx-pair-car target '+stx-not-pair+)]]
+                       (core-list 'if
+                         (core-list '##not (core-list '##eq? $hd '+stx-not-pair+))
+                         (recur hd vars $hd E k)
+                         E))))
+                  (else
+                   (let (($e (genident 'e))
+                         ($hd (genident 'hd))
+                         ($tl (genident 'tl)))
+                     (core-list 'let-values
+                       [[[$e] (core-list 'stx-pair-e target)]]
+                       (core-list 'if
+                         $e
+                         (core-list 'let-values
+                           [[[$hd] (core-list '##car $e)]
+                            [[$tl] (core-list '##cdr $e)]]
+                           (recur hd vars $hd E
+                                  (lambda (vars)
+                                    (recur tl vars $tl E k))))
+                         E)))))
+                 (let (($e (genident 'e))
+                       ($hd (genident 'hd))
+                       ($tl (genident 'tl)))
+                   (core-list 'if
+                     (core-list 'stx-pair? target)
+                     (core-list 'let-values
+                       [[[$e] (core-list unwrap-e target)]]
+                       (core-list 'let-values
+                         [[[$hd] (core-list '##car $e)]
+                          [[$tl] (core-list '##cdr $e)]]
+                         (recur hd vars $hd E
+                                (lambda (vars)
+                                  (recur tl vars $tl E k)))))
+                     E))))))
             ((splice)
              (match body
                ([hd . tl]
@@ -432,7 +497,6 @@ namespace: gx
                        ($hd (genident 'hd))
                        ($tl (genident 'tl))
                        ($lp (genident 'loop))
-                       ($lp-e (genident 'e))
                        ($lp-hd (genident 'lp-hd))
                        ($lp-tl (genident 'lp-tl))
                        (svars (splice-vars hd))
@@ -442,17 +506,23 @@ namespace: gx
                                    lvars)))
 
                   (def (make-loop vars)      ; splice match+collect loop
-                    (core-list 'letrec-values
-                      [[[$lp]
-                        (core-list 'lambda%
-                            (cons $hd lvars)
-                            (core-list 'if
-                              (core-list 'stx-pair? $hd)
-                              (core-list 'let-values
-                                [[[$lp-e] (core-list unwrap-e $hd)]]
+                    (cond
+                     ((eq? (car hd) 'any)
+                      (k vars))
+                     ((eq? (car hd) 'var)
+                      ;; `$target` from `syntax-split-splice` is already a freshly
+                      ;; allocated proper list of wrapped elements in exact order.
+                      (k (cons (cons (cdr hd) $target) vars)))
+                     (else
+                      (core-list 'letrec-values
+                        [[[$lp]
+                          (core-list 'lambda%
+                              (cons $hd lvars)
+                              (core-list 'if
+                                (core-list 'pair? $hd)
                                 (core-list 'let-values
-                                  [[[$lp-hd] (core-list '##car $lp-e)]
-                                   [[$lp-tl] (core-list '##cdr $lp-e)]]
+                                  [[[$lp-hd] (core-list '##car $hd)]
+                                   [[$lp-tl] (core-list '##cdr $hd)]]
                                   (recur
                                    hd [] $lp-hd E
                                    (lambda (hdvars)
@@ -461,16 +531,16 @@ namespace: gx
                                                    (core-list 'cons
                                                      (agetq svar hdvars BUG)
                                                      lvar))
-                                              svars lvars))))))
-                              (core-list 'let-values
-                                (map (lambda (lvar tlvar)
-                                       [[tlvar]
-                                        (core-list 'reverse lvar)])
-                                     lvars tlvars)
-                                (k (foldl (lambda (svar tlvar r)
-                                            (cons (cons svar tlvar) r))
-                                          vars svars tlvars)))))]]
-                      (cons* $lp $target linit)))
+                                              svars lvars)))))
+                                (core-list 'let-values
+                                  (map (lambda (lvar tlvar)
+                                         [[tlvar]
+                                          (core-list 'reverse lvar)])
+                                       lvars tlvars)
+                                  (k (foldl (lambda (svar tlvar r)
+                                              (cons (cons svar tlvar) r))
+                                            vars svars tlvars)))))]]
+                        (cons* $lp $target linit)))))
 
                   (let (body
                         (core-list 'let-values
@@ -675,16 +745,55 @@ namespace: gx
   (syntax-split-splice* stx n vector))
 
 (defrule (syntax-split-splice* stx n return)
-  (let lp ((rest stx) (r []))
-    (if (stx-pair? rest)
-      (match (syntax-e rest)
-        ([hd . rest]
-         (lp rest (cons hd r))))
-      (let lp ((n n) (l r) (r rest))
-        (cond
-         ((null? l)
-          (return l r))
-         ((fxpositive? n)
-          (lp (fx1- n) (cdr l) (cons (car l) r)))
-         (else
-          (return (reverse! l) r)))))))
+  (let ((finish
+         (lambda (l tail)
+           (let flp ((n n) (l l) (r tail))
+             (cond
+              ((null? l)
+               (return l r))
+              ((fxpositive? n)
+               (flp (fx1- n) (##cdr l) (cons (##car l) r)))
+              (else
+               (return (reverse! l) r)))))))
+    (let lp ((rest stx) (r []))
+      (cond
+       ((pair? rest)
+        (lp (##cdr rest) (cons (##car rest) r)))
+       ((null? rest)
+        (finish r rest))
+       ((and (##structure? rest)
+             (##eq? (##structure-type rest) syntax-wrap::t))
+        ;; Mark-peeled spine fast path with single-hop AST peel and recursive tail
+        ;; continuation preserving nested ASTs, syntax-quote sealing, and cancellation.
+        (let* ((raw (&AST-e rest))
+               (cur (if (and (##structure? raw) (##eq? (##structure-type raw) AST::t))
+                      (&AST-e raw)
+                      raw)))
+          (if (pair? cur)
+            (let ((wm (&syntax-wrap-mark rest)))
+              (if (pair? wm)
+                (let spine ((cur cur) (r r))
+                  (cond
+                   ((pair? cur)
+                    (spine (##cdr cur) (cons (stx-wrap-outer-list (##car cur) wm) r)))
+                   ((null? cur)
+                    (finish r '()))
+                   (else
+                    (lp (stx-wrap-outer-list cur wm) r))))
+                (let spine ((cur cur) (r r))
+                  (cond
+                   ((pair? cur)
+                    (spine (##cdr cur) (cons (stx-apply-mark (##car cur) wm) r)))
+                   ((null? cur)
+                    (finish r '()))
+                   (else
+                    (lp (stx-apply-mark cur wm) r))))))
+            (let ((e (stx-pair-e rest)))
+              (if e
+                (lp (##cdr e) (cons (##car e) r))
+                (finish r rest))))))
+       (else
+        (let ((e (stx-pair-e rest)))
+          (if e
+            (lp (##cdr e) (cons (##car e) r))
+            (finish r rest))))))))

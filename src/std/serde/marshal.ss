@@ -29,10 +29,29 @@
 
 (def (marshal (obj : :t) (ctx (marshal-context) : WriteContext))
   => :u8vector
-  (using (writer (open-buffered-writer #f small-buffer-size)
-                 : BufferedWriter)
-    (writer.serialize obj ctx)
-    (get-memory-output-u8vector writer)))
+  (let ((writer (open-buffered-writer #f small-buffer-size))
+        (done? #f))
+    (:- (unwind-protect
+          (using (writer writer : BufferedWriter)
+            (writer.serialize obj ctx)
+            (let ((out (get-memory-output-u8vector writer)))
+              (set! done? #t)
+              out))
+          (unless done?
+            (ignore-errors (Closer-close writer))))
+        :u8vector)))
+
+(implement BulkWriteTraits MarshalEnv
+  (write-u8vector
+   (lambda (self writer vec ctx)
+     (let ((len (u8vector-length vec)))
+       (do-write (wr 0)
+         (writer.write-u8 u8vector-tag)
+         (writer.write-varuint len)
+         (if (fx> len 0)
+           (writer.write vec 0 len)
+           0)
+         wr)))))
 
 (implement WriteTraits MarshalEnv
   (write-delimiter
@@ -182,12 +201,14 @@
    (lambda (self writer vec ctx)
      (let* ((tag (hvector-tag vec))
             (len (hvector-length vec))
-            (write-packed (hvector-write-packed-proc vec)))
+            (write-packed (hvector-write-packed-proc vec))
+            (wr (do-write (wr 0)
+                  (writer.write-u8 tag)
+                  (writer.write-varuint len)
+                  wr)))
+       ;; Install packed writer only after header write succeeds (Model 57).
        (set! self.hvector-write-packed write-packed)
-       (do-write (wr 0)
-         (writer.write-u8 tag)
-         (writer.write-varuint len)
-         wr))))
+       wr)))
   (write-hvector-end
    (lambda (self writer ctx)
      (set! self.hvector-write-packed #f)

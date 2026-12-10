@@ -2,10 +2,11 @@
 ;;; © vyzo
 ;;; Key Derivation functions
 
-(import :std/ffi
+(import :std/error
+        :std/ffi
         ./libcrypto
         ./error)
-(export scrypt)
+(export scrypt pbkdf2-hmac)
 
 ;; Derive size bytes with OpenSSL scrypt. Passphrase and salt are borrowed.
 ;; Optional maxmem overrides OpenSSL's memory limit in bytes; omitting it keeps
@@ -18,6 +19,12 @@
              (p    : :fixnum := 1)
              maxmem: (maxmem :? :integer := #f))
   => :u8vector
+  (unless (fx>= size 0)
+    (raise-bad-argument scrypt "non-negative output size" size))
+  (unless (and (fx> N 0) (fx> r 0) (fx> p 0))
+    (raise-bad-argument scrypt "positive scrypt parameters (N, r, p)" N r p))
+  (when (and maxmem (< maxmem 0))
+    (raise-bad-argument scrypt "non-negative maxmem" maxmem))
   (let ((pctx (check-pointer scrypt
                             (EVP_PKEY_CTX_new_id EVP_PKEY_SCRYPT #f)))
         (output #f)
@@ -33,11 +40,41 @@
         (when maxmem
           (with-libcrypto-error scrypt (EVP_PKEY_CTX_set_scrypt_maxmem_bytes pctx maxmem)))
         (set! output (make-u8vector size))
-        (let (outlen (with-libcrypto-error scrypt (EVP_PKEY_derive pctx output)))
-          (when (fx< outlen size)
-            (u8vector-shrink! output outlen))
-          (set! success? #t)
-          output))
+        (if (fx= size 0)
+          (begin
+            (set! success? #t)
+            output)
+          (let (outlen (with-libcrypto-error scrypt (EVP_PKEY_derive pctx output) non-negative?))
+            (when (fx< outlen size)
+              (u8vector-shrink! output outlen))
+            (set! success? #t)
+            output)))
       (unwind-protect!
         (when (and output (not success?)) (OPENSSL_cleanse output))
         (foreign-release! pctx)))))
+
+;; Derive size bytes with OpenSSL PKCS5_PBKDF2_HMAC. Cleanses partial output on error.
+(def (pbkdf2-hmac (pass : :u8vector)
+                  (salt : :u8vector)
+                  (iterations : :fixnum)
+                  (size : :fixnum)
+                  (md : :t := (EVP_sha256)))
+  => :u8vector
+  (unless (fx>= iterations 1)
+    (raise-bad-argument pbkdf2-hmac "positive iteration count" iterations))
+  (unless (fx>= size 0)
+    (raise-bad-argument pbkdf2-hmac "non-negative output size" size))
+  (unless (foreign? md)
+    (raise-bad-argument pbkdf2-hmac "EVP_MD foreign pointer" md))
+  (let ((output (make-u8vector size))
+        (success? #f))
+    (:- (unwind-protect!
+          (begin
+            (when (fx> size 0)
+              (with-libcrypto-error pbkdf2-hmac
+                (PKCS5_PBKDF2_HMAC pass salt iterations md output)))
+            (set! success? #t)
+            output)
+          (unless success?
+            (OPENSSL_cleanse output)))
+        :u8vector)))

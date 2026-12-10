@@ -2,47 +2,5 @@ prelude: :gerbil/core
 package: gerbil/runtime
 namespace: #f
 
-(%#begin (%#export #t)
-         (%#import
-          :gerbil/runtime/gambit
-          :gerbil/runtime/util
-          :gerbil/runtime/hash
-          :gerbil/runtime/thread)
-         (%#define-runtime __modules __modules)
-         (%#define-runtime __load-mx __load-mx)
-         (%#define-runtime __load-cv __load-cv)
-         (%#define-runtime __load-path __load-path)
-         (%#define-runtime __load-order __load-order)
-         (%#define-runtime __load-order-next __load-order-next)
-         (%#define-runtime load-path load-path)
-         (%#define-runtime add-load-path! add-load-path!)
-         (%#begin (%#begin-syntax
-                   (%#call (%#ref load-module)
-                           (%#quote "gerbil/runtime/loader~1")))
-                  (%#define-syntax @set-load-path! |[:0:]#@set-load-path!|))
-         (%#define-runtime __set-load-path! __set-load-path!)
-         (%#define-runtime
-          set-load-path!
-          set-load-path!
-          macro:
-          @set-load-path!)
-         (%#define-syntax @load-module |[:0:]#@load-module|)
-         (%#define-runtime __load-module __load-module)
-         (%#define-runtime load-module load-module macro: @load-module)
-         (%#define-syntax @reload-module! |[:0:]#@reload-module!|)
-         (%#define-runtime __reload-module! __reload-module!)
-         (%#define-runtime
-          reload-module!
-          reload-module!
-          macro:
-          @reload-module!)
-         (%#define-runtime __find-library-module __find-library-module)
-         (%#define-runtime list-modules list-modules)
-         (%#define-syntax @module-load-order |[:0:]#@module-load-order|)
-         (%#define-runtime __module-load-order __module-load-order)
-         (%#define-runtime
-          module-load-order
-          module-load-order
-          macro:
-          @module-load-order))
+(%#begin (%#export #t) (%#import :gerbil/runtime/gambit :gerbil/runtime/util :gerbil/runtime/control :gerbil/runtime/hash :gerbil/runtime/thread :gerbil/runtime/system) (%#define-runtime __modules __modules) (%#define-runtime __modules-ready-cell __modules-ready-cell) (%#define-runtime __load-mx __load-mx) (%#define-runtime __load-cv __load-cv) (%#define-runtime __load-path-mx __load-path-mx) (%#define-runtime __load-path __load-path) (%#define-runtime __load-path-cell __load-path-cell) (%#define-runtime __load-order __load-order) (%#define-runtime __load-order-next __load-order-next) (%#define-runtime __load-owners __load-owners) (%#define-runtime __load-wait-for __load-wait-for) (%#define-runtime __load-cycle? __load-cycle?) (%#define-runtime __shared-bundle-mx __shared-bundle-mx) (%#define-runtime __shared-bundles __shared-bundles) (%#define-runtime __shared-bundles-cell __shared-bundles-cell) (%#define-runtime __shared-bundle-state __shared-bundle-state) (%#define-runtime __pending-shared-bundle __pending-shared-bundle) (%#define-runtime __pending-shared-bundle-delta __pending-shared-bundle-delta) (%#define-runtime __loading-bundle-dir __loading-bundle-dir) (%#define-runtime __companion-bundles __companion-bundles) (%#define-runtime __companion-bundles-cell __companion-bundles-cell) (%#define-runtime __bundle-file-matches?-cell __bundle-file-matches?-cell) (%#define-runtime __load-scheme-cell __load-scheme-cell) (%#define-runtime __norm-dir-mx __norm-dir-mx) (%#define-runtime __norm-dir-cell __norm-dir-cell) (%#define-runtime +norm-path-shard-count+ +norm-path-shard-count+) (%#define-runtime +norm-path-shard-mask+ +norm-path-shard-mask+) (%#define-runtime +norm-path-shard-cap+ +norm-path-shard-cap+) (%#define-runtime __norm-path-shards __norm-path-shards) (%#define-runtime __norm-path-locks __norm-path-locks) (%#define-runtime __string-table-cow-put! __string-table-cow-put!) (%#define-runtime __string-table-cow-remove! __string-table-cow-remove!) (%#define-runtime __modules-ready-publish-builtins! __modules-ready-publish-builtins!) (%#define-runtime __file-mtime __file-mtime) (%#define-runtime __bundle-file-stat __bundle-file-stat) (%#define-runtime __norm-path-canonical-key __norm-path-canonical-key) (%#define-runtime __norm-path-lstat __norm-path-lstat) (%#define-runtime __clear-norm-path-cache! __clear-norm-path-cache!) (%#define-runtime __raw-path-normalize-cell __raw-path-normalize-cell) (%#define-runtime __path-normalize-fast __path-normalize-fast) (%#begin (%#define-runtime __gerbil-path-normalize__0 __gerbil-path-normalize__0) (%#define-runtime __gerbil-path-normalize__1 __gerbil-path-normalize__1) (%#define-runtime __gerbil-path-normalize__2 __gerbil-path-normalize__2) (%#define-runtime __gerbil-path-normalize __gerbil-path-normalize)) (%#define-runtime __normalize-dir-path __normalize-dir-path) (%#define-runtime __normalize-load-dir __normalize-load-dir) (%#define-runtime __clear-norm-dir-cache! __clear-norm-dir-cache!) (%#define-runtime __set-bundle-file-matches?! __set-bundle-file-matches?!) (%#define-runtime __set-load-scheme! __set-load-scheme!) (%#define-runtime __shared-bundle-file-matches? __shared-bundle-file-matches?) (%#define-runtime __register-shared-bundle! __register-shared-bundle!) (%#define-runtime __register-shared-bundle-delta! __register-shared-bundle-delta!) (%#define-runtime __shared-bundle-libdir __shared-bundle-libdir) (%#define-runtime __find-dir-bundle-file __find-dir-bundle-file) (%#define-runtime __register-unregistered-module-descrs! __register-unregistered-module-descrs!) (%#define-runtime __ensure-companion-bundle! __ensure-companion-bundle!) (%#define-runtime __try-load-dir-bundle-delta __try-load-dir-bundle-delta) (%#define-runtime __get-dir-bundle __get-dir-bundle) (%#define-runtime __load-resolved-module __load-resolved-module) (%#define-runtime load-path load-path) (%#define-runtime add-load-path! add-load-path!) (%#begin (%#begin-syntax (%#call (%#ref load-module) (%#quote "gerbil/runtime/loader~1"))) (%#define-syntax @set-load-path! |[:0:]#@set-load-path!|)) (%#define-runtime __set-load-path! __set-load-path!) (%#define-runtime set-load-path! set-load-path! macro: @set-load-path!) (%#define-syntax @load-module |[:0:]#@load-module|) (%#define-runtime __load-module __load-module) (%#define-runtime load-module load-module macro: @load-module) (%#define-syntax @reload-module! |[:0:]#@reload-module!|) (%#define-runtime __reload-module! __reload-module!) (%#define-runtime reload-module! reload-module! macro: @reload-module!) (%#define-runtime __resolve-library-module __resolve-library-module) (%#define-runtime __find-library-module __find-library-module) (%#define-runtime list-modules list-modules) (%#define-syntax @module-load-order |[:0:]#@module-load-order|) (%#define-runtime __module-load-order __module-load-order) (%#define-runtime module-load-order module-load-order macro: @module-load-order))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/loader~0"))

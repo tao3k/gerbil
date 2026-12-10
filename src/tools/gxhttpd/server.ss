@@ -3,6 +3,8 @@
 ;;; The Gerbil HTTP Daemon
 (import :gerbil/expander
         :std/net/http/server
+        (only-in :std/net/http/server/handlers/file http-resolve-realpath)
+        :std/sync/rwlock
         :std/iter
         :std/log
         :std/os/sockopt
@@ -16,13 +18,11 @@
   (make-parameter #f))
 
 (def (run-server! (cfg : Config))
-    (let* ((sockopts [[SOL_SOCKET.SO_REUSEADDR . 1] [SOL_SOCKET.SO_REUSEPORT . 1]])
-           (mux (new-mux cfg))
-           (addresses cfg.listen))
-    (parameterize ((current-http-server-config cfg))
+  (parameterize ((current-http-server-config cfg))
+    (let ((mux (new-mux cfg)))
       (using (srv (new-http-server
                    (ServerConfig
-                    mux: (new-mux cfg)
+                    mux: mux
                     log: (new-log-rotate-sink (httpd-log-options cfg.log))
                     listen: cfg.listen))
                   : Server)
@@ -32,10 +32,34 @@
 (def (new-mux cfg)
   (ServerMux (make-dynamic-mux cfg)))
 
+(def (normalize-httpd-root (root : :string))
+  => :string
+  (let (norm (or (with-catch (lambda (_) #f)
+                   (lambda () (http-resolve-realpath root)))
+                 (with-catch (lambda (_) (path-expand root))
+                   (lambda () (path-normalize root)))))
+    (if (string-suffix? "/" norm)
+      norm
+      (string-append norm "/"))))
+
+(def (resolve-within-root (root-prefix : :string) (file-path : :string))
+  (let (resolved (with-catch (lambda (_) #f)
+                   (lambda () (http-resolve-realpath file-path))))
+    (and (string? resolved)
+         (or (string-prefix? root-prefix resolved)
+             (and (fx= (fx+ (string-length resolved) 1) (string-length root-prefix))
+                  (string-prefix? resolved root-prefix)))
+         resolved)))
+
+(def (path-within-root? (root-prefix : :string) (file-path : :string))
+  => :boolean
+  (and (resolve-within-root root-prefix file-path) #t))
+
 (defstruct dynamic-mux ((root :- :string)
                         (handlers :- HashTable)
                         (servlets :- HashTable)
                         (mx :- :mutex)
+                        (cache-lock :- RWLock)
                         (cache :- HashTable)
                         (cache-ttl :- :real)
                         (cache-max-size :- :fixnum))
@@ -48,14 +72,15 @@
 
 (defmethod {:init! dynamic-mux}
   (lambda (self (cfg : Config))
-    (set! self.root cfg.root)
+    (set! self.root (normalize-httpd-root cfg.root))
+    (set! self.cache-lock (make-rwlock 'mux-cache))
     (set! self.cache (make-hash-table-string))
     (set! self.cache-ttl (inexact cfg.cache-ttl))
     (set! self.cache-max-size cfg.cache-max-size)
     (set! self.handlers (make-hash-table-string))
+    (set! self.mx (make-mutex 'mux-loader))
     (when cfg.enable-servlets
-      (set! self.servlets (make-hash-table-string))
-      (set! self.mx (make-mutex 'mux-loader)))
+      (set! self.servlets (make-hash-table-string)))
     (for ([path . handler-module] cfg.handlers)
       (let* ((ctx (import-module handler-module #f #t))
              (init! (find-runtime-symbol ctx 'handler-init!))
@@ -71,25 +96,25 @@
 
 (defmethod {request-handler dynamic-mux}
   (lambda (self req)
-    ;; flush the cache if it gets too big
-    (when (fx> (hash-length self.cache) self.cache-max-size)
-      (set! self.cache (make-hash-table-string)))
-    (: (cond
-        ((hash-get self.cache req.url.path)
-         => (lambda (cache-entry)
-              (let (now (##current-time-point))
-                (cond
-                 ((fl< now (&cache-entry-expire cache-entry))
-                  (&cache-entry-handler cache-entry))
-                 (((&cache-entry-preserve? cache-entry))
-                  (set! (&cache-entry-expire cache-entry)
-                    (fl+ now self.cache-ttl))
-                  (&cache-entry-handler cache-entry))
-                 (else
-                  {self.__get-handler req.url.path})))))
-        (else
-         {self.__get-handler req.url.path}))
-       RequestHandler))
+    (let* ((path req.url.path)
+           (now (##current-time-point))
+           (hit (do-with-read-lock self.cache-lock
+                  (hash-get self.cache path))))
+      (: (cond
+          ((and hit (fl< now (&cache-entry-expire hit)))
+           (&cache-entry-handler hit))
+          ((and hit ((&cache-entry-preserve? hit)))
+           (let* ((handler (&cache-entry-handler hit))
+                  (refreshed (cache-entry handler
+                                          (fl+ now self.cache-ttl)
+                                          (&cache-entry-preserve? hit))))
+             (do-with-write-lock self.cache-lock
+               (when (eq? (hash-get self.cache path) hit)
+                 (hash-put! self.cache path refreshed)))
+             handler))
+          (else
+           {self.__get-handler path}))
+         RequestHandler)))
   interface: ServerMux)
 
 (defmethod {__get-handler dynamic-mux}
@@ -97,18 +122,30 @@
     (defrule (not-found-cache-entry expire)
       (cache-entry Not-Found-handler expire (lambda () #f)))
 
-    (defrule (file-cache-entry file-path expire created handler)
-      (let (preserve?
-            (lambda ()
-              (and (file-exists? file-path)
-                   (fl< (time->seconds
-                         (file-info-last-modification-time
-                          (file-info file-path #t)))
-                        created))))
+    (defrule (file-cache-entry file-path expire stat-info handler)
+      (let* ((snap-info (or stat-info
+                            (with-catch (lambda (_) #f) (lambda () (file-info file-path #t)))))
+             (snap-mtime (and snap-info (time->seconds (file-info-last-modification-time snap-info))))
+             (snap-size  (and snap-info (file-info-size snap-info)))
+             (snap-ino   (and snap-info (file-info-inode snap-info)))
+             (snap-dev   (and snap-info (file-info-device snap-info)))
+             (preserve?
+              (lambda ()
+                (and snap-info
+                     (with-catch
+                      (lambda (_) #f)
+                      (lambda ()
+                        (and (path-within-root? self.root file-path)
+                             (let ((cur (file-info file-path #t)))
+                               (and (= (time->seconds (file-info-last-modification-time cur)) snap-mtime)
+                                    (= (file-info-size cur) snap-size)
+                                    (= (file-info-inode cur) snap-ino)
+                                    (= (file-info-device cur) snap-dev))))))))))
         (cache-entry handler expire preserve?)))
 
     (let* ((now (##current-time-point))
-           (expire (+ now self.cache-ttl))
+           (wall-now (time->seconds (current-time)))
+           (expire (fl+ now self.cache-ttl))
            (entry
             (let (server-path (server-request-path path))
               (cond
@@ -118,15 +155,36 @@
                 => (lambda (handler)
                      (cache-entry handler expire (lambda () #t))))
                (else
-                (let (file-path (string-append self.root server-path))
-                  (if (file-exists? file-path)
-                    (if (and self.servlets (equal? ".ss" (path-extension file-path)))
-                      (file-cache-entry file-path expire now
-                                        (find-servlet-handler self.servlets self.mx file-path))
-                      (file-cache-entry file-path expire now
-                                        (file-handler file-path)))
+                (let* ((rel (if (string-prefix? "/" server-path)
+                              (substring server-path 1 (string-length server-path))
+                              server-path))
+                       (file-path (string-append self.root rel))
+                       (resolved (and (file-exists? file-path)
+                                      (resolve-within-root self.root file-path))))
+                  (if resolved
+                    (if (and self.servlets
+                             (or (string-ci=? ".ss" (path-extension file-path))
+                                 (string-ci=? ".ss" (path-extension resolved))))
+                      (file-cache-entry file-path expire (file-info resolved #t)
+                                        (find-servlet-handler self.servlets self.mx resolved))
+                      (let ((info (file-info resolved #t)))
+                        (if (eq? (file-info-type info) 'directory)
+                          (let* ((index-html-path (path-expand "index.html" file-path))
+                                 (index-resolved (and (file-exists? index-html-path)
+                                                      (resolve-within-root self.root index-html-path))))
+                            (if index-resolved
+                              (let ((idx-info (file-info index-resolved #t)))
+                                (file-cache-entry index-html-path expire idx-info
+                                                  (serve-file index-resolved idx-info)))
+                              (file-cache-entry file-path expire info Forbidden-handler)))
+                          (file-cache-entry file-path expire info
+                                            (serve-file resolved info)))))
                     (not-found-cache-entry expire))))))))
-      (hash-put! self.cache path entry)
+      (do-with-write-lock self.cache-lock
+        (begin
+          (when (fx> (hash-length self.cache) self.cache-max-size)
+            (set! self.cache (make-hash-table-string)))
+          (hash-put! self.cache path entry)))
       (&cache-entry-handler entry))))
 
 (defstruct servlet ((handler   :- RequestHandler)
@@ -137,7 +195,7 @@
 (def (find-servlet-handler servlet-tab mx file-path)
   (def (load-servlet! file-path reload?)
     (let* ((load-time (time->seconds (current-time)))
-           (ctx (with-lock mx (cut import-module file-path reload? #t)))
+           (ctx (import-module file-path reload? #t))
            (init! (find-runtime-symbol ctx 'handler-init!))
            (request-handler (find-runtime-symbol ctx 'request-handler)))
       (unless request-handler
@@ -151,26 +209,28 @@
         (hash-put! servlet-tab file-path srv)
         srv)))
 
-  (cond
-   ((hash-get servlet-tab file-path)
-    => (lambda (srv)
-         (using (srv :- servlet)
-           (let (modtime
-                 (time->seconds
-                  (file-info-last-modification-time
-                   (file-info file-path #t))))
-             (if (> modtime srv.timestamp)
-               (servlet-handler (load-servlet! file-path #t))
-               srv.handler)))))
-   (else
-    (servlet-handler (load-servlet! file-path #f)))))
+  (do-with-lock mx
+    (cond
+     ((hash-get servlet-tab file-path)
+      => (lambda (srv)
+           (using (srv :- servlet)
+             (let (modtime
+                   (time->seconds
+                    (file-info-last-modification-time
+                     (file-info file-path #t))))
+               (if (> modtime srv.timestamp)
+                 (servlet-handler (load-servlet! file-path #t))
+                 srv.handler)))))
+     (else
+      (servlet-handler (load-servlet! file-path #f))))))
 
-(def (file-handler path)
+(def (file-handler root path)
   => RequestHandler
   (let (info (file-info path #t))
     (if (eq? (file-info-type info) 'directory)
       (let (index-html-path (path-expand "index.html" path))
-        (if (file-exists? index-html-path)
+        (if (and (file-exists? index-html-path)
+                 (path-within-root? root index-html-path))
           (serve-file index-html-path (file-info index-html-path #t))
           Forbidden-handler))
       (serve-file path info))))
@@ -184,11 +244,11 @@
 (def (find-handler tab server-path)
   (let loop ((path server-path))
     (cond
-     ((string-empty? path) #f)
+     ((string-empty? path) (hash-get tab "/"))
      ((hash-get tab path))
      ((string-rindex path #\/)
       => (lambda (index) (loop (substring path 0 index))))
-     (else #f))))
+     (else (hash-get tab "/")))))
 
 (def (server-request-path path)
   (let (components (string-split path #\/))

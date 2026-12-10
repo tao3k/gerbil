@@ -20,12 +20,15 @@
 (def (generate-ed25519-key)
   => PrivKey
   (let (ctx (check-pointer generate-ed25519-key (EVP_PKEY_CTX_new_id EVP_PKEY_ED25519 #f)))
-    (with-libcrypto-error generate-ed25519-key
-      (EVP_PKEY_keygen_init ctx)
-      (cut >= <> 0))
-    (let (evp (check-pointer generate-ed25519-key (EVP_PKEY_keygen ctx)))
-      (foreign-release! ctx)
-      (PrivKey EVP_PKEY_ED25519 evp))))
+    (:- (unwind-protect
+          (begin
+            (with-libcrypto-error generate-ed25519-key
+              (EVP_PKEY_keygen_init ctx)
+              positive?)
+            (let (evp (check-pointer generate-ed25519-key (EVP_PKEY_keygen ctx)))
+              (PrivKey EVP_PKEY_ED25519 evp)))
+          (foreign-release! ctx))
+        PrivKey)))
 
 (def (private-key->private-bytes (pk : PrivKey))
   => :u8vector
@@ -40,11 +43,21 @@
   (key->bytes pk.key EVP_PKEY_get_raw_public_key))
 
 (defrule (key->bytes pkey get_raw)
-  (let (bytes (make-u8vector (get_raw pkey #f)))
-    (with-libcrypto-error key->bytes
-      (get_raw pkey bytes)
-      (cut > <> 0))
-    bytes))
+  (let* ((len (with-libcrypto-error key->bytes
+                (get_raw pkey #f)
+                positive?))
+         (bytes (make-u8vector len))
+         (ok? #f))
+    (:- (unwind-protect
+          (begin
+            (with-libcrypto-error key->bytes
+              (get_raw pkey bytes)
+              positive?)
+            (set! ok? #t)
+            bytes)
+          (unless ok?
+            (OPENSSL_cleanse bytes)))
+        :u8vector)))
 
 (def (bytes->ed25519-private-key (bytes : :u8vector))
   => PrivKey
@@ -72,20 +85,26 @@
                    (sig   : :u8vector := (make-u8vector 256)))
   => :u8vector
   (let (mctx (check-pointer digest-sign! (EVP_MD_CTX_new)))
-    (with-libcrypto-error digest-sign! (EVP_DigestSignInit mctx pk.key))
-    (let (len (with-libcrypto-error digest-sign!
-                (EVP_DigestSign mctx sig bytes)))
-      (when (fx< len (u8vector-length sig))
-        (u8vector-shrink! sig len))
-      (foreign-release! mctx)
-      sig)))
+    (:- (unwind-protect
+          (begin
+            (with-libcrypto-error digest-sign! (EVP_DigestSignInit mctx pk.key))
+            (let (len (with-libcrypto-error digest-sign!
+                        (EVP_DigestSign mctx sig bytes)))
+              (when (fx< len (u8vector-length sig))
+                (u8vector-shrink! sig len))
+              sig))
+          (foreign-release! mctx))
+        :u8vector)))
 
 (def (digest-verify! (pk    : PubKey)
                      (bytes : :u8vector)
                      (sig   : :u8vector))
   => :boolean
   (let (mctx (check-pointer digest-verify! (EVP_MD_CTX_new)))
-    (with-libcrypto-error digest-verify!
-      (EVP_DigestVerifyInit mctx pk.key))
-    (begin0 (fx= 1 (EVP_DigestVerify mctx sig bytes))
-      (foreign-release! mctx))))
+    (:- (unwind-protect
+          (begin
+            (with-libcrypto-error digest-verify!
+              (EVP_DigestVerifyInit mctx pk.key))
+            (fx= 1 (EVP_DigestVerify mctx sig bytes)))
+          (foreign-release! mctx))
+        :boolean)))

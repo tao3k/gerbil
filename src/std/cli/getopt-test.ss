@@ -851,4 +851,19 @@
                                             program: "prog"
                                             (flag 'verbose "-v")))])))
         (check (car result) => 2)
-        (check (and (cdr result) (contains? (cdr result) "Unknown option")) => #t)))))
+        (check (and (cdr result) (contains? (cdr result) "Unknown option")) => #t)))
+
+    (test-case "M26: automatic help skips colliding -h and getopt-parse->function-arguments is non-destructive"
+      (let ((seen #f))
+        (call-with-getopt (lambda (opt) (set! seen (hash-get opt 'host)))
+                          '("-h" "example.com")
+                          program: "prog"
+                          exit-on-error: #f
+                          (option 'host "-h" "--host"))
+        (check seen => "example.com"))
+      (let* ((gopt (getopt (flag 'v "-v") (argument 'file)))
+             (h (getopt-parse gopt '("-v" "a.ss")))
+             (args (getopt-parse->function-arguments gopt h)))
+        (check args => '("a.ss" v: #t))
+        (check (hash-get h 'file) => "a.ss")
+        (check (hash-get h 'v) => #t)))))

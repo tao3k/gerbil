@@ -12,13 +12,15 @@
 
 (def (needs-shell-escape? token)
   ;; maybe also accept ^ and ~ in non-start position?
-  (not (string-every easy-shell-character? token)))
+  (or (string-empty? token)
+      (not (string-every easy-shell-character? token))))
 
 (def (write-double-quoted-shell-string-content
       (writer : BufferedWriter) (string : :string))
   (string-fold
    (lambda (c wr)
-     (+ (if (string-index "\"$\\`" c)
+     (+ wr
+        (if (string-index "\"$\\`" c)
           (writer.write-u8 (@eval (char->integer #\\)))
           0)
         (writer.write-char-utf8 c)))

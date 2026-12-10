@@ -140,6 +140,42 @@ namespace: #f
 ;; class::t mixes in t::t as all classes except itself
 (##structure-type-set! t::t class::t)
 
+;; Named compile-time slot indices for class::t atomic cache/metadata fields,
+;; verified at load time against class::t's own slot-vector below.
+(defrule (+class-slot-flags+) 3)
+(defrule (+class-slot-properties+) 9)
+(defrule (+class-slot-methods+) 11)
+(defrule (+class-slot-specializer+) 12)
+(defrule (+class-slot-interface+) 13)
+
+(def (__class-type-properties-ref klass)
+  (__atomic-struct-ref klass (+class-slot-properties+) (__memory-order-code acquire)))
+
+;; Persistent copy-on-write alist update so lock-free readers traversing
+;; class-type-properties never observe in-place set-cdr! mutation under SMP.
+(def (__alist-replace-or-cons key val props)
+  (let loop ((rest props) (prefix []))
+    (match rest
+      ([hd . tail]
+       (if (eq? (car hd) key)
+         (foldl cons (cons (cons key val) tail) prefix)
+         (loop tail (cons hd prefix))))
+      (else
+       (cons (cons key val) props)))))
+
+(def (__class-type-update-flags! klass bit set?)
+  (let loop ()
+    (let* ((old (:- (__atomic-struct-ref klass (+class-slot-flags+) (__memory-order-code acquire)) :fixnum))
+           (new (if set?
+                  (##fxior bit old)
+                  (##fxand (##fxnot bit) old))))
+      (unless (or (##fx= old new)
+                  (##eq? (__atomic-struct-cas! klass (+class-slot-flags+) old new
+                                               (__memory-order-code acquire-release))
+                         old))
+        (__cpu-relax!)
+        (loop)))))
+
 ;; standard objects
 (def object::t
   (begin-annotation (@mop.system object (t::t))
@@ -197,7 +233,8 @@ namespace: #f
 (def (class-type-struct? (klass : :class)) => :boolean
   (fxflag-set? (##type-flags klass) class-type-flag-struct))
 (def (class-type-sealed? (klass : :class)) => :boolean
-  (fxflag-set? (##type-flags klass) class-type-flag-sealed))
+  (fxflag-set? (:- (__atomic-struct-ref klass (+class-slot-flags+) (__memory-order-code acquire)) :fixnum)
+               class-type-flag-sealed))
 (def (class-type-metaclass? (klass : :class)) => :boolean
   (fxflag-set? (##type-flags klass) class-type-flag-metaclass))
 (def (class-type-system? (klass : :class)) => :boolean
@@ -234,7 +271,7 @@ namespace: #f
                  (put-slots! ht v))))))
     (put-alist! ht key properties)
     (for-each (lambda (mixin)
-                (let (alist (class-type-properties mixin))
+                (let (alist (__class-type-properties-ref mixin))
                   (if (eq? #t (agetq key alist transparent?))
                     (put-slots! ht (class-type-slot-list mixin))
                     (put-alist! ht key alist))))
@@ -337,19 +374,15 @@ namespace: #f
 			     ;; specializer/interface tables
 			     #f #f)
 	        :class))))
-    ;; track the subclass in super properties
+    ;; track the subclass in super properties via persistent copy-on-write
+    ;; alist + release store so lock-free readers never see torn mutations.
     (for-each
       (lambda (super)
         (__do-inline-lock! __class-type-properties-lock
-			   (let (props (&class-type-properties super))
-			     (cond
-			      ((assq subclasses: props)
-			       => (lambda (subclasses)
-				    (set-cdr! subclasses
-					      (cons klass (cdr subclasses)))))
-			      (else
-			       (set! (&class-type-properties super)
-			         (cons [subclasses: klass] props)))))))
+          (let* ((props (__class-type-properties-ref super))
+                 (old-subs (agetq subclasses: props []))
+                 (new-props (__alist-replace-or-cons subclasses: (cons klass old-subs) props)))
+            (__atomic-struct-set! super (+class-slot-properties+) new-props (__memory-order-code release)))))
       (agetq direct-supers: properties []))
     klass))
 
@@ -424,14 +457,20 @@ namespace: #f
         (fields->list (##type-fields type)))))
      (else []))))
 
+(let ((sv (&class-type-slot-vector class::t)))
+  (unless (and (eq? (vector-ref sv (+class-slot-flags+)) 'flags)
+               (eq? (vector-ref sv (+class-slot-properties+)) 'properties)
+               (eq? (vector-ref sv (+class-slot-methods+)) 'methods)
+               (eq? (vector-ref sv (+class-slot-specializer+)) 'specializer)
+               (eq? (vector-ref sv (+class-slot-interface+)) 'interface))
+    (error "class::t atomic slot layout mismatch")))
+
 (def (class-type-field-list (klass : :class)) => :list
   (def (get-fields! klass type)
     (let (fields (type-field-list type))
-      (set! (class-type-properties klass)
-        (cons (cons fields: fields)
-              (class-type-properties klass)))
+      (class-type-properties-put! klass fields: fields)
       fields))
-  (let (props (class-type-properties klass))
+  (let (props (__class-type-properties-ref klass))
     (:- (cond
          ((agetq fields: props))
          ((agetq system-type: props)
@@ -446,8 +485,7 @@ namespace: #f
   (:- (##fx- (##vector-length (class-type-slot-vector klass)) 1)
       :fixnum))
 (def (class-type-seal! (klass : :class)) => :void
-  (##unchecked-structure-set! klass (##fxior class-type-flag-sealed (##type-flags klass))
-                              3 class::t class-type-seal!)
+  (__class-type-update-flags! klass class-type-flag-sealed #t)
   (void))
 
 ;; TODO this should be per class lock; ok for now, but not SMP scalable
@@ -455,10 +493,12 @@ namespace: #f
 
 (def (class-type-properties-put! (klass : :class) (key : :keyword) val)
   (__do-inline-lock! __class-type-properties-lock
-    (let (props (&class-type-properties klass))
+    (let (props (__class-type-properties-ref klass))
       (unless (assq key props)
-	(set! (&class-type-properties klass)
-	  (cons (cons key val) props))))))
+        (__atomic-struct-set! klass
+                              (+class-slot-properties+)
+                              (cons (cons key val) props)
+                              (__memory-order-code release))))))
 
 ;; extract an alist of (symbol . index) for the printable slots of a class descriptor,
 ;; sorted by increasing index.
@@ -495,7 +535,7 @@ namespace: #f
       (class-type-properties-put! klass printable-slots: printable)
       printable))
 
-  (let (props (class-type-properties klass))
+  (let (props (__class-type-properties-ref klass))
     (:- (cond
          ((agetq printable-slots: props))
          ((agetq system-type: props)
@@ -576,7 +616,7 @@ namespace: #f
 (def (compute-class-slots class-precedence-list direct-slots)
   (c4-compute-class-slots class-precedence-list direct-slots
     (lambda (mixin)
-      (agetq direct-slots: (&class-type-properties mixin) []))
+      (agetq direct-slots: (__class-type-properties-ref mixin) []))
     (lambda (slot-list slot-table)
       (values (list->vector slot-list) slot-table))))
 
@@ -716,7 +756,7 @@ namespace: #f
 
 (def ((make-struct-subclass-slot-accessor klass slot field) obj)
   (if (class-instance? klass obj)
-    (unchecked-slot-ref obj field)
+    (unchecked-field-ref obj field)
     (not-an-instance obj klass slot)))
 (def ((make-struct-subclass-slot-mutator klass slot field) obj val)
   (if (class-instance? klass obj)
@@ -754,14 +794,18 @@ namespace: #f
 
 (def (class-slot-ref (klass : :class) obj (slot : :symbolic))
   (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-ref obj off klass slot))
+    (let (off (and (##structure? obj) (class-slot-offset (##structure-type obj) slot)))
+      (if off
+        (##unchecked-structure-ref obj off klass slot)
+        (__slot-error obj slot)))
     (not-an-instance obj klass)))
 
 (def (class-slot-set! (klass : :class) obj (slot : :symbolic) val)
   (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-set! obj val off klass slot))
+    (let (off (and (##structure? obj) (class-slot-offset (##structure-type obj) slot)))
+      (if off
+        (##unchecked-structure-set! obj val off klass slot)
+        (__slot-error obj slot)))
     (not-an-instance obj klass)))
 
 (def (unchecked-field-ref obj off)
@@ -812,11 +856,19 @@ namespace: #f
       :boolean))
 
 (declare-inline direct-instance?
-  (ast-rules (%#call)
-    ((%#call _ klass obj)
-     (%#call (%#ref ##structure-direct-instance-of?)
-             obj
-             (%#call (%#ref ##type-id) klass)))))
+  (lambda (ast)
+    (ast-case ast (%#call)
+      ((%#call _ klass obj)
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($obj) obj))
+                         (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                               (%#call (%#ref ##structure-direct-instance-of?)
+                                       (%#ref $obj)
+                                       (%#call (%#ref ##type-id) (%#ref $klass)))
+                               (%#call (%#ref error)
+                                       (%#quote "direct-instance?: expected class")
+                                       (%#ref $klass)))))))))
 
 (def (struct-instance? (klass : :class) obj)
   => :boolean
@@ -824,11 +876,19 @@ namespace: #f
       :boolean))
 
 (declare-inline struct-instance?
-  (ast-rules (%#call)
-    ((%#call _ klass obj)
-     (%#call (%#ref ##structure-instance-of?)
-             obj
-             (%#call (%#ref ##type-id) klass)))))
+  (lambda (ast)
+    (ast-case ast (%#call)
+      ((%#call _ klass obj)
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($obj) obj))
+                         (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                               (%#call (%#ref ##structure-instance-of?)
+                                       (%#ref $obj)
+                                       (%#call (%#ref ##type-id) (%#ref $klass)))
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance?: expected class")
+                                       (%#ref $klass)))))))))
 
 (def (class-instance? (klass : :class) obj)
   => :boolean
@@ -846,14 +906,37 @@ namespace: #f
   (lambda (ast)
     (ast-case ast (%#call %#quote)
       ((%#call make-object klass (%#quote len))
-       (with-syntax (((init ...) (make-list (fx1- (stx-e #'len)) '(%#quote #f))))
-         #'(%#call (%#ref ##structure) klass init ...)))
+       (let ((n (stx-e #'len)))
+         (and (fixnum? n) (fx>= n 1) (fx<= n 64)))
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ((init ...) (make-list (fx1- (stx-e #'len)) '(%#quote #f))))
+         #'(%#let-values ((($klass) klass))
+                         (%#if (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                                     (%#call (%#ref not) (%#call (%#ref class-type-system?) (%#ref $klass)))
+                                     (%#quote #f))
+                               (%#call (%#ref ##structure) (%#ref $klass) init ...)
+                               (%#call (%#ref error)
+                                       (%#quote "make-object: cannot instantiate class")
+                                       (%#ref $klass))))))
       ((%#call make-object klass len)
-       (with-syntax (($obj (make-symbol (gensym '__obj))))
-         #'(%#let-values ((($obj) (%#call (%#ref ##make-structure) klass len)))
-                         (%#begin
-                          (%#call (%#ref object-fill!) (%#ref $obj) (%#quote #f))
-                          (%#ref $obj))))))))
+       (with-syntax (($klass (make-symbol (gensym '__klass)))
+                     ($len   (make-symbol (gensym '__len)))
+                     ($obj   (make-symbol (gensym '__obj))))
+         #'(%#let-values ((($klass) klass) (($len) len))
+                         (%#if (%#if (%#call (%#ref class-type?) (%#ref $klass))
+                                     (%#if (%#call (%#ref not) (%#call (%#ref class-type-system?) (%#ref $klass)))
+                                           (%#if (%#call (%#ref fixnum?) (%#ref $len))
+                                                 (%#call (%#ref ##fx>=) (%#ref $len) (%#quote 1))
+                                                 (%#quote #f))
+                                           (%#quote #f))
+                                     (%#quote #f))
+                               (%#let-values ((($obj) (%#call (%#ref ##make-structure) (%#ref $klass) (%#ref $len))))
+                                             (%#begin
+                                              (%#call (%#ref object-fill!) (%#ref $obj) (%#quote #f))
+                                              (%#ref $obj)))
+                               (%#call (%#ref error)
+                                       (%#quote "make-object: invalid class or size")
+                                       (%#ref $klass) (%#ref $len)))))))))
 
 (def (object-class (obj : :object))
   => :class
@@ -907,29 +990,37 @@ namespace: #f
 
 (declare-inline struct-instance-init!
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
+    (ast-case ast (%#call)
       ((%#call _ self)
-       #'(%#quote #!void))
-      ((%#call _ (%#ref self) arg ...)
-       (with-syntax* (((values arg-count) (length #'(arg ...)))
-                      ((off ...) (iota arg-count 1))
-                      (count arg-count))
-         #'(%#if (%#call (%#ref ##fx<)
-                         (%#quote count)
-                         (%#call (%#ref ##structure-length) (%#ref self)))
-                 (%#begin
-                  (%#call (%#ref ##unchecked-structure-set!) (%#ref self) arg (%#quote off) (%#quote #f) (%#quote #f))
-                  ...
-                  (%#quote #!void))
-                 (%#call (%#ref error)
-                         (%#quote "struct-instance-init!: too many arguments for struct")
-                         (%#ref self)
-                         (%#quote count)
-                         (%#call (%#ref ##structure-length) (%#ref self))))))
-      ((%#call recur self arg ...)
+       ;; Preserve `self` evaluation and validate `:object` contract.
        (with-syntax (($self (make-symbol (gensym '__self))))
          #'(%#let-values ((($self) self))
-                         (%#call recur (%#ref $self) arg ...)))))))
+                         (%#if (%#call (%#ref object?) (%#ref $self))
+                               (%#quote #!void)
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance-init!: expected object")
+                                       (%#ref $self))))))
+      ((%#call _ self arg ...)
+       ;; Always bind `self` to an immutable local so mutating a variable inside
+       ;; `arg ...` cannot bypass the ##structure-length check (OOB heap write).
+       (with-syntax* (($self (make-symbol (gensym '__self)))
+                      ((values arg-count) (length #'(arg ...)))
+                      ((off ...) (iota arg-count 1))
+                      (count arg-count))
+         #'(%#let-values ((($self) self))
+                         (%#if (%#if (%#call (%#ref object?) (%#ref $self))
+                                     (%#call (%#ref ##fx<)
+                                             (%#quote count)
+                                             (%#call (%#ref ##structure-length) (%#ref $self)))
+                                     (%#quote #f))
+                               (%#begin
+                                (%#call (%#ref ##unchecked-structure-set!) (%#ref $self) arg (%#quote off) (%#quote #f) (%#quote #f))
+                                ...
+                                (%#quote #!void))
+                               (%#call (%#ref error)
+                                       (%#quote "struct-instance-init!: invalid object or too many arguments")
+                                       (%#ref $self)
+                                       (%#quote count)))))))))
 
 (def (___struct-instance-init! obj args)
   (let lp ((k 1) (rest args))
@@ -1014,21 +1105,21 @@ namespace: #f
 
 (declare-inline call-method
   (lambda (ast)
-    (ast-case ast (%#call %#ref)
-      ((%#call _ (%#ref self) method arg ...)
-       (with-syntax (($method (make-symbol (gensym '__method))))
-         #'(%#let-values ((($method) (%#call (%#ref method-ref) (%#ref self) method)))
-                         (%#if (%#ref $method)
-                               (%#call-unchecked (%#ref $method) (%#ref self) arg ...)
-                               (%#begin
-                                (%#call (%#ref error) (%#quote "Missing method")
-                                        (%#ref self) method)
-                                ;; frame for the stack trace
-                                (%#quote #!void))))))
-      ((%#call recur self method arg ...)
-       (with-syntax (($self (make-symbol (gensym '__self))))
-         #'(%#let-values ((($self) self))
-                         (%#call recur (%#ref $self) method arg ...)))))))
+    (ast-case ast (%#call)
+      ((%#call _ self method arg ...)
+       ;; Bind both `self` and `method` once so neither is re-evaluated or mutated across dispatch.
+       (with-syntax (($self   (make-symbol (gensym '__self)))
+                     ($mid    (make-symbol (gensym '__mid)))
+                     ($method (make-symbol (gensym '__method))))
+         #'(%#let-values ((($self) self) (($mid) method))
+                         (%#let-values ((($method) (%#call (%#ref method-ref) (%#ref $self) (%#ref $mid))))
+                                       (%#if (%#ref $method)
+                                             (%#call-unchecked (%#ref $method) (%#ref $self) arg ...)
+                                             (%#begin
+                                              (%#call (%#ref error) (%#quote "Missing method")
+                                                      (%#ref $self) (%#ref $mid))
+                                              ;; frame for the stack trace
+                                              (%#quote #!void))))))))))
 
 (def (method-ref obj (id : :symbol))
   (find-method (class-of obj) obj id))
@@ -1069,13 +1160,25 @@ namespace: #f
     (call-method klass 'direct-method-ref obj id))
 
   (def (metaclass-resolve-method!)
-    (let (method (metaclass-resolve-method))
-      (symbolic-table-set! (&class-type-methods klass) id
-                           (if method 'resolved 'unknown))
+    (let* ((method (metaclass-resolve-method))
+           (tag (if method 'resolved 'unknown)))
+      ;; Copy-on-write snapshot publication: lock-free readers in
+      ;; direct-method-ref / ___specialize-class only ever see immutable,
+      ;; fully-populated symbolic-tables (zero torn reads or rehash races).
+      (__do-inline-lock! __class-type-methods-lock
+        (let ((old-ht (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))))
+          ;; Never overwrite an existing entry (especially a concurrently bound procedure)
+          ;; with a stale 'unknown/'resolved memo tag.
+          (unless (and old-ht (symbolic-table-ref old-ht id #f))
+            (let ((new-ht (if old-ht
+                            (raw-table-copy old-ht)
+                            (make-symbolic-table #f 0))))
+              (symbolic-table-set! new-ht id tag)
+              (__atomic-struct-set! klass (+class-slot-methods+) new-ht (__memory-order-code release))))))
       method))
 
   (cond
-   ((&class-type-methods klass)
+   ((__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire))
     => (lambda (ht)
          (let (method (symbolic-table-ref ht id #f))
            (cond
@@ -1089,54 +1192,106 @@ namespace: #f
                 (metaclass-resolve-method!))))
             (else #f)))))
    ((class-type-metaclass? klass)
-    (let (tab (make-symbolic-table #f 0))
-      (&class-type-methods-set! klass tab)
-      (metaclass-resolve-method!)))
+    (metaclass-resolve-method!))
    (else #f)))
 
 (def (mixin-method-ref (klass : :class) obj (id : :symbol))
   (mixin-find-method (class-type-precedence-list klass) obj id))
 
+;; Strict acyclic MOP cache lock hierarchy (never acquire in reverse order):
+;;   __class-type-methods-lock -> __class-type-specializer-lock
+;;     -> __class-type-interface-lock -> prototable.lock
+(def __class-type-methods-lock (__make-inline-lock))
+(def __class-type-specializer-lock (__make-inline-lock))
+(def __class-type-interface-lock (__make-inline-lock))
+(def __mop-method-epoch-cell (vector 0))
+
+(def (__mop-method-epoch)
+  (:- (__atomic-fx-load __mop-method-epoch-cell 0 (__memory-order-code acquire)) :fixnum))
+
+(def (__mop-method-epoch-bump!)
+  (:- (__atomic-fx-fetch-add! __mop-method-epoch-cell 0 1 (__memory-order-code acquire-release)) :fixnum))
+
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
+  ;; Traverse subclass DAGs with a lazily allocated visited set so diamond mixin
+  ;; hierarchies flush in O(V+E) instead of O(2^D) under non-interruptible spinlocks.
+  (def (flush-specializers! root)
+    (let (seen #f)
+      (let walk ((klass root))
+        (unless (and seen (gc-table-ref seen klass #f))
+          (when seen
+            (gc-table-set! seen klass #t))
+          (when (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+            ;; Unseal flags atomically BEFORE clearing specializer so concurrent readers
+            ;; drop out of the sealed dispatch path prior to invalidation.
+            (when (class-type-sealed? klass)
+              (__class-type-update-flags! klass class-type-flag-sealed #f))
+            (__atomic-struct-set! klass (+class-slot-specializer+) #f (__memory-order-code release)))
+          (cond
+           ((__class-type-properties-ref klass)
+            => (lambda (props)
+                 (cond
+                  ((agetq subclasses: props)
+                   => (lambda (subclasses)
+                        (when (pair? subclasses)
+                          (unless seen
+                            (set! seen (make-gc-table 16))
+                            (gc-table-set! seen klass #t))
+                          (for-each walk subclasses))))))))))))
+
+  (def (flush-interfaces! root)
+    (let (seen #f)
+      (let walk ((klass root))
+        (unless (and seen (gc-table-ref seen klass #f))
+          (when seen
+            (gc-table-set! seen klass #t))
+          (when (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
+            (__atomic-struct-set! klass (+class-slot-interface+) #f (__memory-order-code release)))
+          (cond
+           ((__class-type-properties-ref klass)
+            => (lambda (props)
+                 (cond
+                  ((agetq subclasses: props)
+                   => (lambda (subclasses)
+                        (when (pair? subclasses)
+                          (unless seen
+                            (set! seen (make-gc-table 16))
+                            (gc-table-set! seen klass #t))
+                          (for-each walk subclasses))))))))))))
+
   (def (flush-caches! klass)
-    (when (&class-type-specializer klass)
-      (set! (&class-type-specializer klass) #f)
-      (when (class-type-sealed? klass)
-	(##unchecked-structure-set! klass (##fxand (##fxnot class-type-flag-sealed) (##type-flags klass))
-				    3 class::t bind-method!)))
-    ;; NOTE: we don't drop interface tables to avoid clobbering
-    ;;       existing implements declarations, except when
-    ;;       rebinding (to support repl development)
-    (when (and rebind? (&class-type-interface klass))
-      (set! (&class-type-interface klass) #f))
-
-    ;; subclasses also need to be flushed
-    (cond
-     ((&class-type-properties klass)
-      => (lambda (props)
-	   (cond
-	    ((agetq subclasses: props)
-	     =>
-	     (lambda (subclasses)
-	       (for-each flush-caches! subclasses))))))))
-
-  (def (bind! ht)
-    (if (and (not rebind?) (symbolic-table-ref ht id #f))
-      (error "method already bound" class: klass method: id)
+    (__do-inline-lock! __class-type-specializer-lock
       (begin
-        (symbolic-table-set! ht id proc)
-	;; drop specializers tables and unseal
-	(flush-caches! klass)
+        ;; Flush specializers BEFORE bumping epoch / flushing interfaces so no reader
+        ;; can observe the new epoch alongside stale specializer entries.
+        (flush-specializers! klass)
+        (__do-inline-lock! __class-type-interface-lock
+          (begin
+            (__mop-method-epoch-bump!)
+            ;; NOTE: we don't drop interface tables to avoid clobbering
+            ;;       existing implements declarations, except when
+            ;;       rebinding (to support repl development)
+            (when rebind?
+              (flush-interfaces! klass)))))))
+
+  (def (bind! old-ht)
+    ;; Only reject when an actual procedure is already bound (not 'unknown/'resolved memo tags).
+    (if (and old-ht (not rebind?) (procedure? (symbolic-table-ref old-ht id #f)))
+      (error "method already bound" class: klass method: id)
+      (let ((new-ht (if old-ht
+                      (raw-table-copy old-ht)
+                      (make-symbolic-table #f 0))))
+        ;; Populate private copy completely before release-publishing to
+        ;; lock-free readers, then bump epoch and drop stale derived caches.
+        (symbolic-table-set! new-ht id proc)
+        (__atomic-struct-set! klass (+class-slot-methods+) new-ht (__memory-order-code release))
+        (flush-caches! klass)
         (void))))
 
   (cond
    ((class-type? klass)
-    (let (ht (&class-type-methods klass))
-      (if ht
-        (bind! ht)
-        (let (ht (make-symbolic-table #f 0))
-          (&class-type-methods-set! klass ht)
-          (bind! ht)))))
+    (__do-inline-lock! __class-type-methods-lock
+      (bind! (__atomic-struct-ref klass (+class-slot-methods+) (__memory-order-code acquire)))))
    ((##type? klass)
     (bind-method! (__shadow-class klass) id proc rebind?))
    (else
@@ -1158,26 +1313,53 @@ namespace: #f
 (deftable method-specializer-table
   procedure-hash eq?)
 
+;; (`inv_RcuMethodSpecializerReadLockFreeAndLinearizable`):
+;; Lock-free RCU copy-on-write snapshot publication for `__method-specializers`.
+;; Readers (`__lookup-method-specializer`) perform a single acquire load with
+;; zero lock contention across SMP cores; writers (`bind-specializer!`) serialize
+;; on `__method-specializers-lock`, clone via `raw-table-copy`, and publish with
+;; release ordering.
 (def __method-specializers
-  (make-method-specializer-table/lock #f 0))
+  (make-method-specializer-table #f 0))
+(def __method-specializers-cell
+  (##vector __method-specializers))
+(def __method-specializers-lock
+  (__make-inline-lock))
 
 ;;; binds a specializer procedure for a method procedure
 (def (bind-specializer! method-proc specializer)
-  (method-specializer-table-set!/lock __method-specializers method-proc specializer))
+  (__do-inline-lock! __method-specializers-lock
+    (let* ((cur (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+           (next (raw-table-copy cur)))
+      (method-specializer-table-set! next method-proc specializer)
+      (__atomic-slot-exchange! __method-specializers-cell 0 next (__memory-order-code release))
+      (set! __method-specializers next)
+      (void))))
 
 (def (__lookup-method-specializer proc)
-  (method-specializer-table-ref/lock __method-specializers proc #f))
+  (let (tbl (__atomic-slot-load __method-specializers-cell 0 (__memory-order-code acquire)))
+    (method-specializer-table-ref tbl proc #f)))
 
 ;; Specializes all current class methods in the hierarchy
 ;; returns symbolic table mapping method => specialized procedure
 ;; the result is cached in the class-type specializer slot
 (def (specialize-class (klass : :class))
-  (cond
-   ((&class-type-specializer klass))
-   (else
-    (let (method-table (___specialize-class klass))
-      (set! (&class-type-specializer klass) method-table)
-      method-table))))
+  ;; Epoch-guarded single-winner release publication: if bind-method! bumps
+  ;; __mop-method-epoch-cell while ___specialize-class is executing outside the
+  ;; lock, reject the stale candidate and recompute against the new snapshot.
+  (let loop ()
+    (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+        (let* ((epoch (__mop-method-epoch))
+               (candidate (___specialize-class klass))
+               (published
+                (__do-inline-lock! __class-type-specializer-lock
+                  (or (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+                      (if (##fx= epoch (__mop-method-epoch))
+                        (begin
+                          (__atomic-struct-set! klass (+class-slot-specializer+) candidate (__memory-order-code release))
+                          candidate)
+                        #f)))))
+          (or published (loop))))))
 
 (def (__specialize-method klass method-table method proc)
   (cond
@@ -1209,7 +1391,7 @@ namespace: #f
       (let loop ((rest (class-precedence-list klass)))
         (match rest
           ([xklass . rest]
-           (alet (xmethod-table (&class-type-methods xklass))
+           (alet (xmethod-table (__atomic-struct-ref xklass (+class-slot-methods+) (__memory-order-code acquire)))
              (raw-table-for-each
               xmethod-table
               (cut __specialize-method klass method-table <> <>)))
@@ -1218,16 +1400,26 @@ namespace: #f
 
 ;;; class sealing
 (def (seal-class! (klass : :class))
-  (unless (class-type-sealed? klass)
-    (cond
-     ((class-type-metaclass? klass)
-      (call-method klass 'seal-class!)
-      (specialize-class klass))
-     ((find class-type-metaclass? (&class-type-precedence-list klass))
-      (error "cannot seal class that extends metaclass without a metaclass" klass))
-     (else
-      (specialize-class klass)))
-    (class-type-seal! klass)))
+  (let loop ()
+    (unless (class-type-sealed? klass)
+      (cond
+       ((class-type-metaclass? klass)
+        (call-method klass 'seal-class!)
+        (specialize-class klass))
+       ((find class-type-metaclass? (&class-type-precedence-list klass))
+        (error "cannot seal class that extends metaclass without a metaclass" klass))
+       (else
+        (specialize-class klass)))
+      ;; Set sealed flag only while specializer is still installed under
+      ;; __class-type-specializer-lock; retry if a concurrent bind-method!
+      ;; flushed specializer in between.
+      (unless (__do-inline-lock! __class-type-specializer-lock
+                (if (__atomic-struct-ref klass (+class-slot-specializer+) (__memory-order-code acquire))
+                  (begin
+                    (class-type-seal! klass)
+                    #t)
+                  #f))
+        (loop)))))
 
 ;; NB: 1. This implementation has quadratic complexity in the general case, but
 ;; 2. is somewhat simpler and slightly faster in the common case that has no
@@ -1259,8 +1451,16 @@ namespace: #f
 
 ;; shadow classes: these are system class automagically created for builtin types
 ;; to track their methods
+;; (`inv_RcuShadowClassPublishBeforeUse`, `inv_ShadowClassCanonicalSingleWinner`,
+;;           `inv_ShadowClassReadLockFree`):
+;; `__shadow-classes-cell` holds an immutable `symbolic-table` snapshot published via
+;; GC-barriered atomic release exchange. Fast-path lookups are 100% lock-free across all
+;; SMP VPs (eliminating global spinlock convoys on `class-of` for Gambit builtin structs),
+;; while rare cold misses serialize copy-on-write publication under `__shadow-classes-lock`.
 (def __shadow-classes
   (make-symbolic-table #f 0))
+(def __shadow-classes-cell
+  (##vector __shadow-classes))
 (def __shadow-classes-lock
   (__make-inline-lock))
 
@@ -1269,6 +1469,21 @@ namespace: #f
     (make-symbol (##type-name type) "::t"))
   (def (shadow-type-name type)
     (##type-name type))
+  (def (lookup-shadow-class type)
+    (let (tbl (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+      (symbolic-table-ref tbl (##type-id type) #f)))
+  (def (intern-shadow-class! type klass)
+    (__do-inline-lock! __shadow-classes-lock
+      (let (cur (__atomic-slot-load __shadow-classes-cell 0 (__memory-order-code acquire)))
+        (or (symbolic-table-ref cur (##type-id type) #f)
+            (let (next (raw-table-copy cur))
+              (symbolic-table-set! next (##type-id type) klass)
+              (__atomic-slot-exchange! __shadow-classes-cell 0 next (__memory-order-code release))
+              (set! __shadow-classes next)
+              klass)))))
+  ;; Construct shadow classes outside __shadow-classes-lock so exceptions or
+  ;; asynchronous thread-terminate! cannot poison the global lock; single-winner
+  ;; insert-if-absent guarantees one canonical class per type across SMP cores.
   (def (make-shadow-class type precedence-list)
     (let* ((super
             (if (pair? precedence-list)
@@ -1290,35 +1505,23 @@ namespace: #f
               properties ...]           ; properties
              #f                         ; constructor
              )))
-      (symbolic-table-set! __shadow-classes (##type-id type) klass)
-      klass))
+      (intern-shadow-class! type klass)))
 
-  (__lock-inline! __shadow-classes-lock)
-  (cond
-   ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-    => (lambda (klass)
-         (__unlock-inline! __shadow-classes-lock)
-         klass))
-   (else
-    (let loop ((super (##type-super type)) (hierarchy []))
-      (cond
-       ((not super)
-        (let loop ((rest hierarchy) (precedence-list []))
-          (match rest
-            ([type . rest]
-             (cond
-              ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-               => (lambda (klass)
-                    (loop rest (cons klass precedence-list))))
+  (or (lookup-shadow-class type)
+      (let loop ((super (##type-super type)) (hierarchy []))
+        (cond
+         ((not super)
+          (let loop ((rest hierarchy) (precedence-list []))
+            (match rest
+              ([t . rest]
+               (let (klass (or (lookup-shadow-class t)
+                               (make-shadow-class t precedence-list)))
+                 (loop rest (cons klass precedence-list))))
               (else
-               (let (klass (make-shadow-class type precedence-list))
-                 (loop rest (cons klass precedence-list))))))
-            (else
-             (let (klass (make-shadow-class type precedence-list))
-               (__unlock-inline! __shadow-classes-lock)
-               klass)))))
-       (else
-        (loop (##type-super super) (cons super hierarchy))))))))
+               (or (lookup-shadow-class type)
+                   (make-shadow-class type precedence-list))))))
+         (else
+          (loop (##type-super super) (cons super hierarchy)))))))
 
 ;; support for the type-of/class-of operators
 (cond-expand
@@ -1353,7 +1556,7 @@ END-C
               ((2)
                '#(fixnum subtyped stflonum haflonum special pair stflonum undefined))
               ((3)
-               '#(fixnum subtyped haflonum immedate-flonum special pair stflonum stflonum))
+               '#(fixnum subtyped haflonum stflonum special pair stflonum stflonum))
               ((4)
                '#(fixnum subtyped stflonum stflonum special pair stflonum stflonum))
               (else
@@ -1370,60 +1573,40 @@ END-C
    (def __subtype-class
      (make-vector 32 #f))
 
-   (def __char-class #f)
+   (def __char-class
+     (make-vector 1 #f))
 
    (def __special-class
      (make-vector 16 #f))
 
+   ;; Wait-free acquire fast path + single-winner GC-barriered CAS publication
+   ;; eliminates SMP data races and ARM64/SATB write-barrier races on first class-of.
+   (defrule (@atomic-cache-slot vec idx klass-expr)
+     (let ((__vec vec) (__idx idx))
+       (or (__atomic-slot-load __vec __idx (__memory-order-code acquire))
+           (let* ((__klass klass-expr)
+                  (__prev (__atomic-slot-cas! __vec __idx #f __klass (__memory-order-code release))))
+             (if __prev __prev __klass)))))
+
    (defrule (@primclass i klass-expr)
-     (cond
-      ((##vector-ref __primitive-class i))
-      (else
-       (let (klass klass-expr)
-         (##vector-set! __primitive-class i klass)
-         klass))))
+     (@atomic-cache-slot __primitive-class i klass-expr))
 
    (defrule (@boxvalues obj box-klass-espr values-klass-espr)
      (if (fx= (##values-length obj) 1)
-       (cond
-        ((##vector-ref __boxvalues-class 0))
-        (else
-         (let (klass box-klass-espr)
-           (##vector-set! __boxvalues-class 0 klass)
-           klass)))
-       (cond
-        ((##vector-ref __boxvalues-class 1))
-        (else
-         (let (klass values-klass-espr)
-           (##vector-set! __boxvalues-class 1 klass)
-           klass)))))
+       (@atomic-cache-slot __boxvalues-class 0 box-klass-espr)
+       (@atomic-cache-slot __boxvalues-class 1 values-klass-espr)))
 
    (defrule (@subclass st klass-expr)
-     (cond
-      ((##vector-ref __subtype-class st))
-      (else
-       (let (klass klass-expr)
-         (##vector-set! __subtype-class st klass)
-         klass))))
+     (@atomic-cache-slot __subtype-class st klass-expr))
 
    (defrule (@special obj char-klass-expr special-klass-expr)
      (let (x (##type-cast obj 0))
-       (if (fx> x 0)
-         ;; char
-         (cond
-          (__char-class)
-          (else
-           (let (klass char-klass-expr)
-             (set! __char-class klass)
-             klass)))
+       (if (fx>= x 0)
+         ;; char (including #\nul where (##type-cast #\nul 0) == 0)
+         (@atomic-cache-slot __char-class 0 char-klass-expr)
          ;; atom
          (let (t (fx- x))
-           (cond
-            ((##vector-ref __special-class t))
-            (else
-             (let (klass special-klass-expr)
-               (##vector-set! __special-class t klass)
-               klass)))))))
+           (@atomic-cache-slot __special-class t special-klass-expr)))))
 
    (def __class-of
      (let* ((len (vector-length __type))
@@ -1460,7 +1643,7 @@ END-C
                             (cond
                              ((##vector-ref __subtype-id st)
                               => (lambda (subtype-t)
-                                   (@subclass st (__system-class subtype-t))))
+                                   (__system-class subtype-t)))
                              (else
                               (error "unknown class" object: obj subtype: st)))))))))
                     ((eq? t 'special)

@@ -5,7 +5,7 @@ prelude: "../core"
 package: gerbil/runtime
 namespace: #f
 
-(import "gambit" "util" "mop")
+(import "gambit" "util" "table" "mop")
 (export #t)
 
 ;;; Exception classes
@@ -53,7 +53,150 @@ namespace: #f
                       where: ctx
                       irritants: [contract: contract-expr value: value])))
 
+(def (__raise-contract-violation-impl ctx contract-expr value)
+  (raise
+   (ContractViolation "contract violation"
+                      where: ctx
+                      irritants: [contract: contract-expr value: value])))
+
 (set! raise-contract-violation-error __raise-contract-violation-error)
+(set! __raise-contract-violation __raise-contract-violation-impl)
+
+;; Shared immutable closure factory for typed defclass/defstruct checked slot
+;; mutators with resolved class-type-info? value contracts.
+(def (__make-class-slot-checked-mutator klass slot obj-contract usetf val-pred nullable? val-contract ctx)
+  (unless (class-type? klass)
+    (error "expected class type" klass))
+  (unless (symbol? slot)
+    (error "expected slot symbol" slot))
+  (unless (procedure? usetf)
+    (error "expected unchecked mutator procedure" usetf))
+  (unless (or (not val-pred) (procedure? val-pred))
+    (error "expected predicate procedure or #f" val-pred))
+  (unless (boolean? nullable?)
+    (error "expected boolean nullable flag" nullable?))
+  (let (field (symbolic-table-ref (&class-type-slot-table klass) slot #f))
+    (unless field
+      (abort! (error "unknown slot" class: klass slot: slot)))
+    (defrules make-mutator ()
+      ((_ check-obj write-slot!)
+       (cond
+        ((not val-pred)
+         (lambda (obj val)
+           (if (check-obj obj)
+             (begin (write-slot! obj val) (void))
+             (begin (__raise-contract-violation ctx obj-contract obj) (void)))))
+        (nullable?
+         (lambda (obj val)
+           (if (check-obj obj)
+             (if (or (not val) (val-pred val))
+               (begin (write-slot! obj val) (void))
+               (begin (__raise-contract-violation ctx val-contract val) (void)))
+             (begin (__raise-contract-violation ctx obj-contract obj) (void)))))
+        (else
+         (lambda (obj val)
+           (if (check-obj obj)
+             (if (val-pred val)
+               (begin (write-slot! obj val) (void))
+               (begin (__raise-contract-violation ctx val-contract val) (void)))
+             (begin (__raise-contract-violation ctx obj-contract obj) (void))))))))
+    (cond
+     ((class-type-final? klass)
+      (let (type-id (&class-type-id klass))
+        (make-mutator
+         (lambda (o) (let () (declare (not safe)) (##structure-direct-instance-of? o type-id)))
+         (lambda (o v) (let () (declare (not safe)) (##unchecked-structure-set! o v field #f #f))))))
+     ((class-type-struct? klass)
+      (let (type-id (&class-type-id klass))
+        (make-mutator
+         (lambda (o) (let () (declare (not safe)) (##structure-instance-of? o type-id)))
+         (lambda (o v) (let () (declare (not safe)) (##unchecked-structure-set! o v field #f #f))))))
+     (else
+      (make-mutator
+       (lambda (o) (class-instance? klass o))
+       (lambda (o v) (usetf o v)))))))
+
+;; Shared immutable closure factory for plain positional typed defstruct
+;; constructors (no defaults, custom constructor method, or metaclass).
+;; `specs` is a flat vector of 3*N entries: (pred-or-#f nullable? contract-expr).
+(def (__make-struct-checked-constructor klass ctx specs)
+  (unless (and (class-type? klass) (class-type-struct? klass))
+    (error "expected struct class type" klass))
+  (unless (vector? specs)
+    (error "expected contract specifications vector" specs))
+  (let ((nfields (class-type-field-count klass))
+        (len (vector-length specs)))
+    (unless (fx= len (fx* nfields 3))
+      (error "struct constructor contract specification length mismatch"
+             class: klass fields: nfields length: len))
+    (let lp ((i 0))
+      (when (fx< i len)
+        (let ((pred (vector-ref specs i))
+              (nul  (vector-ref specs (fx+ i 1))))
+          (unless (or (not pred) (procedure? pred))
+            (error "expected slot contract predicate or #f" class: klass slot-index: (fxquotient i 3) value: pred))
+          (unless (boolean? nul)
+            (error "expected boolean nullable flag" class: klass slot-index: (fxquotient i 3) value: nul))
+          (lp (fx+ i 3)))))
+    (defrules check-arg! ()
+      ((_ idx val)
+       (let* ((base (let () (declare (not safe)) (##fx* idx 3)))
+              (pred (let () (declare (not safe)) (##vector-ref specs base))))
+         (when pred
+           (let (nul (let () (declare (not safe)) (##vector-ref specs (##fx+ base 1))))
+             (unless (or (and nul (not val)) (pred val))
+               (begin
+                 (__raise-contract-violation
+                  ctx
+                  (let () (declare (not safe)) (##vector-ref specs (##fx+ base 2)))
+                  val)
+                 (void))))))))
+    (case nfields
+      ((0) (lambda () (##structure klass)))
+      ((1) (lambda (a0)
+             (check-arg! 0 a0)
+             (##structure klass a0)))
+      ((2) (lambda (a0 a1)
+             (check-arg! 0 a0) (check-arg! 1 a1)
+             (##structure klass a0 a1)))
+      ((3) (lambda (a0 a1 a2)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2)
+             (##structure klass a0 a1 a2)))
+      ((4) (lambda (a0 a1 a2 a3)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2) (check-arg! 3 a3)
+             (##structure klass a0 a1 a2 a3)))
+      ((5) (lambda (a0 a1 a2 a3 a4)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2) (check-arg! 3 a3)
+             (check-arg! 4 a4)
+             (##structure klass a0 a1 a2 a3 a4)))
+      ((6) (lambda (a0 a1 a2 a3 a4 a5)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2) (check-arg! 3 a3)
+             (check-arg! 4 a4) (check-arg! 5 a5)
+             (##structure klass a0 a1 a2 a3 a4 a5)))
+      ((7) (lambda (a0 a1 a2 a3 a4 a5 a6)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2) (check-arg! 3 a3)
+             (check-arg! 4 a4) (check-arg! 5 a5) (check-arg! 6 a6)
+             (##structure klass a0 a1 a2 a3 a4 a5 a6)))
+      ((8) (lambda (a0 a1 a2 a3 a4 a5 a6 a7)
+             (check-arg! 0 a0) (check-arg! 1 a1) (check-arg! 2 a2) (check-arg! 3 a3)
+             (check-arg! 4 a4) (check-arg! 5 a5) (check-arg! 6 a6) (check-arg! 7 a7)
+             (##structure klass a0 a1 a2 a3 a4 a5 a6 a7)))
+      (else
+       (letrec ((ctor
+                 (lambda args
+                   (let lp ((rest args) (i 0))
+                     (cond
+                      ((null? rest)
+                       (unless (let () (declare (not safe)) (##fx= i nfields))
+                         (##raise-wrong-number-of-arguments-exception ctor args))
+                       (##apply ##structure (cons klass args)))
+                      ((let () (declare (not safe)) (##fx>= i nfields))
+                       (##raise-wrong-number-of-arguments-exception ctor args))
+                      (else
+                       (check-arg! i (let () (declare (not safe)) (##car rest)))
+                       (lp (let () (declare (not safe)) (##cdr rest))
+                           (let () (declare (not safe)) (##fx+ i 1)))))))))
+         ctor)))))
 
 (def contract-violation-error? ContractViolation?)
 
@@ -74,21 +217,29 @@ namespace: #f
 ;; redefine this to avoid clown shoes
 (def with-exception-catcher with-catch)
 
+(def __wrapping-runtime-exception? (make-parameter #f))
+
 (def (wrap-runtime-exception exn)
   (cond
    ((or (heap-overflow-exception? exn)   ; out of memory, don't allocate
-        (stack-overflow-exception? exn)) ; not safe to do much
+        (stack-overflow-exception? exn)  ; not safe to do much
+        (__wrapping-runtime-exception?)) ; prevent recursive exception wrapping under SMP
     exn)
-   ((Exception? exn)                    ; already has it if we want it
-    exn)
-   ((macro-exception? exn)              ; runtime emitted exception
-    (let (rte (RuntimeException exception: exn))
-      (##continuation-capture
-       (lambda (cont)
-         (unchecked-slot-set! rte 'continuation (##continuation-next cont))))
-      rte))
    (else
-    exn)))
+    (##parameterize1
+     __wrapping-runtime-exception? #t
+     (lambda ()
+       (cond
+        ((Exception? exn)                ; already has it if we want it
+         exn)
+        ((macro-exception? exn)          ; runtime emitted exception
+         (let (rte (RuntimeException exception: exn))
+           (##continuation-capture
+            (lambda (cont)
+              (unchecked-slot-set! rte 'continuation (##continuation-next cont))))
+           rte))
+        (else
+         exn)))))))
 
 ;; compatibility shims for existing code
 (def exception? Exception?)

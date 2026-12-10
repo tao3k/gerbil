@@ -11,9 +11,9 @@
    id: 'hash-table::t
    name: 'hash-table
    struct?: #t
-   super: [(quote-syntax :t)]
+   super: [(quote-syntax :object)]
    type-descriptor: (quote-syntax hash-table::t)
-   precedence-list: [(quote-syntax objectt::t)
+   precedence-list: [(quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -22,10 +22,9 @@
    id: 'gc-hash-table::t
    name: 'gc-hash-table
    struct?: #t
-   super: [(quote-syntax hash-table)]
+   super: [(quote-syntax :object)]
    type-descriptor: (quote-syntax gc-hash-table::t)
-   precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+   precedence-list: [(quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -37,7 +36,7 @@
    super: [(quote-syntax hash-table)]
    type-descriptor: (quote-syntax eq-hash-table::t)
    precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+		     (quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -49,7 +48,7 @@
    super: [(quote-syntax hash-table)]
    type-descriptor: (quote-syntax eqv-hash-table::t)
    precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+		     (quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -61,7 +60,7 @@
    super: [(quote-syntax hash-table)]
    type-descriptor: (quote-syntax symbol-hash-table::t)
    precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+		     (quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -73,7 +72,7 @@
    super: [(quote-syntax hash-table)]
    type-descriptor: (quote-syntax string-hash-table::t)
    precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+		     (quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))
 
@@ -85,6 +84,6 @@
    super: [(quote-syntax hash-table)]
    type-descriptor: (quote-syntax immediate-hash-table::t)
    precedence-list: [(quote-syntax hash-table::t)
-		     (quote-syntax objectt::t)
+		     (quote-syntax object::t)
 		     (quote-syntax t::t)]
    ))

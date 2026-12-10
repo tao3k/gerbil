@@ -2,129 +2,667 @@
 ;;; © vyzo
 ;;; read-write locks
 (import :std/error
-        :std/interface)
+        :std/interface
+        :gerbil/runtime/control
+        :gerbil/runtime/util
+        ./atomic
+        ./mutex-guard)
 (export RWLock RWLock?
         (rename: make-RWLock make-rwlock)
+        rwlock-readers
         rwlock-read-lock!
         rwlock-read-unlock!
         rwlock-write-lock!
         rwlock-write-unlock!
         with-read-lock
         with-write-lock
+        with-read-lock-released
         do-with-read-lock
         do-with-write-lock
         do-with-rwlock)
 
-(defstruct RWLock ((mx              :- :mutex)
-                   (rcv             :- :condvar)
-                   (wcv             :- :condvar)
-                   (readers         :- :fixnum)
+;; Per-processor cache-line-padded striped SMP RWLock (Linux percpu_rwsem style):
+;;   cells layout (each hot slot separated by 16 words = 128 bytes on 64-bit,
+;;   matching Apple Silicon L2 & x86_64 adjacent-line prefetch granularity):
+;;     cells[0]             : 3-bit state bitmask:
+;;                              bit 0 (1) = writer active (single source of truth;
+;;                                          uncontended CAS 0 -> 1 / 1 -> 0 skips rw.mx)
+;;                              bit 1 (2) = writer waiting (<==> rw.writers-waiting > 0, under rw.mx)
+;;                              bit 2 (4) = reader waiting (<==> rw.readers-waiting > 0, under rw.mx)
+;;     cells[16 + s*16]     : signed distributed reader count for stripe s
+;;                            (s = 0..nstripes-1, indexed by ##current-processor-id).
+;;
+;; Readers stay 100% wait-free/lock-free with ZERO shared cache-line writes, and
+;; uncontended writers acquire and release via a single SeqCst/release CAS on cells[0]
+;; with ZERO rw.mx mutex acquisitions (accelerating sockets, files, and locked tables).
+(def (%rwlock-next-pow2 (n : :fixnum))
+  => :fixnum
+  (let loop ((p 1))
+    (if (fx>= p n) p (loop (fxarithmetic-shift-left p 1)))))
+
+(defstruct RWLock ((sync            :- :t)
+                   (name            :- :t)
+                   (cells           :- :vector)
+                   (nstripes        :- :fixnum)
+                   (mask            :- :fixnum)
                    (writer          :- :thread)
-                   (writers-waiting :- :fixnum))
+                   (writers-waiting :- :fixnum)
+                   (readers-waiting :- :fixnum))
   final: #t
   constructor: :init!)
 
 (defmethod {:init! RWLock}
-  (lambda (self (name 'rwlock))
-    (let ((mx (make-mutex name))
-          (rcv (make-condition-variable (make-symbol name "-read-lock")))
-          (wcv (make-condition-variable (make-symbol name "-write-lock"))))
-      (set! self.mx mx)
-      (set! self.rcv rcv)
-      (set! self.wcv wcv)
-      (set! self.readers 0)
+  (lambda (self (name 'rwlock) (stripes #f))
+    (let* ((nstripes
+            (if (and (fixnum? stripes) (fx> stripes 0))
+              (%rwlock-next-pow2 (min 64 (:- stripes :fixnum)))
+              (let ((p (##current-vm-processor-count)))
+                (%rwlock-next-pow2 (min 64 (if (and (fixnum? p) (fx> p 0)) p 1))))))
+           (cells (make-vector (fx+ 16 (fxarithmetic-shift-left nstripes 4)) 0)))
+      ;; Defer mutex/condvar allocation until first slow-path contention (`%rwlock-ensure-sync!`)
+      ;; so uncontended sockets, files, and read-heavy tables allocate zero sync primitives.
+      (set! self.sync #f)
+      (set! self.name name)
+      (set! self.cells cells)
+      (set! self.nstripes nstripes)
+      (set! self.mask (fx- nstripes 1))
       (set! self.writer #f)
-      (set! self.writers-waiting 0))))
+      (set! self.writers-waiting 0)
+      (set! self.readers-waiting 0))))
+
+;; Lazy CAS installation of `#(mx rcv wcv)` strictly before any slow-path waiter
+;; publishes bit 1 (`writer_waiting`) or bit 2 (`reader_waiting`) in `cells[0]`.
+(def (%rwlock-ensure-sync! (rw :- RWLock))
+  => :vector
+  (let ((s (struct-atomic-ref RWLock rw sync acquire)))
+    (if s
+      (:- s :vector)
+      (let* ((nm rw.name)
+             (cand (vector (make-mutex nm)
+                           (make-condition-variable nm)
+                           (make-condition-variable nm)))
+             (prev (struct-atomic-cas! RWLock rw sync #f cand acquire-release)))
+        (:- (if prev prev cand) :vector)))))
+
+(definline (%rwlock-stripe-slot (mask :- :fixnum))
+  (fx+ 16 (fxarithmetic-shift-left (fxand (##current-processor-id) mask) 4)))
+
+;; Sum all per-processor reader stripes using the specified memory order code.
+;; Declared (not interrupts-enabled) because it is invoked while holding owned rw.mx.
+(def (%rwlock-sum-stripes (cells :- :vector) (nstripes :- :fixnum) (order-code :- :fixnum))
+  => :fixnum
+  (declare (not interrupts-enabled))
+  (let loop ((s 0) (idx 16) (acc 0))
+    (if (##fx< s nstripes)
+      (loop (##fx+ s 1)
+            (##fx+ idx 16)
+            (##fx+ acc (:- (__atomic-fx-load cells idx order-code) :fixnum)))
+      acc)))
+
+(def (rwlock-readers (rw : RWLock))
+  => :fixnum
+  (let ((total (%rwlock-sum-stripes rw.cells rw.nstripes (__memory-order-code acquire))))
+    (if (fx> total 0) total 0)))
+
+(def (%rwlock-maybe-wake-writer! (rw :- RWLock))
+  (declare (not interrupts-enabled))
+  (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+    (when sync
+      (let ((mx (:- (##vector-ref (:- sync :vector) 0) :mutex))
+            (wcv (:- (##vector-ref (:- sync :vector) 2) :condvar))
+            (cells rw.cells)
+            (nstripes rw.nstripes))
+        (with-internal-mutex-uninterruptible! mx
+          (let ((wake? (and (##fx> rw.writers-waiting 0)
+                            (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))))
+            (%mx-unlock! mx)
+            (when wake?
+              (%cv-signal! wcv))))))))
+
+;; Non-interruptible Dekker fast path: prevents an async interrupt between
+;; stripe fetch-add (+1) and rollback fetch-sub (-1) from stranding a phantom reader,
+;; and atomically stores `flag-val` into `flag-box[0]` when provided.
+(def (%rwlock-try-read-fast! (cells :- :vector) (mask :- :fixnum) flag-box flag-val)
+  (declare (not interrupts-enabled))
+  ;; Relaxed pre-check avoids dirtying stripe while writer is active/waiting;
+  ;; formal Dekker synchronization happens on the SeqCst fetch-add + SeqCst load below.
+  (if (##fx= (:- (__atomic-fx-load cells 0 (__memory-order-code relaxed)) :fixnum) 0)
+    (let ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##current-processor-id) mask) 4))))
+      ;; SeqCst fetch-add + SeqCst load pairs with writer's SeqCst fetch-ior of writer-waiting (2)
+      ;; or uncontended writer-active (1).
+      (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code sequentially-consistent))
+      (if (##fx= (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+        (begin
+          (when flag-box (##vector-set! flag-box 0 flag-val))
+          0)
+        (begin
+          ;; A writer became active or waiting concurrently: roll back on the
+          ;; exact same stripe atomically without interrupt escape.
+          (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent))
+          1)))
+    2))
+
+(def (%rwlock-read-lock-inner! (rw :- RWLock) held-box)
+  ;; Keep fast-path rollback + writer wake continuously uninterruptible (Model 45).
+  (let ((acquired?
+         (let ()
+           (declare (not interrupts-enabled))
+           (let ((rc (:- (%rwlock-try-read-fast! rw.cells rw.mask held-box #t) :fixnum)))
+             (cond
+              ((##fx= rc 0) #t)
+              ((##fx= rc 1)
+               (%rwlock-maybe-wake-writer! rw)
+               #f)
+              (else #f))))))
+    (unless acquired?
+      (%rwlock-read-lock-slow! rw held-box #t))))
 
 (def (rwlock-read-lock! (rw : RWLock))
-  (let loop ()
-    (mutex-lock! rw.mx)
-    (if (or rw.writer (fx> rw.writers-waiting 0))
-      (begin
-        (mutex-unlock! rw.mx rw.rcv)
-        (loop))
-      (begin
-        (set! rw.readers (fx+ rw.readers 1))
-        (mutex-unlock! rw.mx)))))
+  (%rwlock-read-lock-inner! rw #f))
+
+(def (%rwlock-read-lock-slow! (rw :- RWLock) flag-box flag-val)
+  (let* ((sync (%rwlock-ensure-sync! rw))
+         (cells rw.cells)
+         (mask rw.mask)
+         (mx (:- (##vector-ref sync 0) :mutex))
+         (rcv (:- (##vector-ref sync 1) :condvar))
+         (waiting? #f))
+    (unwind-protect!
+      (let slow-loop ()
+        (let ((acquired?
+               (with-internal-mutex-cancellable! mx
+                 ;; Publish bit 2 (reader_waiting) with SeqCst BEFORE testing bits 0..1
+                 ;; so no lock-free fast-path writer can CAS cells[0] 0 -> 1 concurrently.
+                 (unless waiting?
+                   (set! rw.readers-waiting (##fx+ rw.readers-waiting 1))
+                   (set! waiting? #t)
+                   (when (##fx= rw.readers-waiting 1)
+                     (__atomic-fx-fetch-ior! cells 0 4 (__memory-order-code sequentially-consistent))))
+                 (if (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum) 3) 0)
+                   (let ((slot (%rwlock-stripe-slot mask)))
+                     (__atomic-fx-fetch-add! cells slot 1 (__memory-order-code acquire-release))
+                     (when flag-box (##vector-set! flag-box 0 flag-val))
+                     (set! rw.readers-waiting (##fx- rw.readers-waiting 1))
+                     (set! waiting? #f)
+                     (when (##fx= rw.readers-waiting 0)
+                       (__atomic-fx-fetch-and! cells 0 -5 (__memory-order-code release)))
+                     (%mx-unlock! mx)
+                     #t)
+                   (begin
+                     (%cv-wait! mx rcv)
+                     #f)))))
+          (if acquired?
+            (void)
+            (slow-loop))))
+      (when waiting?
+        (with-internal-mutex-uninterruptible! mx
+          (when waiting?
+            (set! waiting? #f)
+            (set! rw.readers-waiting (##fx- rw.readers-waiting 1))
+            (when (##fx= rw.readers-waiting 0)
+              (__atomic-fx-fetch-and! cells 0 -5 (__memory-order-code release))))
+          (%mx-unlock! mx))))))
+
+(def (%rwlock-try-dec-any-stripe! (cells :- :vector) (mask :- :fixnum) (nstripes :- :fixnum))
+  (declare (not interrupts-enabled))
+  (let ((start (##fxand (##current-processor-id) mask)))
+    (let scan ((i 0))
+      (if (##fx< i nstripes)
+        (let ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##fx+ start i) mask) 4))))
+          (let cas-loop ((cur (:- (__atomic-fx-load cells slot (__memory-order-code acquire)) :fixnum)))
+            (if (##fx>= cur 1)
+              (let ((prev (:- (__atomic-fx-cas! cells slot cur (##fx- cur 1)
+                                                (__memory-order-code sequentially-consistent))
+                              :fixnum)))
+                (if (##fx= prev cur)
+                  #t
+                  (cas-loop prev)))
+              (scan (##fx+ i 1)))))
+        #f))))
+
+(def (%rwlock-read-unlock-under-sync! (rw :- RWLock) raise-unbalanced?)
+  ;; Slow path when no stripe had cur >= 1 lock-free (e.g. unbalanced unlock or
+  ;; concurrent cross-VP migration during scan). Never exposes a transient -1:
+  ;; freeze new fast-path readers via bit 1 under rw.mx, verify total > 0, and
+  ;; only decrement a stripe when total > 0 (Model 58).
+  (let* ((sync (%rwlock-ensure-sync! rw))
+         (cells rw.cells)
+         (mask rw.mask)
+         (nstripes rw.nstripes)
+         (mx (:- (##vector-ref sync 0) :mutex))
+         (rcv (:- (##vector-ref sync 1) :condvar))
+         (wcv (:- (##vector-ref sync 2) :condvar))
+         (unbalanced? #f))
+    (with-internal-mutex-uninterruptible! mx
+      (let* ((set-bit? (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 2) 0))
+             (_ (when set-bit?
+                  (__atomic-fx-fetch-ior! cells 0 2 (__memory-order-code sequentially-consistent))))
+             (wake-w? #f)
+             (wake-r? #f))
+        (let retry ()
+          (let ((total (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent))))
+            (if (##fx> total 0)
+              (if (%rwlock-try-dec-any-stripe! cells mask nstripes)
+                (when (and (##fx> rw.writers-waiting 0)
+                           (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))
+                  (set! wake-w? #t))
+                (retry))
+              (begin
+                (set! unbalanced? #t)
+                (when (and (##fx= total 0) (##fx> rw.writers-waiting 0))
+                  (set! wake-w? #t))))))
+        (when (and set-bit? (##fx= rw.writers-waiting 0))
+          (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release))
+          (when (and (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 1) 0)
+                     (##fx> rw.readers-waiting 0))
+            (set! wake-r? #t)))
+        (%mx-unlock! mx)
+        (when wake-w?
+          (%cv-signal! wcv))
+        (when wake-r?
+          (%cv-broadcast! rcv))))
+    (when (and unbalanced? raise-unbalanced?)
+      (raise-context-error rwlock-read-unlock! "rwlock is not read locked" rw))))
 
 (def (rwlock-read-unlock! (rw : RWLock))
-  (mutex-lock! rw.mx)
-  (let* ((readers rw.readers)
-         (readers-1 (fx- readers 1)))
-    (unless (fx> readers 0)
-      (mutex-unlock! rw.mx)
-      (raise-context-error rwlock-read-unlock! "rwlock is not read locked" rw))
-    (set! rw.readers readers-1)
-    (when (and (fx= readers-1 0) (fx> rw.writers-waiting 0))
-      (condition-variable-signal! rw.wcv))
-    (mutex-unlock! rw.mx)))
+  (let ((cells rw.cells)
+        (decremented? #f))
+    ;; Keep CAS stripe decrement + Dekker writer-waiting load + wake continuously
+    ;; uninterruptible (Models 45 & 58). CAS cur >= 1 -> cur - 1 never creates a
+    ;; transient negative stripe and preserves lazy rw.sync == #f when uncontended.
+    (let ()
+      (declare (not interrupts-enabled))
+      (when (%rwlock-try-dec-any-stripe! cells rw.mask rw.nstripes)
+        (set! decremented? #t)
+        (let ((ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
+          (when (##fx> (##fxand ws 2) 0)
+            (%rwlock-maybe-wake-writer! rw)))))
+    (unless decremented?
+      (%rwlock-read-unlock-under-sync! rw #t))
+    (void)))
+
+(def (%rwlock-write-lock-slow! (rw :- RWLock) held-box)
+  (let* ((sync (%rwlock-ensure-sync! rw))
+         (cells rw.cells)
+         (nstripes rw.nstripes)
+         (mx (:- (##vector-ref sync 0) :mutex))
+         (rcv (:- (##vector-ref sync 1) :condvar))
+         (wcv (:- (##vector-ref sync 2) :condvar))
+         (registered? #f))
+    (unwind-protect!
+      (let loop ()
+        (let ((acquired?
+               (with-internal-mutex-cancellable! mx
+                 (unless registered?
+                   (set! rw.writers-waiting (##fx+ rw.writers-waiting 1))
+                   (set! registered? #t)
+                   (when (##fx= rw.writers-waiting 1)
+                     ;; Publish writer-waiting bit (2) with SeqCst before observing reader stripes.
+                     (__atomic-fx-fetch-ior! cells 0 2 (__memory-order-code sequentially-consistent))))
+                 ;; Bit 0 of cells[0] is the single source of truth for writer ownership
+                 ;; (bit 1 is held by our writers-waiting >= 1 so no fast-path writer can race).
+                 (if (and (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum) 1) 0)
+                          (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))
+                   (begin
+                     (set! rw.writers-waiting (##fx- rw.writers-waiting 1))
+                     (set! registered? #f)
+                     ;; Set writer-active (1) BEFORE clearing writer-waiting (2) so bits 0..1
+                     ;; are never both 0 during handoff and no reader can sneak in.
+                     (__atomic-fx-fetch-ior! cells 0 1 (__memory-order-code acquire-release))
+                     (when (##fx= rw.writers-waiting 0)
+                       (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release)))
+                     (struct-atomic-set! RWLock rw writer (##current-thread) release)
+                     (when held-box (##vector-set! held-box 0 #t))
+                     (%mx-unlock! mx)
+                     #t)
+                   (begin
+                     (%cv-wait! mx wcv)
+                     #f)))))
+          (if acquired?
+            (void)
+            (loop))))
+      (when registered?
+        (with-internal-mutex-uninterruptible! mx
+          (if registered?
+            (begin
+              (set! registered? #f)
+              (set! rw.writers-waiting (##fx- rw.writers-waiting 1))
+              ;; Forward wakeup if another writer is still queued and lock is free,
+              ;; otherwise clear writer-waiting bit and broadcast queued readers.
+              (let* ((wactive? (##fx> (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum) 1) 0))
+                     (wake
+                      (cond
+                       ((##fx= rw.writers-waiting 0)
+                        (__atomic-fx-fetch-and! cells 0 -3 (__memory-order-code release))
+                        (if (and (##not wactive?) (##fx> rw.readers-waiting 0)) 2 0))
+                       ((and (##not wactive?)
+                             (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0))
+                        1)
+                       (else 0))))
+                (%mx-unlock! mx)
+                (cond
+                 ((##fx= wake 1) (%cv-signal! wcv))
+                 ((##fx= wake 2) (%cv-broadcast! rcv)))))
+            (%mx-unlock! mx)))))))
+
+;; Zero-___POLL, zero-mutex lock-free uncontended write-lock fast path:
+;; Claims cells[0] 0 -> 1 via SeqCst CAS and verifies all reader stripes == 0.
+;; If active readers exist, rolls back 1 -> 0 (or clears bit 0 under rw.mx if a
+;; waiter concurrently published bit 1/2) without ever leaking bit 0.
+(def (%rwlock-try-write-fast! (rw :- RWLock) held-box)
+  (declare (not interrupts-enabled))
+  (let ((cells rw.cells))
+    (if (##fx= (:- (__atomic-fx-cas! cells 0 0 1 (__memory-order-code sequentially-consistent)) :fixnum) 0)
+      (if (##fx= (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0)
+        (begin
+          (struct-atomic-set! RWLock rw writer (##current-thread) release)
+          (when held-box (##vector-set! held-box 0 #t))
+          #t)
+        (let ((prev (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum)))
+          (unless (or (##fx= prev 1) (##fx= (##fxand prev 1) 0))
+            (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+              (if sync
+                (let* ((sv (:- sync :vector))
+                       (mx (:- (##vector-ref sv 0) :mutex))
+                       (rcv (:- (##vector-ref sv 1) :condvar))
+                       (wcv (:- (##vector-ref sv 2) :condvar)))
+                  (with-internal-mutex-uninterruptible! mx
+                    (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release))
+                    (let ((wake
+                           (cond
+                            ((and (##fx> rw.writers-waiting 0)
+                                  (##fx= (%rwlock-sum-stripes cells rw.nstripes (__memory-order-code sequentially-consistent)) 0))
+                             1)
+                            ((and (##fx= rw.writers-waiting 0)
+                                  (##fx> rw.readers-waiting 0))
+                             2)
+                            (else 0))))
+                      (%mx-unlock! mx)
+                      (cond
+                       ((##fx= wake 1) (%cv-signal! wcv))
+                       ((##fx= wake 2) (%cv-broadcast! rcv))))))
+                (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release)))))
+          #f))
+      #f)))
+
+(def (%rwlock-write-lock-inner! (rw :- RWLock) held-box)
+  (unless (%rwlock-try-write-fast! rw held-box)
+    (%rwlock-write-lock-slow! rw held-box)))
 
 (def (rwlock-write-lock! (rw : RWLock))
-  (let loop ((waiting? #f))
-    (mutex-lock! rw.mx)
-    (cond
-     ((or (fx> rw.readers 0) rw.writer)
-      (unless waiting?
-        (set! rw.writers-waiting (fx+ rw.writers-waiting 1)))
-      (mutex-unlock! rw.mx rw.wcv)
-      (loop #t))
-     (else
-      (when waiting?
-        (set! rw.writers-waiting (fx- rw.writers-waiting 1)))
-      (set! rw.writer (current-thread))
-      (mutex-unlock! rw.mx)))))
+  (%rwlock-write-lock-inner! rw #f))
 
 (def (rwlock-write-unlock! (rw : RWLock))
-  (mutex-lock! rw.mx)
-  (unless rw.writer
-    (mutex-unlock! rw.mx)
-    (raise-context-error rwlock-write-unlock! "rwlock is not write locked" rw))
-  (set! rw.writer #f)
-  (if (fx> rw.writers-waiting 0)
-    (condition-variable-signal! rw.wcv)
-    (condition-variable-broadcast! rw.rcv))
-  (mutex-unlock! rw.mx))
+  (let ((cells rw.cells)
+        (err? #f))
+    (let ()
+      (declare (not interrupts-enabled))
+      (if (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 1) 1)
+        (begin
+          (struct-atomic-set! RWLock rw writer #f relaxed)
+          (let ((prev (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum)))
+            (unless (##fx= prev 1)
+              (if (##fx= (##fxand prev 1) 0)
+                (set! err? #t)
+                (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+                  (if sync
+                    (let* ((sv (:- sync :vector))
+                           (mx (:- (##vector-ref sv 0) :mutex))
+                           (rcv (:- (##vector-ref sv 1) :condvar))
+                           (wcv (:- (##vector-ref sv 2) :condvar)))
+                      (with-internal-mutex-uninterruptible! mx
+                        (if (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 1) 1)
+                          (let ((wake
+                                 (begin
+                                   (struct-atomic-set! RWLock rw writer #f relaxed)
+                                   (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release))
+                                   (cond
+                                    ((##fx> rw.writers-waiting 0) 1)
+                                    ((##fx> rw.readers-waiting 0) 2)
+                                    (else 0)))))
+                            (%mx-unlock! mx)
+                            (cond
+                             ((##fx= wake 1) (%cv-signal! wcv))
+                             ((##fx= wake 2) (%cv-broadcast! rcv))))
+                          (begin
+                            (set! err? #t)
+                            (%mx-unlock! mx)))))
+                    (set! err? #t)))))))
+        (set! err? #t)))
+    (when err?
+      (raise-context-error rwlock-write-unlock! "rwlock is not write locked" rw))
+    (void)))
 
 ;; Pair only completed entry with exit; entry may itself release a read lock.
-(defrule (do-with-rwlock rw expr enter! exit!)
-  (let (handler (current-exception-handler))
-    (enter! rw)
-    (with-exception-handler
-     (lambda (e)
-       (with-catch void
-         (lambda ()
-           (exit! rw)
-           (handler e)))
-       ;; if the handler returns here the state is inconsistent -- we need to bail
-       (##thread-end-with-uncaught-exception! e))
-     (lambda ()
-       (let (result expr)
-         (exit! rw)
-         result)))))
+;; Guard body with SRFI-226 runtime continuation barrier so delimited captures
+;; cannot escape or re-enter the critical section without balancing unlock.
+;; Standard read/write/inverse-read scopes dispatch directly to atomic flag-box
+;; helpers (`with-read-lock`, `with-write-lock`, `with-read-lock-released`) so
+;; async `##thread-intr!` cannot leak locks, double-unlock, or corrupt stripes.
+(defrules do-with-rwlock (rwlock-read-lock! rwlock-read-unlock! rwlock-write-lock! rwlock-write-unlock!)
+  ((_ rw expr rwlock-read-lock! rwlock-read-unlock!)
+   (with-read-lock rw (lambda () expr)))
+  ((_ rw expr rwlock-write-lock! rwlock-write-unlock!)
+   (with-write-lock rw (lambda () expr)))
+  ((_ rw expr rwlock-read-unlock! rwlock-read-lock!)
+   (with-read-lock-released rw (lambda () expr)))
+  ((_ rw expr enter! exit!)
+   (let ((__rw rw)
+         (handler (current-exception-handler))
+         (entered? #f))
+     (with-exception-handler
+      (lambda (e)
+        (declare (not interrupts-enabled))
+        (when entered?
+          (set! entered? #f)
+          (exit! __rw))
+        (handler e)
+        ;; if a non-abortive handler returns here the state is inconsistent -- we need to bail
+        (##thread-end-with-uncaught-exception! e))
+      (lambda ()
+        (enter! __rw)
+        (set! entered? #t)
+        (let (result (__call-with-runtime-barrier (lambda () expr)))
+          (when entered?
+            (set! entered? #f)
+            (exit! __rw))
+          result))))))
 
 (defrules do-with-read-lock ()
   ((_ rw expr)
-   (do-with-rwlock rw expr rwlock-read-lock! rwlock-read-unlock!))
+   (with-read-lock rw (lambda () expr)))
   ((_ rw expr ~ type)
    (and (identifier? #'~)
         (member #'~ '(: :-) free-identifier=?))
-   (~ (do-with-rwlock rw expr rwlock-read-lock! rwlock-read-unlock!)
+   (~ (with-read-lock rw (lambda () expr))
       type)))
 
 (defrules do-with-write-lock ()
   ((_ rw expr)
-   (do-with-rwlock rw expr rwlock-write-lock! rwlock-write-unlock!))
+   (with-write-lock rw (lambda () expr)))
   ((_ rw expr ~ type)
    (and (identifier? #'~)
         (member #'~ '(: :-) free-identifier=?))
-   (~ (do-with-rwlock rw expr rwlock-write-lock! rwlock-write-unlock!)
+   (~ (with-write-lock rw (lambda () expr))
       type)))
 
+;; Atomic non-interruptible check-and-unlock helpers for async-interrupt-safe
+;; with-read-lock / with-write-lock (zero window between lock acquisition/release
+;; and held-box flag update, and zero interrupt abort during contended wakeup/unlock).
+(def (%rwlock-read-unlock-if-held! (rw :- RWLock) held-box)
+  (let ((cells rw.cells)
+        (mask rw.mask)
+        (nstripes rw.nstripes))
+    (declare (not interrupts-enabled))
+    (when (##vector-ref held-box 0)
+      (##vector-set! held-box 0 #f)
+      (if (%rwlock-try-dec-any-stripe! cells mask nstripes)
+        (let ((ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
+          (when (##fx> (##fxand ws 2) 0)
+            (%rwlock-maybe-wake-writer! rw)))
+        (%rwlock-read-unlock-under-sync! rw #f)))))
+
+(def (%rwlock-write-unlock-if-held! (rw :- RWLock) held-box)
+  (let ((cells rw.cells)
+        (self (##current-thread)))
+    (declare (not interrupts-enabled))
+    (when (##vector-ref held-box 0)
+      ;; Atomically verify and release ownership so an early manual write-unlock
+      ;; inside with-write-lock never dereferences a null rw.sync or steals
+      ;; another writer's lock (Model 58).
+      (if (##eq? (struct-atomic-cas! RWLock rw writer self #f acquire-release) self)
+        (let ((prev (:- (__atomic-fx-cas! cells 0 1 0 (__memory-order-code acquire-release)) :fixnum)))
+          (if (or (##fx= prev 1) (##fx= (##fxand prev 1) 0))
+            (##vector-set! held-box 0 #f)
+            (let ((sync (struct-atomic-ref RWLock rw sync acquire)))
+              (if sync
+                (let* ((sv (:- sync :vector))
+                       (mx (:- (##vector-ref sv 0) :mutex))
+                       (rcv (:- (##vector-ref sv 1) :condvar))
+                       (wcv (:- (##vector-ref sv 2) :condvar)))
+                  (with-internal-mutex-uninterruptible! mx
+                    (let ((wake
+                           (if (##vector-ref held-box 0)
+                             (begin
+                               ;; Clear held-box ONLY while holding mx alongside bit 0 = 0
+                               ;; so an async interrupt during contended mx wait can never lose unlock.
+                               (##vector-set! held-box 0 #f)
+                               (if (##fx= (##fxand (:- (__atomic-fx-load cells 0 (__memory-order-code acquire)) :fixnum) 1) 1)
+                                 (begin
+                                   (struct-atomic-set! RWLock rw writer #f relaxed)
+                                   (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release))
+                                   (cond
+                                    ((##fx> rw.writers-waiting 0) 1)
+                                    ((##fx> rw.readers-waiting 0) 2)
+                                    (else 0)))
+                                 0))
+                             0)))
+                      (%mx-unlock! mx)
+                      (cond
+                       ((##fx= wake 1) (%cv-signal! wcv))
+                       ((##fx= wake 2) (%cv-broadcast! rcv))))))
+                (begin
+                  (__atomic-fx-fetch-and! cells 0 -2 (__memory-order-code release))
+                  (##vector-set! held-box 0 #f))))))
+        (##vector-set! held-box 0 #f)))))
+
 (def (with-read-lock (rw : RWLock) (proc : :procedure))
-  (do-with-read-lock rw (proc)))
+  (let ((handler (current-exception-handler))
+        (held-box (vector #f)))
+    (with-exception-handler
+     (lambda (e)
+       (declare (not interrupts-enabled))
+       (%rwlock-read-unlock-if-held! rw held-box)
+       (handler e)
+       ;; if a non-abortive handler returns here the state is inconsistent -- we need to bail
+       (##thread-end-with-uncaught-exception! e))
+     (lambda ()
+       (%rwlock-read-lock-inner! rw held-box)
+       (let (result (__call-with-runtime-barrier proc))
+         (%rwlock-read-unlock-if-held! rw held-box)
+         result)))))
 
 (def (with-write-lock (rw : RWLock) (proc : :procedure))
-  (do-with-write-lock rw (proc)))
+  (let ((handler (current-exception-handler))
+        (held-box (vector #f)))
+    (with-exception-handler
+     (lambda (e)
+       (declare (not interrupts-enabled))
+       (%rwlock-write-unlock-if-held! rw held-box)
+       (handler e)
+       ;; if a non-abortive handler returns here the state is inconsistent -- we need to bail
+       (##thread-end-with-uncaught-exception! e))
+     (lambda ()
+       (%rwlock-write-lock-inner! rw held-box)
+       (let (result (__call-with-runtime-barrier proc))
+         (%rwlock-write-unlock-if-held! rw held-box)
+         result)))))
+
+(def (%rwlock-read-release-into! (rw :- RWLock) rel-box)
+  (let ((cells rw.cells)
+        (mask rw.mask))
+    (declare (not interrupts-enabled))
+    (##vector-set! rel-box 0 #t)
+    (let* ((slot (##fx+ 16 (##fxarithmetic-shift-left (##fxand (##current-processor-id) mask) 4)))
+           (_ (__atomic-fx-fetch-sub! cells slot 1 (__memory-order-code sequentially-consistent)))
+           (ws (:- (__atomic-fx-load cells 0 (__memory-order-code sequentially-consistent)) :fixnum)))
+      (when (##fx> (##fxand ws 2) 0)
+        (let* ((sync (:- (struct-atomic-ref RWLock rw sync acquire) :vector))
+               (mx (:- (##vector-ref sync 0) :mutex))
+               (wcv (:- (##vector-ref sync 2) :condvar))
+               (nstripes rw.nstripes))
+          (with-internal-mutex-uninterruptible! mx
+            (let ((wake-w? (and (##fx= (%rwlock-sum-stripes cells nstripes (__memory-order-code sequentially-consistent)) 0)
+                                (##fx> rw.writers-waiting 0))))
+              (%mx-unlock! mx)
+              (when wake-w?
+                (%cv-signal! wcv)))))))))
+
+(def (%rwlock-read-reacquire-slow! (rw :- RWLock) rel-box init-rc reraise?)
+  (let ((has-err? #f)
+        (err-val #f)
+        (need-wake? (##fx= init-rc 1)))
+    (let loop ()
+      (when (##vector-ref rel-box 0)
+        (##continuation-capture
+         (lambda (cont)
+           (##with-exception-handler
+            (lambda (e)
+              (declare (not interrupts-enabled))
+              (unless has-err?
+                (set! has-err? #t)
+                (set! err-val e))
+              (##continuation-return cont #f))
+            (lambda ()
+              (when need-wake?
+                (let ()
+                  (declare (not interrupts-enabled))
+                  (set! need-wake? #f)
+                  (%rwlock-maybe-wake-writer! rw)))
+              (when (##vector-ref rel-box 0)
+                (%rwlock-read-lock-slow! rw rel-box #f))))))
+        (when (##vector-ref rel-box 0)
+          (loop))))
+    (when (and reraise? has-err?)
+      (raise err-val))))
+
+(def (%rwlock-read-reacquire-if-released! (rw :- RWLock) rel-box reraise?)
+  ;; Keep fast-path rollback + writer wake continuously uninterruptible (Model 53),
+  ;; matching %rwlock-read-lock-inner! so async interrupts never strand a waiting writer.
+  (let ((fast-state
+         (let ()
+           (declare (not interrupts-enabled))
+           (if (##not (##vector-ref rel-box 0))
+             0
+             (let ((rc (:- (%rwlock-try-read-fast! rw.cells rw.mask rel-box #f) :fixnum)))
+               (cond
+                ((##fx= rc 0) 0)
+                ((##fx= rc 1)
+                 (%rwlock-maybe-wake-writer! rw)
+                 2)
+                (else 2)))))))
+    (unless (##fx= (:- fast-state :fixnum) 0)
+      (%rwlock-read-reacquire-slow! rw rel-box fast-state reraise?))))
+
+;; Async-interrupt-safe inverse read scope (temporarily relinquishes a held read lock
+;; while executing `proc`, e.g. blocking on socket I/O so another thread can close the
+;; socket, then restores the read lock on both normal return and exception unwind with
+;; zero double-unlock or double-reacquire windows).
+(def (with-read-lock-released (rw : RWLock) (proc : :procedure))
+  (let ((handler (current-exception-handler))
+        (rel-box (vector #f)))
+    (with-exception-handler
+     (lambda (e)
+       (declare (not interrupts-enabled))
+       (%rwlock-read-reacquire-if-released! rw rel-box #f)
+       (handler e)
+       ;; if a non-abortive handler returns here the state is inconsistent -- we need to bail
+       (##thread-end-with-uncaught-exception! e))
+     (lambda ()
+       (%rwlock-read-release-into! rw rel-box)
+       (let (result (__call-with-runtime-barrier proc))
+         (%rwlock-read-reacquire-if-released! rw rel-box #t)
+         result)))))
 
 ;; methods for the Locker interface
 (implement Locker RWLock
@@ -132,3 +670,8 @@
   (read-unlock!  __rwlock-read-unlock!)
   (write-lock!   __rwlock-write-lock!)
   (write-unlock! __rwlock-write-unlock!))
+
+;; Scoped async-interrupt-safe Locker hooks used by locked-hash-table to bypass
+;; dynamic-wind overhead and close contended-before-thunk lock leak windows.
+(bind-method! RWLock::t 'Locker::with-read-lock __with-read-lock)
+(bind-method! RWLock::t 'Locker::with-write-lock __with-write-lock)

@@ -2,7 +2,8 @@
 ;;; © vyzo
 ;;; logging abstractions
 (import :std/time/precise
-        :std/list/walist)
+        :std/list/walist
+        :std/sync/atomic)
 (export #t)
 
 ;; log records
@@ -36,11 +37,13 @@
   interface: Logger)
 
 (defmethod {level BasicLogger}
-  &BasicLogger-level
+  (lambda (self)
+    (:- (struct-atomic-ref BasicLogger self level acquire) :fixnum))
   interface: Logger)
 
 (defmethod {set-level! BasicLogger}
-  &BasicLogger-level-set!
+  (lambda (self level)
+    (struct-atomic-set! BasicLogger self level level release))
   interface: Logger)
 
 ;; log directory

@@ -9,7 +9,10 @@
         :std/os/signal
         (only-in :std/os/socket SocketConnectError?)
         (only-in :std/time/timeout timeout->deadline timeout->abs-timeout)
-        :std/net/request)
+        :std/sync/barrier
+        :std/io/tempfile
+        :std/net/request
+        :gerbil/tools/gxhttpd/config)
 (export gxhttpd-server-test test-setup! test-cleanup!)
 
 (def httpd-process #f)
@@ -86,4 +89,68 @@
     (test-case "/does-not-exist"
       (let (req (http-get "http://127.0.0.1:8080/does-not-exist"))
         (check (request-status req) => 404)
-        (request-close req)))))
+        (request-close req)))
+    (test-case "SMP concurrent dynamic-mux cache and servlet burst"
+      (let* ((vm-cores (##current-vm-processor-count))
+             (build-cores (let ((s (getenv "GERBIL_BUILD_CORES" #f)))
+                            (let ((v (and s (string->number s))))
+                              (if (and (fixnum? v) (fx> v 0)) v 0))))
+             (cores (max 4 (if (fx> vm-cores 1) vm-cores build-cores)))
+             (nworkers (fx* 2 cores))
+             (expected-index (read-file-string (path-expand "content/index.html" test-directory)))
+             (bar (make-barrier (fx+ nworkers 1)))
+             (workers
+              (let mk ((i 0) (acc []))
+                (if (fx< i nworkers)
+                  (mk (fx+ i 1)
+                      (cons
+                       (spawn/name `(gxhttpd-smp-cli ,i)
+                         (lambda ()
+                           (barrier-post! bar)
+                           (barrier-wait! bar)
+                           (let lp ((k 0))
+                             (when (fx< k 6)
+                               (case (fxmodulo (fx+ i k) 4)
+                                 ((0)
+                                  (let (req (http-get "http://127.0.0.1:8080/"))
+                                    (unless (and (= (request-status req) 200)
+                                                 (equal? (request-text req) expected-index))
+                                      (error "unexpected / response" (request-status req)))))
+                                 ((1)
+                                  (let (req (http-get "http://127.0.0.1:8080/handler"))
+                                    (unless (= (request-status req) 200)
+                                      (error "unexpected /handler response" (request-status req)))
+                                    (request-close req)))
+                                 ((2)
+                                  (let (req (http-get "http://127.0.0.1:8080/servlets/hello.ss"))
+                                    (unless (= (request-status req) 200)
+                                      (error "unexpected servlet response" (request-status req)))
+                                    (request-close req)))
+                                 (else
+                                  (let (req (http-get (string-append "http://127.0.0.1:8080/missing-" (number->string i) "-" (number->string k))))
+                                    (unless (= (request-status req) 404)
+                                      (error "unexpected 404 response" (request-status req)))
+                                    (request-close req))))
+                               (lp (fx+ k 1))))
+                           'ok))
+                       acc))
+                  acc))))
+        (barrier-post! bar)
+        (barrier-wait! bar)
+        (for-each (lambda (th) (check (thread-join! th 15.0) => 'ok)) workers)))
+
+    (test-case "httpd-config-path honors custom base and symlink escape outside root is blocked"
+      (check (httpd-config-path "/custom/base") => "/custom/base/httpd/config")
+      (let* ((outside (make-temporary-file-name "gxhttpd-outside"))
+             (link (path-expand "content/escape-link.txt" test-directory)))
+        (unwind-protect
+          (begin
+            (call-with-output-file outside (lambda (p) (display "secret" p)))
+            (when (file-exists? link) (delete-file link))
+            (create-symbolic-link outside link)
+            (let ((req (http-get "http://127.0.0.1:8080/escape-link.txt")))
+              (check (request-status req) => 404)
+              (request-close req)))
+          (begin
+            (ignore-errors (when (file-exists? link) (delete-file link)))
+            (ignore-errors (when (file-exists? outside) (delete-file outside)))))))))

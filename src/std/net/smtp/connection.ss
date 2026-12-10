@@ -3,6 +3,7 @@
 ;;; SMTP connection setup and STARTTLS
 (import :std/error
         :std/io
+        :std/io/bio/buffer
         :std/net/address
         (only-in :std/net/address/parser string->dns-address)
         :std/net/ssl
@@ -12,6 +13,16 @@
         ./client
         ./data)
 (export smtp-connect (struct-out smtp-connection))
+
+(def (ehlo-starttls-line? (line : :string))
+  => :boolean
+  (let ((len (string-length line)))
+    (and (fx>= len 12)
+         (string-ci=? (substring line 4 12) "STARTTLS")
+         (let loop ((i 12))
+           (or (fx= i len)
+               (and (char=? (string-ref line i) #\space)
+                    (loop (fx+ i 1))))))))
 
 (defstruct (smtp-connection client-session)
   ((ehlo : :list))
@@ -45,40 +56,54 @@
           (timeout->deadline
            (if (IOTimeout? timeo) timeo (IOTimeout timeo))))
          (input-timeout (if (IOTimeout? itimeo) itimeo (IOTimeout itimeo)))
-         (sock (tcp-connect (resolve->endpoint addr) deadline)))
-    (using (conn (make-smtp-connection sock
-                                       (open-buffered-reader (StreamSocket-reader sock))
-                                       (smtp-data-writer
-                                        (open-buffered-writer (StreamSocket-writer sock)))
-                                       #f [])
-                 :- smtp-connection)
-      (try
-       (set! conn.this (SMTP conn))
-       (conn.sock.set-input-timeout! input-timeout)
-       (smtp-expect (conn.this.read-lines) "220")
-       (set! conn.ehlo (smtp-expect (conn.this.EHLO domain) "250"))
-       (let (starttls?
-             (ormap (lambda (line)
-                      (and (fx>= (string-length line) 4)
-                           (string-ci=? (substring line 4 (string-length line))
-                                        "STARTTLS")))
-                    (cdr conn.ehlo)))
-         (cond
-          ((and tls starttls?)
-           (smtp-expect (conn.this.STARTTLS) "220")
-           (unless (fxzero? (conn.reader.available))
-             (raise-io-error smtp-connect "Unexpected buffered plaintext after STARTTLS"))
-           (session-put-socket!
-            conn (ssl-client-upgrade conn.sock
-                                     timeout: (if (IOTimeout? timeo) timeo (IOTimeout timeo))
-                                     context: context
-                                     host: (resolve->host addr)))
-           (conn.sock.set-input-timeout! input-timeout)
-           ;; TLS discards the pre-upgrade capabilities; EHLO starts afresh.
-           (set! conn.ehlo (smtp-expect (conn.this.EHLO domain) "250")))
-          ((eq? tls #t)
-           (raise-io-error smtp-connect "SMTP server does not advertise STARTTLS" address))))
-       conn.this
-       (catch (e)
-         (ignore-errors (conn.sock.close))
-         (raise e))))))
+         (sock #f)
+         (reader #f)
+         (writer #f)
+         (conn #f)
+         (handed-off? #f))
+    (:- (unwind-protect
+          (begin
+            (set! sock (tcp-connect (resolve->endpoint addr) deadline))
+            (set! reader (open-buffered-reader (StreamSocket-reader sock)))
+            (set! writer (open-buffered-writer (StreamSocket-writer sock)))
+            (set! conn (make-smtp-connection sock
+                                             reader
+                                             (smtp-data-writer writer)
+                                             #f []))
+            (using (conn conn :- smtp-connection)
+              (set! conn.this (SMTP conn))
+              ;; Enforce overall connect deadline across greeting, EHLO, and STARTTLS.
+              (conn.sock.set-input-timeout! deadline)
+              (conn.sock.set-output-timeout! deadline)
+              (smtp-expect (conn.this.read-lines) "220")
+              (set! conn.ehlo (smtp-expect (conn.this.EHLO domain) "250"))
+              (let (starttls? (ormap ehlo-starttls-line? (cdr conn.ehlo)))
+                (cond
+                 ((and tls starttls?)
+                  (smtp-expect (conn.this.STARTTLS) "220")
+                  (unless (fxzero? (conn.reader.available))
+                    (raise-io-error smtp-connect "Unexpected buffered plaintext after STARTTLS"))
+                  (let (tls-sock #f)
+                    (set! tls-sock (ssl-client-upgrade conn.sock
+                                                       timeout: deadline
+                                                       context: context
+                                                       host: (resolve->host addr)))
+                    (session-put-socket! conn tls-sock))
+                  (conn.sock.set-input-timeout! deadline)
+                  (conn.sock.set-output-timeout! deadline)
+                  ;; TLS discards the pre-upgrade capabilities; EHLO starts afresh.
+                  (set! conn.ehlo (smtp-expect (conn.this.EHLO domain) "250")))
+                 ((eq? tls #t)
+                  (raise-io-error smtp-connect "SMTP server does not advertise STARTTLS" address))))
+              (conn.sock.set-input-timeout! input-timeout)
+              (conn.sock.set-output-timeout! !NoTimeout)
+              (set! handed-off? #t)
+              conn.this))
+          (unless handed-off?
+            (if conn
+              (session-close! conn)
+              (begin
+                (when sock (ignore-errors (StreamSocket-close sock)))
+                (when reader (ignore-errors (Closer-close reader)))
+                (when writer (ignore-errors (Closer-close writer)))))))
+        SMTP)))

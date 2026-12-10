@@ -1,4 +1,2 @@
-(declare (block) (standard-bindings) (extended-bindings))
-(begin
-  (load-module "gerbil/core/expander")
-  (load-module "gerbil/expander/common~0"))
+(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 0))
+(begin (load-module "gerbil/core/expander") (load-module "gerbil/expander/common~0"))

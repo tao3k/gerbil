@@ -85,9 +85,16 @@
 ;; call string-port-input-buffer-detach! to restore unread bytes when done.
 (def (open-string-port-buffered-reader (port : :port) (buffer-or-size default-buffer-size))
   => BufferedReader
+  (when (if (u8vector? buffer-or-size)
+          (fx< (u8vector-length buffer-or-size) 4)
+          (and (fixnum? buffer-or-size) (fx< buffer-or-size 4)))
+    (raise-bad-argument open-string-port-buffered-reader "buffer size >= 4" buffer-or-size))
   (let* ((buf     (get-u8vector-buffer buffer-or-size))
          (cached? (not (u8vector? buffer-or-size)))
          (cbuf    (make-string (fxmax 1 (fxquotient (u8vector-length buf) 4)))))
+    (when (fx< (u8vector-length buf) 4)
+      (when cached? (buffer-cache.put! buf))
+      (raise-bad-argument open-string-port-buffered-reader "buffer size >= 4" buffer-or-size))
     (BufferedReader
      (make-string-port-input-buffer buf #f cached? 0 0 port cbuf))))
 
@@ -110,9 +117,17 @@
    ((u8vector? pre-reader)
     (open-memory-buffered-reader pre-reader #f))
    ((is-Reader? pre-reader)
-    (let ((buffer (get-u8vector-buffer buffer-or-size))
-          (reader (Reader pre-reader)))
-      (open-source-buffered-reader reader buffer (not (u8vector? buffer-or-size)))))
+    (let* ((reader  (Reader pre-reader))
+           (cached? (not (u8vector? buffer-or-size)))
+           (buffer  (get-u8vector-buffer buffer-or-size))
+           (ok?     #f))
+      (:- (unwind-protect
+            (let (res (open-source-buffered-reader reader buffer cached?))
+              (set! ok? #t)
+              res)
+            (when (and (not ok?) cached?)
+              (buffer-cache.put! buffer)))
+          BufferedReader)))
    ((input-port? pre-reader)
     (open-input-port-buffered-reader pre-reader))
    ((string? pre-reader)
@@ -128,9 +143,17 @@
    ((is-BufferedWriter? pre-writer)
     (BufferedWriter pre-writer))
    ((is-Writer? pre-writer)
-    (let ((writer (Writer pre-writer))
-          (buffer (get-u8vector-buffer buffer-or-size)))
-      (open-sink-buffered-writer pre-writer buffer (not (u8vector? buffer-or-size)))))
+    (let* ((writer  (Writer pre-writer))
+           (cached? (not (u8vector? buffer-or-size)))
+           (buffer  (get-u8vector-buffer buffer-or-size))
+           (ok?     #f))
+      (:- (unwind-protect
+            (let (res (open-sink-buffered-writer writer buffer cached?))
+              (set! ok? #t)
+              res)
+            (when (and (not ok?) cached?)
+              (buffer-cache.put! buffer)))
+          BufferedWriter)))
    ((u8vector? pre-writer)
     (open-memory-buffered-writer pre-writer #f))
    ((not pre-writer)
@@ -143,28 +166,52 @@
 
 (def (get-memory-output-u8vector (inst : interface-instance) (done? #t))
   => :u8vector
-  (using (mem inst.object :- memory-output-buffer)
+  (using (mem inst.object : memory-output-buffer)
     (when mem.closed?
       (raise-io-closed get-memory-output-u8vector "no buffer"))
     (if done?
-      ;; Take ownership of the buffer directly rather than copying + caching.
-      ;; TODO: play nicer with the buffer cache. Make a copy
-      (let ((buf mem.buf) (whi mem.whi))
-        (set! mem.buf #f)
-        (set! mem.closed? #t)
-        (set! mem.cached? #f)
-        (when (fx< whi (u8vector-length buf))
-          (u8vector-shrink! buf whi))
-        buf)
+      ;; Claim close atomically so concurrent mem-close-output cannot double-put.
+      (if (%bio-try-claim-close! memory-output-buffer mem)
+        (let ((buf (%bio-take-field! memory-output-buffer mem buf))
+              (whi mem.whi)
+              (cached? mem.cached?))
+          (set! mem.cached? #f)
+          (unless buf
+            (raise-io-closed get-memory-output-u8vector "no buffer"))
+          (if (and cached?
+                   (fx<= whi (fxarithmetic-shift-right (u8vector-length buf) 2)))
+            ;; Copy small output into a right-sized u8vector and recycle the
+            ;; large cached buffer back to the sharded buffer-cache.
+            (let ((out (unwind-protect
+                         (subu8vector buf 0 whi)
+                         (buffer-cache.put! buf))))
+              (:- out :u8vector))
+            (begin
+              (when (fx< whi (u8vector-length buf))
+                (u8vector-shrink! buf whi))
+              (:- buf :u8vector))))
+        (raise-io-closed get-memory-output-u8vector "no buffer"))
       (subu8vector mem.buf 0 mem.whi))))
 
 (def (get-memory-output-string-utf8 (inst : interface-instance) (done? #t))
   => :string
-  (using (mem inst.object :- memory-output-buffer)
+  (using (mem inst.object : memory-output-buffer)
     (when mem.closed?
       (raise-io-closed get-memory-output-string-utf8 "no buffer"))
-    ;; utf8->string is non-destructive; done?=#f leaves the buffer intact.
-    (let (str (utf8->string mem.buf 0 mem.whi))
-      (when done?
-        (mem-close-output mem))
-      str)))
+    (if done?
+      ;; Claim close atomically BEFORE reading mem.buf so concurrent mem-close-output
+      ;; cannot recycle mem.buf into buffer-cache while utf8->string reads it.
+      (if (%bio-try-claim-close! memory-output-buffer mem)
+        (let ((buf (%bio-take-field! memory-output-buffer mem buf))
+              (whi mem.whi)
+              (cached? mem.cached?))
+          (set! mem.cached? #f)
+          (unless buf
+            (raise-io-closed get-memory-output-string-utf8 "no buffer"))
+          (:- (unwind-protect
+                (utf8->string buf 0 whi)
+                (when cached?
+                  (buffer-cache.put! buf)))
+              :string))
+        (raise-io-closed get-memory-output-string-utf8 "no buffer"))
+      (utf8->string mem.buf 0 mem.whi))))

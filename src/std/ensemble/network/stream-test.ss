@@ -5,7 +5,9 @@
         :std/cache
         :std/error
         :std/io/bio/cache
+        :std/sync/mutex-guard
         :std/sync/threads
+        :std/time/time
         ./config
         ./stream)
 (export stream-test)
@@ -402,4 +404,86 @@
              (thread-join!/error releaser 2))
            (check (stream-retirable? state) => #t)
            (check-stream-accounting state)))
-       (iota 32)))))
+       (iota 32)))
+
+    (test-case "Pillar 2 owned-mutex wait-relock, timed-lock, and cooperative exception unwind"
+      ;; 1. Timed lock expiry returns #f without holding mutex; uncontended acquires & unlocks
+      (let ((mx (make-mutex 'pillar2-timed))
+            (gate-mx (make-mutex 'pillar2-gate))
+            (gate-cv (make-condition-variable 'pillar2-gate-cv))
+            (locked? #f)
+            (release? #f))
+        (let ((holder
+               (spawn-thread
+                (lambda ()
+                  (with-owned-mutex-wait mx
+                    (with-owned-mutex-wait gate-mx
+                      (set! locked? #t)
+                      (%cv-broadcast! gate-cv)
+                      (let loop ()
+                        (unless release?
+                          (%cv-wait-relock! gate-mx gate-cv (seconds->time (+ (##current-time-point) 2.0)))
+                          (loop)))))))))
+          (with-owned-mutex-wait gate-mx
+            (let wait-locked ()
+              (unless locked?
+                (%cv-wait-relock! gate-mx gate-cv (seconds->time (+ (##current-time-point) 2.0)))
+                (wait-locked))))
+          (check (with-owned-mutex-timed mx (seconds->time (+ (##current-time-point) 0.02)) 'got) => #f)
+          (with-owned-mutex-wait gate-mx
+            (set! release? #t)
+            (%cv-broadcast! gate-cv))
+          (thread-join!/error holder 5)
+          (check (with-owned-mutex-timed mx (seconds->time (+ (##current-time-point) 1.0)) 'acquired) => 'acquired)
+          (check (mutex-state mx) => 'not-abandoned)))
+
+      ;; 2. Cooperative exception inside nested with-owned-mutex-wait & with-owned-mutex-timed
+      ;;    unwinds both mutexes cleanly with zero abandonment
+      (let ((outer (make-mutex 'pillar2-outer))
+            (inner (make-mutex 'pillar2-inner)))
+        (check-exception
+         (with-owned-mutex-wait outer
+           (with-owned-mutex-timed inner (seconds->time (+ (##current-time-point) 1.0))
+             (raise 'cooperative-boom)))
+         (lambda (e) (eq? e 'cooperative-boom)))
+        (check (mutex-state inner) => 'not-abandoned)
+        (check (mutex-state outer) => 'not-abandoned)
+        (check (with-owned-mutex-wait outer
+                 (with-owned-mutex-wait inner 'reacquired))
+               => 'reacquired))
+
+      ;; 3. Concurrent %cv-wait-relock! wake storm with mixed cooperative aborts and normal completions
+      (let ((mx (make-mutex 'pillar2-wait-storm))
+            (cv (make-condition-variable 'pillar2-wait-storm-cv))
+            (go? #f)
+            (aborted 0)
+            (completed 0))
+        (let ((workers
+               (map (lambda (i)
+                      (spawn-thread
+                       (lambda ()
+                         (with-catch
+                          (lambda (e)
+                            (unless (eq? e 'waiter-cancelled) (raise e))
+                            (with-owned-mutex-wait mx
+                              (set! aborted (fx+ aborted 1)))
+                            'cancelled)
+                          (lambda ()
+                            (with-owned-mutex-wait mx
+                              (let loop ()
+                                (unless go?
+                                  (%cv-wait-relock! mx cv (seconds->time (+ (##current-time-point) 5.0)))
+                                  (loop)))
+                              (when (even? i)
+                                (raise 'waiter-cancelled))
+                              (set! completed (fx+ completed 1))
+                              'done))))))
+                    (iota 8))))
+          (thread-sleep! 0.02)
+          (with-owned-mutex-wait mx
+            (set! go? #t)
+            (%cv-broadcast! cv))
+          (for-each (lambda (th) (thread-join!/error th 5)) workers)
+          (check aborted => 4)
+          (check completed => 4)
+          (check (mutex-state mx) => 'not-abandoned))))))

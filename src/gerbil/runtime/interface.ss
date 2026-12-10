@@ -31,13 +31,11 @@ namespace: #f
   print: (type index)
   constructor: :init!)
 
-(def __next-interface-index 0)
-(def __next-interface-index-lock (__make-inline-lock))
+(def __next-interface-index-cell (vector 0))
 (def (__get-next-interface-index)
-  (__do-inline-lock! __next-interface-index-lock
-    (let (index __next-interface-index)
-      (set! __next-interface-index (fx+ index 1))
-      index)))
+  (:- (__atomic-fx-fetch-add! __next-interface-index-cell 0 1 (__memory-order-code acquire-release)) :fixnum))
+(def (__current-interface-index-count)
+  (:- (__atomic-fx-load __next-interface-index-cell 0 (__memory-order-code acquire)) :fixnum))
 
 (defmethod {:init! interface-descriptor}
   (lambda (self type methods)
@@ -49,18 +47,24 @@ namespace: #f
   final: #t
   constructor: :init!)
 
+(defrule (+prototype-table-slot-table+) 2)
+(unless (fx= (class-slot-offset prototype-table::t 'table) (+prototype-table-slot-table+))
+  (error "prototype-table atomic slot layout mismatch"))
+
 (defmethod {:init! prototype-table}
   (lambda (self)
     (set! self.lock  (__make-inline-lock))
-    (set! self.table (make-vector __next-interface-index #f))))
+    (set! self.table (make-vector (__current-interface-index-count) #f))))
 
 (def (__prototype-table-get (prototable :- prototype-table)
                             (descriptor :- interface-descriptor))
   (declare (not safe) (not interrupts-enabled))
-  (let ((tab  prototable.table)
+  ;; Acquire loads pair with release stores in __prototype-table-set! so ARM64
+  ;; readers never observe partially initialized prototype slots or resized tables.
+  (let ((tab   (__atomic-struct-ref prototable (+prototype-table-slot-table+) (__memory-order-code acquire)))
         (index descriptor.index))
     (if (fx< index (vector-length tab))
-      (vector-ref tab index)
+      (__atomic-slot-load tab index (__memory-order-code acquire))
       #f)))
 
 (def (__prototype-table-set! (prototable :- prototype-table)
@@ -70,68 +74,100 @@ namespace: #f
   (let ((lock  prototable.lock)
         (index descriptor.index))
     (__do-inline-lock! lock
-      (let (tab prototable.table)
+      (let (tab (__atomic-struct-ref prototable (+prototype-table-slot-table+) (__memory-order-code acquire)))
         (if (fx< index (vector-length tab))
-          (vector-set! tab index prototype)
-          (let (new-size __next-interface-index)
+          (__atomic-slot-exchange! tab index prototype (__memory-order-code release))
+          (let (new-size (__current-interface-index-count))
             (if (fx< index new-size)
               (let (new-tab (make-vector new-size #f))
                 (subvector-move! tab 0 (vector-length tab) new-tab 0)
                 (vector-set! new-tab index prototype)
-                (set! prototable.table new-tab))
+                (__atomic-struct-set! prototable (+prototype-table-slot-table+) new-tab (__memory-order-code release)))
               (error "interface index out of range" interface: descriptor index: index max-index: new-size))))))))
 
 (def (interface-subclass? klass)
   (alet (super (##type-super klass))
     (eq? (##type-id super) (##type-id interface-instance::t))))
 
+;; __class-type-interface-lock is defined in mop.ss to enforce the strict
+;; acyclic MOP cache lock hierarchy:
+;;   __class-type-methods-lock -> __class-type-specializer-lock
+;;     -> __class-type-interface-lock -> prototable.lock
+
 (def (class-type-interface-table klass)
+  ;; Acquire load pairs with release publication under __class-type-interface-lock
+  ;; and cross-lock flush in mop.ss:bind-method!.
   (cond
-   ((&class-type-interface klass))
+   ((__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire)))
    (else
-    (let (tab (make-prototype-table))
-      (set! (&class-type-interface klass) tab)
-      tab))))
+    ;; Allocate candidate outside lock; single-winner release-publish prevents
+    ;; concurrent SMP interface casts from clobbering or seeing half-init tables.
+    (let (candidate (make-prototype-table))
+      (__do-inline-lock! __class-type-interface-lock
+        (or (__atomic-struct-ref klass (+class-slot-interface+) (__memory-order-code acquire))
+            (begin
+              (__atomic-struct-set! klass (+class-slot-interface+) candidate (__memory-order-code release))
+              candidate)))))))
+
+;; Epoch-guarded prototype cache write: rejects stale positive or negative (#!void)
+;; entries computed before a concurrent bind-method! bumped __mop-method-epoch-cell.
+(def (__prototype-table-cache-if-epoch! obj-klass descriptor val epoch)
+  (let ((candidate
+         (if (__atomic-struct-ref obj-klass (+class-slot-interface+) (__memory-order-code acquire))
+           #f
+           (make-prototype-table))))
+    (__do-inline-lock! __class-type-interface-lock
+      (if (##fx= epoch (__mop-method-epoch))
+        (let ((tab
+               (or (__atomic-struct-ref obj-klass (+class-slot-interface+) (__memory-order-code acquire))
+                   (let ((new-tab (or candidate (make-prototype-table))))
+                     (__atomic-struct-set! obj-klass (+class-slot-interface+) new-tab (__memory-order-code release))
+                     new-tab))))
+          (__prototype-table-set! tab descriptor val)
+          #t)
+        #f))))
 
 (defrules do-create-prototype ()
   ((_ descriptor klass obj-klass continue fail!)
-   (let (method-table (specialize-class obj-klass))
-     (let loop ((rest (&interface-descriptor-methods descriptor))
-                (count 0)
-                (methods []))
-       (match rest
-         ([method-spec . rest]
-          (cond
-           ((pair? method-spec)
-            (let loop-inner ((methods-rest method-spec))
-              (match methods-rest
-                ([method-name . methods-rest]
-                 (cond
-                  ((symbolic-table-ref method-table method-name #f)
-                   => (lambda (method) (loop rest (##fx+ count 1) (cons method methods))))
+   (let retry ()
+     (let* ((epoch (__mop-method-epoch))
+            (method-table (specialize-class obj-klass)))
+       (let loop ((rest (&interface-descriptor-methods descriptor))
+                  (count 0)
+                  (methods []))
+         (match rest
+           ([method-spec . rest]
+            (cond
+             ((pair? method-spec)
+              (let loop-inner ((methods-rest method-spec))
+                (match methods-rest
+                  ([method-name . methods-rest]
+                   (cond
+                    ((symbolic-table-ref method-table method-name #f)
+                     => (lambda (method) (loop rest (##fx+ count 1) (cons method methods))))
+                    (else
+                     (loop-inner methods-rest))))
                   (else
-                   (loop-inner methods-rest))))
-                (else
-                 (let (tab (class-type-interface-table obj-klass))
-                   (__prototype-table-set! tab descriptor #!void)
-                   (fail! method-spec))))))
-           ((symbolic-table-ref method-table method-spec #f)
-            => (lambda (method) (loop rest (##fx+ count 1) (cons method methods))))
+                   (if (__prototype-table-cache-if-epoch! obj-klass descriptor #!void epoch)
+                     (fail! method-spec)
+                     (retry))))))
+             ((symbolic-table-ref method-table method-spec #f)
+              => (lambda (method) (loop rest (##fx+ count 1) (cons method methods))))
+             (else
+              (if (__prototype-table-cache-if-epoch! obj-klass descriptor #!void epoch)
+                (fail! method-spec)
+                (retry)))))
            (else
-            (let (tab (class-type-interface-table obj-klass))
-              (__prototype-table-set! tab descriptor #!void)
-              (fail! method-spec)))))
-         (else
-          (let (prototype (make-object klass (##fx+ count 2)))
-            (let loop ((rest methods) (off (##fx+ count 1)))
-              (match rest
-                ([method . rest]
-                 (##unchecked-structure-set! prototype method off klass #f)
-                 (loop rest (##fx- off 1)))
-                (else
-                 (let (tab (class-type-interface-table obj-klass))
-                   (__prototype-table-set! tab descriptor prototype)
-                   (continue prototype))))))))))))
+            (let (prototype (make-object klass (##fx+ count 2)))
+              (let loop ((rest methods) (off (##fx+ count 1)))
+                (match rest
+                  ([method . rest]
+                   (##unchecked-structure-set! prototype method off klass #f)
+                   (loop rest (##fx- off 1)))
+                  (else
+                   (if (__prototype-table-cache-if-epoch! obj-klass descriptor prototype epoch)
+                     (continue prototype)
+                     (retry)))))))))))))
 
 (def (create-prototype descriptor klass obj-klass)
   (do-create-prototype

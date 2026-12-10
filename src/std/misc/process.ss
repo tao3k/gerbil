@@ -54,28 +54,38 @@
       pseudo-terminal: (pseudo-terminal #f)
       ;; NB: defaults for show-console differ from Gambit. See above.
       show-console: (show-console #f))
-  (let* ((settings
-          [path: (car command)
-           arguments: (cdr command)
-           environment: environment
-           directory: directory
-           stdin-redirection: stdin-redirection
-           stdout-redirection: stdout-redirection
-           stderr-redirection: stderr-redirection
-           pseudo-terminal: pseudo-terminal
-           show-console: show-console])
-         (process (open-process settings)))
+  (let ((settings
+         [path: (car command)
+          arguments: (cdr command)
+          environment: environment
+          directory: directory
+          stdin-redirection: stdin-redirection
+          stdout-redirection: stdout-redirection
+          stderr-redirection: stderr-redirection
+          pseudo-terminal: pseudo-terminal
+          show-console: show-console])
+        (process #f)
+        (reaped? #f))
     (try
+     (set! process (open-process settings))
      (def result (coprocess process))
+     ;; Send EOF on stdin once coprocess returns so child processes reading
+     ;; until EOF do not deadlock before process-status.
+     (when stdin-redirection
+       (ignore-errors (close-output-port process)))
      (def status (process-status process))
+     (set! reaped? #t)
      (when check-status
        ((if (procedure? check-status) check-status check-process-success)
         status settings)) ;; NB: pass settings to help inform error messages.
      result
      (finally
-      ;; If anything goes wrong, close the pipes and wait for the subprocess to complete.
-      (close-port process)
-      (process-status process)))))
+      (when process
+        ;; Close pipes ignoring EPIPE from an already-exited child and reap
+        ;; without blocking indefinitely if unwinding on an error/interrupt.
+        (ignore-errors (close-port process))
+        (unless reaped?
+          (ignore-errors (process-status process 0 #f))))))))
 
 ;; Run a batch process: stdin closed, stdout and stderr on the current console.
 (def (run-process/batch command
@@ -122,15 +132,38 @@
    environment: environment
    coprocess:
    (lambda (process)
-     (spawn/name
-      ['writing-to command]
-      (lambda ()
-        (try
-         (writer process)
-         (force-output process)
-         (finally
-          (close-output-port process)))))
-     (try
-      (reader process)
-      (finally
-       (close-port process))))))
+     (let* ((reader-ok? #f)
+            (wt (make-thread
+                 (lambda ()
+                   (with-catch
+                    (lambda (e) (cons 'err e))
+                    (lambda ()
+                      (unwind-protect
+                        (begin
+                          (writer process)
+                          (force-output process))
+                        (ignore-errors (close-output-port process)))
+                      (cons 'ok (void)))))
+                 ['writing-to command])))
+       (unwind-protect
+         (begin
+           (thread-start! wt)
+           (let ((res (reader process)))
+             (set! reader-ok? #t)
+             res))
+         (let ((wt-res #f))
+           (ignore-errors (close-input-port process))
+           ;; When the reader exited early/errored, close stdin immediately so the
+           ;; writer wakes with EPIPE/closed-port and exits cooperatively.
+           (unless reader-ok?
+             (ignore-errors (close-output-port process)))
+           (let ((wst (thread-state wt)))
+             (unless (or (thread-state-uninitialized? wst)
+                         (thread-state-initialized? wst))
+               (set! wt-res
+                 (with-catch
+                  (lambda (e) (cons 'err e))
+                  (cut thread-join! wt)))))
+           (ignore-errors (close-port process))
+           (when (and reader-ok? (pair? wt-res) (eq? (car wt-res) 'err))
+             (raise (cdr wt-res)))))))))

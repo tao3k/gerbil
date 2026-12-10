@@ -2,10 +2,21 @@
 ;;; © vyzo
 ;;; utility macros
 (import :std/error
+        :std/sync/atomic
         ../interface/base
         ../interface/bio
         ./types)
 (export #t)
+
+;; Lock-free single-winner close claim using compile-time MOP slot resolution.
+;; Prevents concurrent close/detach from double-returning cached u8vectors into
+;; the global lock-free buffer-cache.
+(defrule (%bio-try-claim-close! type obj)
+  (eq? (struct-atomic-cas! type obj closed? #f #t acquire-release) #f))
+
+;; Atomically extract and clear a resource field (`buf`, `port`, `putback`) to #f.
+(defrule (%bio-take-field! type obj field)
+  (struct-atomic-swap! type obj field #f acquire-release))
 
 (defrule (__zero arg ...) 0)
 (defrule (__fail-output! where arg ...)

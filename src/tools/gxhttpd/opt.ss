@@ -6,7 +6,8 @@
 (export #t)
 
 (def (string->object str)
-  (call-with-input-string str read))
+  (let ((rt (readtable-sharing-allowed?-set (current-readtable) #f)))
+    (call-with-input-string [init: str readtable: rt] read)))
 
 (def server-config-option
   (option 'config "-c" "--config"

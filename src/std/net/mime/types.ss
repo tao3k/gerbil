@@ -1,17 +1,19 @@
 (import ./struct)
 (export #t)
 
-(def list-mime-types (cut hash->list mime-types))
-(def list-mime-exensions (cut hash->list mime-extensions))
+(def list-mime-types mime-types-list)
+(def list-mime-exensions mime-extensions-list)
 
-(def (get-mime-type name) (hash-get mime-types name))
-(def (extension->mime-type ext) (hash-get mime-extensions ext))
+(def (get-mime-type name) (lookup-mime-type name))
+(def (extension->mime-type ext) (lookup-mime-extension ext))
 
 (def (path-extension->mime-type-name path)
-  (alet (ext (path-extension path))
-    (let (ext (substring ext 1 (string-length ext)))
-      (alet (mt (extension->mime-type ext))
-        (&mime-type-name mt)))))
+  (let (ext (path-extension path))
+    (and (string-prefix? "." ext)
+         (let (ext (substring ext 1 (string-length ext)))
+           (let (mt (extension->mime-type ext))
+             (and (mime-type? mt)
+                  (&mime-type-name mt)))))))
 
 (define-mime-types
   "./mime.types"

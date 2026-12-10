@@ -19,6 +19,7 @@ package: gerbil/core
     stx-identifier
     stx-boolean? stx-keyword? stx-char? stx-number? stx-fixnum? stx-string?
     stx-null? stx-pair? stx-pair/null? stx-list?
+    stx-pair-e stx-pair-car stx-pair-cdr +stx-not-pair+
     stx-box? stx-vector? stx-datum?
     stx-eq? stx-eqv? stx-equal? stx-false?
     stx-e stx-source stx-wrap-source
@@ -55,7 +56,11 @@ package: gerbil/core
     core-expand-expression+1
     import-module eval-module
     core-library-module-path? core-resolve-library-module-path
+    core-resolve-library-module-path/load-path
     core-resolve-module-path
+    core-resolve-imported-module-path
+    core-module-cached? core-module-source-stale?
+    core-module-record-extra-inputs! core-invalidate-module!
     core-quote-syntax
     core-identifier=? core-identifier-key
     core-apply-expander
@@ -63,7 +68,7 @@ package: gerbil/core
     syntax-local-e syntax-local-value
     resolve-identifier core-resolve-identifier
     binding? binding-id
-    biding-properties binding-properties-set!
+    binding-properties binding-properties-set!
     runtime-binding?
     runtime-binding-type runtime-binding-type-set!
     runtime-binding-macro runtime-binding-macro-set!

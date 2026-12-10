@@ -33,7 +33,8 @@
       LogSink))
 
 (defstruct (PortLogSink BasicLogger)
-  ((writer :- BufferedWriter))
+  ((writer :- BufferedWriter)
+   (mx     :- :mutex))
   constructor: :init!)
 
 (defmethod {:init! PortLogSink}
@@ -42,15 +43,17 @@
            (port  :~ output-port?))
     (set! self.name name)
     (set! self.level level)
-    (set! self.writer (open-buffered-writer port))))
+    (set! self.writer (open-buffered-writer port))
+    (set! self.mx (make-mutex 'port-log-sink))))
 
 (implement
   (Logger
    (PortLogSink
     (log
      (lambda (self record)
-       (format-log-line self.writer record)
-       (self.writer.flush)))))
+       (do-with-lock self.mx
+         (format-log-line self.writer record)
+         (self.writer.flush))))))
   (LogSink
    (PortLogSink
     (start! void)

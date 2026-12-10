@@ -76,6 +76,9 @@ namespace: #f
   (table-for-each proc table))
 
 (def (gambit-table-clear! table)
+  ;; Gambit eq? tables (macro-table-test == #f) store immediate keys in slot 3 (`hash`).
+  (when (##not (macro-table-test table))
+    (macro-table-hash-set! table #f))
   (##unchecked-structure-set! table 0 5 #f #f))
 
 (bind-method! (macro-type-table) 'HashTable::ref table-ref)
@@ -180,9 +183,30 @@ namespace: #f
        #f                               ; class-type-interface
        ))))
 
-;; locked hash table; wraps a HashTable instance to lock on primitive operations
-(defstruct locked-hash-table (table lock)
+;; locked hash table; wraps a HashTable instance to lock on primitive operations.
+;; Optional Locker::with-read-lock / Locker::with-write-lock scoped methods
+;; (implemented by RWLock, SpinLock, etc.) are resolved once at construction
+;; time so reads/writes bypass dynamic-wind and inherit async-interrupt-safe
+;; held-box unwinding.
+(defstruct locked-hash-table (table lock with-read with-write)
+  constructor: :init!
   final: #t)
+
+(defmethod {:init! locked-hash-table}
+  (lambda (self table lock)
+    (let* ((obj (&interface-instance-object lock))
+           (klass (class-of obj))
+           ;; Gambit `table` mutates internal gcht on `table-ref` (`##table-resize!`),
+           ;; so shared read locks race under SMP; route reads through write lock.
+           (gambit-tab? (table? (&interface-instance-object table)))
+           (with-write (find-method klass obj 'Locker::with-write-lock))
+           (with-read (if gambit-tab?
+                        with-write
+                        (find-method klass obj 'Locker::with-read-lock))))
+      (set! (&locked-hash-table-table self) table)
+      (set! (&locked-hash-table-lock self) lock)
+      (set! (&locked-hash-table-with-read self) with-read)
+      (set! (&locked-hash-table-with-write self) with-write))))
 
 ;; checked hash table; wraps a HashTable and performs safety checks
 (defstruct checked-hash-table (table key-check)
@@ -191,18 +215,23 @@ namespace: #f
 ;; specializer types
 (defstruct-type eq-hash-table::t (hash-table::t)
   make-eq-hash-table eq-hash-table?
+  id: eq-hash-table::t
   name: eq-hash-table)
 (defstruct-type eqv-hash-table::t (hash-table::t)
   make-eqv-hash-table eqv-hash-table?
+  id: eqv-hash-table::t
   name: eqv-hash-table)
 (defstruct-type symbol-hash-table::t (hash-table::t)
   make-symbol-hash-table symbol-hash-table?
+  id: symbol-hash-table::t
   name: symbol-hash-table)
 (defstruct-type string-hash-table::t (hash-table::t)
   make-string-hash-table string-hash-table?
+  id: string-hash-table::t
   name: string-hash-table)
 (defstruct-type immediate-hash-table::t (hash-table::t)
   make-immediate-hash-table immediate-hash-table?
+  id: immediate-hash-table::t
   name: immediate-hash-table)
 
 (bind-method! hash-table::t 'HashTable::ref raw-table-ref)
@@ -258,65 +287,123 @@ namespace: #f
   is-HashTable?)
 
 ;; locked hash table methods
+;; Fast-path scoped lockers (RWLock/SpinLock) via cached Locker::with-{read,write}-lock
+;; hooks and mutex-backed lockers via __with-dynamic-mutex-lock so async interrupts
+;; during contended handoff or before dynamic-wind frame install never leak the lock;
+;; guard generic Locker fallback with a held-box inside before/after thunks.
+(def (__with-locker-dynamic-fallback l begin-lock end-lock thunk)
+  (let ((held (##vector #f)))
+    (dynamic-wind
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (let ((eh (##current-exception-handler)))
+          (##vector-set! held 0 #f)
+          (##with-exception-handler
+           (lambda (e)
+             (declare (not interrupts-enabled))
+             (when (##vector-ref held 0)
+               (##vector-set! held 0 #f)
+               (end-lock l))
+             (eh e))
+           (lambda ()
+             (declare (not interrupts-enabled))
+             (begin-lock l)
+             (##vector-set! held 0 #t)))))
+      thunk
+      (lambda ()
+        (declare (not interrupts-enabled))
+        (when (##vector-ref held 0)
+          (##vector-set! held 0 #f)
+          (end-lock l))))))
+
+(def (__with-locker-dynamic l begin-lock end-lock thunk)
+  (let ((obj (&interface-instance-object l)))
+    (if (mutex? obj)
+      (__with-dynamic-mutex-lock obj thunk)
+      (__with-locker-dynamic-fallback l begin-lock end-lock thunk))))
+
 (defrules deflocked-hash-method ()
-  ((_ (method arg ...) begin-lock hash-method end-lock continue)
+  ((_ (method arg ...) scoped-slot begin-lock hash-method end-lock continue)
    (defmethod {method locked-hash-table}
      (lambda (self arg ...)
        (let ((h (&locked-hash-table-table self))
-             (l (&locked-hash-table-lock self)))
+             (l (&locked-hash-table-lock self))
+             (scoped (scoped-slot self)))
          (continue
-          (dynamic-wind
-              (cut begin-lock l)
-              (cut hash-method h arg ...)
-              (cut end-lock l)))))
+          (cond
+           (scoped
+            (scoped (&interface-instance-object l)
+                    (lambda () (hash-method h arg ...))))
+           ((mutex? (&interface-instance-object l))
+            (__with-dynamic-mutex-lock (&interface-instance-object l)
+                                       (lambda () (hash-method h arg ...))))
+           ((table? (&interface-instance-object h))
+            (__with-locker-dynamic-fallback l &Locker-write-lock! &Locker-write-unlock!
+                                            (lambda () (hash-method h arg ...))))
+           (else
+            (__with-locker-dynamic-fallback l begin-lock end-lock
+                                            (lambda () (hash-method h arg ...))))))))
      interface: HashTable))
-  ((recur (method arg ...) begin-lock hash-method end-lock)
-   (recur (method arg ...) begin-lock hash-method end-lock identity)))
+  ((recur (method arg ...) scoped-slot begin-lock hash-method end-lock)
+   (recur (method arg ...) scoped-slot begin-lock hash-method end-lock identity)))
 
 (deflocked-hash-method (ref key default)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-ref
   &Locker-read-unlock!)
 
 (deflocked-hash-method (set! key value)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-set!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (update! key update default)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-update!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (delete! key)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-delete!
   &Locker-write-unlock!
   void)
 
 (deflocked-hash-method (for-each proc)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-for-each
   &Locker-read-unlock!
   void)
 
 (deflocked-hash-method (length)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-length
   &Locker-read-unlock!
   (cut : <> :fixnum))
 
 (deflocked-hash-method (copy)
+  &locked-hash-table-with-read
   &Locker-read-lock!
   &HashTable-copy
   &Locker-read-unlock!
   HashTable)
 
-(deflocked-hash-method (new size-hint) &Locker-read-lock! &HashTable-new &Locker-read-unlock! HashTable)
+(deflocked-hash-method (new size-hint)
+  &locked-hash-table-with-read
+  &Locker-read-lock!
+  &HashTable-new
+  &Locker-read-unlock!
+  HashTable)
 
 (deflocked-hash-method (clear!)
+  &locked-hash-table-with-write
   &Locker-write-lock!
   &HashTable-clear!
   &Locker-write-unlock!
@@ -522,6 +609,23 @@ namespace: #f
    (else
     (apply make-hash-table test: eqv? args))))
 
+;; Compact zero-PRNG symbolic hash tables for ephemeral compiler/expander
+;; lexical scopes (`local-context` and mark substitutions). Avoids global PRNG
+;; contention (`random-integer`) and 32-slot over-allocation for 1-4 binding frames.
+(def (make-local-symbolic-hash-table)
+  => HashTable
+  (HashTable
+   (make-symbol-hash-table (make-vector 8 (macro-unused-obj)) 0 4 symbolic-hash eq? 0 #f)))
+
+(def (make-symbolic-hash-table/unseeded size-hint)
+  => HashTable
+  (let* ((size (if (and (fixnum? size-hint) (fx<= size-hint 2))
+                 8
+                 (raw-table-size-hint->size size-hint)))
+         (table (make-vector size (macro-unused-obj))))
+    (HashTable
+     (make-symbol-hash-table table 0 (fxarithmetic-shift-right size 1) symbolic-hash eq? 0 #f))))
+
 (def (make-hash-table-symbolic . args)
   (cond
    ((null? args)
@@ -660,9 +764,20 @@ namespace: #f
     result))
 
 (def (hash-find (proc : :procedure) (h : HashTable) (default-value #f))
-  (let/cc return
-    (h.for-each (lambda (k v) (cond ((proc k v) => return))))
-    default-value))
+  ;; Exit early by raising a private unique tag so handler-based scoped locks
+  ;; (SpinLock / RWLock on locked-hash-table) unwind cleanly instead of leaking
+  ;; across a raw undelimited let/cc escape.
+  (let ((tag (##cons #f #f)))
+    (with-catch
+     (lambda (e)
+       (if (and (pair? e) (eq? (##car e) tag))
+         (##cdr e)
+         (raise e)))
+     (lambda ()
+       (h.for-each
+        (lambda (k v)
+          (cond ((proc k v) => (lambda (r) (raise (##cons tag r)))))))
+       default-value))))
 
 (defhash-method (hash-keys h)
   => :list

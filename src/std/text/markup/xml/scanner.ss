@@ -24,7 +24,7 @@
         XMLParseError?
         xml-parse-error?
         XMLParseError-offset)
-(declare (not safe))
+(declare (not safe) (inlining-limit 150))
 
 ;;; Input contract: buf holds the document in [0, end) and buf[end] is 0.
 ;;; Byte 0 is never valid XML, so every scanning loop stops at the sentinel

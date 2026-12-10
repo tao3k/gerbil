@@ -76,8 +76,11 @@
         html-state-cdata
         class-tokenizer-state
         newline-first?
+        contains-ci-u8?
         script-text-ends?
+        script-text-ends-u8?
         raw-text-ends?
+        raw-text-ends-u8?
         noscript-data-ok?
         foreign-attribute-names
         adjusted-element-local
@@ -100,7 +103,7 @@
         ascii-ci-prefix?
         known-name
         atom-vector)
-(declare (not safe))
+(declare (not safe) (inlining-limit 150))
 
 ;;; known atoms
 
@@ -239,6 +242,28 @@
                              (let (c (##char->integer (##string-ref str (fx+ i m))))
                                (or (html-space-code? c)
                                    (fx= c (ascii #\/)) (fx= c (ascii #\>)))))))
+               (loop (fx+ i 1)))))))
+
+;;; Byte-slice equivalent of contains-ci? over UTF-8 bytes buf[start..end).
+;;; Valid because every matched byte (</, ASCII letters, whitespace, /, >) is < #x80.
+(def (contains-ci-u8? (buf   :- :u8vector)
+                      (start :- :fixnum)
+                      (end   :- :fixnum)
+                      (lower :- :string)
+                      (tag?  :- :boolean)) => :boolean
+  (let ((m (##string-length lower))
+        (limit (if tag? (fx- end (fx+ (##string-length lower) 1)) (fx- end (##string-length lower)))))
+    (let loop ((i start))
+      (and (fx<= i limit)
+           (or (and (let match ((k 0))
+                      (or (fx>= k m)
+                          (and (fx= (ascii-fold-code (##u8vector-ref buf (fx+ i k)))
+                                    (##char->integer (##string-ref lower k)))
+                               (match (fx+ k 1)))))
+                    (or (not tag?)
+                        (let (c (##u8vector-ref buf (fx+ i m)))
+                          (or (html-space-code? c)
+                              (fx= c (ascii #\/)) (fx= c (ascii #\>))))))
                (loop (fx+ i 1)))))))
 
 ;;; names
@@ -781,6 +806,90 @@
   (if script?
     (script-text-ends? data)
     (not (contains-ci? data (string-append "</" local) #t))))
+
+;;; Byte-slice equivalent of script-text-ends? over UTF-8 bytes buf[start..end).
+(def (script-text-ends-u8? (buf   :- :u8vector)
+                           (start :- :fixnum)
+                           (end   :- :fixnum)) => :boolean
+  (let ((n (fx- end start))
+        (end-tag "</script>"))
+    (defrule (alpha? c)
+      (let (x (ascii-fold-code c)) (and (fx>= x (ascii #\a)) (fx<= x (ascii #\z)))))
+    (def (append-letter buffer c)
+      (if (and (fx>= buffer 0) (fx< buffer 6)
+               (fx= (ascii-fold-code c) (##char->integer (##string-ref "script" buffer))))
+        (fx+ buffer 1)
+        -1))
+    (let loop ((i 0) (state script-data) (buffer 0))
+      (let (c (cond
+               ((fx< i n) (##u8vector-ref buf (fx+ start i)))
+               ((fx< i (fx+ n 9)) (##char->integer (##string-ref end-tag (fx- i n))))
+               (else -1)))
+        (defrule (next state) (loop (fx+ i 1) state buffer))
+        (defrule (again state) (loop i state buffer))
+        (cond
+         ((fx< c 0) #f)
+         ((fx= state script-data)
+          (next (if (fx= c (ascii #\<)) script-lt script-data)))
+         ((fx= state script-lt)
+          (cond
+           ((fx= c (ascii #\/)) (loop (fx+ i 1) script-end-open 0))
+           ((fx= c (ascii #\!)) (next script-escape-start))
+           (else (again script-data))))
+         ((or (fx= state script-end-open) (fx= state script-escaped-end-open))
+          (let (name (if (fx= state script-end-open) script-end-name script-escaped-end-name))
+            (if (alpha? c)
+              (again name)
+              (again (if (fx= state script-end-open) script-data script-escaped)))))
+         ((or (fx= state script-end-name) (fx= state script-escaped-end-name))
+          (cond
+           ((alpha? c) (loop (fx+ i 1) state (append-letter buffer c)))
+           ((and (fx= buffer 6) (or (html-space-code? c) (fx= c (ascii #\/)) (fx= c (ascii #\>))))
+            (fx= i (fx+ n 8)))
+           (else (again (if (fx= state script-end-name) script-data script-escaped)))))
+         ((fx= state script-escape-start)
+          (if (fx= c (ascii #\-)) (next script-escape-start-dash) (again script-data)))
+         ((fx= state script-escape-start-dash)
+          (if (fx= c (ascii #\-)) (next script-escaped-dash-dash) (again script-data)))
+         ((or (fx= state script-escaped) (fx= state script-escaped-dash)
+              (fx= state script-escaped-dash-dash))
+          (cond
+           ((fx= c (ascii #\-))
+            (next (if (fx= state script-escaped) script-escaped-dash script-escaped-dash-dash)))
+           ((fx= c (ascii #\<)) (next script-escaped-lt))
+           ((and (fx= c (ascii #\>)) (fx= state script-escaped-dash-dash)) (next script-data))
+           (else (next script-escaped))))
+         ((fx= state script-escaped-lt)
+          (cond
+           ((fx= c (ascii #\/)) (loop (fx+ i 1) script-escaped-end-open 0))
+           ((alpha? c) (loop i script-double-start 0))
+           (else (again script-escaped))))
+         ((or (fx= state script-double-start) (fx= state script-double-end))
+          (cond
+           ((or (html-space-code? c) (fx= c (ascii #\/)) (fx= c (ascii #\>)))
+            (next (if (eq? (fx= buffer 6) (fx= state script-double-start))
+                    script-double
+                    script-escaped)))
+           ((alpha? c) (loop (fx+ i 1) state (append-letter buffer c)))
+           (else (again (if (fx= state script-double-start) script-escaped script-double)))))
+         ((fx= state script-double-lt)
+          (if (fx= c (ascii #\/)) (loop (fx+ i 1) script-double-end 0) (again script-double)))
+         (else
+          (cond
+           ((fx= c (ascii #\-))
+            (next (if (fx= state script-double) script-double-dash script-double-dash-dash)))
+           ((fx= c (ascii #\<)) (next script-double-lt))
+           ((and (fx= c (ascii #\>)) (fx= state script-double-dash-dash)) (next script-data))
+           (else (next script-double)))))))))
+
+(def (raw-text-ends-u8? (local   :- :string)
+                        (script? :- :boolean)
+                        (buf     :- :u8vector)
+                        (start   :- :fixnum)
+                        (end     :- :fixnum)) => :boolean
+  (if script?
+    (script-text-ends-u8? buf start end)
+    (not (contains-ci-u8? buf start end (string-append "</" local) #t))))
 
 ;;; True when data can be written literally inside a noscript element, which
 ;;; a scripting parser reads as raw text: no </noscript.

@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; format object utilities
-(import :std/io/interface
+(import :std/error
+        :std/io/interface
         :std/io/bio/api
         :std/serde/serialize
         :std/serde/interned
@@ -77,57 +78,103 @@
   (ampersand  #\&)
   (zero       #\0))
 
+(def __format-zeros-64  (make-u8vector 64 48))
+(def __format-spaces-64 (make-u8vector 64 32))
+
 (defwriter-ext (write-zeros writer (count : :fixnum))
-  (for (_ (in-range count))
-    (writer.write-zero))
-  count)
+  (let loop ((rem count))
+    (when (fx> rem 0)
+      (let ((n (fxmin rem 64)))
+        (writer.write __format-zeros-64 0 n)
+        (loop (fx- rem n)))))
+  (if (fx> count 0) count 0))
 
 (defwriter-ext (write-spaces writer (count : :fixnum))
-  (for (_ (in-range count))
-    (writer.write-space))
-  count)
+  (let loop ((rem count))
+    (when (fx> rem 0)
+      (let ((n (fxmin rem 64)))
+        (writer.write __format-spaces-64 0 n)
+        (loop (fx- rem n)))))
+  (if (fx> count 0) count 0))
 
 (def (contains-special-chars? (str : :string) (special-char? : :procedure))
   (let (len (string-length str))
     (let loop ((i 0 :- :fixnum))
       (and (fx< i len)
-           (let (next (string-ref str i))
+           (let (next (##string-ref str i))
              (or (special-char? next)
                  (loop (fx+ i 1))))))))
 
 (def (string-ends-with? (str : :string) (char : :char))
   (let (len (string-length str))
     (and (fx> len 0)
-         (eq? (string-ref str (fx- len 1)) char))))
+         (eq? (##string-ref str (fx- len 1)) char))))
 
-;; Escape a string according to some string-escaping rules,
-;; wherein special characters needing escape are assumed to be ASCII:
-;; all post-ASCII characters (codepoint > 127) will be written as UTF-8.
-;; The escape procedure, given an ASCII codepoint, must either return #f
-;; (meaning that write-string/escape will write the character without escape),
-;; or must directly write the suitable escape sequence to the buffer,
-;; and return as a fixnum the number of bytes written.
+;; Bulk span-scanning string escaper: scans maximal unescaped spans and emits them
+;; via writer.write-string-utf8 with zero per-character closure allocations.
 (defwriter-ext (write-string/escape writer (str : :string) (escape : :procedure))
-  (let (len (string-length str))
-    (let loop ((i 0 :- :fixnum) (wr 0 :- :fixnum))
-      => :fixnum
-      (if (fx< i len)
-        (let* ((char (##string-ref str i))
-               (codepoint (char->integer char)))
-          (defrule (write-char)
-            (do-write (wr wr)
-              (writer.write-char-utf8 char)
-              (loop (fx+ i 1) wr)))
-          (cond
-           ((fx> codepoint 127)
-            (write-char))
-           ((escape writer codepoint)
-            => (lambda ((wr-esc :- :fixnum))
-                 => :fixnum
-                 (loop (fx+ i 1) (fx+ wr wr-esc))))
-           (else
-            (write-char))))
-        wr))))
+  (let ((len (string-length str)))
+    (cond
+     ((or (eq? escape __string-escape)
+          (eq? escape __symbol-escape))
+      (let ((str-mode? (eq? escape __string-escape)))
+        (let loop ((i 0 :- :fixnum) (span 0 :- :fixnum) (wr 0 :- :fixnum))
+          => :fixnum
+          (if (fx< i len)
+            (let* ((char (##string-ref str i))
+                   (cp (char->integer char)))
+              (if (fx< cp 128)
+                (let ((asci (##vector-ref __ascii-special-chars cp)))
+                  (if (and asci
+                           (if str-mode?
+                             (&ascii-special-char-info-string-esc? asci)
+                             (&ascii-special-char-info-symbol-esc? asci)))
+                    (let* ((wr (if (fx> i span)
+                                 (fx+ wr (writer.write-string-utf8 str span i))
+                                 wr))
+                           (esc-u8 (if str-mode?
+                                     (&ascii-special-char-info-string-esc-char asci)
+                                     (&ascii-special-char-info-symbol-esc-char asci)))
+                           (wr-esc
+                            (if esc-u8
+                              (do-write (w 0)
+                                (writer.write-backslash)
+                                (writer.write-u8 (:- esc-u8 :fixnum))
+                                w)
+                              (do-write (w 0)
+                                (writer.write-backslash)
+                                (writer.write-u8 (@char->int #\x))
+                                (if (fx< cp 16) (writer.write-zero) 0)
+                                (writer.write-fixnum-hex cp)
+                                w))))
+                      (loop (fx+ i 1) (fx+ i 1) (fx+ wr wr-esc)))
+                    (loop (fx+ i 1) span wr)))
+                (loop (fx+ i 1) span wr)))
+            (if (fx> len span)
+              (fx+ wr (writer.write-string-utf8 str span len))
+              wr)))))
+     (else
+      (let loop ((i 0 :- :fixnum) (span 0 :- :fixnum) (wr 0 :- :fixnum))
+        => :fixnum
+        (if (fx< i len)
+          (let* ((char (##string-ref str i))
+                 (codepoint (char->integer char)))
+            (if (fx> codepoint 127)
+              (loop (fx+ i 1) span wr)
+              (let ((wr-pre (if (fx> i span)
+                              (fx+ wr (writer.write-string-utf8 str span i))
+                              wr)))
+                (cond
+                 ((escape writer codepoint)
+                  => (lambda ((wr-esc :- :fixnum))
+                       => :fixnum
+                       (loop (fx+ i 1) (fx+ i 1) (fx+ wr-pre wr-esc))))
+                 (else
+                  (let ((wr-c (writer.write-u8 codepoint)))
+                    (loop (fx+ i 1) (fx+ i 1) (fx+ wr-pre wr-c))))))))
+          (if (fx> len span)
+            (fx+ wr (writer.write-string-utf8 str span len))
+            wr)))))))
 
 (defsyntax-case __char-escape ()
   ((_ output-writer
@@ -153,24 +200,27 @@
                 (do-write (wr 0)
                   (writer.write-backslash)
                   (writer.write-u8 (@char->int #\x))
+                  (if (fx< aint 16) (writer.write-u8 (@char->int #\0)) 0)
                   (writer.write-fixnum-hex aint)
                   wr))))))))
 
-(def (__string-escape (writer :- BufferedWriter) (aint :- :fixnum)) => :fixnum
-  (try-ascii-special-char aint
-    (cut __char-escape writer aint <>
-         &ascii-special-char-info-string-esc?
-         &ascii-special-char-info-string-esc-char)))
+(def (__string-escape (writer :- BufferedWriter) (aint :- :fixnum))
+  (let ((asci (and (fx>= aint 0) (fx< aint 128) (##vector-ref __ascii-special-chars aint))))
+    (and asci
+         (__char-escape writer aint asci
+                        &ascii-special-char-info-string-esc?
+                        &ascii-special-char-info-string-esc-char))))
 
 (def (__string-escape? (aint :- :fixnum))
   (try-ascii-special-char aint
     &ascii-special-char-info-string-esc?))
 
-(def (__symbol-escape (writer :- BufferedWriter) (u8 :- :fixnum)) => :fixnum
-  (try-ascii-special-char u8
-    (cut __char-escape writer u8 <>
-         &ascii-special-char-info-symbol-esc?
-         &ascii-special-char-info-symbol-esc-char)))
+(def (__symbol-escape (writer :- BufferedWriter) (u8 :- :fixnum))
+  (let ((asci (and (fx>= u8 0) (fx< u8 128) (##vector-ref __ascii-special-chars u8))))
+    (and asci
+         (__char-escape writer u8 asci
+                        &ascii-special-char-info-symbol-esc?
+                        &ascii-special-char-info-symbol-esc-char))))
 
 (def (__symbol-quote? (char :- :char))
   (let (aint (char->integer char))
@@ -188,9 +238,12 @@
   (writer.write-string-utf8 (symbol->string sym)))
 
 (defwriter-ext (write-raw-symbol/quote writer (sym : :symbol))
-  (let (str (symbol->string sym))
-    (if (or (contains-special-chars? str __symbol-quote?)
-            (string-ends-with? str #\:))
+  (let ((str (symbol->string sym)))
+    (if (or (fx= (string-length str) 0)
+            (string=? str ".")
+            (contains-special-chars? str __symbol-quote?)
+            (string-ends-with? str #\:)
+            (string->number str))
       (do-write (wr 0)
         (writer.write-pipe)
         (writer.write-string/escape str __symbol-escape)
@@ -294,18 +347,25 @@
              (writer.write-fixnum-decimal int)
              (writer.write-string-utf8 (number->string int)))
            ;; General path: flags, width, precision, or non-decimal base
-           (let* ((left-align  (getflag #\-))
+           (begin
+             (when (and width (or (not (fixnum? width)) (fx< width 0) (fx> width 1000000)))
+               (raise-bad-argument format-integer "bounded integer width" width))
+             (when (and precision (or (not (fixnum? precision)) (fx< precision 0) (fx> precision 1000000)))
+               (raise-bad-argument format-integer "bounded integer precision" precision))
+             (let* ((left-align  (getflag #\-))
                   (always-sign (and (getflag #\+) #t))
+                  (space-sign? (and (not always-sign) (getflag #\space) (not (negative? int))))
                   ;; #\# flag: Scheme-style prefix (#x/#o/#b); no prefix for decimal
                   (prefix (and prefix-char (getflag #\#) (char->integer prefix-char)))
-                  ;; C rule: precision (min-digits) suppresses the zero-pad flag
-                  (zero-pad    (and (getflag #\0) (not precision))))
+                  ;; C rule: precision (min-digits) and left-align (#\-) suppress zero-pad (#\0)
+                  (zero-pad    (and (getflag #\0) (not precision) (not left-align))))
 
              ;; Write Scheme prefix (#x/#o/#b); contributes 0 if no # flag or decimal.
              (def (write-prefix!)
-               (if prefix
-                 (begin (writer.write-sharp) (writer.write-u8 prefix) 2)
-                 0))
+               (let ((p1 (if space-sign? (begin (writer.write-u8 32) 1) 0)))
+                 (if prefix
+                   (begin (writer.write-sharp) (writer.write-u8 prefix) (fx+ p1 2))
+                   p1)))
 
              (def (write-int-bare)
                (write-integer writer int
@@ -319,28 +379,28 @@
                                                          base:        base
                                                          sign?:       always-sign
                                                          min-digits:  precision))
-                      (prefix-size (if prefix 2 0))
+                      (prefix-size (fx+ (if prefix 2 0) (if space-sign? 1 0)))
                       (total       (fx+ content prefix-size))
                       (pad         (fxmax 0 (fx- width total))))
                  (cond
-                  (zero-pad
-                   ;; prefix first (if any), then sign + zeros + digits
-                   (do-write (wr 0)
-                     (write-prefix!)
-                     (write-integer writer int
-                                    base:        base
-                                    width:       (fx- width prefix-size)
-                                    sign?:       always-sign
-                                    pad:         #\0
-                                    upper-case?: upper-case?
-                                    min-digits:  precision)
-                     wr))
                   (left-align
                    ;; prefix + sign + digits, then trailing spaces
                    (do-write (wr 0)
                      (write-prefix!)
                      (write-int-bare)
                      (writer.write-spaces pad)
+                     wr))
+                  (zero-pad
+                   ;; prefix first (if any), then sign + zeros + digits
+                   (do-write (wr 0)
+                     (write-prefix!)
+                     (write-integer writer int
+                                    base:        base
+                                    width:       (fxmax 0 (fx- width prefix-size))
+                                    sign?:       always-sign
+                                    pad:         #\0
+                                    upper-case?: upper-case?
+                                    min-digits:  precision)
                      wr))
                   (else
                    ;; leading spaces, then prefix + sign + digits
@@ -352,6 +412,6 @@
                (do-write (wr 0)
                  (write-prefix!)
                  (write-int-bare)
-                 wr))))))))
+                 wr)))))))))
 
 

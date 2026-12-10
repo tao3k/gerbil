@@ -149,14 +149,16 @@
 
 (define (node-pos n)
   (lambda (nodeset)
-    (cond
-     ((not (nodeset? nodeset)) '())
-     ((null? nodeset) nodeset)
-     ((eqv? n 1) (list (car nodeset)))
-     ((negative? n) ((node-pos (+ n 1 (length nodeset))) nodeset))
-     (else
-      (assert (positive? n))
-      ((node-pos (dec n)) (cdr nodeset))))))
+    (if (or (not (nodeset? nodeset)) (null? nodeset) (= n 0))
+	'()
+	(let ((idx (if (negative? n) (+ n (length nodeset)) (- n 1))))
+	  (if (negative? idx)
+	      '()
+	      (let loop ((rest nodeset) (k idx))
+		(cond
+		 ((null? rest) '())
+		 ((= k 0) (list (car rest)))
+		 (else (loop (cdr rest) (- k 1))))))))))
 
 ; filter:: Converter -> Converter
 ; A filter applicator, which introduces a filtering context. The argument
@@ -224,11 +226,25 @@
 ; From another point of view, map-union is a function Converter->Converter,
 ; which places an argument-converter in a joining context.
 
+(define (sxpath:flatten-rev-chunks rev-chunks)
+  (let loop ((chunks rev-chunks) (acc '()))
+    (if (null? chunks)
+	acc
+	(let ((chunk (car chunks)))
+	  (if (null? chunk)
+	      (loop (cdr chunks) acc)
+	      (loop (cdr chunks) (append chunk acc)))))))
+
 (define (map-union proc lst)
-  (if (null? lst) lst
-      (let ((proc-res (proc (car lst))))
-	((if (nodeset? proc-res) append cons)
-	 proc-res (map-union proc (cdr lst))))))
+  (let loop ((lst lst) (chunks '()))
+    (if (null? lst)
+	(sxpath:flatten-rev-chunks chunks)
+	(let ((proc-res (proc (car lst))))
+	  (loop (cdr lst)
+		(cond
+		 ((null? proc-res) chunks)
+		 ((nodeset? proc-res) (cons proc-res chunks))
+		 (else (cons (list proc-res) chunks))))))))
 
 ; node-reverse :: Converter, or
 ; node-reverse:: Node|Nodeset -> Nodeset
@@ -282,13 +298,16 @@
 ; select-kids:: Converter -> Converter
 
 (define (select-kids test-pred?)
-  (lambda (node)		; node or node-set
-    (cond
-     ((null? node) node)
-     ((not (pair? node)) '())   ; No children
-     ((symbol? (car node))
-      ((filter test-pred?) (cdr node)))	; it's a single node
-     (else (map-union (select-kids test-pred?) node)))))
+  (let ((filter-kids (filter test-pred?)))
+    (letrec ((self
+	      (lambda (node)		; node or node-set
+		(cond
+		 ((null? node) node)
+		 ((not (pair? node)) '())   ; No children
+		 ((symbol? (car node))
+		  (filter-kids (cdr node)))	; it's a single node
+		 (else (map-union self node))))))
+      self)))
 
 
 ; node-self:: Pred -> Node -> Nodeset, or
@@ -344,10 +363,12 @@
 ; More optimal implementation follows
 (define (node-or . converters)
   (lambda (node-or-nodeset)
-    (let loop ((result '()) (converters converters))
-      (if (null? converters) result
-	  (loop (append result (or ((car converters) node-or-nodeset) '()))
-		(cdr converters))))))
+    (let loop ((chunks '()) (converters converters))
+      (if (null? converters)
+	  (sxpath:flatten-rev-chunks chunks)
+	  (let ((res ((car converters) node-or-nodeset)))
+	    (loop (if (and res (not (null? res))) (cons res chunks) chunks)
+		  (cdr converters)))))))
 
 
 ; node-closure:: Converter -> Converter
@@ -367,13 +388,15 @@
 ; can be stopped.
 
 (define (node-closure test-pred?)
-  (lambda (node)		; Nodeset or node
-    (let loop ((parent node) (result '()))
-      (if (null? parent) result
-	  (loop ((select-kids (node-typeof? '*)) parent)
-		(append result
-			((select-kids test-pred?) parent)))
-	  ))))
+  (let ((select-any-elem (select-kids (node-typeof? '*)))
+	(select-matching (select-kids test-pred?)))
+    (lambda (node)		; Nodeset or node
+      (let loop ((parent node) (chunks '()))
+	(if (null? parent)
+	    (sxpath:flatten-rev-chunks chunks)
+	    (let ((matched (select-matching parent)))
+	      (loop (select-any-elem parent)
+		    (if (null? matched) chunks (cons matched chunks)))))))))
 
 ; node-parent:: RootNode -> Converter
 ; (node-parent rootnode) yields a converter that returns a parent of a
@@ -427,45 +450,35 @@
 ; (sxpathr path-filter) -> (filter (sxpath path-filter))
 
 (define (sxpath path)
-  (lambda (nodeset)
-    (let loop ((nodeset nodeset) (path path))
+  (define (compile-step step)
     (cond
-     ((null? path) nodeset)
-     ((nodeset? nodeset)
-      (map-union (sxpath path) nodeset))
-     ((procedure? (car path))
-      (loop ((car path) nodeset) (cdr path)))
-     ((eq? '// (car path))
-      (loop
-       ((if (nodeset? nodeset) append cons) nodeset
-	((node-closure (node-typeof? '*any*)) nodeset))
-       (cdr path)))
-     ((symbol? (car path))
-      (loop ((select-kids (node-typeof? (car path))) nodeset)
-	    (cdr path)))
-     ((and (pair? (car path)) (eq? 'equal? (caar path)))
-      (loop ((select-kids (apply node-equal? (cdar path))) nodeset)
-	    (cdr path)))
-     ((and (pair? (car path)) (eq? 'eq? (caar path)))
-      (loop ((select-kids (apply node-eq? (cdar path))) nodeset)
-	    (cdr path)))
-     ((pair? (car path))
-      (let reducer ((nodeset
-		     (if (symbol? (caar path))
-			 ((select-kids (node-typeof? (caar path))) nodeset)
-			 (loop nodeset (caar path))))
-		    (reducing-path (cdar path)))
-	(cond
-	 ((null? reducing-path) (loop nodeset (cdr path)))
-	 ((number? (car reducing-path))
-	  (reducer ((node-pos (car reducing-path)) nodeset)
-		   (cdr reducing-path)))
-	 (else
-	  (reducer ((filter (sxpath (car reducing-path))) nodeset)
-		   (cdr reducing-path))))))
+     ((procedure? step) step)
+     ((eq? '// step)
+      (let ((closure (node-closure (node-typeof? '*any*))))
+	(lambda (node)
+	  ((if (nodeset? node) append cons) node (closure node)))))
+     ((symbol? step)
+      (select-kids (node-typeof? step)))
+     ((and (pair? step) (eq? 'equal? (car step)))
+      (select-kids (apply node-equal? (cdr step))))
+     ((and (pair? step) (eq? 'eq? (car step)))
+      (select-kids (apply node-eq? (cdr step))))
+     ((pair? step)
+      (let ((base (if (symbol? (car step))
+		      (select-kids (node-typeof? (car step)))
+		      (sxpath (car step))))
+	    (reducers
+	     (map (lambda (r)
+		    (if (number? r)
+			(node-pos r)
+			(filter (sxpath r))))
+		  (cdr step))))
+	(apply node-reduce (cons base reducers))))
      (else
-      (error "Invalid path step: " (car path)))
-))))
+      (error "Invalid path step: " step))))
+  (if (null? path)
+      (lambda (nodeset) nodeset)
+      (apply node-join (map compile-step path))))
 
 #|
 ;------------------------------------------------------------------------

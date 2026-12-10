@@ -66,10 +66,18 @@
                    []
                    (thread-group->thread-list* tgroup)))
         (unless (null? threads)
-          (for-each (lambda (thread)
-                      (ignore-errors (thread-terminate! thread)))
-                    threads)
-          (for-each (lambda (thread)
-                      (ignore-errors (thread-join! thread)))
-                    threads)
+          (let ((ignore-thread-exit
+                 (lambda (e)
+                   (unless (or (terminated-thread-exception? e)
+                               (uncaught-exception? e)
+                               (inactive-thread-exception? e))
+                     (raise e)))))
+            (for-each (lambda (thread)
+                        (with-catch ignore-thread-exit
+                          (lambda () (thread-terminate! thread))))
+                      threads)
+            (for-each (lambda (thread)
+                        (with-catch ignore-thread-exit
+                          (lambda () (thread-join! thread))))
+                      threads))
           (loop))))))

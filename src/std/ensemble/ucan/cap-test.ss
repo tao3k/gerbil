@@ -341,4 +341,12 @@
         (let (bytes (marshal token))
           (check-exception (unmarshal-token bytes) ContractViolation?)))
       (let (bytes (marshal '(not a token)))
-        (check-exception (unmarshal-token bytes) ContractViolation?)))))
+        (check-exception (unmarshal-token bytes) ContractViolation?))
+      ;; M26: token-type? returns boolean (never #<procedure>) and unmarshal-token rejects non-Token classes
+      (check (token-type? 99999) => #f)
+      (check (token-type? -1) => #f)
+      (check (token-type? DELEGATE) => #t)
+      (check (token-type? REVOKE) => #t)
+      (check-exception
+       (unmarshal-token (marshal (make-hash-table-string)))
+       ContractViolation?))))

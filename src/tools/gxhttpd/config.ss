@@ -148,8 +148,11 @@
   (call-with-file-writer path
     (lambda (writer)
       (using (buffered (open-buffered-writer writer) : BufferedWriter)
-        (write-object buffered cfg)
-        (buffered.flush)))))
+        (unwind-protect
+          (begin
+            (write-object buffered cfg)
+            (buffered.flush))
+          (buffered.close))))))
 
 (def (write-config cfg)
   ;; TODO pretty print
@@ -167,14 +170,17 @@
 (def (load-httpd-config path)
   (: (call-with-file-reader path
        (lambda (reader)
-         (read-object (open-buffered-reader reader))))
+         (using (buffered (open-buffered-reader reader) : BufferedReader)
+           (unwind-protect
+             (read-object buffered)
+             (buffered.close)))))
      Config))
 
 (def (load-default-server-config)
   (load-httpd-config (httpd-config-path)))
 
 (def (httpd-config-path (base (gerbil-path)))
-  (path-expand "httpd/config" (gerbil-path)))
+  (path-expand "httpd/config" base))
 
 ;; (def (get-ensemble-config opt)
 ;;   (let (path (or (hash-get opt 'config) (ensemble-config-path)))

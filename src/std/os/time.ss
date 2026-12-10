@@ -29,7 +29,7 @@
 
 (def-C-lambda (___timespec-tv_sec (ts : scheme-object))
   => int64
-  "___result = ___U8VECTOR_AS(struct timespec*,___ARG1)->tv_sec;")
+  "___SCMOBJ ___temp; ___result = (___U8VECTORP(___ARG1) && (size_t)___U8VECTORSIZE(___ARG1) >= sizeof(struct timespec)) ? ___U8VECTOR_AS(struct timespec*,___ARG1)->tv_sec : 0;")
 
 (def (timespec-tv_nsec (ts : timespec))
   => :integer
@@ -37,7 +37,7 @@
 
 (def-C-lambda (___timespec-tv_nsec (ts : scheme-object))
   => long
-  "___result = ___U8VECTOR_AS(struct timespec*,___ARG1)->tv_nsec;")
+  "___SCMOBJ ___temp; ___result = (___U8VECTORP(___ARG1) && (size_t)___U8VECTORSIZE(___ARG1) >= sizeof(struct timespec)) ? ___U8VECTOR_AS(struct timespec*,___ARG1)->tv_nsec : 0;")
 
 (def (timeval-tv_sec (tv : timeval))
   => :integer
@@ -45,7 +45,7 @@
 
 (def-C-lambda (___timeval-tv_sec (tv : scheme-object))
   => int64
-  "___result = ___U8VECTOR_AS(struct timeval*,___ARG1)->tv_sec;")
+  "___SCMOBJ ___temp; ___result = (___U8VECTORP(___ARG1) && (size_t)___U8VECTORSIZE(___ARG1) >= sizeof(struct timeval)) ? ___U8VECTOR_AS(struct timeval*,___ARG1)->tv_sec : 0;")
 
 (def (timeval-tv_usec (tv : timeval))
   => :integer
@@ -53,7 +53,7 @@
 
 (def-C-lambda (___timeval-tv_usec (tv : scheme-object))
   => long
-  "___result = ___U8VECTOR_AS(struct timeval*,___ARG1)->tv_usec;")
+  "___SCMOBJ ___temp; ___result = (___U8VECTORP(___ARG1) && (size_t)___U8VECTORSIZE(___ARG1) >= sizeof(struct timeval)) ? ___U8VECTOR_AS(struct timeval*,___ARG1)->tv_usec : 0;")
 
 (def-C-syscall (__gettimeofday (result :- timeval))
   "gettimeofday(___arg1, NULL)")

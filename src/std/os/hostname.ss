@@ -4,33 +4,34 @@
 (import :std/ffi)
 (export hostname hostid)
 
-(def +hostname+ #f)
-(def +hostid+   #f)
+(def +hostname+
+  (delay-atomic
+    (:- (gethostname) :string)))
+
+(def +hostid+
+  (delay-atomic
+    (let* ((name (hostname))
+           (id   (gethostid)))
+      (string-append name "+" (number->string id)))))
 
 (def (hostname)
   => :string
-  (if +hostname+
-    (: +hostname+ :string)
-    (let (name (:- (gethostname) :string))
-      (set! +hostname+ name)
-      name)))
+  (: (force +hostname+) :string))
 
 (def (hostid)
   => :string
-  (if +hostid+
-    (: +hostid+ :string)
-    (let* ((name (hostname))
-           (id   (gethostid))
-           (hid  (string-append name "+" (number->string id))))
-      (set! +hostid+ hid)
-      hid)))
+  (: (force +hostid+) :string))
 
 (C-ffi-macrology)
 (C-include "<unistd.h>")
 (C-declare #<<END-C
-__thread char hostname_buf[1024];
+static __thread char hostname_buf[1024];
 static char* ffi_gethostname() {
-  gethostname(hostname_buf, sizeof(hostname_buf));
+  if (gethostname(hostname_buf, sizeof(hostname_buf)) < 0) {
+    hostname_buf[0] = 0;
+  } else {
+    hostname_buf[sizeof(hostname_buf) - 1] = 0;
+  }
   return hostname_buf;
 }
 

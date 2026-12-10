@@ -154,9 +154,9 @@
 (defcollect wacollect   __walist)
 (defcollect wacollectq  __walistq)
 (defcollect wacollectv  __walistv)
-(defcollect wacollect!  __walist)
-(defcollect wacollectq! __walistq)
-(defcollect wacollectv! __walistv)
+(defcollect wacollect!  __walist!)
+(defcollect wacollectq! __walistq!)
+(defcollect wacollectv! __walistv!)
 
 ;; list extraction
 (def walist->list ConcreteAList-alist)
@@ -224,15 +224,17 @@
                (op-test (car p) k)))
             (wrapf (__wa-wrap w)))
        (wrapf
-        (let/cc return
-          (let loop ((rest w.alist))
-            (match rest
-              ([hd . rest]
-               (if (testf hd k)
-                 (cons (cons k v) rest)
-                 (cons hd (loop rest))))
-              (else
-               (return (cons (cons k v) w.alist))))))))
+        (let loop ((rest w.alist) (acc []))
+          (match rest
+            ([hd . tail]
+             (if (testf hd k)
+               (let rebuild ((xs acc) (res (cons (cons k v) tail)))
+                 (if (null? xs)
+                   res
+                   (rebuild (cdr xs) (cons (car xs) res))))
+               (loop tail (cons hd acc))))
+            (else
+             (cons (cons k v) w.alist))))))
      PureAList))
 
 (def (waput! (w : MutAList) k v) => MutAList

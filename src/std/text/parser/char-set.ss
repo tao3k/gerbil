@@ -128,7 +128,10 @@
 ;; (import :std/format :std/iter :std/misc/list :std/sugar) (with-list-builder (c) (for (i (in-range (1+ max-char-code))) (try (when (char-whitespace? (integer->char i)) (c (format "~04x" i))) (catch (_) (void)))))
 ;; : Codepoint -> Bool
 (def-codepoint (scheme-whitespace? c)
-  (char-whitespace? (integer->char c)))
+  (and (fx>= c 0)
+       (fx<= c #x10FFFF)
+       (not (and (fx>= c #xD800) (fx<= c #xDFFF)))
+       (char-whitespace? (integer->char c))))
 
 ;; Note that JavaScript accepts the ASCII whitespace, the Unicode Space Separators,
 ;; #xFEFF (ZWNBSP), but doesn't consider the line separators as whitespace; rather

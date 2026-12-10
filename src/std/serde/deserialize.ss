@@ -58,11 +58,61 @@
        (self.resolved?
         self.object)
        (else
-        (set! self.resolved? #t)
-        (if (Anchor? self.object)
-          (set! self.object (Anchor-resolve! self.object ctx))
-          (__object-resolve! self.object ctx))
-        self.object)))))
+        ;; Follow chained BasicAnchors iteratively with cycle detection before
+        ;; marking resolved? = #t so no observer can see a premature unresolved
+        ;; Anchor or accept a pure anchor cycle (Model 57).
+        (let loop ((cur self) (chain [self]))
+          (using (cur :- BasicAnchor)
+            (let ((next cur.object))
+            (if (Anchor? next)
+              (let ((inner (&interface-instance-object next)))
+                (if (and (BasicAnchor? inner)
+                         (not (TempAnchor? inner))
+                         (not (TopAnchor? inner)))
+                  (using (ba inner :- BasicAnchor)
+                    (unless ba.has-object?
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   ba.has-object?
+                                                   ba.index))
+                    (cond
+                     ((memq ba chain)
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   (not (memq ba chain))
+                                                   ba.index))
+                     (ba.resolved?
+                      (let ((target ba.object))
+                        (when (or (Anchor? target) (BasicAnchor? target))
+                          (runtime-contract-violation! Anchor::resolve!
+                                                       (not (Anchor? target))
+                                                       ba.index))
+                        (for-each (lambda ((a :- BasicAnchor))
+                                    (set! a.object target)
+                                    (set! a.resolved? #t))
+                                  chain)
+                        target))
+                     (else
+                      (loop ba (cons ba chain)))))
+                  (let ((resolved (Anchor-resolve! next ctx)))
+                    (when (or (Anchor? resolved) (BasicAnchor? resolved))
+                      (runtime-contract-violation! Anchor::resolve!
+                                                   (not (Anchor? resolved))
+                                                   cur.index))
+                    (for-each (lambda ((a :- BasicAnchor))
+                                (set! a.object resolved)
+                                (set! a.resolved? #t))
+                              chain)
+                    resolved)))
+              (begin
+                (when (BasicAnchor? next)
+                  (runtime-contract-violation! Anchor::resolve!
+                                               (not (BasicAnchor? next))
+                                               cur.index))
+                (for-each (lambda ((a :- BasicAnchor))
+                            (set! a.object next)
+                            (set! a.resolved? #t))
+                          chain)
+                (__object-resolve! next ctx)
+                next))))))))))
   (TopAnchor
    (resolve!
     (lambda (self ctx)
@@ -169,7 +219,7 @@
   ;; the standard object hierarchy
   (class              ClassBuilder ())
   (:object            BaseObjectBuilder ((slots :- HashTable)))
-  (interface-instance InterfaceInstanceBuilder ())
+  (interface-instance InterfaceInstanceBuilder ((ctx :- :t)))
 
   ;; the inner hash table zoo
   (HashTable      HashTableBuilder ())
@@ -227,35 +277,41 @@
   (lambda (self klass anchor hint)
     (set! self.anchor anchor)))
 
+(def (hash-builder-size-hint hint)
+  (and (fixnum? hint) (fx> hint 0) (fxmin hint 4096)))
+
 (defmethod {:init! GenericHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! EqHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eq size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table-eq size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! EqvHashTableBuilder}
   (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eqv size: size))
-      (set! self.anchor anchor))))
+    (set! self.object (make-hash-table-eqv size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! GCHashTableBuilder}
   EqHashTableBuilder:::init!)
 
 (defmethod {:init! SymbolHashTableBuilder}
-  EqHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-symbolic size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! StringHashTableBuilder}
-  GenericHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-string size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {:init! ImmediateHashTableBuilder}
-  EqvHashTableBuilder:::init!)
+  (lambda (self klass anchor hint)
+    (set! self.object (make-hash-table-immediate size: (hash-builder-size-hint hint)))
+    (set! self.anchor anchor)))
 
 (defmethod {finish! BasicBuilder}
   (lambda (self)
@@ -296,17 +352,22 @@
         (if (or (eq? hint 'object)
                 (eq? hint 'object:)
                 (equal? hint "object"))
-          (set! (interface-instance-object self.object) val)
+          (begin
+            (set! self.ctx ctx)
+            (set! (interface-instance-object self.object) val))
           (runtime-contract-violation! ClassBuilder::push! (hint: object) hint)))))
    (finish!
     (lambda (self)
-      (let (instance-object (&interface-instance-object self.object))
+      (let* ((raw (&interface-instance-object self.object))
+             (instance-object (if (and (Anchor? raw) self.ctx)
+                                (Anchor-resolve! raw (:- self.ctx ReadContext))
+                                raw)))
         (if instance-object
           (let* ((props      (class-type-properties (object-class self.object)))
                  (descriptor (agetq interface-descriptor: props)))
             (unless descriptor
               (BUG "no interface descriptor" self.object props))
-            (let* ((prototype (class-interface-prototype  (object-class instance-object) descriptor (object-class self.object)))
+            (let* ((prototype (class-interface-prototype (object-class instance-object) descriptor (object-class self.object)))
                    (prototype (##structure-copy prototype)))
               (set! (&interface-instance-object prototype) instance-object)
               (self.anchor.set! prototype)))
@@ -328,13 +389,22 @@
           (ht.set! hint val))))))
   (EqHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
   (EqvHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
   (GCHashTableBuilder
    (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!)))
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (SymbolHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (StringHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!))
+  (ImmediateHashTableBuilder
+   (push!
+    GenericHashTableBuilder::std/serde/interface::ObjectBuilder::push!)))
 
 (defrule (do-vector-resolve vec ctx start
                             v-len v-ref v-set!)
@@ -368,9 +438,20 @@
   (HashTable
    (resolve!
     (lambda (self ctx)
-      (self.for-each
-       (lambda (k v)
-	 (self.set! (resolve! k ctx) (resolve! v ctx))))))
+      (let ((entries []))
+        (self.for-each
+         (lambda (k v)
+           (set! entries (cons (cons k v) entries))))
+        (let ((resolved
+               (map (lambda (kv)
+                      (cons (resolve! (car kv) ctx)
+                            (resolve! (cdr kv) ctx)))
+                    (reverse! entries))))
+          (self.clear!)
+          (for-each
+           (lambda (kv)
+             (self.set! (car kv) (cdr kv)))
+           resolved)))))
    (untaint!
     (lambda (self seen)
       (self.for-each
@@ -506,22 +587,17 @@
       obj)))
 
 (def (untaint! obj (seen : HashTable))
+  (when (or (Anchor? obj) (BasicAnchor? obj))
+    (runtime-contract-violation! untaint! (not (Anchor? obj)) obj))
   (unless (seen.ref obj #f)
     (seen.set! obj #t)
     (__object-untaint! obj seen)))
 
 (def (resolve-object-slots! (obj : :object) (ctx : ReadContext))
-  (let* ((klass (object-class obj))
-         (slots (class-type-printable-slots klass)))
-    (let loop ((rest slots))
-      (match rest
-        ([print-spec . rest]
-         (using ((spec   print-spec :- :pair)
-                 (slot   (car spec) :- :symbol)
-                 (offset (cdr spec) :- :fixnum))
-           (unchecked-field-set! obj offset (resolve! (unchecked-field-ref obj offset) ctx))
-           (loop rest)))
-        (else #!void)))))
+  (do-vector-resolve obj ctx 1
+                     ##structure-length
+                     unchecked-field-ref
+                     unchecked-field-set!))
 
 (def (validate-object-slots! (obj : :object) (seen : HashTable))
   (do-vector-validate obj seen 1

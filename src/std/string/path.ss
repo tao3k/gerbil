@@ -172,7 +172,10 @@
         (loop (cdr head) (cdr tail)))
        ((pair? head)
         (loop (cdr head) (cons (car head) tail)))
-       (else (set! l tail)))))
+       (else (set! l tail))))
+    (when abs?
+      (while (and (pair? l) (equal? (car l) ".."))
+        (set! l (cdr l)))))
   (cond
    ((pair? l) (string-join (append (when/list abs? '("")) l (when/list dir? '(""))) "/"))
    (abs? "/")

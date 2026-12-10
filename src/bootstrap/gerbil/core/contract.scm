@@ -1,16 +1,2 @@
-(declare (block) (standard-bindings) (extended-bindings))
-(begin
-  (begin
-    (load-module "gerbil/core/module-sugar")
-    (load-module "gerbil/core/runtime")
-    (load-module "gerbil/core/sugar")
-    (load-module "gerbil/core/mop")
-    (load-module "gerbil/core/match")
-    (load-module "gerbil/core/more-sugar")
-    (load-module "gerbil/core/contract~TypeReference")
-    (load-module "gerbil/core/contract~TypeCast")
-    (load-module "gerbil/core/contract~Using")
-    (load-module "gerbil/core/contract~ContractRules")
-    (load-module "gerbil/core/contract~Interface")
-    (load-module "gerbil/core/contract~TypedDefinitions"))
-  (begin))
+(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 0))
+(begin (begin (load-module "gerbil/core/module-sugar") (load-module "gerbil/core/contract/types") (load-module "gerbil/core/contract/using") (load-module "gerbil/core/contract/class-meta") (load-module "gerbil/core/contract/signature") (load-module "gerbil/core/contract/interface") (load-module "gerbil/core/contract/typed-proc") (load-module "gerbil/core/contract/typed-class")) (begin))

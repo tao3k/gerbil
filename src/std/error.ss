@@ -28,6 +28,22 @@
         is-it-bug?
         (rename: raise-todo TODO)
         is-it-todo?
+        __raise/context
+        __raise-with-context
+        __raise-with-context-list
+        __raise-check-argument
+        __raise-io-error
+        __raise-io-closed
+        __raise-timeout
+        __raise-context-error
+        __raise-premature-end-of-input
+        __raise-unsupported-method
+        __raise-contract-violation/ctx
+        __raise-bad-argument
+        __raise-unbound-key
+        __raise-arithmetic-overflow
+        __raise-bug
+        __raise-todo
         with-exception-stack-trace
         dump-stack-trace?
         dump-stack-trace!
@@ -104,12 +120,109 @@
                       (expander-context-id (core-context-top))))))
        #'(quote where)))))
 
+;; Shared immutable message constants & outlined context-error raisers so
+;; macro call sites emit a single positional call instead of inline structure
+;; allocation, cons lists, duplicated message literals, keyword init!, and raise.
+(def +contract-violation-msg+ "contract violation")
+(def +premature-eof-msg+      "premature end of input")
+(def +unsupported-method-msg+ "unsupported method")
+(def +unbound-key-msg+        "no value associated with key")
+(def +arith-overflow-msg+     "arithmetic operation overflow")
+
+(def (__do-raise-with-context klass message ctx irritants)
+  (unless (class-type? klass)
+    (error "expected error class descriptor" klass))
+  (raise
+   (make-instance klass message where: ctx irritants: irritants)))
+
+(def (__raise/context exn ctx)
+  (set! (@ exn where) ctx)
+  (raise exn))
+
+(def __raise-with-context
+  (case-lambda
+    ((klass message ctx where-sym)
+     (__do-raise-with-context klass message ctx [where-sym]))
+    ((klass message ctx where-sym a0)
+     (__do-raise-with-context klass message ctx [where-sym a0]))
+    ((klass message ctx where-sym a0 a1)
+     (__do-raise-with-context klass message ctx [where-sym a0 a1]))
+    ((klass message ctx where-sym a0 a1 a2)
+     (__do-raise-with-context klass message ctx [where-sym a0 a1 a2]))
+    ((klass message ctx where-sym a0 a1 a2 a3)
+     (__do-raise-with-context klass message ctx [where-sym a0 a1 a2 a3]))
+    ((klass message ctx where-sym . rest)
+     (__do-raise-with-context klass message ctx (cons where-sym rest)))))
+
+(def (__raise-with-context-list klass message ctx where-sym irritants)
+  (__do-raise-with-context klass message ctx (cons where-sym irritants)))
+
+(def (make-var-error-raiser klass::t)
+  (case-lambda
+    ((ctx where-sym message)
+     (__do-raise-with-context klass::t message ctx [where-sym]))
+    ((ctx where-sym message a0)
+     (__do-raise-with-context klass::t message ctx [where-sym a0]))
+    ((ctx where-sym message a0 a1)
+     (__do-raise-with-context klass::t message ctx [where-sym a0 a1]))
+    ((ctx where-sym message a0 a1 a2)
+     (__do-raise-with-context klass::t message ctx [where-sym a0 a1 a2]))
+    ((ctx where-sym message . rest)
+     (__do-raise-with-context klass::t message ctx (cons where-sym rest)))))
+
+(def (make-fixed-error-raiser klass::t msg-const)
+  (case-lambda
+    ((ctx where-sym)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym]))
+    ((ctx where-sym a0)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym a0]))
+    ((ctx where-sym a0 a1)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym a0 a1]))
+    ((ctx where-sym a0 a1 a2)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym a0 a1 a2]))
+    ((ctx where-sym . rest)
+     (__do-raise-with-context klass::t msg-const ctx (cons where-sym rest)))))
+
+(def (make-tagged-error-raiser klass::t msg-const tag-kw)
+  (case-lambda
+    ((ctx where-sym tag-val)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym tag-kw tag-val]))
+    ((ctx where-sym tag-val a0)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym tag-kw tag-val a0]))
+    ((ctx where-sym tag-val a0 a1)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym tag-kw tag-val a0 a1]))
+    ((ctx where-sym tag-val a0 a1 a2)
+     (__do-raise-with-context klass::t msg-const ctx [where-sym tag-kw tag-val a0 a1 a2]))
+    ((ctx where-sym tag-val . rest)
+     (__do-raise-with-context klass::t msg-const ctx (cons* where-sym tag-kw tag-val rest)))))
+
+(def __raise-io-error               (make-var-error-raiser IOError::t))
+(def __raise-io-closed              (make-var-error-raiser Closed::t))
+(def __raise-timeout                (make-var-error-raiser Timeout::t))
+(def __raise-context-error          (make-var-error-raiser ContextError::t))
+
+(def __raise-premature-end-of-input (make-fixed-error-raiser PrematureEndOfInput::t +premature-eof-msg+))
+(def __raise-unbound-key            (make-fixed-error-raiser UnboundKeyError::t +unbound-key-msg+))
+(def __raise-arithmetic-overflow    (make-fixed-error-raiser ArithmeticOverflow::t +arith-overflow-msg+))
+
+(def __raise-unsupported-method     (make-tagged-error-raiser UnsupportedMethod::t +unsupported-method-msg+ method:))
+(def __raise-contract-violation/ctx (make-tagged-error-raiser ContractViolation::t +contract-violation-msg+ contract:))
+(def __raise-bad-argument           (make-tagged-error-raiser ContractViolation::t +contract-violation-msg+ expectation:))
+
+(def (__raise-check-argument ctx arg-sym expr-datum expectation arg)
+  (__do-raise-with-context
+   ContractViolation::t
+   +contract-violation-msg+
+   ctx
+   [arg-sym contract: expr-datum (string-append "bad argument; expected " expectation) arg]))
+
 (defrules check-argument ()
   ((_ expr expectation argument)
    (begin-annotation @contract
      (unless expr
        (abort!
-        (raise-contract-violation argument expr (string-append "bad argument; expected " expectation) argument))))))
+        (__raise-check-argument
+         (exception-context argument) 'argument 'expr expectation argument))))))
 
 ;; check to the raiser!
 (defrules raise/context ()
@@ -117,61 +230,118 @@
    (raise/context exn where: macro))
   ((_ exn where: ctx)
    (abort!
-    (let (e exn)
-      (set! (@ e where) (exception-context ctx))
-      (raise e)))))
+    (__raise/context exn (exception-context ctx)))))
 
-(defrules defraise/context ()
-  ((_ (rule where args ...) (Klass message irritants: irritants))
-   (defrules rule ()
-     ((_ where args ...)
-      (abort!
-       (raise
-        (Klass message
-               where: (exception-context where)
-               irritants: (cons 'where irritants))))))))
+(defsyntax (defraise/context stx)
+  (syntax-case stx ()
+    ((_ (rule where args ...) (Klass message irritants: irritants))
+     (and (identifier? #'rule) (identifier? #'where) (identifier? #'Klass))
+     (let* ((info (syntax-local-value #'Klass false))
+            (klass::t (and (class-type-info? info) (!class-type-descriptor info)))
+            (lit-msg? (stx-string? #'message))
+            (list-items
+             (and (stx-pair? #'irritants)
+                  (identifier? (stx-car #'irritants))
+                  (free-identifier=? (stx-car #'irritants) #'@list)
+                  (stx-list? (stx-cdr #'irritants))
+                  (stx-cdr #'irritants))))
+       (if klass::t
+         (with-syntax ((klass::t klass::t)
+                       (def-msg
+                         (if lit-msg?
+                           (with-syntax ((msg-id (stx-identifier #'rule "__" #'rule "::message")))
+                             #'(def msg-id message))
+                           #'(begin)))
+                       (msg-ref
+                         (if lit-msg?
+                           (stx-identifier #'rule "__" #'rule "::message")
+                           #'message)))
+           (if list-items
+             (with-syntax (((item ...) list-items))
+               (syntax/loc stx
+                 (begin
+                   def-msg
+                   (defrules rule ()
+                     ((_ where args ...)
+                      (abort!
+                       (__raise-with-context
+                        klass::t msg-ref (exception-context where) 'where item ...)))))))
+             (syntax/loc stx
+               (begin
+                 def-msg
+                 (defrules rule ()
+                   ((_ where args ...)
+                    (abort!
+                     (__raise-with-context-list
+                      klass::t msg-ref (exception-context where) 'where irritants))))))))
+         (syntax/loc stx
+           (defrules rule ()
+             ((_ where args ...)
+              (abort!
+               (raise
+                (Klass message
+                       where: (exception-context where)
+                       irritants: (cons 'where irritants))))))))))))
 
-(defraise/context (raise-io-error where message irritants ...)
-  (IOError message irritants: [irritants ...]))
+(defrules raise-io-error ()
+  ((_ where message irritants ...)
+   (abort! (__raise-io-error (exception-context where) 'where message irritants ...))))
 
-(defraise/context (raise-premature-end-of-input where irritants ...)
-  (PrematureEndOfInput "premature end of input" irritants: [irritants ...]))
+(defrules raise-premature-end-of-input ()
+  ((_ where irritants ...)
+   (abort! (__raise-premature-end-of-input (exception-context where) 'where irritants ...))))
 
-(defraise/context (raise-io-closed where message irritants ...)
-  (Closed message irritants: [irritants ...]))
+(defrules raise-io-closed ()
+  ((_ where message irritants ...)
+   (abort! (__raise-io-closed (exception-context where) 'where message irritants ...))))
 
-(defraise/context (raise-timeout where message irritants ...)
-  (Timeout message irritants: [irritants ...]))
+(defrules raise-timeout ()
+  ((_ where message irritants ...)
+   (abort! (__raise-timeout (exception-context where) 'where message irritants ...))))
 
-(defraise/context (raise-context-error where message irritants ...)
-  (ContextError message irritants: [irritants ...]))
+(defrules raise-context-error ()
+  ((_ where message irritants ...)
+   (abort! (__raise-context-error (exception-context where) 'where message irritants ...))))
 
-(defraise/context (raise-unsupported-method where method irritants ...)
-  (UnsupportedMethod "unsupported method" irritants: [method: 'method irritants ...]))
+(defrules raise-unsupported-method ()
+  ((_ where method irritants ...)
+   (abort! (__raise-unsupported-method (exception-context where) 'where 'method irritants ...))))
 
-(defraise/context (raise-contract-violation where contract irritants ...)
-  (ContractViolation "contract violation" irritants: [contract: 'contract irritants ...]))
+(defrules raise-contract-violation ()
+  ((_ where contract irritants ...)
+   (abort! (__raise-contract-violation/ctx (exception-context where) 'where 'contract irritants ...))))
 
-(defraise/context (raise-bad-argument where expectation irritants ...)
-  (ContractViolation "contract violation" irritants: [expectation: expectation irritants ...]))
+(defrules raise-bad-argument ()
+  ((_ where expectation irritants ...)
+   (abort! (__raise-bad-argument (exception-context where) 'where expectation irritants ...))))
 
-(defraise/context (raise-unbound-key where irritants ...)
-  (UnboundKeyError "no value associated with key" irritants: [irritants ...]))
+(defrules raise-unbound-key ()
+  ((_ where irritants ...)
+   (abort! (__raise-unbound-key (exception-context where) 'where irritants ...))))
 
-(defraise/context (raise-arithmetic-overflow where irritants ...)
-  (ArithmeticOverflow "arithmetic operation overflow" irritants: [irritants ...]))
+(defrules raise-arithmetic-overflow ()
+  ((_ where irritants ...)
+   (abort! (__raise-arithmetic-overflow (exception-context where) 'where irritants ...))))
 
 ;; it's a bug
 (deferror-class BUG () is-it-bug?)
 
-(defraise/context (raise-bug where message irritants ...)
-  (BUG (string-append "BUG: " message) irritants: [irritants ...]))
+(def (__raise-bug ctx where-sym message . irritants)
+  (__do-raise-with-context BUG::t (string-append "BUG: " message) ctx (cons where-sym irritants)))
+
+(defrules raise-bug ()
+  ((_ where message irritants ...)
+   (abort! (__raise-bug (exception-context where) 'where message irritants ...))))
 
 ;; it's not implemented yet
 (deferror-class TODO () is-it-todo?)
 
-(defraise/context (raise-todo where irritants ...)
-  (TODO (string-append "TODO: " (symbol->string 'where)) irritants: [irritants ...]))
+(def (__raise-todo ctx where-sym . irritants)
+  (__do-raise-with-context TODO::t (string-append "TODO: " (symbol->string where-sym)) ctx (cons where-sym irritants)))
+
+(defrules raise-todo ()
+  ((_ where irritants ...)
+   (abort! (__raise-todo (exception-context where) 'where irritants ...))))
 
 ;; runtime exceptions
 (defrules export-runtime-exceptions ()

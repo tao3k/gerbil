@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; system logger
 (import :gerbil/runtime/thread
+        (only-in :gerbil/runtime/util __cow-cell-load __cow-cell-store!)
         :std/hash/types
         :std/error
         ./interface
@@ -11,24 +12,40 @@
         ./proto)
 (export #t)
 
-(defclass SystemLogger
-  ((mx      :- :mutex)
-   (thread  :- :thread)
-   (level   :- :fixnum)
+;; Immutable CoW snapshot of `SystemLogger` level and source/sink string tables.
+;; Published tables are never mutated in place; writers serialize under `sys.mx`.
+(defstruct %SystemLogSnap
+  ((level   :- :fixnum)
    (sources :- HashTable)
    (sinks   :- HashTable))
   final: #t)
+
+(defclass SystemLogger
+  ((mx        :- :mutex)
+   (thread    :- :thread)
+   (level     :- :fixnum)
+   (sources   :- HashTable)
+   (sinks     :- HashTable)
+   (snap-cell :- :vector))
+  final: #t)
+
+(defrule (%system-log-snapshot sys)
+  (:- (__cow-cell-load (SystemLogger-snap-cell sys)) %SystemLogSnap))
 
 (def __system
   (delay-atomic
    (begin
      (force std/log/level#__default-log-levels!)
-     (let* ((sys
+     (let* ((lvl (default-log-level))
+            (sources (make-hash-table-string))
+            (sinks (make-hash-table-string))
+            (sys
              (SystemLogger
-              mx:      (make-mutex 'logger)
-              level:   (default-log-level)
-              sources: (make-hash-table)
-              sinks:   (make-hash-table)))
+              mx:        (make-mutex 'logger)
+              level:     lvl
+              sources:   sources
+              sinks:     sinks
+              snap-cell: (vector (%SystemLogSnap lvl sources sinks))))
             (thread
              (spawn-thread (cut with-exception-stack-trace
                                 (cut system-logger-thread sys))
@@ -46,22 +63,34 @@
                       (new  : :procedure))
   => Logger
   (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx :- Logger
-      (cond
-       ((hash-get sys.sources name))
-       (else
-        (let (logger (Logger (new sys.thread)))
-          (hash-put! sys.sources name logger)
-          (thread-send sys.thread (!UPDATE:add-source logger))
-          logger))))))
+    (cond
+     ((hash-get (&%SystemLogSnap-sources (%system-log-snapshot sys)) name)
+      => (lambda (existing) (:- existing Logger)))
+     (else
+      (do-with-lock sys.mx :- Logger
+        (cond
+         ((hash-get sys.sources name)
+          => (lambda (existing) (:- existing Logger)))
+         (else
+          (let* ((logger (Logger (new sys.thread)))
+                 (next-sources (hash-copy sys.sources)))
+            (hash-put! next-sources name logger)
+            (set! sys.sources next-sources)
+            (__cow-cell-store! sys.snap-cell
+                               (%SystemLogSnap sys.level next-sources sys.sinks))
+            (thread-send sys.thread (!UPDATE:add-source logger))
+            logger))))))))
 
 (def (add-system-sink! (sink : LogSink))
   (using (sys (system-logger) :- SystemLogger)
     (do-with-lock sys.mx
-      (using (sys (system-logger) :- SystemLogger)
-        (let (name (sink.name))
-          (unless (hash-key? sys.sinks name)
-            (hash-put! sys.sinks name sink)
+      (let (name (sink.name))
+        (unless (hash-key? sys.sinks name)
+          (let ((next-sinks (hash-copy sys.sinks)))
+            (hash-put! next-sinks name sink)
+            (set! sys.sinks next-sinks)
+            (__cow-cell-store! sys.snap-cell
+                               (%SystemLogSnap sys.level sys.sources next-sinks))
             (thread-send sys.thread (!UPDATE:add-sink sink))))))))
 
 ;; dynamic log options
@@ -71,51 +100,50 @@
       (let (current sys.level)
         (unless (fx= current level)
           (set! sys.level level)
+          (__cow-cell-store! sys.snap-cell
+                             (%SystemLogSnap level sys.sources sys.sinks))
           (thread-send sys.thread (!UPDATE:set-system-level level)))))))
 
-(def (system-log-lovel) => :fixnum
+(def (system-log-level) => :fixnum
   (using (sys (system-logger) :- SystemLogger)
-    (:- (do-with-lock sys.mx sys.level) :fixnum)))
+    (:- (&%SystemLogSnap-level (%system-log-snapshot sys)) :fixnum)))
+
+(defalias system-log-lovel system-log-level)
 
 (def (set-source-log-level! (source : :string)
                             (level  : :fixnum))
   (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx
-      (cond
-       ((hash-get sys.sources source)
-        => (lambda ((log :- Logger))
-             (log.set-level! level)))
-       (else
-        (raise-context-error set-subsystem-log-level! "unknown subsystem" source))))))
+    (cond
+     ((hash-get (&%SystemLogSnap-sources (%system-log-snapshot sys)) source)
+      => (lambda ((log :- Logger))
+           (log.set-level! level)))
+     (else
+      (raise-context-error set-subsystem-log-level! "unknown subsystem" source)))))
 
 (def (set-sink-log-level! (sink  : :string)
                           (level : :fixnum))
   (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx
-      (cond
-       ((hash-get sys.sinks sink)
-        => (lambda ((log :- LogSink))
-             (log.set-level! level)))
-       (else
-        (raise-context-error set-sink-log-level! "unknown sink" sink))))))
+    (cond
+     ((hash-get (&%SystemLogSnap-sinks (%system-log-snapshot sys)) sink)
+      => (lambda ((log :- LogSink))
+           (log.set-level! level)))
+     (else
+      (raise-context-error set-sink-log-level! "unknown sink" sink)))))
 
 (def (current-log-sources) => :list
   (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx :- :list
-      (hash-keys sys.sources))))
+    (:- (hash-keys (&%SystemLogSnap-sources (%system-log-snapshot sys))) :list)))
 
 (def (current-log-sinks) => :list
   (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx :- :list
-      (hash-keys sys.sinks))))
+    (:- (hash-keys (&%SystemLogSnap-sinks (%system-log-snapshot sys))) :list)))
 
 ;; the system logger thread
 (def (system-logger-thread (sys :- SystemLogger))
-  (mutex-lock! sys.mx)
-  (let ((level    sys.level)
-        (sources (hash-copy sys.sources))
-        (sinks   (hash-copy sys.sinks)))
-    (mutex-unlock! sys.mx)
+  (let* ((snap (%system-log-snapshot sys))
+         (level (&%SystemLogSnap-level snap))
+         (sources (hash-copy (&%SystemLogSnap-sources snap)))
+         (sinks (hash-copy (&%SystemLogSnap-sinks snap))))
     (let/cc exit
       (using (console (console-log-sink) :- LogSink)
         (deflogger-macros console "/system/log")
@@ -133,7 +161,13 @@
                            (hash-for-each
                             (lambda (name (sink :- LogSink))
                               (when (fx<= msg.level (sink.level))
-                                (sink.log msg)))
+                                (try
+                                 (sink.log msg)
+                                 (catch (e)
+                                   (unless (eq? sink console)
+                                     (ignore-errors
+                                      (console.error "log sink failed"
+                                                     sink: name error: e)))))))
                             sinks))))
                    (else
                     (console.warn "unknown record source" source: msg.source))))))
@@ -150,16 +184,13 @@
              ((!UPDATE? msg)
               (match msg
                 ((!UPDATE:add-sink sink)
-                 (do-with-lock sys.mx
-                   (using (sink :- LogSink)
-                     (hash-put! sinks (sink.name) sink))))
+                 (using (sink :- LogSink)
+                   (hash-put! sinks (sink.name) sink)))
                 ((!UPDATE:add-source source)
-                 (do-with-lock sys.mx
-                   (using (source :- Logger)
-                     (hash-put! sources (source.name) source))))
+                 (using (source :- Logger)
+                   (hash-put! sources (source.name) source)))
                 ((!UPDATE:set-system-level system-level)
-                 (do-with-lock sys.mx
-                   (set! level system-level)))
+                 (set! level system-level))
                 (else
                  (console.warn "unexpected system update message" message: msg))))
              (else

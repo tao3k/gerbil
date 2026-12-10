@@ -47,4 +47,17 @@
       (check (for/collect (x pq) x) => '((d . 1) (c . 2) (b . 3)))
       (check (pqueue-empty? pq) => #t)
       ;; empty pqueue
-      (check (for/collect (x (in-pqueue (make-PQueue cdr))) x) => '()))))
+      (check (for/collect (x (in-pqueue (make-PQueue cdr))) x) => '()))
+
+    (test-case "M21: pqueue isz=0 growth, non-fixnum elements, and float priorities"
+      (let ((pq (make-PQueue cdr < 0)))
+        (check (pqueue-empty? pq) => #t)
+        (pqueue-push! pq (cons "second" 2.5))
+        (pqueue-push! pq (cons "first" 0.25))
+        (pqueue-push! pq (cons "third" 9.75))
+        (check (pqueue-size pq) => 3)
+        (check (pqueue-peek pq) => '("first" . 0.25))
+        (check (pqueue-pop! pq) => '("first" . 0.25))
+        (check (pqueue-pop! pq) => '("second" . 2.5))
+        (check (pqueue-pop! pq) => '("third" . 9.75))
+        (check (pqueue-empty? pq) => #t)))))

@@ -10,6 +10,13 @@
   "gerbil/core/more-sugar.ss"
   "gerbil/core/more-syntax-sugar.ss"
   "gerbil/core/module-sugar.ss"
+  "gerbil/core/contract/types.ss"
+  "gerbil/core/contract/using.ss"
+  "gerbil/core/contract/class-meta.ss"
+  "gerbil/core/contract/signature.ss"
+  "gerbil/core/contract/interface.ss"
+  "gerbil/core/contract/typed-proc.ss"
+  "gerbil/core/contract/typed-class.ss"
   "gerbil/core/contract.ss"
   "gerbil/core.ss")
  (runtime
@@ -43,6 +50,11 @@
   "gerbil/expander/init.ss"
   "gerbil/expander.ss")
  (compiler
+  "gerbil/compiler/base/host.ss"
+  "gerbil/compiler/base/artifacts.ss"
+  "gerbil/compiler/base/admission.ss"
+  "gerbil/compiler/base/context.ss"
+  "gerbil/compiler/base/executor.ss"
   "gerbil/compiler/base.ss"
   "gerbil/compiler/method.ss"
   "gerbil/compiler/compile.ss"

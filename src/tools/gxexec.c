@@ -17,6 +17,8 @@
 #include <errno.h>
 #include <time.h>
 #include <string.h>
+#include <dirent.h>
+#include <limits.h>
 #ifdef __linux__
 #include <linux/magic.h>
 #include <stdio.h>
@@ -25,13 +27,14 @@
 #include <sys/syscall.h>
 #endif
 
-static int wake_fd = -1;
+static volatile sig_atomic_t wake_fd = -1;
 static void wake_child(int signo) {
   int saved = errno;
   unsigned char byte = 0;
+  int fd = wake_fd;
   (void)signo;
-  if (wake_fd >= 0) {
-    ssize_t n = write(wake_fd, &byte, 1);
+  if (fd >= 0) {
+    ssize_t n = write(fd, &byte, 1);
     (void)n;
   }
   errno = saved;
@@ -91,6 +94,30 @@ static int64_t milliseconds(void) {
   return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static int close_extra_via_dir(const char *path) {
+  int closed_any;
+  for (int pass = 0; pass < 8; ++pass) {
+    DIR *dir = opendir(path);
+    if (!dir) return -1;
+    int dfd = dirfd(dir);
+    closed_any = 0;
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+      if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+      char *end = NULL;
+      errno = 0;
+      long fd = strtol(ent->d_name, &end, 10);
+      if (errno != 0 || !end || *end != '\0' || fd < 5 || fd > INT_MAX) continue;
+      if ((int)fd == dfd) continue;
+      if (close((int)fd) == 0) closed_any = 1;
+    }
+    closedir(dir);
+    if (!closed_any) return 0;
+  }
+  /* Still closing FDs after 8 passes; fall back to getrlimit sweep. */
+  return -1;
+}
+
 static void close_extra(void) {
   /* Run only in the fresh, single-threaded helper. */
 #if defined(__linux__) && defined(SYS_close_range)
@@ -99,15 +126,31 @@ static void close_extra(void) {
   closefrom(5);
   return;
 #endif
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+  if (close_extra_via_dir("/dev/fd") == 0) return;
+#elif defined(__linux__)
+  if (close_extra_via_dir("/proc/self/fd") == 0) return;
+#endif
   struct rlimit limit;
-  if (getrlimit(RLIMIT_NOFILE, &limit) < 0) _exit(125);
-  for (rlim_t fd = 5; fd < limit.rlim_cur; ++fd) close((int)fd);
+  rlim_t upper = 65536;
+  if (getrlimit(RLIMIT_NOFILE, &limit) == 0 &&
+      limit.rlim_cur != RLIM_INFINITY &&
+      limit.rlim_cur < 1048576) {
+    upper = limit.rlim_cur;
+  }
+  for (rlim_t fd = 5; fd < upper; ++fd) close((int)fd);
 }
 
 static void child_error(int fd) {
   int error = errno;
-  ssize_t n = write(fd, &error, sizeof error);
-  (void)n;
+  const char *p = (const char *)&error;
+  size_t left = sizeof error;
+  while (left) {
+    ssize_t n = write(fd, p, left);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    p += n; left -= (size_t)n;
+  }
   _exit(127);
 }
 
@@ -144,18 +187,20 @@ static int write_setting(int fd, char value) {
 }
 
 static int prepare_cgroup(const char *root) {
+  int dir = -1, limit = -1, created = 0;
   group_root = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (group_root < 0) return -1;
   struct statfs fs;
-  if (fstatfs(group_root, &fs) < 0) return -1;
-  if (fs.f_type != CGROUP2_SUPER_MAGIC) { errno = ENODEV; return -1; }
+  if (fstatfs(group_root, &fs) < 0) goto fail;
+  if (fs.f_type != CGROUP2_SUPER_MAGIC) { errno = ENODEV; goto fail; }
   snprintf(group_name, sizeof group_name, "gxexec-%ld", (long)getpid());
-  if (mkdirat(group_root, group_name, 0755) < 0) return -1;
-  int dir = openat(group_root, group_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (mkdirat(group_root, group_name, 0755) < 0) goto fail;
+  created = 1;
+  dir = openat(group_root, group_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   if (dir >= 0) {
     /* This is a leaf for one incarnation. Descendant processes can fork and
      * change sessions, but need no nested cgroup directories. */
-    int limit = openat(dir, "cgroup.max.descendants", O_WRONLY | O_CLOEXEC);
+    limit = openat(dir, "cgroup.max.descendants", O_WRONLY | O_CLOEXEC);
     if (limit >= 0 && write_setting(limit, '0') == 0 &&
         (group_procs = openat(dir, "cgroup.procs", O_WRONLY | O_CLOEXEC)) >= 0 &&
         (group_events = openat(dir, "cgroup.events", O_RDONLY | O_CLOEXEC)) >= 0 &&
@@ -165,8 +210,15 @@ static int prepare_cgroup(const char *root) {
       return 0;
     }
   }
+fail:;
   int error = errno;
-  unlinkat(group_root, group_name, AT_REMOVEDIR);
+  if (limit >= 0) close(limit);
+  if (dir >= 0) close(dir);
+  if (group_kill >= 0) { close(group_kill); group_kill = -1; }
+  if (group_events >= 0) { close(group_events); group_events = -1; }
+  if (group_procs >= 0) { close(group_procs); group_procs = -1; }
+  if (created) unlinkat(group_root, group_name, AT_REMOVEDIR);
+  if (group_root >= 0) { close(group_root); group_root = -1; }
   errno = error;
   return -1;
 }
@@ -209,9 +261,10 @@ int main(int argc, char **argv) {
   if (grouped ? argc < 8 : strcmp(argv[1], "1") != 0) return 125;
   char **program = &argv[grouped ? 6 : 5];
   int terminal = !strcmp(argv[2], "pty");
-  char *end;
+  char *end = NULL;
+  errno = 0;
   long grace = strtol(argv[3], &end, 10);
-  if (*end || grace < 0 || grace > 2147483647L) return 125;
+  if (end == argv[3] || *end || errno == ERANGE || grace < 0 || grace > 2147483647L) return 125;
   close_extra();
   signal(SIGPIPE, SIG_IGN);
   char **environment = read_environment();
@@ -219,15 +272,22 @@ int main(int argc, char **argv) {
   int wake[2], error_pipe[2];
   if (pipe(wake) < 0) { send_event(3, errno); return 125; }
   if (pipe(error_pipe) < 0) { send_event(3, errno); return 125; }
-  fcntl(error_pipe[1], F_SETFD, FD_CLOEXEC);
-  fcntl(wake[0], F_SETFL, O_NONBLOCK);
-  fcntl(wake[1], F_SETFL, O_NONBLOCK);
+  if (fcntl(error_pipe[1], F_SETFD, FD_CLOEXEC) < 0 ||
+      fcntl(wake[0], F_SETFL, O_NONBLOCK) < 0 ||
+      fcntl(wake[1], F_SETFL, O_NONBLOCK) < 0) {
+    send_event(3, errno);
+    return 125;
+  }
   wake_fd = wake[1];
   struct sigaction action;
   memset(&action, 0, sizeof action);
   action.sa_handler = wake_child;
   sigemptyset(&action.sa_mask);
-  sigaction(SIGCHLD, &action, NULL);
+  if (sigaction(SIGCHLD, &action, NULL) < 0) { send_event(3, errno); return 125; }
+  sigset_t chld;
+  sigemptyset(&chld);
+  sigaddset(&chld, SIGCHLD);
+  if (sigprocmask(SIG_UNBLOCK, &chld, NULL) < 0) { send_event(3, errno); return 125; }
 
   if (grouped && prepare_cgroup(argv[5]) < 0) { send_event(3, errno); return 125; }
   pid_t child = fork();
@@ -253,11 +313,19 @@ int main(int argc, char **argv) {
   close(error_pipe[1]);
   close(0); close(1); close(2);
   int error = 0;
-  ssize_t n;
-  do { n = read(error_pipe[0], &error, sizeof error); } while (n < 0 && errno == EINTR);
+  char *ep = (char *)&error;
+  size_t got = 0;
+  ssize_t n = 0;
+  while (got < sizeof error) {
+    n = read(error_pipe[0], ep + got, sizeof error - got);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    got += (size_t)n;
+  }
   close(error_pipe[0]);
-  if (n != 0) {
+  if (got != 0 || n < 0) {
     if (n < 0) error = errno;
+    else if (got < sizeof error) error = EIO;
     kill(child, SIGKILL);
     while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
     if (remove_cgroup() < 0) error = errno;

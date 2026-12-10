@@ -23,8 +23,8 @@
      (and (identifier? #'id)
           (options? #'(options ...)))
      (let (opts #'(options ...))
-       (with-syntax* ((name      (get-option name:  opts #'id))
-                      (level     (get-option level: opts #'(user-log-level 'name)))
+       (with-syntax* ((name      (get-option name:  opts (datum->syntax #'id (symbol->string (stx-e #'id)))))
+                      (level     (get-option level: opts #'(user-log-level name)))
                       (make-logger
                        (cond
                         ((get-option decorate: opts #f)
@@ -34,7 +34,7 @@
                                  #'(decorate-logger base decorator))
                                 (_ (raise-syntax-error #f "invalid decoration" stx decoration)))))
                         (else
-                         #'(get-logger 'name level)))))
+                         #'(get-logger name level)))))
          (with-identifiers ((id.level #'id #'id ".level")
                             (id.log   #'id #'id ".log"))
            #'(begin

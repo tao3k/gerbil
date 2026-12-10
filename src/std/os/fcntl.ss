@@ -14,7 +14,8 @@
   => :void
   (let* ((current (fcntl-getfl fd))
          (flags   (fxior flags current)))
-    (do-syscall (__fcntl2 fd F_SETFL flags))))
+    (do-syscall (__fcntl2 fd F_SETFL flags))
+    (void)))
 
 (def (fcntl-getfd (fd : :fixnum))
   => :fixnum
@@ -24,7 +25,8 @@
   => :void
   (let* ((current (fcntl-getfd fd))
          (flags   (fxior flags current)))
-    (do-syscall (__fcntl2 fd F_SETFD flags))))
+    (do-syscall (__fcntl2 fd F_SETFD flags))
+    (void)))
 
 (C-ffi-macrology)
 (C-include  "<unistd.h>"

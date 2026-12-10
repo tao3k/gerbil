@@ -4,6 +4,7 @@
 (import :std/error
         :std/interface
         :std/io
+        :std/io/bio/buffer
         :std/net/address
         :std/os/sockopt
         :std/time/timeout
@@ -11,6 +12,7 @@
         ./data)
 (export (struct-out session)
         session-put-socket!
+        session-close!
         session-read-all
         session-read-lines
         send-command
@@ -25,9 +27,44 @@
 
 (def (session-put-socket! (self : session) (sock : StreamSocket))
   => :void
-  (set! self.sock sock)
-  (set! self.reader (open-buffered-reader (sock.reader)))
-  (set! self.writer (smtp-data-writer (open-buffered-writer (sock.writer)))))
+  (let ((old-reader self.reader)
+        (old-writer self.writer)
+        (new-reader #f)
+        (new-writer #f)
+        (ok? #f))
+    (unwind-protect
+      (begin
+        (set! new-reader (open-buffered-reader (sock.reader)))
+        (set! new-writer (smtp-data-writer (open-buffered-writer (sock.writer))))
+        ;; Swap all transport fields and commit flag uninterruptibly so an async
+        ;; interrupt cannot publish a closed socket alongside old buffers (Model 66).
+        (let ()
+          (declare (not interrupts-enabled))
+          (set! self.sock sock)
+          (set! self.reader new-reader)
+          (set! self.writer new-writer)
+          (set! ok? #t)))
+      (if ok?
+        (unwind-protect
+          (when old-reader (ignore-errors (buffer-detach! old-reader)))
+          (when old-writer (ignore-errors (buffer-detach! old-writer))))
+        (unwind-protect
+          (ignore-errors (Socket-close sock))
+          (unwind-protect
+            (when new-reader (ignore-errors (Closer-close new-reader)))
+            (when new-writer (ignore-errors (Closer-close new-writer)))))))))
+
+(def (session-close! (self : session))
+  => :void
+  ;; Close the transport socket first so aborted/unflushed writers cannot block
+  ;; on I/O, then close reader/writer via Closer-close so cached 32KB buffers
+  ;; always return to buffer-cache even when residual unread input exists.
+  (unwind-protect
+    (ignore-errors (Socket-close self.sock))
+    (unwind-protect
+      (ignore-errors (Closer-close self.reader))
+      (ignore-errors (Closer-close self.writer))))
+  #!void)
 
 (defmethod {socket session}
   (lambda (self) self.sock)
@@ -39,12 +76,15 @@
   (lambda (self) self.writer)
   interface: SMTP)
 
+(defmethod {close session}
+  (lambda (self) (session-close! self))
+  interface: Closer)
+
 (defrule (defsocket-forward iface method proc (arg ...))
   (defmethod {method session}
     (lambda (self arg ...) (proc self.sock arg ...))
     interface: iface))
 
-(defsocket-forward Closer close Socket-close ())
 (defsocket-forward Socket domain Socket-domain ())
 (defsocket-forward Socket address Socket-address ())
 (defsocket-forward Socket peer-address Socket-peer-address ())
@@ -58,8 +98,10 @@
 ;; Commands are single lines; permit one existing trailing CRLF for callers
 ;; of the low-level API, but reject embedded line breaks before writing.
 (def (smtp-check-line (text : :string)) => :void
-  (when (or (string-index text #\return) (string-index text #\newline))
-    (raise-bad-argument smtp-check-line "SMTP command without CR or LF" text)))
+  (when (or (string-index text #\return)
+            (string-index text #\newline)
+            (string-index text #\nul))
+    (raise-bad-argument smtp-check-line "SMTP command without CR, LF, or NUL" text)))
 
 (def (send-command (self : session)
                    (cmd :~ (lambda (x) (or (string? x) (u8vector? x)))))
@@ -72,8 +114,9 @@
                 (fx- len 2) len)))
     (let loop ((i 0))
       (when (fx< i end)
-        (when (memv (u8vector-ref bytes i) '(13 10))
-          (raise-bad-argument send-command "single SMTP command line" cmd))
+        (let ((b (u8vector-ref bytes i)))
+          (when (or (fx= b 13) (fx= b 10) (fx= b 0))
+            (raise-bad-argument send-command "single SMTP command line without CR, LF, or NUL" cmd)))
         (loop (fx+ i 1))))
     (self.writer.write bytes 0 end)
     (self.writer.write-string-utf8 "\r\n")

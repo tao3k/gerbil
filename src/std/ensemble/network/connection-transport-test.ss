@@ -11,6 +11,7 @@
            :std/net/address
            :std/net/ssl
            :std/struct/queue
+           :std/sync/atomic
            :std/sync/rwlock
            :std/sync/threads
            :std/time/time
@@ -72,6 +73,7 @@
                  (import :std/error
                          :std/io/interface
                          :std/time/time
+                         :std/ensemble/network/connection/types
                          (except-in :std/ensemble/network/stream
                                     stream-wake-signal!)
                          (except-in :std/ensemble/network/connection
@@ -110,7 +112,7 @@
                    ((current-wake-hook)))
                  ,@forms)))))))
 
-   (transport-test-fault-module transport-fault "connection.ss" "stream.ss")
+   (transport-test-fault-module transport-fault "connection/parent.ss" "stream.ss")
    (import (prefix-in transport-fault fault#))
 
    ;; A real private establishment driver, not election/publication or a dispatcher.
@@ -839,19 +841,28 @@
                (with-read-lock lock
                                (lambda ()
                                  (set! closing (start (cut connection-parent-close! p first)))
-                                 (transport-test-wait! closing lock.wcv)
-                                 (with-stream-io-lock lock.mx
-                                   (check lock.readers => 1)
-                                   (check lock.writer => #f)
-                                   (check lock.writers-waiting => 1))
+                                 (transport-test-wait!
+                                  closing #f
+                                  (lambda ()
+                                    (let ((sync (struct-atomic-ref RWLock lock sync acquire))
+                                          (st (thread-state closing)))
+                                      (and sync
+                                           (thread-state-waiting? st)
+                                           (eq? (thread-state-waiting-for st) (vector-ref sync 2))))))
+                                 (let ((mx (vector-ref (struct-atomic-ref RWLock lock sync acquire) 0)))
+                                   (with-stream-io-lock mx
+                                     (check (rwlock-readers lock) => 1)
+                                     (check lock.writer => #f)
+                                     (check lock.writers-waiting => 1)))
                                  (check (thread-join!/error reading .02 'waiting) => 'waiting)))
                (check (thread-join!/error closing 3) => (void))
                (check (with-catch identity (cut thread-join!/error reading 3)) ? Closed?)
                (check-eq? (ConnectionParent-error p) first)
-               (with-stream-io-lock lock.mx
-                 (check lock.readers => 0)
-                 (check lock.writer => #f)
-                 (check lock.writers-waiting => 0))))))
+               (let ((mx (vector-ref (struct-atomic-ref RWLock lock sync acquire) 0)))
+                 (with-stream-io-lock mx
+                   (check (rwlock-readers lock) => 0)
+                   (check lock.writer => #f)
+                   (check lock.writers-waiting => 0)))))))
 
        (test-case "Unix output-setter failure closes the socket after input timeout setup succeeded"
           (with-transport (mode p socket peer expire deadline 5) start

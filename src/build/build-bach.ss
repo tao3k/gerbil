@@ -97,6 +97,11 @@
     "gerbil/expander/init"
     "gerbil/expander"
     ;; :gerbil/compiler
+    "gerbil/compiler/base/host"
+    "gerbil/compiler/base/artifacts"
+    "gerbil/compiler/base/admission"
+    "gerbil/compiler/base/context"
+    "gerbil/compiler/base/executor"
     "gerbil/compiler/base"
     "gerbil/compiler/method"
     "gerbil/compiler/compile"
@@ -124,8 +129,15 @@
       (error "process exited abnormally" program status))))
 
 (def (bach-build-cores)
-  (let (n (string->number (getenv "GERBIL_BUILD_CORES" "1")))
-    (if (and (integer? n) (> n 0)) n 1)))
+  ;; Runs under stage0 boot-gxi (src/bootstrap/) with GAMBOPT=p1 before stage1
+  ;; compiler/base is loaded; query physical `##core-count` rather than VM VP count
+  ;; so native C compilation uses all host cores even when GERBIL_BUILD_CORES is unset.
+  (let* ((env (getenv "GERBIL_BUILD_CORES" #f))
+         (n (and env (string->number env))))
+    (if (and (integer? n) (> n 0))
+      n
+      (let ((hw (##core-count)))
+        (if (and (fixnum? hw) (> hw 0)) hw 1)))))
 
 (def (simple-shell-flags? str)
   (let (len (string-length str))

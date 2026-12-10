@@ -120,14 +120,17 @@
     (make-hash-table))
 
   (def (library-module-loader module-id)
-    (string-append (module-id->string module-id) "__rt"))
+    (module-id->string module-id))
 
   (def (library-module-rt module-id)
-    (string-append (module-id->string module-id) "__0"))
+    (string-append (module-id->string module-id) "~0"))
 
   (def (library-module-loaded? module-id)
-    (or (hash-get module-registry (library-module-loader module-id))
-        (hash-get module-registry (library-module-rt module-id))))
+    (let (mod-str (module-id->string module-id))
+      (or (hash-get module-registry mod-str)
+          (hash-get module-registry (string-append mod-str "~0"))
+          (hash-get module-registry (string-append mod-str "__rt"))
+          (hash-get module-registry (string-append mod-str "__0")))))
 
   (def (object-file-loaded? object-file)
     (hash-get loaded-object-files object-file))
@@ -160,7 +163,7 @@
 
   (def (get-module-registry)
     (set! module-registry
-      (list->hash-table (eval-it '(hash->list __modules)))))
+      (list->hash-table (eval-it '(list-modules)))))
 
   (def (eval-expr expr)
     (let* ((expanded-expr (core-expand expr))
@@ -206,7 +209,7 @@
                  (if object-file
                    (load-object-file object-file)
                    (displayln "cannot find object file"))))
-              (['load -l module-id]
+              (['load '-l module-id]
                (if module-registry
                  (load-library-module module-id)
                  (displayln "server does not support library loading")))
@@ -297,7 +300,7 @@
          (library-prefix (hash-ref opt 'library-prefix))
          ((values object-files library-modules)
           (get-module-objects module-id library-prefix))
-         (supervised? (hash-get opt 'supervisec))
+         (supervised? (hash-get opt 'supervised))
          (supervisor
           (and supervised?
                (or (hash-get opt 'supervisor)
@@ -331,7 +334,9 @@
 (def (find-object-file ctx-or-id)
   (if (module-context? ctx-or-id)
     (find-object-file (expander-context-id ctx-or-id))
-    (__find-library-module (string-append (module-id->string ctx-or-id) "__0"))))
+    (let (mod-str (module-id->string ctx-or-id))
+      (or (__find-library-module (string-append mod-str "~0"))
+          (__find-library-module (string-append mod-str "__0"))))))
 
 (def (module-id->string module-id)
   (let (mod-str (symbol->string module-id))
@@ -340,17 +345,32 @@
       mod-str)))
 
 (def (get-module-objects module-id library-prefix)
+  (def visited (make-hash-table-eq))
   (def (fold-modules r q)
     (for/fold (r r) (in q)
       (cond
        ((module-context? in)
-        (fold-modules (cons in r) (cons (core-context-prelude in) (module-context-import in))))
+        (if (hash-get visited in)
+          r
+          (begin
+            (hash-put! visited in #t)
+            (fold-modules (cons in r)
+                          (let (pre (core-context-prelude in))
+                            (if pre
+                              (cons pre (module-context-import in))
+                              (module-context-import in)))))))
        ((prelude-context? in)
-        (cons in r))
+        (if (hash-get visited in)
+          r
+          (begin
+            (hash-put! visited in #t)
+            (cons in r))))
        ((module-import? in)
         (if (= (module-import-phi in) 0)
           (fold-modules r [(module-import-source in)])
           r))
+       ((module-export? in)
+        (fold-modules r [(module-export-context in)]))
        ((import-set? in)
         (if (= (import-set-phi in) 0)
           (fold-modules r [(import-set-source in)])
@@ -371,7 +391,9 @@
             ((string-prefix? "gerbil/" ctx-id-str)
              (lp rest to-load libraries))
             ((find (cut string-prefix? <> ctx-id-str) library-prefix-str)
-             (lp rest to-load libraries))
+             (if (member ctx-id libraries)
+               (lp rest to-load libraries)
+               (lp rest to-load (cons ctx-id libraries))))
             (else
              (if (member ctx-id to-load)
                (lp rest to-load libraries)
@@ -380,6 +402,7 @@
          (let lp ((rest to-load) (object-files []))
            (match rest
              ([ctx-id . rest]
-              (lp rest (cons (find-object-file ctx-id) object-files)))
+              (let (obj (find-object-file ctx-id))
+                (lp rest (if obj (cons obj object-files) object-files))))
              (else
               (values object-files (reverse libraries))))))))))
