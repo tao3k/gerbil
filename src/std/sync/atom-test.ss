@@ -17,6 +17,7 @@
     (test-case "simple changes"
       (def a (atom 3))
       (check-equal? (atom-swap! a (cut * 2 <>)) 6)
+      (check-equal? (atom-deref (let (b (atom 1)) (atom-swap! b + 2 3) b)) 6)
       (check-equal? (values->list (atom-swap-values! a (cut * 2 <>))) [6 12])
       (check-equal? (atom-increment! a) 13)
       (check-equal? (atom-increment! a 3) 16)

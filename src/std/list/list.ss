@@ -16,9 +16,6 @@
        ;; RESULT holds the results last first; prepend each in turn.
        (foldl append rest result)))))
 
-(defalias unique delete-duplicates)
-(defalias unique! delete-duplicates!)
-
 ;; delete-duplicates variant with a O(n) algorithm
 ;; from-end?: if #t discard the latter duplicates, keep the earliest;
 ;; otherwise, discard the earlier duplicates, keep the latests.
@@ -29,6 +26,19 @@
   (if from-end?
     (with-list-builder (c) (run c l))
     (let (r '()) (run (cut push! <> r) (reverse l)) r)))
+
+;; unique keeps the first of the elements that are the same, in order, as delete-duplicates of
+;; SRFI-1 does; same? is equal? by default.
+(def (unique lst (same? equal?))
+  (if (eq? same? equal?)
+    (delete-duplicates/hash lst from-end?: #t)
+    (let loop ((rest lst) (seen []))
+      (match rest
+        ([hd . tl]
+         (loop tl (if (member hd seen same?) seen (cons hd seen))))
+        (else (reverse seen))))))
+
+(def unique! unique)
 
 ;; duplicates returns a cons cells (item . count) for every element
 ;; that occurs more than once in the list. If key: is not false
@@ -296,7 +306,8 @@
     (match rest
       ([hd . tl]
        (if (pred hd)
-         (cons hd (loop tl))))
+         (cons hd (loop tl))
+         []))
       (else rest))))
 
 (def (take-while! pred lst)

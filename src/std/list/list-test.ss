@@ -211,6 +211,16 @@
       (check (delete-duplicates/hash '(a b c d a e f c) table: (hash (a #f))) => '(b d e f c))
       (check (delete-duplicates/hash '((a 1) (b 2) (c 3) (a 4) (d 5) (c 6))
                                      from-end?: #t key: car) => '((a 1) (b 2) (c 3) (d 5))))
+    (test-case "test unique"
+      (check (unique '(a b a c b "x" "x")) => '(a b c "x"))
+      (check (unique! '(a b a c b)) => '(a b c))
+      (check (unique '(1 2 1.0 3) =) => '(1 2 3))
+      (check (unique []) => []))
+    (test-case "test take-while and take-until"
+      (check (take-while symbol? '(a b 1 c)) => '(a b))
+      (check (take-while symbol? '(1 a)) => [])
+      (check (take-while symbol? '(a b)) => '(a b))
+      (check (take-until number? '(a "hi" 1 c)) => '(a "hi")))
     (test-case "test duplicates"
       (check (duplicates []) => [])
       (check (duplicates ['a 'b]) => [])

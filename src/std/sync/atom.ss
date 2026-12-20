@@ -77,7 +77,7 @@
   ((a f val)
    (swap-value! a f val))
   ((a f val . rest)
-   (apply swap-value! a f rest)))
+   (apply swap-value! a f val rest)))
 
 ;; analog to Clojure reset-values!, but returning (values old-val new-val) rather than [old-val new-val]
 (def (reset-values! a new-val)
