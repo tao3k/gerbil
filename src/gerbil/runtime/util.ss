@@ -1031,8 +1031,15 @@ namespace: #f
                ostr))))
         (else ""))))) ; empty
 
+;; ##read-subu8vector and ##write-subu8vector need a port of bytes, and don't check it:
+;; a string port has no bytes, and crashed them.
+(def (__byte-input-port? obj)
+  (and (input-port? obj) (binary-port? obj)))
+(def (__byte-output-port? obj)
+  (and (output-port? obj) (binary-port? obj)))
+
 (def (read-u8vector (bytes : :u8vector)
-                    (port  :~ input-port? :- :port)
+                    (port  :~ __byte-input-port? :- :port)
                     (start :~ (in-range? 0 (u8vector-length bytes)) :- :fixnum
                            := 0)
                     (end   :~ (in-range-inclusive? start (u8vector-length bytes))  :- :fixnum
@@ -1041,7 +1048,7 @@ namespace: #f
   (##read-subu8vector bytes start end port))
 
 (def (write-u8vector (bytes : :u8vector)
-                     (port  :~ output-port? :- :port)
+                     (port  :~ __byte-output-port? :- :port)
                      (start :- :fixnum := 0)
                      (end   :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum
                             := (u8vector-length bytes)))

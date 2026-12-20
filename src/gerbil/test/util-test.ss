@@ -131,6 +131,17 @@
       (check (string-join '("a" "b" "") #\/) => "a/b/")
       (check (string-join '("a" "b") "::") => "a::b")
       (check-exception (string-join '("a" 2) ",") true))
+    (test-case "read-u8vector and write-u8vector need a port of bytes"
+      (check (call-with-output-u8vector (lambda (p) (write-u8vector (u8vector 65 66) p)))
+             => (u8vector 65 66))
+      (check (let (bytes (make-u8vector 2 0))
+               (read-u8vector bytes (open-input-u8vector (u8vector 1 2)))
+               bytes)
+             => (u8vector 1 2))
+      (check-exception (call-with-output-string
+                        (lambda (p) (write-u8vector (u8vector 65 66) p)))
+                       true)
+      (check-exception (read-u8vector (make-u8vector 2) (open-input-string "ab")) true))
     (test-case "string-index"
       (check-function string-index
         "abcde" #\c => 2
