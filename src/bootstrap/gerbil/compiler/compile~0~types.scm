@@ -18,7 +18,7 @@
      #f))
   (define |gxc[1]#_g279770_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self277616%_) (stx . _%stx277611%_))
+     '(0 (stx . _%stx277611%_) (self . _%self277616%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g279771_|
     (##structure
@@ -103,9 +103,9 @@
   (define |gxc[1]#_g279781_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj277382%_)
        ($%table277437 . _%$%table277437277442%_)
        (table . _%table277384%_)
-       ($obj . _%$obj277382%_)
        ($%table277480 . _%$%table277480277485%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g279782_|
@@ -118,7 +118,7 @@
      #f))
   (define |gxc[1]#_g279783_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self277363%_) (stx . _%stx277284%_))
+     '(0 (stx . _%stx277284%_) (self . _%self277363%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g279784_|
     (##structure
@@ -162,7 +162,7 @@
      #f))
   (define |gxc[1]#_g279789_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self277205%_) (stx . _%stx277200%_))
+     '(0 (stx . _%stx277200%_) (self . _%self277205%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g279790_|
     (##structure
@@ -182,7 +182,7 @@
      #f))
   (define |gxc[1]#_g279792_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self277121%_) (stx . _%stx277116%_))
+     '(0 (stx . _%stx277116%_) (self . _%self277121%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g279793_|
     (##structure
@@ -203,11 +203,11 @@
   (define |gxc[1]#_g279795_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj266425%_)
        (ctx . _%ctx266546%_)
-       (code . _%code266605%_)
        (n . _%n266427%_)
        (phi . _%phi266489%_)
-       ($obj . _%$obj266425%_))
+       (code . _%code266605%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g279796_|
     (##structure

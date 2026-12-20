@@ -1321,11 +1321,18 @@ namespace: gxc
 ;; that cannot select an individual arm.
 (def (basic-expression-type-case-lambda% self stx)
   (def (clause-e form)
-    (let (signature (lambda-form-infer-signature form))
-      (make-!lambda (lambda-form-arity form)
-             (and (dispatch-lambda-form? form)
-                  (dispatch-lambda-form-delegate form))
-             signature: signature)))
+    (let ((signature (lambda-form-infer-signature form) :- !signature)
+          (entry (and (dispatch-lambda-form? form) (dispatch-lambda-form-delegate form))))
+      ;; At -O0 the target can be local and its name cannot appear in
+      ;; SSXI. Preserve its declaration on the forwarding arm itself.
+      (alet* ((_ entry)
+              (target (optimizer-resolve-type entry))
+              (_ (!lambda? target))
+              (declared (!procedure-signature target))
+              (_ (!signature-declared-return? declared))
+              (_ (equal? signature.return (!signature-return declared))))
+        (set! signature.declared-return? #t))
+      (make-!lambda (lambda-form-arity form) entry signature: signature)))
 
   (def (return-type-e clauses)
     (let loop ((rest clauses) (result (make-!abort)))
@@ -1373,6 +1380,15 @@ namespace: gxc
           ;; without the declaring module's binding metadata.
           (and (!forall? proc) {proc.return-type #f id args operand-type})
           (and (!lambda? proc) (implementation-result proc))
+          ;; An optional procedure can forward to a lifted implementation.
+          ;; Only the selected arm or its target can guarantee the result.
+          (alet* ((_ (!case-lambda? proc))
+                  (arm (find (cut !lambda-arity-match? <> args) (!case-lambda-clauses proc))))
+            (or (implementation-result arm)
+                (alet* ((entry (!lambda-dispatch arm))
+                        (target (optimizer-resolve-type entry))
+                        (_ (!lambda? target)))
+                  (implementation-result target))))
           (binding-call-result id args)))))
 
 ;; A separately compiled procedure can publish its result in SSI alone.
@@ -2075,12 +2091,21 @@ namespace: gxc
                 ;; Only the proof pass knows which references still have
                 ;; a live spine at tuple construction. It annotates them.
                 ((spine-type? type)
-                 (ast-case arg (%#begin-annotation @type %#call)
+                 (ast-case arg (%#begin-annotation @type %#call %#ref)
                    ((%#begin-annotation (@type _) _) type)
-                   ((%#call . _)
-                    (andmap (lambda (other) (or (eq? arg other) (structural-operand-stable? other)))
-                      #'(args ...))
-                    (or (soft-operand-type arg) (without-structure type)))
+                   ((%#call (%#ref op) . _)
+                    (or (and (andmap (lambda (other) (or (eq? arg other) (structural-operand-stable? other)))
+                               #'(args ...))
+                             (soft-operand-type arg))
+                        ;; Siblings cannot reach a fresh spine, but they
+                        ;; might mutate objects stored in its elements.
+                        (alet* ((_ (not (mutable-binding? #'op)))
+                                (rule (structural-rule (identifier-symbol #'op) 'fresh-spine))
+                                (_ (eq? (car rule) (!application-constructor type))))
+                          (application-type (car rule) (!application-runtime type)
+                            (map (lambda (_) (optimizer-resolve-class stx 't::t))
+                              (!application-arguments type))))
+                        (without-structure type)))
                    (_ (without-structure type))))
                 (else type))))
         #'(args ...))))))

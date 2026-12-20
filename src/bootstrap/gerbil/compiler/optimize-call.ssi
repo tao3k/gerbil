@@ -1161,6 +1161,17 @@ namespace: gxc
                    (%#ref gerbil/compiler/optimize-call~0~types#apply-contextual-result)
                    macro:
                    @apply-contextual-result))
+         (%#define-syntax
+          @contextual-result-if%
+          |gxc[:0:]#@contextual-result-if%|)
+         (%#define-runtime __contextual-result-if% gxc#__contextual-result-if%)
+         (%#define-runtime
+          contextual-result-if%
+          gxc#contextual-result-if%
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#contextual-result-if%)
+          macro:
+          @contextual-result-if%)
          (%#define-runtime
           contextual-result-annotation%
           gxc#contextual-result-annotation%)

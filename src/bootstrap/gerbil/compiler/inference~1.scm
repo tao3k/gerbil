@@ -243,9 +243,9 @@
   (define |gxc[1]#_g282082_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj281791%_)
        (proof . _%proof281793%_)
-       (status . _%status281855%_)
-       ($obj . _%$obj281791%_))
+       (status . _%status281855%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g282083_|
     (##structure
@@ -426,9 +426,9 @@
   (define |gxc[1]#_g282128_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj281620%_)
        (test . _%test281622%_)
-       (arity . _%arity281679%_)
-       ($obj . _%$obj281620%_))
+       (arity . _%arity281679%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g282129_|
     (##structure
@@ -560,10 +560,8 @@
          '#f)
         (##unchecked-structure-set!
          __obj281993
-         (cons (cons 'goal |gxc[1]#_g282068_|)
-               (cons (cons 'premises
-                           (list |gxc[1]#_g282068_| |gxc[1]#_g282069_|))
-                     '()))
+         (cons (cons 'premises (list |gxc[1]#_g282068_| |gxc[1]#_g282069_|))
+               (cons (cons 'goal |gxc[1]#_g282068_|) '()))
          '21
          '#f
          '#f)

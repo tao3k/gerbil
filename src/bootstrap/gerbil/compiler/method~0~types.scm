@@ -91,10 +91,10 @@
   (define |gxc[1]#_g262013_|
     (gx#core-deserialize-mark
      '(0
-       ($%visit261414 . _%$%visit261414261419%_)
+       ($obj . _%$obj261356%_)
        ($%visit261460 . _%$%visit261460261465%_)
-       (visit . _%visit261358%_)
-       ($obj . _%$obj261356%_))
+       ($%visit261414 . _%$%visit261414261419%_)
+       (visit . _%visit261358%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g262014_|
     (##structure
@@ -114,7 +114,7 @@
      #f))
   (define |gxc[1]#_g262016_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self261337%_) (stx . _%stx261252%_))
+     '(0 (stx . _%stx261252%_) (self . _%self261337%_))
      (gx#current-expander-context)))
   (define |gxc[1]#_g262017_|
     (##structure
@@ -151,10 +151,10 @@
   (define |gxc[1]#_g262021_|
     (gx#core-deserialize-mark
      '(0
-       ($%visit260975 . _%$%visit260975260980%_)
-       (visit . _%visit260873%_)
+       ($obj . _%$obj260871%_)
        ($%visit260929 . _%$%visit260929260934%_)
-       ($obj . _%$obj260871%_))
+       ($%visit260975 . _%$%visit260975260980%_)
+       (visit . _%visit260873%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g262022_|
     (##structure
@@ -166,7 +166,7 @@
      #f))
   (define |gxc[1]#_g262023_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self260852%_) (stx . _%stx260767%_))
+     '(0 (stx . _%stx260767%_) (self . _%self260852%_))
      (gx#current-expander-context)))
   (define |gxc[1]#_g262024_|
     (##structure

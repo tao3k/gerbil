@@ -3,13 +3,13 @@
   (define |[1]#_g199645_|
     (gx#core-deserialize-mark
      '(0
-       (tab . _%tab191587%_)
-       (value . _%value191757%_)
-       (default . _%default191663%_)
+       (seed . _%seed191622%_)
        (size-hint . _%size-hint191913%_)
-       (table . _%table191620%_)
+       (value . _%value191757%_)
+       (tab . _%tab191587%_)
        (key . _%key191589%_)
-       (seed . _%seed191622%_))
+       (default . _%default191663%_)
+       (table . _%table191620%_))
      (gx#import-module ':gerbil/runtime/table)))
   (define |[1]#_g199646_|
     (##structure

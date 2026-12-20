@@ -378,7 +378,7 @@
      #f))
   (define |[1]#_g205523_|
     (gx#core-deserialize-mark
-     '(0 (index . _%index205225%_) ($obj . _%$obj205223%_))
+     '(0 ($obj . _%$obj205223%_) (index . _%index205225%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |[1]#_g205524_|
     (##structure

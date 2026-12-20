@@ -10,7 +10,7 @@
      #f))
   (define |gxc[1]#_g295511_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295307%_) (stx . _%stx295300%_))
+     '(0 (stx . _%stx295300%_) (self . _%self295307%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295512_|
     (##structure
@@ -38,7 +38,7 @@
      #f))
   (define |gxc[1]#_g295515_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295268%_) (stx . _%stx295263%_))
+     '(0 (stx . _%stx295263%_) (self . _%self295268%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295516_|
     (##structure
@@ -58,7 +58,7 @@
      #f))
   (define |gxc[1]#_g295518_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295233%_) (stx . _%stx295228%_))
+     '(0 (stx . _%stx295228%_) (self . _%self295233%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295519_|
     (##structure
@@ -94,7 +94,7 @@
      #f))
   (define |gxc[1]#_g295523_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295190%_) (stx . _%stx295185%_))
+     '(0 (stx . _%stx295185%_) (self . _%self295190%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295524_|
     (##structure
@@ -115,10 +115,10 @@
   (define |gxc[1]#_g295526_|
     (gx#core-deserialize-mark
      '(0
-       ($%table295136 . _%$%table295136295141%_)
-       (table . _%table295040%_)
        ($obj . _%$obj295038%_)
-       ($%table295093 . _%$%table295093295098%_))
+       ($%table295093 . _%$%table295093295098%_)
+       (table . _%table295040%_)
+       ($%table295136 . _%$%table295136295141%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g295527_|
     (##structure
@@ -146,7 +146,7 @@
      #f))
   (define |gxc[1]#_g295530_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295019%_) (stx . _%stx294940%_))
+     '(0 (stx . _%stx294940%_) (self . _%self295019%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295531_|
     (##structure

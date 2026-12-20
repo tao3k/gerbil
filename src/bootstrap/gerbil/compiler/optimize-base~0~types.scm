@@ -91,9 +91,9 @@
   (define |gxc[1]#_g292301_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id290200%_)
+       ($obj . _%$obj290137%_)
        (signature . _%signature290139%_)
-       ($obj . _%$obj290137%_))
+       (id . _%id290200%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292302_|
     (##structure
@@ -210,11 +210,11 @@
   (define |gxc[1]#_g292316_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id289613%_)
-       (signature . _%signature289552%_)
-       (verified? . _%verified?289618%_)
+       (arms . _%arms289616%_)
        ($obj . _%$obj289550%_)
-       (arms . _%arms289616%_))
+       (signature . _%signature289552%_)
+       (id . _%id289613%_)
+       (verified? . _%verified?289618%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292317_|
     (##structure
@@ -275,12 +275,12 @@
   (define |gxc[1]#_g292324_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id289482%_)
+       ($obj . _%$obj289419%_)
        (signature . _%signature289421%_)
-       (parameters . _%parameters289485%_)
        (body . _%body289487%_)
        (comparison-key . _%comparison-key289489%_)
-       ($obj . _%$obj289419%_))
+       (id . _%id289482%_)
+       (parameters . _%parameters289485%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292325_|
     (##structure

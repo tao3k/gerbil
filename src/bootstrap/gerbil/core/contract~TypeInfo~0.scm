@@ -3064,24 +3064,24 @@
         (if (subclass?
              __klass145133
              gerbil/core/contract~TypeInfo#construction-result::t)
-            (let ((__assertion145135
+            (let ((__constructor145135
                    (let ((__slot145138
-                          (class-slot-offset __klass145133 'assertion)))
+                          (class-slot-offset __klass145133 'constructor)))
                      (if __slot145138
                          __slot145138
-                         (error '"Unknown slot" 'assertion))))
-                  (__constructor145136
+                         (error '"Unknown slot" 'constructor))))
+                  (__type145136
                    (let ((__slot145139
-                          (class-slot-offset __klass145133 'constructor)))
+                          (class-slot-offset __klass145133 'type)))
                      (if __slot145139
                          __slot145139
-                         (error '"Unknown slot" 'constructor))))
-                  (__type145137
+                         (error '"Unknown slot" 'type))))
+                  (__assertion145137
                    (let ((__slot145140
-                          (class-slot-offset __klass145133 'type)))
+                          (class-slot-offset __klass145133 'assertion)))
                      (if __slot145140
                          __slot145140
-                         (error '"Unknown slot" 'type)))))
+                         (error '"Unknown slot" 'assertion)))))
               (lambda (_%self59653%_ _%stx59654%_)
                 (let* ((_%$%g5965659666%_
                         (lambda (_%$%g5965759663%_)
@@ -3151,17 +3151,17 @@
                                          (__tmp157650
                                           (list (##unchecked-structure-ref
                                                  _%self59653%_
-                                                 __constructor145136
+                                                 __constructor145135
                                                  '#f
                                                  '#f)
                                                 (##unchecked-structure-ref
                                                  _%self59653%_
-                                                 __assertion145135
+                                                 __assertion145137
                                                  '#f
                                                  '#f)
                                                 (##unchecked-structure-ref
                                                  _%self59653%_
-                                                 __type145137
+                                                 __type145136
                                                  '#f
                                                  '#f))))
                                     (declare (not safe))
@@ -3465,41 +3465,41 @@
         (if (subclass?
              __klass145141
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__id145143
-                   (let ((__slot145147 (class-slot-offset __klass145141 'id)))
+            (let ((__arguments145143
+                   (let ((__slot145147
+                          (class-slot-offset __klass145141 'arguments)))
                      (if __slot145147
                          __slot145147
-                         (error '"Unknown slot" 'id))))
-                  (__runtime145144
+                         (error '"Unknown slot" 'arguments))))
+                  (__constructor145144
                    (let ((__slot145148
-                          (class-slot-offset __klass145141 'runtime)))
+                          (class-slot-offset __klass145141 'constructor)))
                      (if __slot145148
                          __slot145148
-                         (error '"Unknown slot" 'runtime))))
-                  (__arguments145145
-                   (let ((__slot145149
-                          (class-slot-offset __klass145141 'arguments)))
+                         (error '"Unknown slot" 'constructor))))
+                  (__id145145
+                   (let ((__slot145149 (class-slot-offset __klass145141 'id)))
                      (if __slot145149
                          __slot145149
-                         (error '"Unknown slot" 'arguments))))
-                  (__constructor145146
+                         (error '"Unknown slot" 'id))))
+                  (__runtime145146
                    (let ((__slot145150
-                          (class-slot-offset __klass145141 'constructor)))
+                          (class-slot-offset __klass145141 'runtime)))
                      (if __slot145150
                          __slot145150
-                         (error '"Unknown slot" 'constructor)))))
+                         (error '"Unknown slot" 'runtime)))))
               (lambda (_%self59391%_)
                 (let ((_%id59393%_
                        (##unchecked-structure-ref
                         _%self59391%_
-                        __id145143
+                        __id145145
                         '#f
                         '#f))
                       (_%law59394%_
                        (##structure-ref
                         (##unchecked-structure-ref
                          _%self59391%_
-                         __constructor145146
+                         __constructor145144
                          '#f
                          '#f)
                         '5
@@ -3513,12 +3513,12 @@
                                   _%id59393%_)
                               (cons (##unchecked-structure-ref
                                      _%self59391%_
-                                     __runtime145144
+                                     __runtime145146
                                      '#f
                                      '#f)
                                     (##unchecked-structure-ref
                                      _%self59391%_
-                                     __arguments145145
+                                     __arguments145143
                                      '#f
                                      '#f)))))))
             gerbil/core/contract~TypeInfo#type-application-info:::type)))
@@ -3587,22 +3587,22 @@
         (if (subclass?
              __klass145151
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__id145153
-                   (let ((__slot145155 (class-slot-offset __klass145151 'id)))
+            (let ((__constructor145153
+                   (let ((__slot145155
+                          (class-slot-offset __klass145151 'constructor)))
                      (if __slot145155
                          __slot145155
-                         (error '"Unknown slot" 'id))))
-                  (__constructor145154
-                   (let ((__slot145156
-                          (class-slot-offset __klass145151 'constructor)))
+                         (error '"Unknown slot" 'constructor))))
+                  (__id145154
+                   (let ((__slot145156 (class-slot-offset __klass145151 'id)))
                      (if __slot145156
                          __slot145156
-                         (error '"Unknown slot" 'constructor)))))
+                         (error '"Unknown slot" 'id)))))
               (lambda (_%self59261%_)
                 (let ((_%family59263%_
                        (##unchecked-structure-ref
                         _%self59261%_
-                        __id145153
+                        __id145154
                         '#f
                         '#f)))
                   (map (lambda (_%op59265%_)
@@ -3645,7 +3645,7 @@
                        (##structure-ref
                         (##unchecked-structure-ref
                          _%self59261%_
-                         __constructor145154
+                         __constructor145153
                          '#f
                          '#f)
                         '6
@@ -3753,35 +3753,35 @@
         (if (subclass?
              __klass145161
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__id145163
-                   (let ((__slot145167 (class-slot-offset __klass145161 'id)))
+            (let ((__arguments145163
+                   (let ((__slot145167
+                          (class-slot-offset __klass145161 'arguments)))
                      (if __slot145167
                          __slot145167
-                         (error '"Unknown slot" 'id))))
-                  (__runtime145164
+                         (error '"Unknown slot" 'arguments))))
+                  (__constructor145164
                    (let ((__slot145168
-                          (class-slot-offset __klass145161 'runtime)))
+                          (class-slot-offset __klass145161 'constructor)))
                      (if __slot145168
                          __slot145168
-                         (error '"Unknown slot" 'runtime))))
-                  (__arguments145165
-                   (let ((__slot145169
-                          (class-slot-offset __klass145161 'arguments)))
+                         (error '"Unknown slot" 'constructor))))
+                  (__id145165
+                   (let ((__slot145169 (class-slot-offset __klass145161 'id)))
                      (if __slot145169
                          __slot145169
-                         (error '"Unknown slot" 'arguments))))
-                  (__constructor145166
+                         (error '"Unknown slot" 'id))))
+                  (__runtime145166
                    (let ((__slot145170
-                          (class-slot-offset __klass145161 'constructor)))
+                          (class-slot-offset __klass145161 'runtime)))
                      (if __slot145170
                          __slot145170
-                         (error '"Unknown slot" 'constructor)))))
+                         (error '"Unknown slot" 'runtime)))))
               (lambda (_%self59009%_)
                 (let ((_%name59011%_
                        (##structure-ref
                         (##unchecked-structure-ref
                          _%self59009%_
-                         __constructor145166
+                         __constructor145164
                          '#f
                          '#f)
                         '1
@@ -3794,7 +3794,7 @@
                               (cons (cons '%#quote
                                           (cons (##unchecked-structure-ref
                                                  _%self59009%_
-                                                 __id145163
+                                                 __id145165
                                                  '#f
                                                  '#f)
                                                 '()))
@@ -3808,7 +3808,7 @@
                                           (cons (call-method
                                                  (##unchecked-structure-ref
                                                   _%self59009%_
-                                                  __runtime145164
+                                                  __runtime145166
                                                   '#f
                                                   '#f)
                                                  ':repr)
@@ -3821,7 +3821,7 @@
                                  (call-method _%type59013%_ ':repr))
                                (##unchecked-structure-ref
                                 _%self59009%_
-                                __arguments145165
+                                __arguments145163
                                 '#f
                                 '#f))))
               '())))))))))
@@ -5371,30 +5371,30 @@
         (if (subclass?
              __klass145191
              gerbil/core/contract~TypeInfo#interface-method-type-info::t)
-            (let ((__method145193
+            (let ((__meta145193
                    (let ((__slot145197
-                          (class-slot-offset __klass145191 'method)))
+                          (class-slot-offset __klass145191 'meta)))
                      (if __slot145197
                          __slot145197
-                         (error '"Unknown slot" 'method))))
-                  (__checked?145194
+                         (error '"Unknown slot" 'meta))))
+                  (__extension?145194
                    (let ((__slot145198
-                          (class-slot-offset __klass145191 'checked?)))
+                          (class-slot-offset __klass145191 'extension?)))
                      (if __slot145198
                          __slot145198
-                         (error '"Unknown slot" 'checked?))))
-                  (__meta145195
+                         (error '"Unknown slot" 'extension?))))
+                  (__checked?145195
                    (let ((__slot145199
-                          (class-slot-offset __klass145191 'meta)))
+                          (class-slot-offset __klass145191 'checked?)))
                      (if __slot145199
                          __slot145199
-                         (error '"Unknown slot" 'meta))))
-                  (__extension?145196
+                         (error '"Unknown slot" 'checked?))))
+                  (__method145196
                    (let ((__slot145200
-                          (class-slot-offset __klass145191 'extension?)))
+                          (class-slot-offset __klass145191 'method)))
                      (if __slot145200
                          __slot145200
-                         (error '"Unknown slot" 'extension?)))))
+                         (error '"Unknown slot" 'method)))))
               (let ((_%$%opt-lambda5733857353%_
                      (lambda (_%sig57340%_ _%compact?57341%_)
                        (let* ((_%arms57343%_
@@ -5442,28 +5442,28 @@
                    (cons (call-method
                           (##unchecked-structure-ref
                            _%sig57340%_
-                           __meta145195
+                           __meta145193
                            '#f
                            '#f)
                           ':repr)
                          (cons (cons '%#quote
                                      (cons (##unchecked-structure-ref
                                             _%sig57340%_
-                                            __method145193
+                                            __method145196
                                             '#f
                                             '#f)
                                            '()))
                                (cons (cons '%#quote
                                            (cons (##unchecked-structure-ref
                                                   _%sig57340%_
-                                                  __checked?145194
+                                                  __checked?145195
                                                   '#f
                                                   '#f)
                                                  '()))
                                      (cons (cons '%#quote
                                                  (cons (##unchecked-structure-ref
                                                         _%sig57340%_
-                                                        __extension?145196
+                                                        __extension?145194
                                                         '#f
                                                         '#f)
                                                        '()))
@@ -5956,33 +5956,33 @@
       (lambda (__klass145217 __method-table145218)
         (if (subclass?
              __klass145217
-             gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
+             gerbil/core/contract~TypeInfo#accessor-type-info::t)
             (if (subclass?
                  __klass145217
-                 gerbil/core/contract~TypeInfo#accessor-type-info::t)
+                 gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
                 (let ((__slot145219
                        (let ((__slot145222
                               (class-slot-offset __klass145217 'slot)))
                          (if __slot145222
                              __slot145222
                              (error '"Unknown slot" 'slot))))
-                      (__checked?145220
+                      (__meta145220
                        (let ((__slot145223
-                              (class-slot-offset __klass145217 'checked?)))
+                              (class-slot-offset __klass145217 'meta)))
                          (if __slot145223
                              __slot145223
-                             (error '"Unknown slot" 'checked?))))
-                      (__meta145221
+                             (error '"Unknown slot" 'meta))))
+                      (__checked?145221
                        (let ((__slot145224
-                              (class-slot-offset __klass145217 'meta)))
+                              (class-slot-offset __klass145217 'checked?)))
                          (if __slot145224
                              __slot145224
-                             (error '"Unknown slot" 'meta)))))
+                             (error '"Unknown slot" 'checked?)))))
                   (lambda (_%self56701%_)
                     (cons 'accessor
                           (cons (##unchecked-structure-ref
                                  _%self56701%_
-                                 __meta145221
+                                 __meta145220
                                  '#f
                                  '#f)
                                 (cons (##unchecked-structure-ref
@@ -5992,7 +5992,7 @@
                                        '#f)
                                       (cons (##unchecked-structure-ref
                                              _%self56701%_
-                                             __checked?145220
+                                             __checked?145221
                                              '#f
                                              '#f)
                                             '()))))))
@@ -6072,29 +6072,29 @@
                          (if __slot145231
                              __slot145231
                              (error '"Unknown slot" 'slot))))
-                      (__checked?145228
+                      (__meta145228
                        (let ((__slot145232
-                              (class-slot-offset __klass145225 'checked?)))
+                              (class-slot-offset __klass145225 'meta)))
                          (if __slot145232
                              __slot145232
-                             (error '"Unknown slot" 'checked?))))
-                      (__meta145229
+                             (error '"Unknown slot" 'meta))))
+                      (__contract?145229
                        (let ((__slot145233
-                              (class-slot-offset __klass145225 'meta)))
+                              (class-slot-offset __klass145225 'contract?)))
                          (if __slot145233
                              __slot145233
-                             (error '"Unknown slot" 'meta))))
-                      (__contract?145230
+                             (error '"Unknown slot" 'contract?))))
+                      (__checked?145230
                        (let ((__slot145234
-                              (class-slot-offset __klass145225 'contract?)))
+                              (class-slot-offset __klass145225 'checked?)))
                          (if __slot145234
                              __slot145234
-                             (error '"Unknown slot" 'contract?)))))
+                             (error '"Unknown slot" 'checked?)))))
                   (lambda (_%self56577%_)
                     (cons 'mutator
                           (cons (##unchecked-structure-ref
                                  _%self56577%_
-                                 __meta145229
+                                 __meta145228
                                  '#f
                                  '#f)
                                 (cons (##unchecked-structure-ref
@@ -6104,12 +6104,12 @@
                                        '#f)
                                       (cons (##unchecked-structure-ref
                                              _%self56577%_
-                                             __checked?145228
+                                             __checked?145230
                                              '#f
                                              '#f)
                                             (cons (##unchecked-structure-ref
                                                    _%self56577%_
-                                                   __contract?145230
+                                                   __contract?145229
                                                    '#f
                                                    '#f)
                                                   '())))))))
@@ -6410,66 +6410,66 @@
       (lambda (__klass145239 __method-table145240)
         (if (subclass?
              __klass145239
-             gerbil/core/mop~MOP-2#runtime-type-info::t)
+             gerbil/core/contract~TypeInfo#interface-info::t)
             (if (subclass?
                  __klass145239
-                 gerbil/core/contract~TypeInfo#interface-info::t)
-                (let ((__id145241
+                 gerbil/core/mop~MOP-2#runtime-type-info::t)
+                (let ((__interface-mixin145241
                        (let ((__slot145246
-                              (class-slot-offset __klass145239 'id)))
-                         (if __slot145246
-                             __slot145246
-                             (error '"Unknown slot" 'id))))
-                      (__type-descriptor145242
-                       (let ((__slot145247
-                              (class-slot-offset
-                               __klass145239
-                               'type-descriptor)))
-                         (if __slot145247
-                             __slot145247
-                             (error '"Unknown slot" 'type-descriptor))))
-                      (__interface-mixin145243
-                       (let ((__slot145248
                               (class-slot-offset
                                __klass145239
                                'interface-mixin)))
-                         (if __slot145248
-                             __slot145248
+                         (if __slot145246
+                             __slot145246
                              (error '"Unknown slot" 'interface-mixin))))
-                      (__interface-methods145244
-                       (let ((__slot145249
-                              (class-slot-offset
-                               __klass145239
-                               'interface-methods)))
-                         (if __slot145249
-                             __slot145249
-                             (error '"Unknown slot" 'interface-methods))))
-                      (__interface-descriptor145245
-                       (let ((__slot145250
+                      (__interface-descriptor145242
+                       (let ((__slot145247
                               (class-slot-offset
                                __klass145239
                                'interface-descriptor)))
+                         (if __slot145247
+                             __slot145247
+                             (error '"Unknown slot" 'interface-descriptor))))
+                      (__interface-methods145243
+                       (let ((__slot145248
+                              (class-slot-offset
+                               __klass145239
+                               'interface-methods)))
+                         (if __slot145248
+                             __slot145248
+                             (error '"Unknown slot" 'interface-methods))))
+                      (__id145244
+                       (let ((__slot145249
+                              (class-slot-offset __klass145239 'id)))
+                         (if __slot145249
+                             __slot145249
+                             (error '"Unknown slot" 'id))))
+                      (__type-descriptor145245
+                       (let ((__slot145250
+                              (class-slot-offset
+                               __klass145239
+                               'type-descriptor)))
                          (if __slot145250
                              __slot145250
-                             (error '"Unknown slot" 'interface-descriptor)))))
+                             (error '"Unknown slot" 'type-descriptor)))))
                   (lambda (_%self56307%_)
                     (let ((_%id56309%_
                            (##unchecked-structure-ref
                             _%self56307%_
-                            __id145241
+                            __id145244
                             '#f
                             '#f))
                           (_%wrapper56310%_
                            (##unchecked-structure-ref
                             _%self56307%_
-                            __type-descriptor145242
+                            __type-descriptor145245
                             '#f
                             '#f))
                           (_%methods56311%_
                            (map car
                                 (##unchecked-structure-ref
                                  _%self56307%_
-                                 __interface-methods145244
+                                 __interface-methods145243
                                  '#f
                                  '#f))))
                       (if (let ()
@@ -6493,7 +6493,7 @@
                                       (cons _%wrapper56310%_
                                             (cons (##unchecked-structure-ref
                                                    _%self56307%_
-                                                   __interface-descriptor145245
+                                                   __interface-descriptor145242
                                                    '#f
                                                    '#f)
                                                   (cons (if (let ()
@@ -6507,7 +6507,7 @@
                            (gx#syntax-local-value
                             (car (##unchecked-structure-ref
                                   _%self56307%_
-                                  __interface-mixin145243
+                                  __interface-mixin145241
                                   '#f
                                   '#f)))))
                       (if (##structure-direct-instance-of?

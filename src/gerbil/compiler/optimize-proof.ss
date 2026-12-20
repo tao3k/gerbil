@@ -149,7 +149,10 @@ namespace: gxc
   (ast-case stx ()
     ((_ id)
      (let ((ops self.indexed) (name (identifier-symbol #'id)))
-       (or (hash-get (indexed-operations-calls ops) name)
+       ;; Tuple construction needs live operand shapes even in a
+       ;; definition with no other checks or projections.
+       (or (eq? name 'values)
+           (hash-get (indexed-operations-calls ops) name)
            (hash-get (indexed-operations-stores ops) name)
            (hash-get (indexed-operations-arguments ops) name)
            (structural-rule name '(element-arguments traversal-arguments))

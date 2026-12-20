@@ -19,9 +19,9 @@
   (define |gxc[1]#_g282042_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj281791%_)
        (proof . _%proof281793%_)
-       (status . _%status281855%_)
-       ($obj . _%$obj281791%_))
+       (status . _%status281855%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g282043_|
     (##structure
@@ -74,9 +74,9 @@
   (define |gxc[1]#_g282049_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj281620%_)
        (test . _%test281622%_)
-       (arity . _%arity281679%_)
-       ($obj . _%$obj281620%_))
+       (arity . _%arity281679%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g282050_|
     (##structure

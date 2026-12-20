@@ -702,18 +702,18 @@
             (if (subclass?
                  __klass145255
                  gerbil/core/contract~TypeInfo#type-constructor-info::t)
-                (let ((__defaults145257
+                (let ((__runtime145257
                        (let ((__slot145260
-                              (class-slot-offset __klass145255 'defaults)))
+                              (class-slot-offset __klass145255 'runtime)))
                          (if __slot145260
                              __slot145260
-                             (error '"Unknown slot" 'defaults))))
-                      (__runtime145258
+                             (error '"Unknown slot" 'runtime))))
+                      (__defaults145258
                        (let ((__slot145261
-                              (class-slot-offset __klass145255 'runtime)))
+                              (class-slot-offset __klass145255 'defaults)))
                          (if __slot145261
                              __slot145261
-                             (error '"Unknown slot" 'runtime))))
+                             (error '"Unknown slot" 'defaults))))
                       (__arity145259
                        (let ((__slot145262
                               (class-slot-offset __klass145255 'arity)))
@@ -808,7 +808,7 @@
                                       (__tmp158355
                                        (##unchecked-structure-ref
                                         _%self62156%_
-                                        __defaults145257
+                                        __defaults145258
                                         '#f
                                         '#f)))
                                  (declare (not safe))
@@ -824,7 +824,7 @@
                                        _%stx62158%_
                                        (##unchecked-structure-ref
                                         _%self62156%_
-                                        __runtime145258
+                                        __runtime145257
                                         '#f
                                         '#f)))
                                      (__tmp158356

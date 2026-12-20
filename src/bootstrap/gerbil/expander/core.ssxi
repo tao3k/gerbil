@@ -591,7 +591,7 @@
 (declare-type gx#rename-macro-expander-e-set! (@mutator gx#rename-macro-expander::t e #t))
 (declare-type gx#&rename-macro-expander-e (@accessor gx#rename-macro-expander::t e #f))
 (declare-type gx#&rename-macro-expander-e-set! (@mutator gx#rename-macro-expander::t e #f))
-(declare-class gx#user-expander::t (@class gx#user-expander::t (gx#macro-expander::t) (gx#macro-expander::t gx#expander::t object::t t::t) (context phi) (e context phi) #f #t #f #f #f ((apply-macro-expander . gx#user-expander::apply-macro-expander) (apply-type-expander . gx#user-expander::apply-type-expander))))
+(declare-class gx#user-expander::t (@class gx#user-expander::t (gx#macro-expander::t) (gx#macro-expander::t gx#expander::t object::t t::t) (context phi) (e context phi) #f #t #f #f #f ((apply-type-expander . gx#user-expander::apply-type-expander) (apply-macro-expander . gx#user-expander::apply-macro-expander))))
 (declare-type gx#user-expander? (@predicate gx#user-expander::t))
 (declare-type gx#make-user-expander (@constructor gx#user-expander::t))
 (declare-type gx#user-expander-context (@accessor gx#user-expander::t context #t))

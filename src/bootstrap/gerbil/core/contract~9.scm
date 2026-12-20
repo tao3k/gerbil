@@ -20840,18 +20840,18 @@
         (if (subclass?
              __klass145301
              gerbil/core/contract~TypeInfo#procedure-formal-info::t)
-            (let ((__name145303
+            (let ((__contract145303
                    (let ((__slot145305
-                          (class-slot-offset __klass145301 'name)))
+                          (class-slot-offset __klass145301 'contract)))
                      (if __slot145305
                          __slot145305
-                         (error '"Unknown slot" 'name))))
-                  (__contract145304
+                         (error '"Unknown slot" 'contract))))
+                  (__name145304
                    (let ((__slot145306
-                          (class-slot-offset __klass145301 'contract)))
+                          (class-slot-offset __klass145301 'name)))
                      (if __slot145306
                          __slot145306
-                         (error '"Unknown slot" 'contract)))))
+                         (error '"Unknown slot" 'name)))))
               (lambda (_%formal106533%_ _%project106535%_)
                 (letrec ((_%declared-type106537%_
                           (lambda ()
@@ -20860,7 +20860,7 @@
                                     (gx#resolve-identifier
                                      (##unchecked-structure-ref
                                       _%formal106533%_
-                                      __name145303
+                                      __name145304
                                       '#f
                                       '#f)))))
                               (if _%$%type106759106761%_
@@ -20883,7 +20883,7 @@
                                               (gx#resolve-identifier
                                                (##unchecked-structure-ref
                                                 _%formal106533%_
-                                                __name145303
+                                                __name145304
                                                 '#f
                                                 '#f))))
                                          (cons 'soft
@@ -21029,7 +21029,7 @@
                   (let ((__tmp159387
                          (##unchecked-structure-ref
                           _%formal106533%_
-                          __contract145304
+                          __contract145303
                           '#f
                           '#f)))
                     (declare (not safe))

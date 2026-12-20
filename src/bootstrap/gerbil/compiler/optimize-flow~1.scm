@@ -123,9 +123,9 @@
   (define |gxc[1]#_g304349_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj303852%_)
        (blocks . _%blocks303854%_)
-       (entry . _%entry303913%_)
-       ($obj . _%$obj303852%_))
+       (entry . _%entry303913%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304350_|
     (##structure
@@ -322,11 +322,11 @@
   (define |gxc[1]#_g304391_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id303742%_)
-       (exit . _%exit303801%_)
-       (source . _%source303803%_)
+       ($obj . _%$obj303740%_)
        (expression . _%expression303799%_)
-       ($obj . _%$obj303740%_))
+       (exit . _%exit303801%_)
+       (id . _%id303742%_)
+       (source . _%source303803%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304392_|
     (##structure
@@ -474,7 +474,7 @@
      #f))
   (define |gxc[1]#_g304423_|
     (gx#core-deserialize-mark
-     '(0 (target . _%target303636%_) ($obj . _%$obj303634%_))
+     '(0 ($obj . _%$obj303634%_) (target . _%target303636%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304424_|
     (##structure
@@ -663,11 +663,11 @@
   (define |gxc[1]#_g304455_|
     (gx#core-deserialize-mark
      '(0
-       (test . _%test303559%_)
-       (consequent . _%consequent303503%_)
-       (join . _%join303384%_)
+       (alternate . _%alternate303446%_)
        ($obj . _%$obj303382%_)
-       (alternate . _%alternate303446%_))
+       (test . _%test303559%_)
+       (join . _%join303384%_)
+       (consequent . _%consequent303503%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304456_|
     (##structure
@@ -791,7 +791,7 @@
      #f))
   (define |gxc[1]#_g304500_|
     (gx#core-deserialize-mark
-     '(0 (resume . _%resume303271%_) ($obj . _%$obj303269%_))
+     '(0 ($obj . _%$obj303269%_) (resume . _%resume303271%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304501_|
     (##structure
@@ -891,7 +891,7 @@
      #f))
   (define |gxc[1]#_g304538_|
     (gx#core-deserialize-mark
-     '(0 (id . _%id301205%_) ($obj . _%$obj301203%_))
+     '(0 ($obj . _%$obj301203%_) (id . _%id301205%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304539_|
     (##structure
@@ -1015,7 +1015,7 @@
      #f))
   (define |gxc[1]#_g304564_|
     (gx#core-deserialize-mark
-     '(0 (id . _%id301034%_) (block . _%block301091%_) ($obj . _%$obj301032%_))
+     '(0 ($obj . _%$obj301032%_) (block . _%block301091%_) (id . _%id301034%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304565_|
     (##structure
@@ -1180,10 +1180,10 @@
   (define |gxc[1]#_g304602_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id300791%_)
+       ($obj . _%$obj300789%_)
        (inputs . _%inputs300848%_)
        (branch . _%branch300907%_)
-       ($obj . _%$obj300789%_))
+       (id . _%id300791%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304603_|
     (##structure
@@ -1324,9 +1324,9 @@
   (define |gxc[1]#_g304644_|
     (gx#core-deserialize-mark
      '(0
-       (arm . _%arm300677%_)
+       ($obj . _%$obj300618%_)
        (value . _%value300620%_)
-       ($obj . _%$obj300618%_))
+       (arm . _%arm300677%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304645_|
     (##structure
@@ -1459,9 +1459,9 @@
   (define |gxc[1]#_g304678_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj300447%_)
        (value . _%value300506%_)
-       (target . _%target300449%_)
-       ($obj . _%$obj300447%_))
+       (target . _%target300449%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304679_|
     (##structure
@@ -1658,11 +1658,11 @@
   (define |gxc[1]#_g304718_|
     (gx#core-deserialize-mark
      '(0
-       (discards . _%discards300186%_)
-       (graph . _%graph300304%_)
-       (result . _%result300124%_)
        ($obj . _%$obj300122%_)
-       (definitions . _%definitions300245%_))
+       (definitions . _%definitions300245%_)
+       (graph . _%graph300304%_)
+       (discards . _%discards300186%_)
+       (result . _%result300124%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304719_|
     (##structure
@@ -1860,9 +1860,9 @@
     (gx#core-deserialize-mark
      '(0
        (exits . _%exits296800%_)
+       ($obj . _%$obj296734%_)
        (entries . _%entries296854%_)
-       (normal . _%normal296736%_)
-       ($obj . _%$obj296734%_))
+       (normal . _%normal296736%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g304797_|
     (##structure
@@ -2664,19 +2664,19 @@
          '#f)
         (##unchecked-structure-set!
          __obj304183
-         (cons (cons 'consequent |gxc[1]#_g304345_|)
+         (cons (cons 'alternate |gxc[1]#_g304345_|)
                (cons (cons 'join (list |gxc[1]#_g304456_| |gxc[1]#_g304345_|))
-                     (cons (cons 'alternate |gxc[1]#_g304345_|) '())))
+                     (cons (cons 'consequent |gxc[1]#_g304345_|) '())))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj304183
-         (cons (cons 'consequent (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+         (cons (cons 'alternate (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
                (cons (cons 'join
                            (list |gxc[1]#_g304457_|
                                  (list |gxc[1]#_g304456_| |gxc[1]#_g304345_|)))
-                     (cons (cons 'alternate
+                     (cons (cons 'consequent
                                  (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
                            '())))
          '23
@@ -3376,15 +3376,15 @@
          '#f)
         (##unchecked-structure-set!
          __obj304186
-         (cons (cons 'id |gxc[1]#_g304345_|)
-               (cons (cons 'block |gxc[1]#_g304345_|) '()))
+         (cons (cons 'block |gxc[1]#_g304345_|)
+               (cons (cons 'id |gxc[1]#_g304345_|) '()))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj304186
-         (cons (cons 'id (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
-               (cons (cons 'block (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+         (cons (cons 'block (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+               (cons (cons 'id (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
                      '()))
          '23
          '#f
@@ -3586,18 +3586,18 @@
          '#f)
         (##unchecked-structure-set!
          __obj304187
-         (cons (cons 'id |gxc[1]#_g304345_|)
-               (cons (cons 'inputs |gxc[1]#_g304344_|)
-                     (cons (cons 'branch |gxc[1]#_g304345_|) '())))
+         (cons (cons 'inputs |gxc[1]#_g304344_|)
+               (cons (cons 'branch |gxc[1]#_g304345_|)
+                     (cons (cons 'id |gxc[1]#_g304345_|) '())))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj304187
-         (cons (cons 'id (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
-               (cons (cons 'inputs
-                           (list |gxc[1]#_g304346_| |gxc[1]#_g304344_|))
-                     (cons (cons 'branch
+         (cons (cons 'inputs (list |gxc[1]#_g304346_| |gxc[1]#_g304344_|))
+               (cons (cons 'branch
+                           (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+                     (cons (cons 'id
                                  (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
                            '())))
          '23
@@ -3857,15 +3857,15 @@
          '#f)
         (##unchecked-structure-set!
          __obj304188
-         (cons (cons 'arm |gxc[1]#_g304345_|)
-               (cons (cons 'value |gxc[1]#_g304345_|) '()))
+         (cons (cons 'value |gxc[1]#_g304345_|)
+               (cons (cons 'arm |gxc[1]#_g304345_|) '()))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj304188
-         (cons (cons 'arm (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
-               (cons (cons 'value (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+         (cons (cons 'value (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
+               (cons (cons 'arm (list |gxc[1]#_g304346_| |gxc[1]#_g304345_|))
                      '()))
          '23
          '#f
@@ -4313,25 +4313,26 @@
          '#f)
         (##unchecked-structure-set!
          __obj304190
-         (cons (cons 'discards |gxc[1]#_g304344_|)
+         (cons (cons 'definitions |gxc[1]#_g304344_|)
                (cons (cons 'graph |gxc[1]#_g304332_|)
-                     (cons (cons 'result
-                                 (list |gxc[1]#_g304719_| |gxc[1]#_g304345_|))
-                           (cons (cons 'definitions |gxc[1]#_g304344_|) '()))))
+                     (cons (cons 'discards |gxc[1]#_g304344_|)
+                           (cons (cons 'result
+                                       (list |gxc[1]#_g304719_|
+                                             |gxc[1]#_g304345_|))
+                                 '()))))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj304190
-         (cons (cons 'discards (list |gxc[1]#_g304346_| |gxc[1]#_g304344_|))
+         (cons (cons 'definitions (list |gxc[1]#_g304346_| |gxc[1]#_g304344_|))
                (cons (cons 'graph (list |gxc[1]#_g304346_| |gxc[1]#_g304332_|))
-                     (cons (cons 'result
-                                 (list |gxc[1]#_g304720_|
-                                       (list |gxc[1]#_g304719_|
-                                             |gxc[1]#_g304345_|)))
-                           (cons (cons 'definitions
-                                       (list |gxc[1]#_g304346_|
-                                             |gxc[1]#_g304344_|))
+                     (cons (cons 'discards
+                                 (list |gxc[1]#_g304346_| |gxc[1]#_g304344_|))
+                           (cons (cons 'result
+                                       (list |gxc[1]#_g304720_|
+                                             (list |gxc[1]#_g304719_|
+                                                   |gxc[1]#_g304345_|)))
                                  '()))))
          '23
          '#f

@@ -47,19 +47,19 @@
   (define |[1]#_g223350_|
     (gx#core-deserialize-mark
      '(0
-       (self . _%self206022%_)
-       (V . _%V206020%_)
+       (K . _%K206018%_)
        (use . _%use206026%_)
-       ($%D206128 . _%$%D206128206130%_)
        (Table . _%Table206124%_)
-       (default . _%default221499%_)
        (value . _%value221578%_)
-       (args . _%args206077%_)
-       ($%D206125 . _%$%D206125206127%_)
-       (proc . _%proc221497%_)
        (size-hint . _%size-hint221715%_)
+       ($%D206125 . _%$%D206125206127%_)
        (key . _%key221495%_)
-       (K . _%K206018%_))
+       (proc . _%proc221497%_)
+       (args . _%args206077%_)
+       (default . _%default221499%_)
+       (V . _%V206020%_)
+       (self . _%self206022%_)
+       ($%D206128 . _%$%D206128206130%_))
      (gx#current-expander-context)))
   (define |[1]#_g223351_|
     (##structure
@@ -388,19 +388,19 @@
   (define |[1]#_g223396_|
     (gx#core-deserialize-mark
      '(0
-       (self . _%self206185%_)
-       (V . _%V206183%_)
+       (K . _%K206181%_)
        (use . _%use206189%_)
-       (default . _%default220889%_)
        (Table . _%Table206287%_)
        ($%D206291 . _%$%D206291206293%_)
        (value . _%value220968%_)
-       (args . _%args206240%_)
+       (key . _%key220885%_)
        ($%D206288 . _%$%D206288206290%_)
        (proc . _%proc220887%_)
+       (args . _%args206240%_)
        (size-hint . _%size-hint221105%_)
-       (key . _%key220885%_)
-       (K . _%K206181%_))
+       (default . _%default220889%_)
+       (V . _%V206183%_)
+       (self . _%self206185%_))
      (gx#current-expander-context)))
   (define |[1]#_g223397_|
     (##structure
@@ -721,19 +721,19 @@
   (define |[1]#_g223441_|
     (gx#core-deserialize-mark
      '(0
-       (self . _%self206348%_)
-       (V . _%V206346%_)
+       (K . _%K206344%_)
        (use . _%use206352%_)
-       ($%D206451 . _%$%D206451206453%_)
        (Table . _%Table206450%_)
-       (default . _%default220257%_)
        ($%D206454 . _%$%D206454206456%_)
-       (args . _%args206403%_)
-       (proc . _%proc220255%_)
        (value . _%value220339%_)
-       (size-hint . _%size-hint220482%_)
        (key . _%key220253%_)
-       (K . _%K206344%_))
+       (proc . _%proc220255%_)
+       (size-hint . _%size-hint220482%_)
+       (args . _%args206403%_)
+       (default . _%default220257%_)
+       ($%D206451 . _%$%D206451206453%_)
+       (V . _%V206346%_)
+       (self . _%self206348%_))
      (gx#current-expander-context)))
   (define |[1]#_g223442_|
     (##structure
@@ -1054,19 +1054,19 @@
   (define |[1]#_g223486_|
     (gx#core-deserialize-mark
      '(0
-       (self . _%self206511%_)
-       ($%D206617 . _%$%D206617206619%_)
-       (V . _%V206509%_)
+       (K . _%K206507%_)
        (use . _%use206515%_)
-       (default . _%default219619%_)
        (Table . _%Table206613%_)
+       ($%D206617 . _%$%D206617206619%_)
        (value . _%value219701%_)
-       (args . _%args206566%_)
+       (key . _%key219615%_)
        (proc . _%proc219617%_)
        (size-hint . _%size-hint219844%_)
+       (args . _%args206566%_)
        ($%D206614 . _%$%D206614206616%_)
-       (key . _%key219615%_)
-       (K . _%K206507%_))
+       (default . _%default219619%_)
+       (V . _%V206509%_)
+       (self . _%self206511%_))
      (gx#current-expander-context)))
   (define |[1]#_g223487_|
     (##structure
@@ -1463,9 +1463,9 @@
   (define |[1]#_g223542_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj218165%_)
        (lock . _%lock218167%_)
-       (table . _%table218221%_)
-       ($obj . _%$obj218165%_))
+       (table . _%table218221%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |[1]#_g223543_|
     (##structure
@@ -1526,10 +1526,10 @@
   (define |[1]#_g223550_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214778%_)
-       (actuals . _%actuals207026%_)
+       (mode . _%mode207028%_)
        (instance . _%instance207030%_)
-       (mode . _%mode207028%_))
+       (make . _%make214778%_)
+       (actuals . _%actuals207026%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223551_|
     (##structure
@@ -1542,23 +1542,23 @@
   (define |[1]#_g223552_|
     (gx#core-deserialize-mark
      '(0
-       ($%size214713 . _%$%size214713214724%_)
-       (hash . _%hash214748%_)
-       (V . _%V207038%_)
-       ($%lock214717 . _%$%lock214717214732%_)
+       (K . _%K207036%_)
+       (seed . _%seed214742%_)
+       ($%test214715 . _%$%test214715214728%_)
+       (weak-values . _%weak-values214757%_)
        ($%weak-keys214718 . _%$%weak-keys214718214734%_)
-       (Result . _%Result207040%_)
-       (lock . _%lock214751%_)
+       (test . _%test214745%_)
+       (hash . _%hash214748%_)
+       ($%lock214717 . _%$%lock214717214732%_)
+       ($%weak-values214719 . _%$%weak-values214719214736%_)
+       (weak-keys . _%weak-keys214754%_)
        ($%seed214714 . _%$%seed214714214726%_)
        (size . _%size214739%_)
-       (test . _%test214745%_)
-       (weak-values . _%weak-values214757%_)
-       ($%test214715 . _%$%test214715214728%_)
-       (weak-keys . _%weak-keys214754%_)
-       ($%weak-values214719 . _%$%weak-values214719214736%_)
+       ($%size214713 . _%$%size214713214724%_)
        ($%hash214716 . _%$%hash214716214730%_)
-       (seed . _%seed214742%_)
-       (K . _%K207036%_))
+       (Result . _%Result207040%_)
+       (V . _%V207038%_)
+       (lock . _%lock214751%_))
      (gx#current-expander-context)))
   (define |[1]#_g223553_|
     (##structure
@@ -1618,7 +1618,7 @@
      #f))
   (define |[1]#_g223560_|
     (gx#core-deserialize-mark
-     '(0 (Result . _%Result214692%_) (args . _%args214697%_))
+     '(0 (args . _%args214697%_) (Result . _%Result214692%_))
      (gx#current-expander-context)))
   (define |[1]#_g223561_|
     (##structure
@@ -1631,10 +1631,10 @@
   (define |[1]#_g223562_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214695%_)
-       (actuals . _%actuals207339%_)
+       (mode . _%mode207341%_)
        (instance . _%instance207343%_)
-       (mode . _%mode207341%_))
+       (make . _%make214695%_)
+       (actuals . _%actuals207339%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223563_|
     (##structure
@@ -1655,10 +1655,10 @@
   (define |[1]#_g223565_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V207351%_)
-       (Result . _%Result207353%_)
+       (K . _%K207349%_)
        (args . _%args214686%_)
-       (K . _%K207349%_))
+       (Result . _%Result207353%_)
+       (V . _%V207351%_))
      (gx#current-expander-context)))
   (define |[1]#_g223566_|
     (##structure
@@ -1678,7 +1678,7 @@
      #f))
   (define |[1]#_g223568_|
     (gx#core-deserialize-mark
-     '(0 (Result . _%Result214665%_) (args . _%args214670%_))
+     '(0 (args . _%args214670%_) (Result . _%Result214665%_))
      (gx#current-expander-context)))
   (define |[1]#_g223569_|
     (##structure
@@ -1691,10 +1691,10 @@
   (define |[1]#_g223570_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214668%_)
-       (actuals . _%actuals207432%_)
+       (mode . _%mode207434%_)
        (instance . _%instance207436%_)
-       (mode . _%mode207434%_))
+       (make . _%make214668%_)
+       (actuals . _%actuals207432%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223571_|
     (##structure
@@ -1715,10 +1715,10 @@
   (define |[1]#_g223573_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V207444%_)
-       (Result . _%Result207446%_)
+       (K . _%K207442%_)
        (args . _%args214659%_)
-       (K . _%K207442%_))
+       (Result . _%Result207446%_)
+       (V . _%V207444%_))
      (gx#current-expander-context)))
   (define |[1]#_g223574_|
     (##structure
@@ -1730,7 +1730,7 @@
      #f))
   (define |[1]#_g223575_|
     (gx#core-deserialize-mark
-     '(0 (Result . _%Result214638%_) (args . _%args214643%_))
+     '(0 (args . _%args214643%_) (Result . _%Result214638%_))
      (gx#current-expander-context)))
   (define |[1]#_g223576_|
     (##structure
@@ -1743,10 +1743,10 @@
   (define |[1]#_g223577_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214641%_)
-       (actuals . _%actuals207525%_)
+       (mode . _%mode207527%_)
        (instance . _%instance207529%_)
-       (mode . _%mode207527%_))
+       (make . _%make214641%_)
+       (actuals . _%actuals207525%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223578_|
     (##structure
@@ -1767,10 +1767,10 @@
   (define |[1]#_g223580_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V207537%_)
-       (Result . _%Result207539%_)
+       (K . _%K207535%_)
        (args . _%args214632%_)
-       (K . _%K207535%_))
+       (Result . _%Result207539%_)
+       (V . _%V207537%_))
      (gx#current-expander-context)))
   (define |[1]#_g223581_|
     (##structure
@@ -1782,7 +1782,7 @@
      #f))
   (define |[1]#_g223582_|
     (gx#core-deserialize-mark
-     '(0 (Result . _%Result214611%_) (args . _%args214616%_))
+     '(0 (args . _%args214616%_) (Result . _%Result214611%_))
      (gx#current-expander-context)))
   (define |[1]#_g223583_|
     (##structure
@@ -1795,10 +1795,10 @@
   (define |[1]#_g223584_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214614%_)
-       (actuals . _%actuals207618%_)
+       (mode . _%mode207620%_)
        (instance . _%instance207622%_)
-       (mode . _%mode207620%_))
+       (make . _%make214614%_)
+       (actuals . _%actuals207618%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223585_|
     (##structure
@@ -1818,7 +1818,7 @@
      #f))
   (define |[1]#_g223587_|
     (gx#core-deserialize-mark
-     '(0 (V . _%V207628%_) (Result . _%Result207630%_) (args . _%args214606%_))
+     '(0 (args . _%args214606%_) (Result . _%Result207630%_) (V . _%V207628%_))
      (gx#current-expander-context)))
   (define |[1]#_g223588_|
     (##structure
@@ -1830,7 +1830,7 @@
      #f))
   (define |[1]#_g223589_|
     (gx#core-deserialize-mark
-     '(0 (Result . _%Result214585%_) (args . _%args214590%_))
+     '(0 (args . _%args214590%_) (Result . _%Result214585%_))
      (gx#current-expander-context)))
   (define |[1]#_g223590_|
     (##structure
@@ -1843,10 +1843,10 @@
   (define |[1]#_g223591_|
     (gx#core-deserialize-mark
      '(0
-       (make . _%make214588%_)
-       (actuals . _%actuals207709%_)
+       (mode . _%mode207711%_)
        (instance . _%instance207713%_)
-       (mode . _%mode207711%_))
+       (make . _%make214588%_)
+       (actuals . _%actuals207709%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223592_|
     (##structure
@@ -1866,7 +1866,7 @@
      #f))
   (define |[1]#_g223594_|
     (gx#core-deserialize-mark
-     '(0 (V . _%V207719%_) (Result . _%Result207721%_) (args . _%args214580%_))
+     '(0 (args . _%args214580%_) (Result . _%Result207721%_) (V . _%V207719%_))
      (gx#current-expander-context)))
   (define |[1]#_g223595_|
     (##structure
@@ -1887,9 +1887,9 @@
   (define |[1]#_g223597_|
     (gx#core-deserialize-mark
      '(0
+       ($%fill-typed-alist!208022 . _%$%fill-typed-alist!208022208042%_)
        (@$%fill-typed-alist!208022 . _%@$%fill-typed-alist!208022208038%_)
-       (__$%fill-typed-alist!208022 . _%__$%fill-typed-alist!208022208040%_)
-       ($%fill-typed-alist!208022 . _%$%fill-typed-alist!208022208042%_))
+       (__$%fill-typed-alist!208022 . _%__$%fill-typed-alist!208022208040%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223598_|
     (##structure
@@ -1911,8 +1911,8 @@
     (gx#core-deserialize-mark
      '(0
        ($%fill-typed-plist!208043 . _%$%fill-typed-plist!208043208063%_)
-       (@$%fill-typed-plist!208043 . _%@$%fill-typed-plist!208043208059%_)
-       (__$%fill-typed-plist!208043 . _%__$%fill-typed-plist!208043208061%_))
+       (__$%fill-typed-plist!208043 . _%__$%fill-typed-plist!208043208061%_)
+       (@$%fill-typed-plist!208043 . _%@$%fill-typed-plist!208043208059%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
   (define |[1]#_g223601_|
     (##structure
@@ -1925,12 +1925,12 @@
   (define |[1]#_g223602_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208428%_)
-       (Result . _%Result208430%_)
-       (args . _%args213952%_)
+       (K . _%K208426%_)
        (lst . _%lst213950%_)
+       (args . _%args213952%_)
        (h . _%h213991%_)
-       (K . _%K208426%_))
+       (Result . _%Result208430%_)
+       (V . _%V208428%_))
      (gx#current-expander-context)))
   (define |[1]#_g223603_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -1985,12 +1985,12 @@
   (define |[1]#_g223610_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208521%_)
-       (Result . _%Result208523%_)
-       (args . _%args213884%_)
+       (K . _%K208519%_)
        (lst . _%lst213882%_)
+       (args . _%args213884%_)
        (h . _%h213923%_)
-       (K . _%K208519%_))
+       (Result . _%Result208523%_)
+       (V . _%V208521%_))
      (gx#current-expander-context)))
   (define |[1]#_g223611_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2045,12 +2045,12 @@
   (define |[1]#_g223618_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208614%_)
-       (Result . _%Result208616%_)
-       (args . _%args213816%_)
+       (K . _%K208612%_)
        (lst . _%lst213814%_)
+       (args . _%args213816%_)
        (h . _%h213855%_)
-       (K . _%K208612%_))
+       (Result . _%Result208616%_)
+       (V . _%V208614%_))
      (gx#current-expander-context)))
   (define |[1]#_g223619_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2105,11 +2105,11 @@
   (define |[1]#_g223626_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208705%_)
-       (Result . _%Result208707%_)
-       (args . _%args213748%_)
        (lst . _%lst213746%_)
-       (h . _%h213787%_))
+       (args . _%args213748%_)
+       (h . _%h213787%_)
+       (Result . _%Result208707%_)
+       (V . _%V208705%_))
      (gx#current-expander-context)))
   (define |[1]#_g223627_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2164,11 +2164,11 @@
   (define |[1]#_g223634_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208796%_)
-       (Result . _%Result208798%_)
-       (args . _%args213680%_)
        (lst . _%lst213678%_)
-       (h . _%h213719%_))
+       (args . _%args213680%_)
+       (h . _%h213719%_)
+       (Result . _%Result208798%_)
+       (V . _%V208796%_))
      (gx#current-expander-context)))
   (define |[1]#_g223635_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2223,12 +2223,12 @@
   (define |[1]#_g223642_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208889%_)
-       (Result . _%Result208891%_)
-       (args . _%args213612%_)
+       (K . _%K208887%_)
        (lst . _%lst213610%_)
+       (args . _%args213612%_)
        (h . _%h213651%_)
-       (K . _%K208887%_))
+       (Result . _%Result208891%_)
+       (V . _%V208889%_))
      (gx#current-expander-context)))
   (define |[1]#_g223643_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2283,12 +2283,12 @@
   (define |[1]#_g223650_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V208982%_)
-       (Result . _%Result208984%_)
-       (args . _%args213544%_)
+       (K . _%K208980%_)
        (lst . _%lst213542%_)
+       (args . _%args213544%_)
        (h . _%h213583%_)
-       (K . _%K208980%_))
+       (Result . _%Result208984%_)
+       (V . _%V208982%_))
      (gx#current-expander-context)))
   (define |[1]#_g223651_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2343,12 +2343,12 @@
   (define |[1]#_g223658_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V209075%_)
-       (Result . _%Result209077%_)
-       (args . _%args213476%_)
+       (K . _%K209073%_)
        (lst . _%lst213474%_)
+       (args . _%args213476%_)
        (h . _%h213515%_)
-       (K . _%K209073%_))
+       (Result . _%Result209077%_)
+       (V . _%V209075%_))
      (gx#current-expander-context)))
   (define |[1]#_g223659_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2403,12 +2403,12 @@
   (define |[1]#_g223666_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V209168%_)
-       (Result . _%Result209170%_)
-       (args . _%args213408%_)
+       (K . _%K209166%_)
        (lst . _%lst213406%_)
+       (args . _%args213408%_)
        (h . _%h213447%_)
-       (K . _%K209166%_))
+       (Result . _%Result209170%_)
+       (V . _%V209168%_))
      (gx#current-expander-context)))
   (define |[1]#_g223667_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2463,11 +2463,11 @@
   (define |[1]#_g223674_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V209259%_)
-       (Result . _%Result209261%_)
-       (args . _%args213340%_)
        (lst . _%lst213338%_)
-       (h . _%h213379%_))
+       (args . _%args213340%_)
+       (h . _%h213379%_)
+       (Result . _%Result209261%_)
+       (V . _%V209259%_))
      (gx#current-expander-context)))
   (define |[1]#_g223675_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2522,11 +2522,11 @@
   (define |[1]#_g223682_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V209350%_)
-       (Result . _%Result209352%_)
-       (args . _%args213272%_)
        (lst . _%lst213270%_)
-       (h . _%h213311%_))
+       (args . _%args213272%_)
+       (h . _%h213311%_)
+       (Result . _%Result209352%_)
+       (V . _%V209350%_))
      (gx#current-expander-context)))
   (define |[1]#_g223683_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))
@@ -2581,12 +2581,12 @@
   (define |[1]#_g223690_|
     (gx#core-deserialize-mark
      '(0
-       (V . _%V209443%_)
-       (Result . _%Result209445%_)
-       (args . _%args213204%_)
+       (K . _%K209441%_)
        (lst . _%lst213202%_)
+       (args . _%args213204%_)
        (h . _%h213243%_)
-       (K . _%K209441%_))
+       (Result . _%Result209445%_)
+       (V . _%V209443%_))
      (gx#current-expander-context)))
   (define |[1]#_g223691_|
     (gx#core-deserialize-mark '(0) (gx#current-expander-context)))

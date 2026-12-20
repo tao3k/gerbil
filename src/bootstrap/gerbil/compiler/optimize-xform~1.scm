@@ -467,10 +467,10 @@
   (define |gxc[1]#_g295594_|
     (gx#core-deserialize-mark
      '(0
-       ($%table295136 . _%$%table295136295141%_)
-       (table . _%table295040%_)
        ($obj . _%$obj295038%_)
-       ($%table295093 . _%$%table295093295098%_))
+       ($%table295093 . _%$%table295093295098%_)
+       (table . _%table295040%_)
+       ($%table295136 . _%$%table295136295141%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g295595_|
     (##structure
@@ -498,7 +498,7 @@
      #f))
   (define |gxc[1]#_g295608_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self295019%_) (stx . _%stx294940%_))
+     '(0 (stx . _%stx294940%_) (self . _%self295019%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g295609_|
     (##structure

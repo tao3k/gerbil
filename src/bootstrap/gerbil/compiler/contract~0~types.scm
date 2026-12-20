@@ -11,19 +11,19 @@
   (define |gxc[1]#_g264315_|
     (gx#core-deserialize-mark
      '(0
+       ($%sources263914 . _%$%sources263914263922%_)
+       ($%lookup263980 . _%$%lookup263980263990%_)
+       ($obj . _%$obj263859%_)
+       ($%results263981 . _%$%results263981263992%_)
+       (seen . _%seen263933%_)
+       (lookup . _%lookup263936%_)
        ($%results263917 . _%$%results263917263928%_)
        ($%lookup263916 . _%$%lookup263916263926%_)
-       ($%seen263979 . _%$%seen263979263988%_)
-       ($%lookup263980 . _%$%lookup263980263990%_)
-       (results . _%results263939%_)
-       (seen . _%seen263933%_)
-       ($%sources263914 . _%$%sources263914263922%_)
-       (sources . _%sources263861%_)
-       (lookup . _%lookup263936%_)
-       ($%results263981 . _%$%results263981263992%_)
        ($%seen263915 . _%$%seen263915263924%_)
+       ($%seen263979 . _%$%seen263979263988%_)
+       (results . _%results263939%_)
        ($%sources263978 . _%$%sources263978263986%_)
-       ($obj . _%$obj263859%_))
+       (sources . _%sources263861%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g264316_|
     (##structure
@@ -75,7 +75,7 @@
      #f))
   (define |gxc[1]#_g264322_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self263840%_) (stx . _%stx263725%_))
+     '(0 (stx . _%stx263725%_) (self . _%self263840%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g264323_|
     (##structure
@@ -120,10 +120,10 @@
   (define |gxc[1]#_g264328_|
     (gx#core-deserialize-mark
      '(0
-       ($%guards262767 . _%$%guards262767262772%_)
        ($%guards262724 . _%$%guards262724262729%_)
+       ($obj . _%$obj262669%_)
        (guards . _%guards262671%_)
-       ($obj . _%$obj262669%_))
+       ($%guards262767 . _%$%guards262767262772%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g264329_|
     (##structure
@@ -135,7 +135,7 @@
      #f))
   (define |gxc[1]#_g264330_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self262650%_) (stx . _%stx262571%_))
+     '(0 (stx . _%stx262571%_) (self . _%self262650%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g264331_|
     (##structure

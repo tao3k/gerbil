@@ -3646,10 +3646,10 @@
       (lambda (__klass145285 __method-table145286)
         (if (subclass?
              __klass145285
-             gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
+             gerbil/core/contract~TypeInfo#accessor-type-info::t)
             (if (subclass?
                  __klass145285
-                 gerbil/core/contract~TypeInfo#accessor-type-info::t)
+                 gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
                 (let ((__slot145287
                        (let ((__slot145289
                               (class-slot-offset __klass145285 'slot)))
@@ -4904,10 +4904,10 @@
       (lambda (__klass145295 __method-table145296)
         (if (subclass?
              __klass145295
-             gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
+             gerbil/core/contract~TypeInfo#accessor-type-info::t)
             (if (subclass?
                  __klass145295
-                 gerbil/core/contract~TypeInfo#accessor-type-info::t)
+                 gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
                 (let ((__slot145297
                        (let ((__slot145299
                               (class-slot-offset __klass145295 'slot)))

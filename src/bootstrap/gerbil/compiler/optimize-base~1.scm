@@ -467,20 +467,20 @@
   (define |gxc[1]#_g292400_|
     (gx#core-deserialize-mark
      '(0
-       (rigid-parameters . _%rigid-parameters291170%_)
-       (higher-order-summaries . _%higher-order-summaries290900%_)
        (structural-families . _%structural-families290846%_)
-       (methods . _%methods291278%_)
-       (inference-rules . _%inference-rules291008%_)
-       (component-operations . _%component-operations290792%_)
-       (classes . _%classes291386%_)
+       (case-dispatch . _%case-dispatch291116%_)
        (predicates . _%predicates290954%_)
-       (fixed-entries . _%fixed-entries291062%_)
-       (ssxi . _%ssxi291332%_)
-       (nominal-types . _%nominal-types291224%_)
        ($obj . _%$obj290790%_)
+       (ssxi . _%ssxi291332%_)
        (type . _%type291440%_)
-       (case-dispatch . _%case-dispatch291116%_))
+       (rigid-parameters . _%rigid-parameters291170%_)
+       (component-operations . _%component-operations290792%_)
+       (fixed-entries . _%fixed-entries291062%_)
+       (nominal-types . _%nominal-types291224%_)
+       (methods . _%methods291278%_)
+       (classes . _%classes291386%_)
+       (inference-rules . _%inference-rules291008%_)
+       (higher-order-summaries . _%higher-order-summaries290900%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292401_|
     (##structure
@@ -1629,9 +1629,9 @@
   (define |gxc[1]#_g292620_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id290200%_)
+       ($obj . _%$obj290137%_)
        (signature . _%signature290139%_)
-       ($obj . _%$obj290137%_))
+       (id . _%id290200%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292621_|
     (##structure
@@ -2219,7 +2219,7 @@
      #f))
   (define |gxc[1]#_g292709_|
     (gx#core-deserialize-mark
-     '(0 (methods . _%methods290070%_) ($obj . _%$obj290068%_))
+     '(0 ($obj . _%$obj290068%_) (methods . _%methods290070%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292710_|
     (##structure
@@ -2351,7 +2351,7 @@
      #f))
   (define |gxc[1]#_g292736_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature290004%_) ($obj . _%$obj290002%_))
+     '(0 ($obj . _%$obj290002%_) (signature . _%signature290004%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292737_|
     (##structure
@@ -2475,7 +2475,7 @@
      #f))
   (define |gxc[1]#_g292758_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature289938%_) ($obj . _%$obj289936%_))
+     '(0 ($obj . _%$obj289936%_) (signature . _%signature289938%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292759_|
     (##structure
@@ -2599,7 +2599,7 @@
      #f))
   (define |gxc[1]#_g292780_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature289872%_) ($obj . _%$obj289870%_))
+     '(0 ($obj . _%$obj289870%_) (signature . _%signature289872%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292781_|
     (##structure
@@ -2723,7 +2723,7 @@
      #f))
   (define |gxc[1]#_g292802_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature289806%_) ($obj . _%$obj289804%_))
+     '(0 ($obj . _%$obj289804%_) (signature . _%signature289806%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292803_|
     (##structure
@@ -2911,7 +2911,7 @@
      #f))
   (define |gxc[1]#_g292832_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature289740%_) ($obj . _%$obj289738%_))
+     '(0 ($obj . _%$obj289738%_) (signature . _%signature289740%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292833_|
     (##structure
@@ -3099,7 +3099,7 @@
      #f))
   (define |gxc[1]#_g292862_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature289674%_) ($obj . _%$obj289672%_))
+     '(0 ($obj . _%$obj289672%_) (signature . _%signature289674%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292863_|
     (##structure
@@ -3288,11 +3288,11 @@
   (define |gxc[1]#_g292892_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id289613%_)
-       (signature . _%signature289552%_)
-       (verified? . _%verified?289618%_)
+       (arms . _%arms289616%_)
        ($obj . _%$obj289550%_)
-       (arms . _%arms289616%_))
+       (signature . _%signature289552%_)
+       (id . _%id289613%_)
+       (verified? . _%verified?289618%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292893_|
     (##structure
@@ -3825,12 +3825,12 @@
   (define |gxc[1]#_g292972_|
     (gx#core-deserialize-mark
      '(0
-       (id . _%id289482%_)
+       ($obj . _%$obj289419%_)
        (signature . _%signature289421%_)
-       (parameters . _%parameters289485%_)
        (body . _%body289487%_)
        (comparison-key . _%comparison-key289489%_)
-       ($obj . _%$obj289419%_))
+       (id . _%id289482%_)
+       (parameters . _%parameters289485%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g292973_|
     (##structure
@@ -4210,7 +4210,7 @@
      #f))
   (define |gxc[1]#_g293043_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288585%_) ($obj . _%$obj288583%_))
+     '(0 ($obj . _%$obj288583%_) (signature . _%signature288585%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293044_|
     (##structure
@@ -4366,7 +4366,7 @@
      #f))
   (define |gxc[1]#_g293069_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288519%_) ($obj . _%$obj288517%_))
+     '(0 ($obj . _%$obj288517%_) (signature . _%signature288519%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293070_|
     (##structure
@@ -4554,7 +4554,7 @@
      #f))
   (define |gxc[1]#_g293099_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288453%_) ($obj . _%$obj288451%_))
+     '(0 ($obj . _%$obj288451%_) (signature . _%signature288453%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293100_|
     (##structure
@@ -4742,7 +4742,7 @@
      #f))
   (define |gxc[1]#_g293129_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288387%_) ($obj . _%$obj288385%_))
+     '(0 ($obj . _%$obj288385%_) (signature . _%signature288387%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293130_|
     (##structure
@@ -4898,7 +4898,7 @@
      #f))
   (define |gxc[1]#_g293155_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288318%_) ($obj . _%$obj288316%_))
+     '(0 ($obj . _%$obj288316%_) (signature . _%signature288318%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293156_|
     (##structure
@@ -5150,7 +5150,7 @@
      #f))
   (define |gxc[1]#_g293193_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288252%_) ($obj . _%$obj288250%_))
+     '(0 ($obj . _%$obj288250%_) (signature . _%signature288252%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293194_|
     (##structure
@@ -5306,7 +5306,7 @@
      #f))
   (define |gxc[1]#_g293219_|
     (gx#core-deserialize-mark
-     '(0 (signature . _%signature288186%_) ($obj . _%$obj288184%_))
+     '(0 ($obj . _%$obj288184%_) (signature . _%signature288186%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g293220_|
     (##structure
@@ -5621,25 +5621,25 @@
          '#f)
         (##unchecked-structure-set!
          __obj292054
-         (cons (cons 'rigid-parameters |gxc[1]#_g292396_|)
-               (cons (cons 'higher-order-summaries |gxc[1]#_g292396_|)
-                     (cons (cons 'methods |gxc[1]#_g292396_|)
-                           (cons (cons 'structural-families |gxc[1]#_g292396_|)
-                                 (cons (cons 'inference-rules
-                                             |gxc[1]#_g292396_|)
-                                       (cons (cons 'component-operations
+         (cons (cons 'case-dispatch |gxc[1]#_g292396_|)
+               (cons (cons 'predicates |gxc[1]#_g292396_|)
+                     (cons (cons 'structural-families |gxc[1]#_g292396_|)
+                           (cons (cons 'ssxi |gxc[1]#_g292396_|)
+                                 (cons (cons 'type |gxc[1]#_g292396_|)
+                                       (cons (cons 'rigid-parameters
                                                    |gxc[1]#_g292396_|)
-                                             (cons (cons 'classes
+                                             (cons (cons 'component-operations
                                                          |gxc[1]#_g292396_|)
                                                    (cons (cons 'fixed-entries
                                                                |gxc[1]#_g292396_|)
-                                                         (cons (cons 'ssxi
+                                                         (cons (cons 'classes
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                              |gxc[1]#_g292396_|)
-                       (cons (cons 'nominal-types |gxc[1]#_g292396_|)
-                             (cons (cons 'predicates |gxc[1]#_g292396_|)
-                                   (cons (cons 'type |gxc[1]#_g292396_|)
-                                         (cons (cons 'case-dispatch
+                       (cons (cons 'methods |gxc[1]#_g292396_|)
+                             (cons (cons 'nominal-types |gxc[1]#_g292396_|)
+                                   (cons (cons 'inference-rules
+                                               |gxc[1]#_g292396_|)
+                                         (cons (cons 'higher-order-summaries
                                                      |gxc[1]#_g292396_|)
                                                '())))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5648,40 +5648,40 @@
          '#f)
         (##unchecked-structure-set!
          __obj292054
-         (cons (cons 'rigid-parameters
+         (cons (cons 'case-dispatch
                      (list |gxc[1]#_g292397_| |gxc[1]#_g292396_|))
-               (cons (cons 'higher-order-summaries
+               (cons (cons 'predicates
                            (list |gxc[1]#_g292397_| |gxc[1]#_g292396_|))
-                     (cons (cons 'methods
+                     (cons (cons 'structural-families
                                  (list |gxc[1]#_g292397_| |gxc[1]#_g292396_|))
-                           (cons (cons 'structural-families
+                           (cons (cons 'ssxi
                                        (list |gxc[1]#_g292397_|
                                              |gxc[1]#_g292396_|))
-                                 (cons (cons 'inference-rules
+                                 (cons (cons 'type
                                              (list |gxc[1]#_g292397_|
                                                    |gxc[1]#_g292396_|))
-                                       (cons (cons 'component-operations
+                                       (cons (cons 'rigid-parameters
                                                    (list |gxc[1]#_g292397_|
                                                          |gxc[1]#_g292396_|))
-                                             (cons (cons 'classes
+                                             (cons (cons 'component-operations
                                                          (list |gxc[1]#_g292397_|
                                                                |gxc[1]#_g292396_|))
                                                    (cons (cons 'fixed-entries
                                                                (list |gxc[1]#_g292397_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                              |gxc[1]#_g292396_|))
-                 (cons (cons 'ssxi
+                 (cons (cons 'classes
                              (list |gxc[1]#_g292397_| |gxc[1]#_g292396_|))
-                       (cons (cons 'nominal-types
+                       (cons (cons 'methods
                                    (list |gxc[1]#_g292397_|
                                          |gxc[1]#_g292396_|))
-                             (cons (cons 'predicates
+                             (cons (cons 'nominal-types
                                          (list |gxc[1]#_g292397_|
                                                |gxc[1]#_g292396_|))
-                                   (cons (cons 'type
+                                   (cons (cons 'inference-rules
                                                (list |gxc[1]#_g292397_|
                                                      |gxc[1]#_g292396_|))
-                                         (cons (cons 'case-dispatch
+                                         (cons (cons 'higher-order-summaries
                                                      (list |gxc[1]#_g292397_|
                                                            |gxc[1]#_g292396_|))
                                                '())))))))))))))

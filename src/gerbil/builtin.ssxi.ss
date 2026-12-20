@@ -268,6 +268,8 @@ package: gerbil
           (visit (visit element-arguments 0 lst)) ...
           (reduce (reduce traversal-arguments 0 lst 3 elements 2 accumulator 1)) ...
           (map-elements (map element-result 2 0 lst t::t))
+          ;; The list cells are fresh even when the elements are shared.
+          (map-spine (map fresh-spine lst))
           (list-sort-inputs (list-sort traversal-arguments 0 lst 2 1 1))
           (list-sort!-inputs (list-sort! traversal-arguments 0 lst 2 1 1))
           (vector-map-inputs (vector-map element-arguments 0 vec))

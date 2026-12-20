@@ -772,38 +772,38 @@
            _%port201664%_)))))
   (define Error::display-exception::specialize
     (lambda (__klass202325 __method-table202326)
-      (let ((__irritants202327
+      (let ((__continuation202327
              (let ((__slot202331
                     (let ()
                       (##fast-call
                        class-slot-offset
                        __klass202325
-                       'irritants))))
+                       'continuation))))
                (if __slot202331
                    __slot202331
-                   (error '"Unknown slot" 'irritants))))
-            (__where202328
+                   (error '"Unknown slot" 'continuation))))
+            (__message202328
              (let ((__slot202332
                     (let ()
-                      (##fast-call class-slot-offset __klass202325 'where))))
-               (if __slot202332 __slot202332 (error '"Unknown slot" 'where))))
-            (__message202329
-             (let ((__slot202333
-                    (let ()
                       (##fast-call class-slot-offset __klass202325 'message))))
-               (if __slot202333
-                   __slot202333
+               (if __slot202332
+                   __slot202332
                    (error '"Unknown slot" 'message))))
-            (__continuation202330
-             (let ((__slot202334
+            (__irritants202329
+             (let ((__slot202333
                     (let ()
                       (##fast-call
                        class-slot-offset
                        __klass202325
-                       'continuation))))
-               (if __slot202334
-                   __slot202334
-                   (error '"Unknown slot" 'continuation)))))
+                       'irritants))))
+               (if __slot202333
+                   __slot202333
+                   (error '"Unknown slot" 'irritants))))
+            (__where202330
+             (let ((__slot202334
+                    (let ()
+                      (##fast-call class-slot-offset __klass202325 'where))))
+               (if __slot202334 __slot202334 (error '"Unknown slot" 'where)))))
         (lambda (_%self201663%_ _%port201664%_)
           (let ((_%self201674%_ _%self201663%_))
             (let ((_%tmp-port201686%_ (open-output-string))
@@ -817,7 +817,7 @@
                        (let ((_%$e201690%_
                               (##unchecked-structure-ref
                                _%self201674%_
-                               __where202328
+                               __where202330
                                '#f
                                '#f)))
                          (if _%$e201690%_
@@ -851,7 +851,7 @@
                        (let ((__tmp202412
                               (##unchecked-structure-ref
                                _%self201674%_
-                               __message202329
+                               __message202328
                                '#f
                                '#f)))
                          (declare (not safe))
@@ -859,7 +859,7 @@
                        (let ((_%irritants201710%_
                               (##unchecked-structure-ref
                                _%self201674%_
-                               __irritants202327
+                               __irritants202329
                                '#f
                                '#f)))
                          (if (null? _%irritants201710%_)
@@ -881,7 +881,7 @@
                            (let ((_%$%cont201713201715%_
                                   (##unchecked-structure-ref
                                    _%self201674%_
-                                   __continuation202330
+                                   __continuation202327
                                    '#f
                                    '#f)))
                              (if _%$%cont201713201715%_

@@ -435,9 +435,9 @@
   (define |gxc[1]#_g279857_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj277382%_)
        ($%table277437 . _%$%table277437277442%_)
        (table . _%table277384%_)
-       ($obj . _%$obj277382%_)
        ($%table277480 . _%$%table277480277485%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g279858_|
@@ -466,7 +466,7 @@
      #f))
   (define |gxc[1]#_g279871_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self277363%_) (stx . _%stx277284%_))
+     '(0 (stx . _%stx277284%_) (self . _%self277363%_))
      (gx#import-module ':gerbil/compiler/method)))
   (define |gxc[1]#_g279872_|
     (##structure
@@ -791,7 +791,7 @@
   (define |gxc[1]#_g279936_|
     (##structure
      gx#syntax-quote::t
-     'List
+     'U
      #f
      (gx#current-expander-context)
      '()
@@ -799,7 +799,7 @@
   (define |gxc[1]#_g279937_|
     (##structure
      gx#syntax-quote::t
-     'U
+     ':fixnum
      #f
      (gx#current-expander-context)
      '()
@@ -807,7 +807,7 @@
   (define |gxc[1]#_g279938_|
     (##structure
      gx#syntax-quote::t
-     ':fixnum
+     ':string
      #f
      (gx#current-expander-context)
      '()
@@ -815,7 +815,7 @@
   (define |gxc[1]#_g279939_|
     (##structure
      gx#syntax-quote::t
-     ':string
+     'List
      #f
      (gx#current-expander-context)
      '()
@@ -823,11 +823,11 @@
   (define |gxc[1]#_g279942_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj266425%_)
        (ctx . _%ctx266546%_)
-       (code . _%code266605%_)
        (n . _%n266427%_)
        (phi . _%phi266489%_)
-       ($obj . _%$obj266425%_))
+       (code . _%code266605%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g279943_|
     (##structure
@@ -1040,10 +1040,10 @@
   (define |gxc[1]#_g279994_|
     (gx#core-deserialize-mark
      '(0
-       (open . _%open266255%_)
-       (n . _%n266309%_)
+       ($obj . _%$obj266253%_)
        (src . _%src266366%_)
-       ($obj . _%$obj266253%_))
+       (open . _%open266255%_)
+       (n . _%n266309%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g279995_|
     (##structure
@@ -2766,12 +2766,12 @@
         (##unchecked-structure-set!
          __obj279426
          (cons (cons 'ctx |gxc[1]#_g279935_|)
-               (cons (cons 'code |gxc[1]#_g279936_|)
-                     (cons (cons 'n
-                                 (list |gxc[1]#_g279937_|
-                                       |gxc[1]#_g279938_|
-                                       |gxc[1]#_g279939_|))
-                           (cons (cons 'phi |gxc[1]#_g279938_|) '()))))
+               (cons (cons 'n
+                           (list |gxc[1]#_g279936_|
+                                 |gxc[1]#_g279937_|
+                                 |gxc[1]#_g279938_|))
+                     (cons (cons 'phi |gxc[1]#_g279937_|)
+                           (cons (cons 'code |gxc[1]#_g279939_|) '()))))
          '21
          '#f
          '#f)
@@ -2780,11 +2780,11 @@
          (cons (cons 'ctx (list |gxc[1]#_g279854_| |gxc[1]#_g279935_|))
                (cons (cons 'n
                            (list |gxc[1]#_g279854_|
-                                 (list |gxc[1]#_g279937_|
-                                       |gxc[1]#_g279938_|
-                                       |gxc[1]#_g279939_|)))
+                                 (list |gxc[1]#_g279936_|
+                                       |gxc[1]#_g279937_|
+                                       |gxc[1]#_g279938_|)))
                      (cons (cons 'phi
-                                 (list |gxc[1]#_g279854_| |gxc[1]#_g279938_|))
+                                 (list |gxc[1]#_g279854_| |gxc[1]#_g279937_|))
                            '())))
          '23
          '#f
@@ -3101,20 +3101,22 @@
          '#f)
         (##unchecked-structure-set!
          __obj279427
-         (cons (cons 'open |gxc[1]#_g279853_|)
-               (cons (cons 'blocks
-                           (list |gxc[1]#_g279936_| |gxc[1]#_g279915_|))
-                     (cons (cons 'n |gxc[1]#_g279938_|)
-                           (cons (cons 'src |gxc[1]#_g279939_|) '()))))
+         (cons (cons 'src |gxc[1]#_g279938_|)
+               (cons (cons 'open |gxc[1]#_g279853_|)
+                     (cons (cons 'n |gxc[1]#_g279937_|)
+                           (cons (cons 'blocks
+                                       (list |gxc[1]#_g279939_|
+                                             |gxc[1]#_g279915_|))
+                                 '()))))
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
          __obj279427
-         (cons (cons 'open (list |gxc[1]#_g279854_| |gxc[1]#_g279853_|))
-               (cons (cons 'n (list |gxc[1]#_g279854_| |gxc[1]#_g279938_|))
-                     (cons (cons 'src
-                                 (list |gxc[1]#_g279854_| |gxc[1]#_g279939_|))
+         (cons (cons 'src (list |gxc[1]#_g279854_| |gxc[1]#_g279938_|))
+               (cons (cons 'open (list |gxc[1]#_g279854_| |gxc[1]#_g279853_|))
+                     (cons (cons 'n
+                                 (list |gxc[1]#_g279854_| |gxc[1]#_g279937_|))
                            '())))
          '23
          '#f

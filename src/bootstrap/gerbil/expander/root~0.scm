@@ -229,7 +229,7 @@
             (else (gx#root-context:::init!__% _g247815_ _g247816_)))))
   (define gx#root-context:::init!::specialize
     (lambda (__klass247765 __method-table247766)
-      (let ((__bind-core-macro-expanders!247767
+      (let ((__bind-core-syntax-expanders!247767
              (##fast-call
               make-promise
               (lambda ()
@@ -237,13 +237,13 @@
                        (##fast-call
                         symbolic-table-ref
                         __method-table247766
-                        'bind-core-macro-expanders!
+                        'bind-core-syntax-expanders!
                         '#f)))
                   (if __method247770
                       __method247770
                       (error '"Missing method"
-                             'bind-core-macro-expanders!))))))
-            (__bind-core-syntax-expanders!247768
+                             'bind-core-syntax-expanders!))))))
+            (__bind-core-features!247768
              (##fast-call
               make-promise
               (lambda ()
@@ -251,13 +251,12 @@
                        (##fast-call
                         symbolic-table-ref
                         __method-table247766
-                        'bind-core-syntax-expanders!
+                        'bind-core-features!
                         '#f)))
                   (if __method247771
                       __method247771
-                      (error '"Missing method"
-                             'bind-core-syntax-expanders!))))))
-            (__bind-core-features!247769
+                      (error '"Missing method" 'bind-core-features!))))))
+            (__bind-core-macro-expanders!247769
              (##fast-call
               make-promise
               (lambda ()
@@ -265,11 +264,12 @@
                        (##fast-call
                         symbolic-table-ref
                         __method-table247766
-                        'bind-core-features!
+                        'bind-core-macro-expanders!
                         '#f)))
                   (if __method247772
                       __method247772
-                      (error '"Missing method" 'bind-core-features!)))))))
+                      (error '"Missing method"
+                             'bind-core-macro-expanders!)))))))
         (let ((_%$%opt-lambda247730247756%_
                (lambda (_%self247732%_ _%bind?247733%_)
                  (let ((_%self247743%_ _%self247732%_))
@@ -294,11 +294,11 @@
                               (##structure-length _%self247743%_)))
                    (if _%bind?247733%_
                        (begin
-                         ((force __bind-core-syntax-expanders!247768)
+                         ((force __bind-core-syntax-expanders!247767)
                           _%self247743%_)
-                         ((force __bind-core-macro-expanders!247767)
+                         ((force __bind-core-macro-expanders!247769)
                           _%self247743%_)
-                         ((force __bind-core-features!247769) _%self247743%_))
+                         ((force __bind-core-features!247768) _%self247743%_))
                        '#!void)))))
           (lambda (_g247817_ #!optional (_g247818_ '#!missing-argument))
             (cond ((##eq? _g247818_ '#!missing-argument)

@@ -19,16 +19,16 @@
   (define |gxc[1]#_g256759_|
     (gx#core-deserialize-mark
      '(0
-       (inference . _%inference255988%_)
-       (fixpoint . _%fixpoint256045%_)
-       ($%fixpoint256101 . _%$%fixpoint256101256108%_)
-       ($%inference256102 . _%$%inference256102256110%_)
        ($%reported256168 . _%$%reported256168256177%_)
-       ($%reported256103 . _%$%reported256103256112%_)
+       ($obj . _%$obj255986%_)
+       (inference . _%inference255988%_)
        (reported . _%reported256119%_)
-       ($%fixpoint256166 . _%$%fixpoint256166256173%_)
+       ($%inference256102 . _%$%inference256102256110%_)
        ($%inference256167 . _%$%inference256167256175%_)
-       ($obj . _%$obj255986%_))
+       ($%fixpoint256101 . _%$%fixpoint256101256108%_)
+       (fixpoint . _%fixpoint256045%_)
+       ($%fixpoint256166 . _%$%fixpoint256166256173%_)
+       ($%reported256103 . _%$%reported256103256112%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g256760_|
     (##structure

@@ -2219,7 +2219,19 @@ namespace: gxc
   (%#letrec-values    apply-body-last-let-values%)
   (%#letrec*-values   apply-body-last-let-values%)
   (%#begin-annotation contextual-result-annotation%)
+  (%#if               contextual-result-if%)
   (%#call             contextual-result-call%))
+
+;; A projection established on one exit (for example a tuple returned
+;; from a loop) must be checked on that path, before joining the exits.
+(def (contextual-result-if% (self :- ::contextual-result) stx)
+  (def (branch expr)
+    (or (expression-type? expr self.expected) (compile-e self expr)))
+  (ast-case stx ()
+    ((_ test yes no)
+     (let-values (((then else) (expression-path-types #'test)))
+       (and (parameterize ((current-compile-path-type then)) (branch #'yes))
+            (parameterize ((current-compile-path-type else)) (branch #'no)))))))
 
 ;; Neither a receiver nor a predicate assumption changes the returned value.
 ;; Stop at other annotations that may impose their own contract.

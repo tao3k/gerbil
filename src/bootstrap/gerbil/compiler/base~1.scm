@@ -179,10 +179,10 @@
   (define |gxc[1]#_g256799_|
     (gx#core-deserialize-mark
      '(0
+       ($obj . _%$obj256411%_)
        (phase-resolutions . _%phase-resolutions256413%_)
        (bindings . _%bindings256467%_)
-       (gensyms . _%gensyms256521%_)
-       ($obj . _%$obj256411%_))
+       (gensyms . _%gensyms256521%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g256800_|
     (##structure
@@ -363,16 +363,16 @@
   (define |gxc[1]#_g256840_|
     (gx#core-deserialize-mark
      '(0
-       (inference . _%inference255988%_)
-       (fixpoint . _%fixpoint256045%_)
-       ($%fixpoint256101 . _%$%fixpoint256101256108%_)
-       ($%inference256102 . _%$%inference256102256110%_)
        ($%reported256168 . _%$%reported256168256177%_)
-       ($%reported256103 . _%$%reported256103256112%_)
+       ($obj . _%$obj255986%_)
+       (inference . _%inference255988%_)
        (reported . _%reported256119%_)
-       ($%fixpoint256166 . _%$%fixpoint256166256173%_)
+       ($%inference256102 . _%$%inference256102256110%_)
        ($%inference256167 . _%$%inference256167256175%_)
-       ($obj . _%$obj255986%_))
+       ($%fixpoint256101 . _%$%fixpoint256101256108%_)
+       (fixpoint . _%fixpoint256045%_)
+       ($%fixpoint256166 . _%$%fixpoint256166256173%_)
+       ($%reported256103 . _%$%reported256103256112%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
   (define |gxc[1]#_g256841_|
     (##structure

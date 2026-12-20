@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gxc[1]#_g414679_|
+  (define |gxc[1]#_g414879_|
     (##structure
      gx#syntax-quote::t
      'arithmetic-entry
@@ -8,28 +8,28 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414680_|
+  (define |gxc[1]#_g414880_|
     (gx#core-deserialize-mark
      '(0
-       (domain . _%domain413614%_)
-       (operator . _%operator413790%_)
-       (guarded . _%guarded413495%_)
-       (obligation . _%obligation413376%_)
-       (direct . _%direct413557%_)
-       (minimum . _%minimum413733%_)
-       (result . _%result413438%_)
-       (maximum . _%maximum413671%_)
-       ($obj . _%$obj413374%_))
+       (minimum . _%minimum413933%_)
+       (guarded . _%guarded413695%_)
+       ($obj . _%$obj413574%_)
+       (domain . _%domain413814%_)
+       (direct . _%direct413757%_)
+       (operator . _%operator413990%_)
+       (obligation . _%obligation413576%_)
+       (maximum . _%maximum413871%_)
+       (result . _%result413638%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g414681_|
+  (define |gxc[1]#_g414881_|
     (##structure
      gx#syntax-quote::t
      'operator
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414682_|
+  (define |gxc[1]#_g414882_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -37,39 +37,39 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414683_|
+  (define |gxc[1]#_g414883_|
     (##structure
      gx#syntax-quote::t
      'minimum
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414684_|
+  (define |gxc[1]#_g414884_|
     (##structure
      gx#syntax-quote::t
      'maximum
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414685_|
+  (define |gxc[1]#_g414885_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414686_|
+  (define |gxc[1]#_g414886_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414687_|
+  (define |gxc[1]#_g414887_|
     (##structure
      gx#syntax-quote::t
      ':fixnum
@@ -77,31 +77,31 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414688_|
+  (define |gxc[1]#_g414888_|
     (##structure
      gx#syntax-quote::t
      'domain
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414689_|
+  (define |gxc[1]#_g414889_|
     (##structure
      gx#syntax-quote::t
      'direct
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414690_|
+  (define |gxc[1]#_g414890_|
     (##structure
      gx#syntax-quote::t
      'guarded
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414691_|
+  (define |gxc[1]#_g414891_|
     (##structure
      gx#syntax-quote::t
      ':symbol
@@ -109,23 +109,23 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414692_|
+  (define |gxc[1]#_g414892_|
     (##structure
      gx#syntax-quote::t
      'result
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414693_|
+  (define |gxc[1]#_g414893_|
     (##structure
      gx#syntax-quote::t
      'obligation
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414680_|)
+     (list |gxc[1]#_g414880_|)
      #f))
-  (define |gxc[1]#_g414694_|
+  (define |gxc[1]#_g414894_|
     (##structure
      gx#syntax-quote::t
      'arithmetic-table
@@ -133,39 +133,39 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414695_|
+  (define |gxc[1]#_g414895_|
     (gx#core-deserialize-mark
      '(0
-       (domains . _%domains413323%_)
-       (results . _%results413214%_)
-       (calls . _%calls413268%_)
-       ($obj . _%$obj413212%_))
+       ($obj . _%$obj413412%_)
+       (calls . _%calls413468%_)
+       (domains . _%domains413523%_)
+       (results . _%results413414%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g414696_|
+  (define |gxc[1]#_g414896_|
     (##structure
      gx#syntax-quote::t
      'calls
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414695_|)
+     (list |gxc[1]#_g414895_|)
      #f))
-  (define |gxc[1]#_g414697_|
+  (define |gxc[1]#_g414897_|
     (##structure
      gx#syntax-quote::t
      'results
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414695_|)
+     (list |gxc[1]#_g414895_|)
      #f))
-  (define |gxc[1]#_g414698_|
+  (define |gxc[1]#_g414898_|
     (##structure
      gx#syntax-quote::t
      'domains
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414695_|)
+     (list |gxc[1]#_g414895_|)
      #f))
-  (define |gxc[1]#_g414699_|
+  (define |gxc[1]#_g414899_|
     (##structure
      gx#syntax-quote::t
      'arithmetic-loop
@@ -173,7 +173,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414700_|
+  (define |gxc[1]#_g414900_|
     (##structure
      gx#syntax-quote::t
      '::arithmetic
@@ -181,59 +181,59 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414701_|
+  (define |gxc[1]#_g414901_|
     (gx#core-deserialize-mark
      '(0
-       ($%predicates413138 . _%$%predicates413138413149%_)
-       ($obj . _%$obj412886%_)
-       ($%rules413056 . _%$%rules413056413066%_)
-       (rules . _%rules412945%_)
-       ($%facts413139 . _%$%facts413139413151%_)
-       (facts . _%facts413081%_)
-       ($%table413136 . _%$%table413136413145%_)
-       ($%predicates413057 . _%$%predicates413057413068%_)
-       (predicates . _%predicates412888%_)
-       ($%loops413140 . _%$%loops413140413153%_)
-       (loops . _%loops413084%_)
-       ($%table413055 . _%$%table413055413064%_)
-       ($%loops413059 . _%$%loops413059413072%_)
-       (table . _%table412999%_)
-       ($%facts413058 . _%$%facts413058413070%_)
-       ($%rules413137 . _%$%rules413137413147%_))
+       ($%loops413259 . _%$%loops413259413272%_)
+       (table . _%table413199%_)
+       (predicates . _%predicates413088%_)
+       ($obj . _%$obj413086%_)
+       ($%rules413337 . _%$%rules413337413347%_)
+       ($%facts413339 . _%$%facts413339413351%_)
+       ($%facts413258 . _%$%facts413258413270%_)
+       (loops . _%loops413284%_)
+       ($%predicates413338 . _%$%predicates413338413349%_)
+       ($%table413336 . _%$%table413336413345%_)
+       ($%loops413340 . _%$%loops413340413353%_)
+       (facts . _%facts413281%_)
+       ($%predicates413257 . _%$%predicates413257413268%_)
+       (rules . _%rules413145%_)
+       ($%table413255 . _%$%table413255413264%_)
+       ($%rules413256 . _%$%rules413256413266%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g414702_|
+  (define |gxc[1]#_g414902_|
     (##structure
      gx#syntax-quote::t
      'table
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414701_|)
+     (list |gxc[1]#_g414901_|)
      #f))
-  (define |gxc[1]#_g414703_|
+  (define |gxc[1]#_g414903_|
     (##structure
      gx#syntax-quote::t
      'rules
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414701_|)
+     (list |gxc[1]#_g414901_|)
      #f))
-  (define |gxc[1]#_g414704_|
+  (define |gxc[1]#_g414904_|
     (##structure
      gx#syntax-quote::t
      'predicates
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414701_|)
+     (list |gxc[1]#_g414901_|)
      #f))
-  (define |gxc[1]#_g414705_|
+  (define |gxc[1]#_g414905_|
     (##structure
      gx#syntax-quote::t
      'facts
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414701_|)
+     (list |gxc[1]#_g414901_|)
      #f))
-  (define |gxc[1]#_g414706_|
+  (define |gxc[1]#_g414906_|
     (##structure
      gx#syntax-quote::t
      'optional
@@ -241,27 +241,27 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414707_|
+  (define |gxc[1]#_g414907_|
     (##structure
      gx#syntax-quote::t
      'loops
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414701_|)
+     (list |gxc[1]#_g414901_|)
      #f))
-  (define |gxc[1]#_g414708_|
+  (define |gxc[1]#_g414908_|
     (gx#core-deserialize-mark
-     '(0 (self . _%self412867%_) (stx . _%stx412726%_))
+     '(0 (stx . _%stx412926%_) (self . _%self413067%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g414709_|
+  (define |gxc[1]#_g414909_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414708_|)
+     (list |gxc[1]#_g414908_|)
      #f))
-  (define |gxc[1]#_g414710_|
+  (define |gxc[1]#_g414910_|
     (##structure
      gx#syntax-quote::t
      'table
@@ -269,15 +269,15 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414711_|
+  (define |gxc[1]#_g414911_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g414708_|)
+     (list |gxc[1]#_g414908_|)
      #f))
-  (define |gxc[1]#_g414712_|
+  (define |gxc[1]#_g414912_|
     (##structure
      gx#syntax-quote::t
      'rules
@@ -285,7 +285,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414713_|
+  (define |gxc[1]#_g414913_|
     (##structure
      gx#syntax-quote::t
      'HashTable
@@ -293,7 +293,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g414714_|
+  (define |gxc[1]#_g414914_|
     (##structure
      gx#syntax-quote::t
      'predicates
@@ -305,743 +305,743 @@
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-operator
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'operator
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-minimum
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'minimum
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-maximum
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'maximum
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-domain
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'domain
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-direct
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'direct
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-guarded
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'guarded
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-result
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'result
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-obligation
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'obligation
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-operator-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'operator
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-minimum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'minimum
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-maximum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'maximum
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-domain-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'domain
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-direct-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'direct
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-guarded-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'guarded
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-result-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'result
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-obligation-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'obligation
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-operator
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'operator
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-minimum
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'minimum
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-maximum
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'maximum
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-domain
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'domain
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-direct
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'direct
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-guarded
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'guarded
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-result
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'result
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-obligation
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'obligation
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-operator-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'operator
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-minimum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'minimum
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-maximum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'maximum
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-domain-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'domain
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-direct-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'direct
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-guarded-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'guarded
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-result-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'result
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-obligation-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'obligation
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#make-arithmetic-entry
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414681_| 'operator)
-                               |gxc[1]#_g414682_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414881_| 'operator)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: :symbol)))
-                         (list (gx#datum->syntax |gxc[1]#_g414683_| 'minimum)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414883_| 'minimum)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: :fixnum)))
-                         (list (gx#datum->syntax |gxc[1]#_g414684_| 'maximum)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414884_| 'maximum)
+                               |gxc[1]#_g414882_|
                                '#f
-                               (list |gxc[1]#_g414685_|
-                                     (list |gxc[1]#_g414686_|
-                                           |gxc[1]#_g414687_|)))
-                         (list (gx#datum->syntax |gxc[1]#_g414688_| 'domain)
-                               |gxc[1]#_g414682_|
-                               '#f
-                               (gerbil/core/contract~TypeInfo#local-signature-syntax
-                                '(: :symbol)))
-                         (list (gx#datum->syntax |gxc[1]#_g414689_| 'direct)
-                               |gxc[1]#_g414682_|
+                               (list |gxc[1]#_g414885_|
+                                     (list |gxc[1]#_g414886_|
+                                           |gxc[1]#_g414887_|)))
+                         (list (gx#datum->syntax |gxc[1]#_g414888_| 'domain)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: :symbol)))
-                         (list (gx#datum->syntax |gxc[1]#_g414690_| 'guarded)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414889_| 'direct)
+                               |gxc[1]#_g414882_|
                                '#f
-                               (list |gxc[1]#_g414685_|
-                                     (list |gxc[1]#_g414686_|
-                                           |gxc[1]#_g414691_|)))
-                         (list (gx#datum->syntax |gxc[1]#_g414692_| 'result)
-                               |gxc[1]#_g414682_|
+                               (gerbil/core/contract~TypeInfo#local-signature-syntax
+                                '(: :symbol)))
+                         (list (gx#datum->syntax |gxc[1]#_g414890_| 'guarded)
+                               |gxc[1]#_g414882_|
+                               '#f
+                               (list |gxc[1]#_g414885_|
+                                     (list |gxc[1]#_g414886_|
+                                           |gxc[1]#_g414891_|)))
+                         (list (gx#datum->syntax |gxc[1]#_g414892_| 'result)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: :symbol)))
                          (list (gx#datum->syntax
-                                |gxc[1]#_g414693_|
+                                |gxc[1]#_g414893_|
                                 'obligation)
-                               |gxc[1]#_g414682_|
+                               |gxc[1]#_g414882_|
                                '#f
-                               (list |gxc[1]#_g414685_|
-                                     (list |gxc[1]#_g414686_|
-                                           |gxc[1]#_g414691_|))))
-                   |gxc[1]#_g414679_|))
+                               (list |gxc[1]#_g414885_|
+                                     (list |gxc[1]#_g414886_|
+                                           |gxc[1]#_g414891_|))))
+                   |gxc[1]#_g414879_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-operator-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'operator
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-minimum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'minimum
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-maximum-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'maximum
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-domain-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'domain
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-direct-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'direct
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-guarded-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'guarded
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-result-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'result
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-obligation-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414679_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414879_|)
        'obligation
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-calls
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'calls
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-results
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'results
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-domains
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'domains
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-unchecked-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'calls
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-unchecked-results-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'results
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-domains-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'domains
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-calls
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'calls
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-results
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'results
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-domains
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'domains
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-unchecked-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'calls
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-unchecked-results-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'results
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-domains-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'domains
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#make-arithmetic-table
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414696_| 'calls)
-                               |gxc[1]#_g414682_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414896_| 'calls)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g414697_| 'results)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414897_| 'results)
+                               |gxc[1]#_g414882_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g414698_| 'domains)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414898_| 'domains)
+                               |gxc[1]#_g414882_|
                                '#f
                                '()))
-                   |gxc[1]#_g414694_|))
+                   |gxc[1]#_g414894_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'calls
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-results-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414694_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414894_|)
        'results
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-assertions
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'assertions
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-assertions-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'assertions
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-assertions
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'assertions
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-assertions-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414699_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414899_|)
        'assertions
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'table
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-rules
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'rules
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-predicates
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'predicates
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-facts
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'facts
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-loops
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'loops
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'table
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-rules-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'rules
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-predicates-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'predicates
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-facts-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'facts
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-loops-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'loops
        '#t
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'table
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-rules
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'rules
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-predicates
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'predicates
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-facts
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'facts
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-loops
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'loops
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'table
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-rules-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'rules
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-predicates-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'predicates
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-facts-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'facts
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-loops-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'loops
        '#f
        '#f))
     (define gerbil/compiler/optimize-arithmetic~0~types#make-::arithmetic
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414702_| 'table)
-                               |gxc[1]#_g414682_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414902_| 'table)
+                               |gxc[1]#_g414882_|
                                'table:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: arithmetic-table)))
-                         (list (gx#datum->syntax |gxc[1]#_g414703_| 'rules)
-                               |gxc[1]#_g414682_|
+                         (list (gx#datum->syntax |gxc[1]#_g414903_| 'rules)
+                               |gxc[1]#_g414882_|
                                'rules:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
                          (list (gx#datum->syntax
-                                |gxc[1]#_g414704_|
+                                |gxc[1]#_g414904_|
                                 'predicates)
-                               |gxc[1]#_g414682_|
+                               |gxc[1]#_g414882_|
                                'predicates:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: (Fn (List) (Maybe List)))))
-                         (list (gx#datum->syntax |gxc[1]#_g414705_| 'facts)
-                               |gxc[1]#_g414706_|
+                         (list (gx#datum->syntax |gxc[1]#_g414905_| 'facts)
+                               |gxc[1]#_g414906_|
                                'facts:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g414707_| 'loops)
-                               |gxc[1]#_g414706_|
+                         (list (gx#datum->syntax |gxc[1]#_g414907_| 'loops)
+                               |gxc[1]#_g414906_|
                                'loops:
                                '()))
-                   |gxc[1]#_g414700_|))
+                   |gxc[1]#_g414900_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'table
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-rules-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'rules
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-predicates-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414700_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g414900_|)
        'predicates
        '#t
        '#t))
     (define gerbil/compiler/optimize-arithmetic~0~types#apply-arithmetic
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414709_| 'stx)
-                               |gxc[1]#_g414682_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g414909_| 'stx)
+                               |gxc[1]#_g414882_|
                                '#f
                                '())
-                         (list |gxc[1]#_g414710_|
-                               |gxc[1]#_g414682_|
+                         (list |gxc[1]#_g414910_|
+                               |gxc[1]#_g414882_|
                                'table:
-                               (list |gxc[1]#_g414711_| |gxc[1]#_g414694_|))
-                         (list |gxc[1]#_g414712_|
-                               |gxc[1]#_g414682_|
+                               (list |gxc[1]#_g414911_| |gxc[1]#_g414894_|))
+                         (list |gxc[1]#_g414912_|
+                               |gxc[1]#_g414882_|
                                'rules:
-                               (list |gxc[1]#_g414711_| |gxc[1]#_g414713_|))
-                         (list |gxc[1]#_g414714_|
-                               |gxc[1]#_g414682_|
+                               (list |gxc[1]#_g414911_| |gxc[1]#_g414913_|))
+                         (list |gxc[1]#_g414914_|
+                               |gxc[1]#_g414882_|
                                'predicates:
-                               (list |gxc[1]#_g414711_|
+                               (list |gxc[1]#_g414911_|
                                      (gerbil/core/contract~TypeInfo#local-signature-syntax
                                       '(Fn (List) (Maybe List))))))
                    '#f))

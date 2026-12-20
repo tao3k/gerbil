@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil-version-string (lambda () '"v0.19-dev-545-gf6408e615"))
+  (define gerbil-version-string (lambda () '"v0.19-dev-87-g0567f2c7f"))
   (define gerbil-system-manifest
     (cons (cons '"Gerbil" (gerbil-version-string))
           (cons (cons '"Mighty Gerbils Gambit" (system-version-string)) '())))

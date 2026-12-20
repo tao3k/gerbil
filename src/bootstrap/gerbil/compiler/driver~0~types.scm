@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gxc[1]#_g466260_|
+  (define |gxc[1]#_g466604_|
     (##structure
      gx#syntax-quote::t
      'ModuleDependencies
@@ -12,63 +12,63 @@
     (define gerbil/compiler/driver~0~types#ModuleDependencies?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/driver~0~types#ModuleDependencies-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/driver~0~types#ModuleDependencies-imports
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'imports
        '#t
        '#f))
     (define gerbil/compiler/driver~0~types#ModuleDependencies-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/driver~0~types#ModuleDependencies-imports-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'imports
        '#t
        '#f))
     (define gerbil/compiler/driver~0~types#&ModuleDependencies-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/driver~0~types#&ModuleDependencies-imports
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'imports
        '#f
        '#f))
     (define gerbil/compiler/driver~0~types#&ModuleDependencies-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/driver~0~types#&ModuleDependencies-imports-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466260_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g466604_|)
        'imports
        '#f
        '#f))

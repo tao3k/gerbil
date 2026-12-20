@@ -1522,6 +1522,9 @@
                 (def (flip (xs : (List :string))) (reverse! xs))
                 (def (copied (xs : (List :string))) (let (ys xs) (reverse ys)))
                 (def (parts (xs : (List :string))) (partition string? xs))
+                (def (rows (x : :string) (suffix : :string := ""))
+                  => (:- (List :string))
+                  [x suffix])
                 (def (changed (xs : (List :string)) tail)
                   (set-cdr! xs tail)
                   (reverse! xs))
@@ -1533,6 +1536,11 @@
                 (def (destructive xs) (flip xs))
                 (def (copy xs) (copied xs))
                 (def (split xs) (parts xs))
+                ;; The public entry supplies the default argument, then
+                ;; dispatches to the implementation with both arguments.
+                (def (tagged x again?) => (Values :fixnum (List :string))
+                  (let (ys (rows x))
+                    (if again? (tagged x #f) (values 1 ys))))
                 (def (splice xs tail) (changed xs tail))
                 (def (unstable xs) (shared xs)))))
           (for-each
@@ -1545,8 +1553,8 @@
                          (compile-module ,path
                            '(output-dir: ,out optimize: ,optimize? invoke-gsc: #f)))))
               [provider client] [optimized? #t])
-             ;; The client has no declarations of its own. Its only source
-             ;; of element types is the provider's inferred return signature.
+             ;; The unannotated client procedures get their element
+             ;; types from the provider's inferred return signatures.
              (let (records (call-with-input-file (path-expand "test/use-spines.ssxi" out) read-all))
                (def (result name)
                  (let (entry (find (lambda (r) (and (eq? (car r) 'declare-type)
@@ -1750,6 +1758,24 @@
               (check (uses? '__extend 'list-of?__1) => #f)
               (check (uses? '__soft 'list-of?__1) => #t)
               (check (uses? '__changed 'list-of?__1) => #t))))))
+    (test-case "sibling effects preserve fresh spines but not aliased ones"
+      (call-with-temporary-directory "tuple-spines"
+        (lambda (out)
+          (for-each
+           (lambda (optimize?)
+             (def (compile! name form)
+               (let* ((file (string-append name (if optimize? "1.ss" "0.ss")))
+                      (path (write-inference-module out file [form])))
+                 (compile-module path [output-dir: out optimize: optimize? invoke-gsc: #f])))
+             (compile! "fresh"
+               '(def (fresh xs tail) => (Values :t List)
+                  (values (set-cdr! xs tail) (map (lambda (x) (cons x x)) xs))))
+             (check-exception
+              (compile! "shared"
+                '(def (shared (xs : List) tail) => (Values :t List)
+                   (values (set-cdr! xs tail) xs)))
+              syntax-error?))
+           '(#f #t)))))
     (test-case "spine induction checks every recursive input and normal exit"
       (call-with-temporary-directory "spines"
         (lambda (out)
